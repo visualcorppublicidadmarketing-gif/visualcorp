@@ -64,6 +64,19 @@
 .parametric-solids__piece-select small { overflow: hidden; color: var(--vc-muted, #777080); font-size: 8px; text-overflow: ellipsis; white-space: nowrap; }
 .parametric-solids__piece-visibility { display: grid; width: 29px; height: 29px; flex: none; place-items: center; border: 0; border-radius: 7px; background: transparent; color: var(--vc-muted, #777080); cursor: pointer; }
 .parametric-solids__piece-visibility:hover { background: color-mix(in srgb, var(--vc-brand-magenta, #a51091), transparent 92%); color: var(--vc-brand-magenta, #a51091); }
+.parametric-solids__operation-list { display: grid; min-height: 0; gap: 7px; margin: 0 7px 9px; padding: 8px; overflow-y: auto; border: 1px solid var(--vc-line, #e4e0e8); border-radius: 9px; }
+.parametric-solids__operation-heading,
+.parametric-solids__operation-pair { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.parametric-solids__operation-heading h3 { margin: 0; font-size: 10px; }
+.parametric-solids__operation-heading>span,
+.parametric-solids__operation-list>small { color: var(--vc-muted, #777080); font-size: 8px; line-height: 1.4; }
+.parametric-solids__operation-card { display: grid; gap: 5px; padding: 7px; border: 1px solid var(--vc-line, #e4e0e8); border-radius: 7px; }
+.parametric-solids__operation-pair strong { overflow: hidden; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+.parametric-solids__operation-pair button { display: grid; width: 25px; height: 25px; flex: none; place-items: center; border: 0; border-radius: 5px; background: transparent; color: var(--vc-muted, #777080); cursor: pointer; }
+.parametric-solids__operation-pair button:hover { background: #fff0ef; color: #a83f43; }
+.parametric-solids__operation-card>label { display: grid; gap: 3px; color: var(--vc-muted, #706a78); font-size: 8px; }
+.parametric-solids__operation-card select { width: 100%; min-height: 28px; padding: 4px 6px; border: 1px solid var(--vc-line, #e4e0e8); border-radius: 6px; background: var(--vc-surface, #fff); color: var(--vc-text, #2d2935); font-size: 9px; }
+.parametric-solids__operation-card .parametric-solids__input-wrap { min-height: 28px; }
 .parametric-solids__sample { display: inline-flex; align-items: center; justify-content: center; gap: 6px; margin: auto 9px 10px; padding: 8px; border: 1px solid var(--vc-line, #e4e0e8); border-radius: 8px; background: transparent; color: var(--vc-muted, #6d6675); cursor: pointer; font-size: 9px; }
 .parametric-solids__sample:hover { color: var(--vc-brand-magenta, #a51091); }
 .parametric-solids__empty { margin: 0; padding: 14px 12px; color: var(--vc-muted, #777080); font-size: 10px; line-height: 1.55; }
@@ -87,6 +100,8 @@
 .parametric-solids__dimension-handle-knob { fill: #fff; stroke: #8e72c0; stroke-width: 1.6px; vector-effect: non-scaling-stroke; pointer-events: none; }
 .parametric-solids__dimension-handle:hover .parametric-solids__dimension-handle-knob,
 .parametric-solids__dimension-handle:focus-visible .parametric-solids__dimension-handle-knob { fill: #e8dcfa; stroke: #f5eaff; stroke-width: 2.5px; }
+.parametric-solids__context-trigger { position: absolute; z-index: 2; top: 10px; right: 105px; min-height: 29px; padding: 5px 8px; border: 1px solid rgba(255,255,255,.18); border-radius: 7px; background: rgba(18,21,32,.8); color: #f0eef8; cursor: pointer; font-size: 9px; }
+.parametric-solids__context-trigger:disabled { cursor: not-allowed; opacity: .45; }
 .parametric-solids__fit { position: absolute; top: 10px; right: 10px; padding: 7px 9px; border: 1px solid rgba(255,255,255,.18); border-radius: 7px; background: rgba(18,21,32,.8); color: #f0eef8; cursor: pointer; font-size: 9px; }
 .parametric-solids__viewer-alert { position: absolute; top: 50px; inset-inline: 10px; padding: 9px; border: 1px solid rgba(246,191,191,.5); border-radius: 7px; background: rgba(80,25,31,.86); color: #ffe3e3; font-size: 10px; }
 .parametric-solids__viewer-hint { position: absolute; bottom: 9px; left: 50%; max-width: calc(100% - 20px); padding: 6px 8px; transform: translateX(-50%); border: 1px solid rgba(255,255,255,.12); border-radius: 999px; background: rgba(14,17,27,.72); color: #d7d8e2; font-size: 9px; text-align: center; }
@@ -103,7 +118,29 @@
 .parametric-solids__snap-step input { width: 48px; min-height: 22px; padding: 2px 4px; }
 .parametric-solids__snap-step input:disabled { opacity: .45; }
 .parametric-solids__transform-toolbar>small { color: #f0eef8; font-size: 9px; }
-.parametric-solids__precision-note { margin: 0; padding: 8px 11px; border-top: 1px solid var(--vc-line, #e4e0e8); color: var(--vc-muted, #777080); font-size: 9px; line-height: 1.45; }
+.parametric-solids__context-panel { position: absolute; z-index: 5; display: grid; width: min(310px, calc(100% - 16px)); max-height: calc(100% - 16px); gap: 9px; padding: 10px; overflow: auto; border: 1px solid rgba(222,220,235,.82); border-radius: 11px; background: rgba(21,25,37,.97); box-shadow: 0 12px 34px rgba(0,0,0,.32); color: #f0eef8; }
+.parametric-solids__context-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 7px; border-bottom: 1px solid rgba(255,255,255,.14); font-size: 11px; }
+.parametric-solids__context-heading button { display: grid; width: 26px; height: 26px; place-items: center; border: 0; border-radius: 6px; background: transparent; color: inherit; cursor: pointer; font-size: 20px; line-height: 1; }
+.parametric-solids__context-actions { display: flex; flex-wrap: wrap; gap: 5px; }
+.parametric-solids__context-actions button,
+.parametric-solids__context-operation>button { min-height: 29px; padding: 5px 8px; border: 1px solid rgba(255,255,255,.18); border-radius: 7px; background: rgba(255,255,255,.04); color: inherit; cursor: pointer; font-size: 9px; }
+.parametric-solids__context-actions button:hover,
+.parametric-solids__context-heading button:hover { background: rgba(255,255,255,.1); }
+.parametric-solids__context-actions .is-danger { color: #ffb0b0; }
+.parametric-solids__context-operation { display: grid; gap: 7px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,.14); }
+.parametric-solids__context-operation>strong { font-size: 9px; }
+.parametric-solids__context-operation>p { margin: 0; color: #c7c9d5; font-size: 9px; line-height: 1.45; }
+.parametric-solids__context-operation>label { display: grid; gap: 3px; color: #c7c9d5; font-size: 8px; }
+.parametric-solids__context-operation select,
+.parametric-solids__context-tolerance { width: 100%; min-height: 29px; padding: 5px 7px; border: 1px solid rgba(255,255,255,.18); border-radius: 7px; background: #202536; color: #f0eef8; font-size: 9px; }
+.parametric-solids__context-tolerance { display: flex; align-items: center; gap: 6px; }
+.parametric-solids__context-tolerance input { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; color: inherit; font: inherit; }
+.parametric-solids__context-tolerance small { flex: none; color: #c7c9d5; }
+.parametric-solids__context-operation>button.is-primary { border-color: #a88bd5; background: #7459a7; font-weight: 720; }
+.parametric-solids__context-panel button:focus-visible,
+.parametric-solids__context-panel select:focus-visible,
+.parametric-solids__context-panel input:focus-visible { outline: 2px solid #d6b5ff; outline-offset: 2px; }
+  .parametric-solids__precision-note { margin: 0; padding: 8px 11px; border-top: 1px solid var(--vc-line, #e4e0e8); color: var(--vc-muted, #777080); font-size: 9px; line-height: 1.45; }
 .parametric-solids__inspector-content { display: grid; align-content: start; gap: 10px; padding: 10px; overflow: auto; }
 .parametric-solids__field { display: grid; min-width: 0; gap: 5px; color: var(--vc-muted, #706a78); font-size: 9px; font-weight: 640; }
 .parametric-solids__field>input,
@@ -142,6 +179,8 @@
 [data-theme='dark'] .work-app .parametric-solids__mode-select button.is-active.is-hole { background: #3b252a; color: #f2a2a3; }
 .work-app.theme-dark .parametric-solids__shape-buttons button.is-selected,
 [data-theme='dark'] .work-app .parametric-solids__shape-buttons button.is-selected { background: #2a2338; color: #d1baf7; }
+.work-app.theme-dark .parametric-solids__operation-card select,
+[data-theme='dark'] .work-app .parametric-solids__operation-card select { background: #1b1f2e; color: #e4e5ee; }
 
 @media (max-width: 1220px) {
   .parametric-solids__workspace { grid-template-columns: minmax(190px, .72fr) minmax(0, 2fr); }
@@ -185,6 +224,7 @@
   .parametric-solids__snap-toggle,
   .parametric-solids__snap-step { min-height: 27px; padding: 4px 5px; font-size: 8px; }
   .parametric-solids__snap-step input { width: 42px; }
+  .parametric-solids__context-panel { padding: 8px; }
   .parametric-solids__viewer-hint { border-radius: 8px; font-size: 8px; }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -9,7 +9,7 @@ export function ParametricSolidsPage() {
       <PageHeading
         eyebrow="HERRAMIENTAS · MODELADO 3D"
         title="Sólidos paramétricos"
-        description="Compón sólidos, aplica vaciados y edita cada pieza desde sus medidas y transformaciones."
+        description="Edita formas 2D y 3D con medidas paramétricas, transformaciones, snap entre piezas y operaciones de unión, resta, intersección y soldadura."
         action={<Link to="/operaciones/herramientas" className="button button-outline"><ArrowLeft size={15} /> Herramientas</Link>}
       />
       <ParametricSolidsStudio />
