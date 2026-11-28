@@ -1,6 +1,7 @@
 export const PARAMETRIC_SOLIDS_FORMAT = 'visualcorp.parametric-solids' as const;
-export const PARAMETRIC_SOLIDS_VERSION = 2 as const;
+export const PARAMETRIC_SOLIDS_VERSION = 3 as const;
 export const PARAMETRIC_SOLIDS_MAX_PRIMITIVES = 32;
+export const PARAMETRIC_SOLIDS_MAX_BOOLEAN_OPERATIONS = 16;
 export const PARAMETRIC_PROFILE_MAX_POINTS = 64;
 
 export type PrimitiveKind =
@@ -8,8 +9,27 @@ export type PrimitiveKind =
   | 'torus' | 'capsule' | 'tetrahedron' | 'octahedron' | 'dodecahedron' | 'icosahedron'
   | 'rectangle2d' | 'circle2d' | 'ellipse2d' | 'polygon2d' | 'star2d' | 'ring2d' | 'customPolygon2d';
 export type PrimitiveOperation = 'solid' | 'hole' | 'profile';
+export type ParametricBooleanOperationKind = 'union' | 'subtract' | 'reverseSubtract' | 'intersection' | 'symmetricDifference' | 'weld';
 export type PrimitiveTransformMode = 'translate' | 'rotate' | 'scale';
 export type PrimitiveTransformSpace = 'world' | 'local';
+
+export interface ParametricBooleanOperation {
+  id: string;
+  kind: ParametricBooleanOperationKind;
+  leftPrimitiveId: string;
+  rightPrimitiveId: string;
+  weldToleranceMm: number;
+}
+
+export const BOOLEAN_OPERATION_KINDS: ParametricBooleanOperationKind[] = ['union', 'subtract', 'reverseSubtract', 'intersection', 'symmetricDifference', 'weld'];
+export const BOOLEAN_OPERATION_LABELS: Record<ParametricBooleanOperationKind, string> = {
+  union: 'Unión',
+  subtract: 'Resta A − B',
+  reverseSubtract: 'Resta B − A',
+  intersection: 'Intersección',
+  symmetricDifference: 'Diferencia simétrica',
+  weld: 'Soldadura de vértices',
+};
 
 export const PRIMITIVE_KIND_GROUPS: Array<{ label: string; dimension: '2D' | '3D'; types: PrimitiveKind[] }> = [
   { label: 'Perfiles 2D', dimension: '2D', types: ['rectangle2d', 'circle2d', 'ellipse2d', 'polygon2d', 'star2d', 'ring2d', 'customPolygon2d'] },
@@ -86,6 +106,7 @@ export interface ParametricSolidsDocument {
   units: 'mm';
   coordinateSystem: 'right-handed-y-up';
   primitives: ParametricPrimitive[];
+  booleanOperations: ParametricBooleanOperation[];
 }
 
 const labels: Record<PrimitiveKind, string> = {
@@ -197,7 +218,7 @@ export function isTwoDimensionalPrimitive(value: PrimitiveKind | ParametricPrimi
 }
 
 export function normalizeParametricSolidsDocument(value: unknown): ParametricSolidsDocument {
-  if (!record(value) || value.format !== PARAMETRIC_SOLIDS_FORMAT || (value.version !== 1 && value.version !== PARAMETRIC_SOLIDS_VERSION)) {
+  if (!record(value) || value.format !== PARAMETRIC_SOLIDS_FORMAT || (value.version !== 1 && value.version !== 2 && value.version !== PARAMETRIC_SOLIDS_VERSION)) {
     throw new Error('El archivo no es un modelo paramétrico de sólidos compatible.');
   }
   if (!Array.isArray(value.primitives) || value.primitives.length > PARAMETRIC_SOLIDS_MAX_PRIMITIVES) {
@@ -206,6 +227,32 @@ export function normalizeParametricSolidsDocument(value: unknown): ParametricSol
   const primitives = value.primitives.map(primitive);
   const ids = new Set(primitives.map((item) => item.id));
   if (ids.size !== primitives.length) throw new Error('El modelo contiene IDs de pieza repetidos.');
+  if (value.booleanOperations !== undefined && !Array.isArray(value.booleanOperations)) throw new Error('Las operaciones booleanas del modelo no son válidas.');
+  const rawOperations = Array.isArray(value.booleanOperations) ? value.booleanOperations : [];
+  if (rawOperations.length > PARAMETRIC_SOLIDS_MAX_BOOLEAN_OPERATIONS) {
+    throw new Error(`El modelo admite hasta ${PARAMETRIC_SOLIDS_MAX_BOOLEAN_OPERATIONS} operaciones booleanas.`);
+  }
+  const operationIds = new Set<string>();
+  const operatedPrimitiveIds = new Set<string>();
+  const booleanOperations = rawOperations.map((entry, index): ParametricBooleanOperation => {
+    if (!record(entry)) throw new Error(`La operación booleana ${index + 1} no es válida.`);
+    const kind = entry.kind as ParametricBooleanOperationKind;
+    if (!BOOLEAN_OPERATION_KINDS.includes(kind)) throw new Error(`La operación booleana ${index + 1} usa un tipo no compatible.`);
+    const id = safeText(entry.id, makeId('boolean'), 100);
+    const leftPrimitiveId = safeText(entry.leftPrimitiveId, '', 100);
+    const rightPrimitiveId = safeText(entry.rightPrimitiveId, '', 100);
+    if (!ids.has(leftPrimitiveId) || !ids.has(rightPrimitiveId) || leftPrimitiveId === rightPrimitiveId) {
+      throw new Error(`La operación booleana ${index + 1} debe referirse a dos piezas distintas del modelo.`);
+    }
+    if (operatedPrimitiveIds.has(leftPrimitiveId) || operatedPrimitiveIds.has(rightPrimitiveId)) {
+      throw new Error('Cada pieza puede pertenecer a una sola operación CSG. Separa las operaciones para evitar resultados ambiguos.');
+    }
+    if (operationIds.has(id)) throw new Error('El modelo contiene IDs de operación repetidos.');
+    operationIds.add(id);
+    operatedPrimitiveIds.add(leftPrimitiveId);
+    operatedPrimitiveIds.add(rightPrimitiveId);
+    return { id, kind, leftPrimitiveId, rightPrimitiveId, weldToleranceMm: numeric(entry.weldToleranceMm, 0.1, 0, 10) };
+  });
   return {
     format: PARAMETRIC_SOLIDS_FORMAT,
     version: PARAMETRIC_SOLIDS_VERSION,
@@ -214,6 +261,7 @@ export function normalizeParametricSolidsDocument(value: unknown): ParametricSol
     units: 'mm',
     coordinateSystem: 'right-handed-y-up',
     primitives,
+    booleanOperations,
   };
 }
 
@@ -226,7 +274,18 @@ export function createEmptyParametricSolidsDocument(): ParametricSolidsDocument 
     units: 'mm',
     coordinateSystem: 'right-handed-y-up',
     primitives: [],
+    booleanOperations: [],
   });
+}
+
+export function createParametricBooleanOperation(leftPrimitiveId: string, rightPrimitiveId: string, kind: ParametricBooleanOperationKind, weldToleranceMm = 0.1): ParametricBooleanOperation {
+  return {
+    id: makeId('boolean'),
+    kind,
+    leftPrimitiveId,
+    rightPrimitiveId,
+    weldToleranceMm: numeric(weldToleranceMm, 0.1, 0, 10),
+  };
 }
 
 export function createParametricSolidsSample(): ParametricSolidsDocument {

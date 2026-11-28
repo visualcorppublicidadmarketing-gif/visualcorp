@@ -3,11 +3,14 @@ import { ArrowDownToLine, ArrowLeftRight, Box, Circle, Copy, Eye, EyeOff, FileUp
 import * as THREE from 'three';
 import { restoreParametricSolidsProject, serializeParametricSolidsProject } from './parametricSolidProjectFile';
 import {
+  BOOLEAN_OPERATION_KINDS,
+  BOOLEAN_OPERATION_LABELS,
   createEmptyParametricSolidsDocument,
   createParametricPrimitive,
   createParametricSolidsSample,
   isTwoDimensionalPrimitive,
   normalizeParametricSolidsDocument,
+  PARAMETRIC_SOLIDS_MAX_BOOLEAN_OPERATIONS,
   PARAMETRIC_SOLIDS_MAX_PRIMITIVES,
   PARAMETRIC_PROFILE_MAX_POINTS,
   PRIMITIVE_KIND_GROUPS,
@@ -15,11 +18,12 @@ import {
   primitiveHalfExtents,
   resizePrimitiveDimension,
 } from './parametricSolidModel';
-import type { ParametricPrimitive, ParametricSolidsDocument, PrimitiveDimensionAxis, PrimitiveKind, PrimitiveOperation, PrimitiveTransform, PrimitiveTransformMode, PrimitiveTransformSpace, ProfilePoint2D } from './parametricSolidModel';
+import type { ParametricBooleanOperation, ParametricBooleanOperationKind, ParametricPrimitive, ParametricSolidsDocument, PrimitiveDimensionAxis, PrimitiveKind, PrimitiveOperation, PrimitiveTransform, PrimitiveTransformMode, PrimitiveTransformSpace, ProfilePoint2D } from './parametricSolidModel';
 import { ParametricSolids3DViewer } from './ParametricSolids3DViewer';
 import './parametric-solids.css';
 
-const draftKey = 'visualcorp.parametric-solids.draft.v2';
+const draftKey = 'visualcorp.parametric-solids.draft.v3';
+const previousDraftKey = 'visualcorp.parametric-solids.draft.v2';
 const legacyDraftKey = 'visualcorp.parametric-solids.draft.v1';
 const geometryFields: Record<PrimitiveKind, Array<{ key: string; label: string; min: number; max: number; step: number }>> = {
   box: [
@@ -113,7 +117,7 @@ const scaleFields: Array<{ key: 'scaleX' | 'scaleY' | 'scaleZ'; label: string }>
 function readDraft(): ParametricSolidsDocument {
   if (typeof window !== 'undefined') {
     try {
-      const stored = window.localStorage.getItem(draftKey) ?? window.localStorage.getItem(legacyDraftKey);
+      const stored = window.localStorage.getItem(draftKey) ?? window.localStorage.getItem(previousDraftKey) ?? window.localStorage.getItem(legacyDraftKey);
       if (stored) return normalizeParametricSolidsDocument(JSON.parse(stored));
     } catch {
       // A damaged browser draft must not prevent the editor from opening.
@@ -228,6 +232,8 @@ export function ParametricSolidsStudio() {
   const [transformSpace, setTransformSpace] = useState<PrimitiveTransformSpace>('world');
   const [snapEnabled, setSnapEnabled] = useState(false);
   const [snapSteps, setSnapSteps] = useState({ translate: 1, rotate: 15, scale: 0.1 });
+  const [objectSnapEnabled, setObjectSnapEnabled] = useState(true);
+  const [objectSnapDistanceMm, setObjectSnapDistanceMm] = useState(2);
   const activeSnapStep = transformMode === 'translate' ? snapSteps.translate : transformMode === 'rotate' ? snapSteps.rotate : snapSteps.scale;
   const updateSnapStep = (value: number) => {
     setSnapSteps((current) => ({ ...current, [transformMode]: value }));
@@ -396,11 +402,62 @@ export function ParametricSolidsStudio() {
     }
   };
 
-  const duplicateSelected = () => {
-    if (!selected || document.primitives.length >= PARAMETRIC_SOLIDS_MAX_PRIMITIVES) return;
-    const duplicate = copyPrimitive(selected, document.primitives.length + 1);
+  const duplicatePrimitive = (id: string) => {
+    const source = document.primitives.find((item) => item.id === id);
+    if (!source || document.primitives.length >= PARAMETRIC_SOLIDS_MAX_PRIMITIVES) {
+      setNotice(`El modelo admite hasta ${PARAMETRIC_SOLIDS_MAX_PRIMITIVES} piezas.`);
+      return;
+    }
+    const duplicate = copyPrimitive(source, document.primitives.length + 1);
     pushDocument({ ...document, primitives: [...document.primitives, duplicate] });
     setSelectedId(duplicate.id);
+  };
+
+  const addBooleanOperation = (operation: ParametricBooleanOperation) => {
+    const currentPair = document.booleanOperations.find((item) =>
+      item.leftPrimitiveId === operation.leftPrimitiveId || item.leftPrimitiveId === operation.rightPrimitiveId
+      || item.rightPrimitiveId === operation.leftPrimitiveId || item.rightPrimitiveId === operation.rightPrimitiveId);
+    if (currentPair) {
+      const samePair = (currentPair.leftPrimitiveId === operation.leftPrimitiveId && currentPair.rightPrimitiveId === operation.rightPrimitiveId)
+        || (currentPair.leftPrimitiveId === operation.rightPrimitiveId && currentPair.rightPrimitiveId === operation.leftPrimitiveId);
+      if (!samePair) {
+        setNotice('Cada pieza participa en una sola operación CSG a la vez. Elimina o edita la operación existente primero.');
+        return;
+      }
+      pushDocument({ ...document, booleanOperations: document.booleanOperations.map((item) => item.id === currentPair.id ? { ...operation, id: item.id } : item) });
+      setSelectedId(operation.leftPrimitiveId);
+      setNotice(`${BOOLEAN_OPERATION_LABELS[operation.kind]} actualizada para estas piezas.`);
+      return;
+    }
+    if (document.booleanOperations.length >= PARAMETRIC_SOLIDS_MAX_BOOLEAN_OPERATIONS) {
+      setNotice(`El modelo admite hasta ${PARAMETRIC_SOLIDS_MAX_BOOLEAN_OPERATIONS} operaciones paramétricas.`);
+      return;
+    }
+    pushDocument({ ...document, booleanOperations: [...document.booleanOperations, operation] });
+    setSelectedId(operation.leftPrimitiveId);
+    setNotice(`${BOOLEAN_OPERATION_LABELS[operation.kind]} agregada. Las dos piezas originales continúan editables.`);
+  };
+
+  const updateBooleanOperation = (id: string, update: (operation: ParametricBooleanOperation) => ParametricBooleanOperation) => {
+    pushDocument({ ...document, booleanOperations: document.booleanOperations.map((item) => item.id === id ? update(item) : item) });
+  };
+
+  const deleteBooleanOperation = (id: string) => {
+    pushDocument({ ...document, booleanOperations: document.booleanOperations.filter((item) => item.id !== id) });
+  };
+
+  const togglePrimitiveVisibility = (id: string) => {
+    patchPrimitive(id, (item) => ({ ...item, visible: !item.visible }));
+  };
+
+  const deletePrimitive = (id: string) => {
+    if (!document.primitives.some((item) => item.id === id)) return;
+    pushDocument({
+      ...document,
+      primitives: document.primitives.filter((item) => item.id !== id),
+      booleanOperations: document.booleanOperations.filter((item) => item.leftPrimitiveId !== id && item.rightPrimitiveId !== id),
+    });
+    if (selectedId === id) setSelectedId('');
   };
 
   const commitTransform = (id: string, transform: PrimitiveTransform) => {
@@ -409,12 +466,6 @@ export function ParametricSolidsStudio() {
 
   const commitDimensionResize = (id: string, axis: PrimitiveDimensionAxis, geometryDeltaMm: number, currentAxisExtentMm: number) => {
     patchPrimitive(id, (item) => resizePrimitiveDimension(item, axis, geometryDeltaMm, currentAxisExtentMm));
-  };
-
-  const deleteSelected = () => {
-    if (!selected) return;
-    pushDocument({ ...document, primitives: document.primitives.filter((item) => item.id !== selected.id) });
-    setSelectedId('');
   };
 
   const totalVisible = useMemo(() => document.primitives.filter((item) => item.visible).length, [document.primitives]);
@@ -477,11 +528,26 @@ export function ParametricSolidsStudio() {
                     <span><strong>{item.name}</strong><small>{item.operation === 'hole' ? 'Vaciado' : item.operation === 'profile' ? 'Perfil / malla independiente' : 'Sólido'} · {primitiveLabel(item.type)}</small></span>
                   </button>
                   <button type="button" className="parametric-solids__piece-visibility" title={item.visible ? 'Ocultar pieza' : 'Mostrar pieza'} aria-label={item.visible ? `Ocultar ${item.name}` : `Mostrar ${item.name}`}
-                    onClick={() => patchPrimitive(item.id, (current) => ({ ...current, visible: !current.visible }))}>{item.visible ? <Eye size={15} /> : <EyeOff size={15} />}</button>
+                    onClick={() => togglePrimitiveVisibility(item.id)}>{item.visible ? <Eye size={15} /> : <EyeOff size={15} />}</button>
                 </li>
               ))}
             </ul>
           )}
+          {document.booleanOperations.length > 0 && <section className="parametric-solids__operation-list" aria-label="Operaciones paramétricas">
+            <div className="parametric-solids__operation-heading"><h3>Operaciones CSG</h3><span>{document.booleanOperations.length}/{PARAMETRIC_SOLIDS_MAX_BOOLEAN_OPERATIONS}</span></div>
+            {document.booleanOperations.map((operation) => {
+              const left = document.primitives.find((item) => item.id === operation.leftPrimitiveId);
+              const right = document.primitives.find((item) => item.id === operation.rightPrimitiveId);
+              return <div key={operation.id} className="parametric-solids__operation-card">
+                <div className="parametric-solids__operation-pair"><strong title="Orden de operandos para las restas">{left?.name ?? 'Pieza'} → {right?.name ?? 'Pieza'}</strong><button type="button" aria-label={`Eliminar operación entre ${left?.name ?? 'pieza'} y ${right?.name ?? 'pieza'}`} onClick={() => deleteBooleanOperation(operation.id)}><Trash2 size={13} /></button></div>
+                <label><span>Tipo</span><select aria-label={`Tipo de operación entre ${left?.name ?? 'pieza'} y ${right?.name ?? 'pieza'}`} value={operation.kind} onChange={(event) => updateBooleanOperation(operation.id, (current) => ({ ...current, kind: event.target.value as ParametricBooleanOperationKind }))}>
+                  {BOOLEAN_OPERATION_KINDS.map((kind) => <option key={kind} value={kind}>{BOOLEAN_OPERATION_LABELS[kind]}</option>)}
+                </select></label>
+                {operation.kind === 'weld' && <NumericDraft label="Tolerancia de soldadura" value={operation.weldToleranceMm} min={0} max={10} step={0.01} suffix="mm" onCommit={(value) => updateBooleanOperation(operation.id, (current) => ({ ...current, weldToleranceMm: value }))} />}
+              </div>;
+            })}
+            <small>Las operaciones se vuelven a calcular desde las piezas fuente en cada cambio.</small>
+          </section>}
           <button type="button" className="parametric-solids__sample" onClick={() => {
             const sample = createParametricSolidsSample();
             pushDocument(sample);
@@ -498,11 +564,15 @@ export function ParametricSolidsStudio() {
             rotationSnapDeg={snapEnabled && transformMode === 'rotate' ? snapSteps.rotate : null}
             scaleSnap={snapEnabled && transformMode === 'scale' ? snapSteps.scale : null}
             snapEnabled={snapEnabled} snapStep={activeSnapStep}
+            objectSnapEnabled={objectSnapEnabled} objectSnapDistanceMm={objectSnapDistanceMm}
             onSelect={setSelectedId} onPlace={placeOnFace} onTransformCommit={commitTransform}
             onDimensionResizeCommit={commitDimensionResize}
             onTransformModeChange={setTransformMode} onTransformSpaceChange={setTransformSpace}
-            onSnapEnabledChange={setSnapEnabled} onSnapStepChange={updateSnapStep} onCancelPlacement={() => setPlacement(null)} />
-          <p className="parametric-solids__precision-note">Las piezas se guardan como parámetros originales. La unión y los vaciados se calculan solo para esta vista previa.</p>
+            onSnapEnabledChange={setSnapEnabled} onSnapStepChange={updateSnapStep}
+            onObjectSnapEnabledChange={setObjectSnapEnabled} onObjectSnapDistanceChange={setObjectSnapDistanceMm}
+            onBooleanOperation={addBooleanOperation} onDuplicatePrimitive={duplicatePrimitive} onDeletePrimitive={deletePrimitive} onTogglePrimitiveVisibility={togglePrimitiveVisibility}
+            onCancelPlacement={() => setPlacement(null)} />
+          <p className="parametric-solids__precision-note">Las piezas fuente conservan sus parámetros. Uniones, restas, intersecciones y soldaduras se recalculan solo para esta vista previa.</p>
         </main>
 
         <aside className="parametric-solids__panel parametric-solids__inspector" aria-label="Propiedades de pieza">
@@ -544,8 +614,8 @@ export function ParametricSolidsStudio() {
 
               <label className="parametric-solids__field parametric-solids__color-field"><span>Color de referencia</span><input type="color" value={selected.color} onChange={(event) => patchPrimitive(selected.id, (item) => ({ ...item, color: event.target.value }))} /></label>
               <div className="parametric-solids__piece-actions">
-                <button type="button" className="button button-outline" onClick={duplicateSelected} disabled={document.primitives.length >= PARAMETRIC_SOLIDS_MAX_PRIMITIVES}><Copy size={14} /> Duplicar</button>
-                <button type="button" className="button button-outline danger" onClick={deleteSelected}><Trash2 size={14} /> Eliminar</button>
+                <button type="button" className="button button-outline" onClick={() => duplicatePrimitive(selected.id)} disabled={document.primitives.length >= PARAMETRIC_SOLIDS_MAX_PRIMITIVES}><Copy size={14} /> Duplicar</button>
+                <button type="button" className="button button-outline danger" onClick={() => deletePrimitive(selected.id)}><Trash2 size={14} /> Eliminar</button>
               </div>
             </div>
           )}

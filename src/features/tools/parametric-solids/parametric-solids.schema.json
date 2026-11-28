@@ -1,13 +1,13 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "visualcorp.parametric-solids.v2.schema.json",
-  "title": "Visual Corp Parametric Solids V2 Payload",
+  "$id": "visualcorp.parametric-solids.v3.schema.json",
+  "title": "Visual Corp Parametric Solids V3 Payload",
   "type": "object",
   "additionalProperties": false,
-  "required": ["format", "version", "id", "title", "units", "coordinateSystem", "primitives"],
+  "required": ["format", "version", "id", "title", "units", "coordinateSystem", "primitives", "booleanOperations"],
   "properties": {
     "format": { "const": "visualcorp.parametric-solids" },
-    "version": { "const": 2 },
+    "version": { "const": 3 },
     "id": { "type": "string", "minLength": 1, "maxLength": 100 },
     "title": { "type": "string", "minLength": 1, "maxLength": 100 },
     "units": { "const": "mm" },
@@ -35,9 +35,22 @@
           { "allOf": [{ "$ref": "#/$defs/primitiveBase" }, { "type": "object", "required": ["type", "geometry"], "properties": { "type": { "const": "customPolygon2d" }, "geometry": { "$ref": "#/$defs/customPolygon2d" } } }, { "unevaluatedProperties": false }] }
         ]
       }
-    }
+    },
+    "booleanOperations": { "type": "array", "maxItems": 16, "items": { "$ref": "#/$defs/booleanOperation" } }
   },
   "$defs": {
+    "booleanOperation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "leftPrimitiveId", "rightPrimitiveId", "weldToleranceMm"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "kind": { "enum": ["union", "subtract", "reverseSubtract", "intersection", "symmetricDifference", "weld"] },
+        "leftPrimitiveId": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "rightPrimitiveId": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "weldToleranceMm": { "type": "number", "minimum": 0, "maximum": 10 }
+      }
+    },
     "primitiveBase": {
       "type": "object",
       "required": ["id", "name", "operation", "visible", "color", "transform"],

@@ -3,9 +3,11 @@ import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerE
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
-import { ADDITION, Brush, Evaluator, SUBTRACTION } from 'three-bvh-csg';
-import type { ParametricPrimitive, ParametricProfilePrimitive, ParametricSolidsDocument, PrimitiveDimensionAxis, PrimitiveKind, PrimitiveOperation, PrimitiveTransform, PrimitiveTransformMode, PrimitiveTransformSpace } from './parametricSolidModel';
-import { isTwoDimensionalPrimitive } from './parametricSolidModel';
+import { DIFFERENCE, ADDITION, Brush, Evaluator, INTERSECTION, REVERSE_SUBTRACTION, SUBTRACTION } from 'three-bvh-csg';
+import type { CSGOperation } from 'three-bvh-csg';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import type { ParametricBooleanOperation, ParametricBooleanOperationKind, ParametricPrimitive, ParametricProfilePrimitive, ParametricSolidsDocument, PrimitiveDimensionAxis, PrimitiveKind, PrimitiveOperation, PrimitiveTransform, PrimitiveTransformMode, PrimitiveTransformSpace } from './parametricSolidModel';
+import { BOOLEAN_OPERATION_KINDS, BOOLEAN_OPERATION_LABELS, createParametricBooleanOperation, isTwoDimensionalPrimitive, primitiveLabel } from './parametricSolidModel';
 
 type FacePlacement = {
   type: PrimitiveKind;
@@ -46,6 +48,15 @@ type DimensionResizeDrag = {
   geometryDeltaMm: number;
 };
 
+type PieceContextMenu = {
+  primitiveId: string;
+  x: number;
+  y: number;
+  targetPrimitiveId: string;
+  kind: ParametricBooleanOperationKind;
+  weldToleranceMm: number;
+};
+
 interface ParametricSolids3DViewerProps {
   document: ParametricSolidsDocument;
   selectedPrimitiveId: string;
@@ -57,6 +68,8 @@ interface ParametricSolids3DViewerProps {
   scaleSnap: number | null;
   snapEnabled: boolean;
   snapStep: number;
+  objectSnapEnabled: boolean;
+  objectSnapDistanceMm: number;
   onSelect: (primitiveId: string) => void;
   onPlace: (placement: FacePlacement) => void;
   onTransformCommit: (primitiveId: string, transform: PrimitiveTransform) => void;
@@ -65,6 +78,12 @@ interface ParametricSolids3DViewerProps {
   onTransformSpaceChange: (space: PrimitiveTransformSpace) => void;
   onSnapEnabledChange: (enabled: boolean) => void;
   onSnapStepChange: (step: number) => void;
+  onObjectSnapEnabledChange: (enabled: boolean) => void;
+  onObjectSnapDistanceChange: (distanceMm: number) => void;
+  onBooleanOperation: (operation: ParametricBooleanOperation) => void;
+  onDuplicatePrimitive: (primitiveId: string) => void;
+  onDeletePrimitive: (primitiveId: string) => void;
+  onTogglePrimitiveVisibility: (primitiveId: string) => void;
   onCancelPlacement: () => void;
 }
 
@@ -215,6 +234,45 @@ function disposeBrush(brush: Brush) {
   materials.forEach((material) => material.dispose());
 }
 
+function booleanOperationFor(kind: ParametricBooleanOperationKind): CSGOperation {
+  if (kind === 'subtract') return SUBTRACTION;
+  if (kind === 'reverseSubtract') return REVERSE_SUBTRACTION;
+  if (kind === 'intersection') return INTERSECTION;
+  if (kind === 'symmetricDifference') return DIFFERENCE;
+  return ADDITION;
+}
+
+function canUseBooleanGeometry(primitive: ParametricPrimitive | undefined): primitive is ParametricPrimitive {
+  return Boolean(primitive && primitive.visible && primitive.operation !== 'profile' && (!isTwoDimensionalPrimitive(primitive) || primitive.geometry.depthMm > 0));
+}
+
+function availableBooleanTargets(document: ParametricSolidsDocument, sourceId: string) {
+  const currentOperation = document.booleanOperations.find((operation) => operation.leftPrimitiveId === sourceId || operation.rightPrimitiveId === sourceId);
+  const pairedId = currentOperation
+    ? currentOperation.leftPrimitiveId === sourceId ? currentOperation.rightPrimitiveId : currentOperation.leftPrimitiveId
+    : '';
+  const occupied = new Set(document.booleanOperations.flatMap((operation) => [operation.leftPrimitiveId, operation.rightPrimitiveId]));
+  return document.primitives.filter((item) => item.id !== sourceId && canUseBooleanGeometry(item) && (!occupied.has(item.id) || item.id === pairedId));
+}
+
+function intervalGap(minA: number, maxA: number, minB: number, maxB: number) {
+  return maxA < minB ? minB - maxA : maxB < minA ? minA - maxB : 0;
+}
+
+function closestFaceSnapDelta(moving: THREE.Box3, target: THREE.Box3, toleranceMm: number) {
+  let best: { axis: 0 | 1 | 2; delta: number } | null = null;
+  for (const axis of [0, 1, 2] as const) {
+    const otherAxes = ([0, 1, 2] as const).filter((value) => value !== axis);
+    if (otherAxes.some((otherAxis) => intervalGap(moving.min.getComponent(otherAxis), moving.max.getComponent(otherAxis), target.min.getComponent(otherAxis), target.max.getComponent(otherAxis)) > toleranceMm)) continue;
+    const candidates = [target.min.getComponent(axis) - moving.max.getComponent(axis), target.max.getComponent(axis) - moving.min.getComponent(axis)];
+    for (const delta of candidates) {
+      if (Math.abs(delta) > toleranceMm || (best && Math.abs(delta) >= Math.abs(best.delta))) continue;
+      best = { axis, delta };
+    }
+  }
+  return best;
+}
+
 function dimensionName(primitive: ParametricPrimitive, axis: PrimitiveDimensionAxis) {
   if (primitive.type === 'sphere') return `Diámetro ${axis.toUpperCase()}`;
   if (primitive.type === 'torus') return axis === 'z' ? 'Espesor' : `Diámetro exterior ${axis.toUpperCase()}`;
@@ -229,39 +287,74 @@ function formatDimension(value: number) {
   return `${Number(value.toFixed(3)).toLocaleString('es-EC', { maximumFractionDigits: 3 })} mm`;
 }
 
-function buildBooleanPreview(primitives: ParametricPrimitive[]) {
-  const solids = primitives.filter((item) => item.operation === 'solid');
-  const holes = primitives.filter((item) => item.operation === 'hole');
-  if (!solids.length) throw new Error('Añade al menos un sólido para aplicar los vaciados.');
-
-  const brushes = [...solids, ...holes].map(makeBrush);
-  const sourceBrushes = new Set(brushes);
-  const transientBrushes = new Set<Brush>();
+function buildBooleanPreview(primitives: ParametricPrimitive[], booleanOperations: ParametricBooleanOperation[]) {
+  const visible = primitives.filter((item) => item.visible);
+  const visibleById = new Map(visible.map((item) => [item.id, item]));
+  const activeOperations = booleanOperations.filter((operation) => canUseBooleanGeometry(visibleById.get(operation.leftPrimitiveId)) && canUseBooleanGeometry(visibleById.get(operation.rightPrimitiveId)));
+  const consumedIds = new Set(activeOperations.flatMap((operation) => [operation.leftPrimitiveId, operation.rightPrimitiveId]));
+  const solids = visible.filter((item) => item.operation === 'solid' && !consumedIds.has(item.id));
+  const holes = visible.filter((item) => item.operation === 'hole' && !consumedIds.has(item.id));
+  const ownedBrushes = new Set<Brush>();
   const evaluator = new Evaluator();
   evaluator.useGroups = false;
-  let result = brushes[0];
+  const results: Brush[] = [];
   try {
-    for (let index = 1; index < solids.length; index += 1) {
-      const next = evaluator.evaluate(result, brushes[index], ADDITION);
-      if (!sourceBrushes.has(result)) transientBrushes.add(result);
-      result = next;
+    for (const operation of activeOperations) {
+      const left = makeBrush(visibleById.get(operation.leftPrimitiveId)!);
+      const right = makeBrush(visibleById.get(operation.rightPrimitiveId)!);
+      ownedBrushes.add(left);
+      ownedBrushes.add(right);
+      const result = evaluator.evaluate(left, right, booleanOperationFor(operation.kind));
+      ownedBrushes.add(result);
+      if (operation.kind === 'weld') {
+        const positionOnlyGeometry = new THREE.BufferGeometry();
+        positionOnlyGeometry.setAttribute('position', result.geometry.getAttribute('position').clone());
+        const sourceIndex = result.geometry.getIndex();
+        if (sourceIndex) positionOnlyGeometry.setIndex(sourceIndex.clone());
+        const mergedGeometry = mergeVertices(positionOnlyGeometry, Math.max(operation.weldToleranceMm, 1e-6));
+        positionOnlyGeometry.dispose();
+        result.geometry.dispose();
+        result.geometry = mergedGeometry;
+        result.geometry.computeVertexNormals();
+        result.markUpdated();
+        result.prepareGeometry();
+      }
+      result.geometry.computeBoundingBox();
+      if (!result.geometry.boundingBox?.isEmpty()) results.push(result);
     }
-    for (let index = 0; index < holes.length; index += 1) {
-      const cutter = brushes[solids.length + index];
-      const next = evaluator.evaluate(result, cutter, SUBTRACTION);
-      if (!sourceBrushes.has(result)) transientBrushes.add(result);
-      result = next;
+
+    for (const primitive of solids) {
+      const brush = makeBrush(primitive);
+      ownedBrushes.add(brush);
+      results.push(brush);
     }
-    if (!sourceBrushes.has(result)) transientBrushes.add(result);
+    if (!results.length) throw new Error('Las operaciones no dejan volumen visible. Revisa la intersección o las piezas activas.');
+
+    let result = results[0];
+    for (let index = 1; index < results.length; index += 1) {
+      result = evaluator.evaluate(result, results[index], ADDITION);
+      ownedBrushes.add(result);
+    }
+
+    for (const primitive of holes) {
+      const cutter = makeBrush(primitive);
+      ownedBrushes.add(cutter);
+      result = evaluator.evaluate(result, cutter, SUBTRACTION);
+      ownedBrushes.add(result);
+    }
+
+    result.geometry.computeBoundingBox();
+    if (result.geometry.boundingBox?.isEmpty()) throw new Error('Las operaciones no dejan volumen visible. Revisa la intersección o las piezas activas.');
     return result.geometry.clone();
   } finally {
-    sourceBrushes.forEach(disposeBrush);
-    transientBrushes.forEach(disposeBrush);
+    ownedBrushes.forEach(disposeBrush);
   }
 }
 
-export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendingPlacement, transformMode, transformSpace, translationSnapMm, rotationSnapDeg, scaleSnap, snapEnabled, snapStep, onSelect, onPlace, onTransformCommit, onDimensionResizeCommit, onTransformModeChange, onTransformSpaceChange, onSnapEnabledChange, onSnapStepChange, onCancelPlacement }: ParametricSolids3DViewerProps) {
+export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendingPlacement, transformMode, transformSpace, translationSnapMm, rotationSnapDeg, scaleSnap, snapEnabled, snapStep, objectSnapEnabled, objectSnapDistanceMm, onSelect, onPlace, onTransformCommit, onDimensionResizeCommit, onTransformModeChange, onTransformSpaceChange, onSnapEnabledChange, onSnapStepChange, onObjectSnapEnabledChange, onObjectSnapDistanceChange, onBooleanOperation, onDuplicatePrimitive, onDeletePrimitive, onTogglePrimitiveVisibility, onCancelPlacement }: ParametricSolids3DViewerProps) {
   const hostRef = useRef<HTMLDivElement>(null);
+  const viewerWrapRef = useRef<HTMLDivElement>(null);
+  const contextMenuRef = useRef<HTMLDivElement>(null);
   const selectedPrimitiveIdRef = useRef(selectedPrimitiveId);
   const modelRef = useRef<THREE.Group | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
@@ -277,17 +370,65 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
   const compositeModeRef = useRef(false);
   const documentRef = useRef(document);
   const pendingRef = useRef(pendingPlacement);
-  const callbacksRef = useRef({ onSelect, onPlace, onTransformCommit, onDimensionResizeCommit, onTransformModeChange, onTransformSpaceChange, onCancelPlacement });
+  const transformModeRef = useRef(transformMode);
+  const objectSnapSettingsRef = useRef({ enabled: objectSnapEnabled, distanceMm: objectSnapDistanceMm });
+  const callbacksRef = useRef({ onSelect, onPlace, onTransformCommit, onDimensionResizeCommit, onTransformModeChange, onTransformSpaceChange, onCancelPlacement, onObjectSnapEnabledChange, onObjectSnapDistanceChange, onBooleanOperation, onDuplicatePrimitive, onDeletePrimitive, onTogglePrimitiveVisibility });
   const renderRef = useRef<() => void>(() => {});
   const [error, setError] = useState('');
   const [dimensions, setDimensions] = useState<ProjectedDimension[]>([]);
   const [overlayViewport, setOverlayViewport] = useState({ width: 1, height: 1 });
+  const [pieceMenu, setPieceMenu] = useState<PieceContextMenu | null>(null);
   const dimensionMarkerId = useId().replace(/:/g, '');
   selectedPrimitiveIdRef.current = selectedPrimitiveId;
   pendingRef.current = pendingPlacement;
-  callbacksRef.current = { onSelect, onPlace, onTransformCommit, onDimensionResizeCommit, onTransformModeChange, onTransformSpaceChange, onCancelPlacement };
+  transformModeRef.current = transformMode;
+  objectSnapSettingsRef.current = { enabled: objectSnapEnabled, distanceMm: objectSnapDistanceMm };
+  callbacksRef.current = { onSelect, onPlace, onTransformCommit, onDimensionResizeCommit, onTransformModeChange, onTransformSpaceChange, onCancelPlacement, onObjectSnapEnabledChange, onObjectSnapDistanceChange, onBooleanOperation, onDuplicatePrimitive, onDeletePrimitive, onTogglePrimitiveVisibility };
   documentRef.current = document;
   const clearDimensions = () => setDimensions((current) => current.length ? [] : current);
+
+  useEffect(() => {
+    if (!pieceMenu) return undefined;
+    const menu = contextMenuRef.current;
+    menu?.querySelector<HTMLElement>('button, select, input')?.focus();
+    const handlePointerDown = (event: PointerEvent) => {
+      if (event.target instanceof Node && !menu?.contains(event.target)) setPieceMenu(null);
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setPieceMenu(null);
+      }
+    };
+    window.addEventListener('pointerdown', handlePointerDown);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [pieceMenu?.primitiveId]);
+
+  const openPieceMenu = (primitiveId: string, clientX: number, clientY: number) => {
+    const wrap = viewerWrapRef.current;
+    if (!wrap) return;
+    const bounds = wrap.getBoundingClientRect();
+    const currentOperation = documentRef.current.booleanOperations.find((operation) => operation.leftPrimitiveId === primitiveId || operation.rightPrimitiveId === primitiveId);
+    const eligibleTargets = availableBooleanTargets(documentRef.current, primitiveId);
+    setPieceMenu({
+      primitiveId,
+      x: Math.max(8, Math.min(clientX - bounds.left, bounds.width - 326)),
+      y: Math.max(8, Math.min(clientY - bounds.top, bounds.height - 388)),
+      targetPrimitiveId: eligibleTargets[0]?.id ?? '',
+      kind: currentOperation?.kind ?? 'union',
+      weldToleranceMm: currentOperation?.weldToleranceMm ?? 0.1,
+    });
+  };
+
+  const applyContextOperation = () => {
+    if (!pieceMenu || !pieceMenu.targetPrimitiveId || pieceMenu.primitiveId === pieceMenu.targetPrimitiveId) return;
+    callbacksRef.current.onBooleanOperation(createParametricBooleanOperation(pieceMenu.primitiveId, pieceMenu.targetPrimitiveId, pieceMenu.kind, pieceMenu.weldToleranceMm));
+    setPieceMenu(null);
+  };
 
   const updateDimensionPreview = (event: ReactPointerEvent<SVGGElement>) => {
     const drag = resizeDragRef.current;
@@ -488,7 +629,7 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
       });
       setDimensions(nextDimensions);
     };
-    const pointerNdc = (event: PointerEvent) => {
+    const pointerNdc = (event: Pick<MouseEvent, 'clientX' | 'clientY'>) => {
       const rect = renderer.domElement.getBoundingClientRect();
       if (!rect.width || !rect.height) return false;
       pointer.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
@@ -517,9 +658,25 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
       const primitiveId = hit?.object.userData.parametricPrimitiveId;
       callbacksRef.current.onSelect(typeof primitiveId === 'string' ? primitiveId : '');
     };
+    const handleContextMenu = (event: MouseEvent) => {
+      event.preventDefault();
+      if (pendingRef.current || !pointerNdc(event)) return;
+      const hit = raycaster.intersectObjects(selectableMeshesRef.current, false)[0];
+      const primitiveId = hit?.object.userData.parametricPrimitiveId;
+      if (typeof primitiveId !== 'string') return;
+      callbacksRef.current.onSelect(primitiveId);
+      openPieceMenu(primitiveId, event.clientX, event.clientY);
+    };
     const handlePointerCancel = () => { pointerStart = null; };
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && pendingRef.current) callbacksRef.current.onCancelPlacement();
+      const isContextMenuKey = event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey);
+      if (isContextMenuKey && event.target === renderer.domElement && selectedPrimitiveIdRef.current) {
+        event.preventDefault();
+        const bounds = renderer.domElement.getBoundingClientRect();
+        openPieceMenu(selectedPrimitiveIdRef.current, bounds.left + Math.min(40, bounds.width / 2), bounds.top + Math.min(40, bounds.height / 2));
+        return;
+      }
       if (pendingRef.current || event.altKey || event.ctrlKey || event.metaKey) return;
       if (event.target instanceof HTMLElement && event.target.closest('input, textarea, select, button, [contenteditable="true"]')) return;
       const key = event.key.toLowerCase();
@@ -536,6 +693,25 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
     const handleObjectChange = () => {
       const mesh = attachedMeshRef.current;
       const outline = selectionOverlayRef.current;
+      const snapSettings = objectSnapSettingsRef.current;
+      if (mesh && transformModeRef.current === 'translate' && snapSettings.enabled && snapSettings.distanceMm > 0) {
+        mesh.updateWorldMatrix(true, false);
+        const movingBounds = new THREE.Box3().setFromObject(mesh);
+        let best: { delta: THREE.Vector3; distance: number } | null = null;
+        for (const targetMesh of selectableMeshesRef.current) {
+          if (targetMesh === mesh || !targetMesh.visible) continue;
+          targetMesh.updateWorldMatrix(true, false);
+          const candidate = closestFaceSnapDelta(movingBounds, new THREE.Box3().setFromObject(targetMesh), snapSettings.distanceMm);
+          if (!candidate || (best && Math.abs(candidate.delta) >= best.distance)) continue;
+          const delta = new THREE.Vector3().setComponent(candidate.axis, candidate.delta);
+          best = { delta, distance: Math.abs(candidate.delta) };
+        }
+        if (best) {
+          const worldPosition = mesh.getWorldPosition(new THREE.Vector3()).add(best.delta);
+          mesh.parent?.worldToLocal(worldPosition);
+          mesh.position.copy(worldPosition);
+        }
+      }
       if (mesh && outline) {
         outline.position.copy(mesh.position);
         outline.rotation.copy(mesh.rotation);
@@ -565,6 +741,7 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
     renderer.domElement.addEventListener('pointerdown', handlePointerDown);
     renderer.domElement.addEventListener('pointerup', handlePointerUp);
     renderer.domElement.addEventListener('pointercancel', handlePointerCancel);
+    renderer.domElement.addEventListener('contextmenu', handleContextMenu);
     window.addEventListener('keydown', handleKeyDown);
     controls.addEventListener('change', render);
     transformControls.addEventListener('change', render);
@@ -604,6 +781,7 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
       renderer.domElement.removeEventListener('pointerdown', handlePointerDown);
       renderer.domElement.removeEventListener('pointerup', handlePointerUp);
       renderer.domElement.removeEventListener('pointercancel', handlePointerCancel);
+      renderer.domElement.removeEventListener('contextmenu', handleContextMenu);
       window.removeEventListener('keydown', handleKeyDown);
       disposeObject(model);
       selectionOverlayRef.current = null;
@@ -679,10 +857,10 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
       }
     };
 
-    if (solids.length && holes.length) {
+    if ((solids.length && holes.length) || document.booleanOperations.length) {
       compositeModeRef.current = true;
       try {
-        const resultGeometry = buildBooleanPreview([...solids, ...holes]);
+        const resultGeometry = buildBooleanPreview(visible, document.booleanOperations);
         const resultMaterial = new THREE.MeshStandardMaterial({ color: '#8f7db9', roughness: 0.54, metalness: 0.02, side: THREE.DoubleSide });
         const result = new THREE.Mesh(resultGeometry, resultMaterial);
         result.userData.compositeSurface = true;
@@ -690,7 +868,7 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
         surfaces.push(result);
         addSourceMeshes(true, true);
       } catch {
-        setError('No se pudo calcular el vaciado. Se muestra la última composición disponible como piezas separadas; revisa que los sólidos y cortes se crucen de forma clara.');
+        setError('No se pudo calcular la composición CSG. Se muestran las piezas paramétricas por separado; revisa que los sólidos sean cerrados y que las operaciones tengan volumen.');
         addSourceMeshes(true, false);
       }
     } else {
@@ -705,7 +883,7 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
     if (!hasVisibleSolid && holes.length) setError('El modelo contiene vaciados, pero aún no hay un sólido visible que puedan cortar.');
     if (!visible.length) setError('Añade una forma desde la barra superior para empezar a construir.');
     renderRef.current();
-  }, [document.primitives]);
+  }, [document.primitives, document.booleanOperations]);
 
   useEffect(() => {
     const model = modelRef.current;
@@ -787,7 +965,7 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
   };
 
   return (
-    <div className={`parametric-solids__viewer-wrap${pendingPlacement ? ' is-placement' : ''}`}>
+    <div ref={viewerWrapRef} className={`parametric-solids__viewer-wrap${pendingPlacement ? ' is-placement' : ''}`}>
       <div ref={hostRef} className="parametric-solids__viewer" />
       <svg className="parametric-solids__dimension-overlay" viewBox={`0 0 ${overlayViewport.width} ${overlayViewport.height}`} preserveAspectRatio="none" role="group" aria-label="Medidas proyectadas de la pieza seleccionada">
         <defs>
@@ -819,6 +997,10 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
           </g>
         ))}
       </svg>
+      <button type="button" className="parametric-solids__context-trigger" disabled={!selectedPrimitiveId || Boolean(pendingPlacement)} onClick={() => {
+        const bounds = viewerWrapRef.current?.getBoundingClientRect();
+        if (bounds && selectedPrimitiveId) openPieceMenu(selectedPrimitiveId, bounds.right - 12, bounds.top + 46);
+      }}>Más opciones</button>
       <button type="button" className="parametric-solids__fit" onClick={fitCamera}>Ajustar vista</button>
       <div className="parametric-solids__transform-toolbar" role="toolbar" aria-label="Herramientas de transformación">
         {([
@@ -829,13 +1011,42 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
         <select aria-label="Coordenadas de transformación" value={transformSpace} onChange={(event) => onTransformSpaceChange(event.target.value as PrimitiveTransformSpace)}>
           <option value="world">Global</option><option value="local">Local</option>
         </select>
-        <label className="parametric-solids__snap-toggle"><input type="checkbox" checked={snapEnabled} onChange={(event) => onSnapEnabledChange(event.target.checked)} /><span>Ajuste</span></label>
+        <label className="parametric-solids__snap-toggle"><input type="checkbox" checked={snapEnabled} onChange={(event) => onSnapEnabledChange(event.target.checked)} /><span>Rejilla</span></label>
         <label className="parametric-solids__snap-step"><span>Paso</span><input aria-label={`Incremento de ${transformMode === 'translate' ? 'movimiento en milímetros' : transformMode === 'rotate' ? 'rotación en grados' : 'escala'}`} type="number" min={transformMode === 'scale' ? 0.01 : 0.1} max={transformMode === 'scale' ? 10 : 360} step={transformMode === 'scale' ? 0.01 : 0.1} value={snapStep} disabled={!snapEnabled}
             onChange={(event) => { const value = Number(event.target.value); if (Number.isFinite(value)) onSnapStepChange(Math.max(transformMode === 'scale' ? 0.01 : 0.1, value)); }} /></label>
         <small>{transformMode === 'translate' ? 'mm' : transformMode === 'rotate' ? '°' : '×'}</small>
+        <label className="parametric-solids__snap-toggle" title="Ajusta la pieza a las caras de otras piezas al moverla"><input type="checkbox" checked={objectSnapEnabled} onChange={(event) => onObjectSnapEnabledChange(event.target.checked)} /><span>A piezas</span></label>
+        <label className="parametric-solids__snap-step"><span>Tol.</span><input aria-label="Tolerancia del ajuste entre piezas en milímetros" type="number" min={0.1} max={100} step={0.1} value={objectSnapDistanceMm} disabled={!objectSnapEnabled} onChange={(event) => { const value = Number(event.target.value); if (Number.isFinite(value)) onObjectSnapDistanceChange(THREE.MathUtils.clamp(value, 0.1, 100)); }} /><small>mm</small></label>
       </div>
+      {pieceMenu && (() => {
+        const source = document.primitives.find((item) => item.id === pieceMenu.primitiveId);
+        const targets = availableBooleanTargets(document, pieceMenu.primitiveId);
+        const canOperate = canUseBooleanGeometry(source) && targets.length > 0;
+        return <div ref={contextMenuRef} className="parametric-solids__context-panel" style={{ left: pieceMenu.x, top: pieceMenu.y }} aria-label={`Opciones de ${source?.name ?? 'pieza'}`} role="group">
+          <div className="parametric-solids__context-heading"><strong>{source?.name ?? 'Pieza'}</strong><button type="button" aria-label="Cerrar opciones" onClick={() => setPieceMenu(null)}>×</button></div>
+          <div className="parametric-solids__context-actions">
+            <button type="button" onClick={() => { callbacksRef.current.onDuplicatePrimitive(pieceMenu.primitiveId); setPieceMenu(null); }}>Duplicar</button>
+            <button type="button" onClick={() => { callbacksRef.current.onTogglePrimitiveVisibility(pieceMenu.primitiveId); setPieceMenu(null); }}>{source?.visible ? 'Ocultar' : 'Mostrar'}</button>
+            <button type="button" className="is-danger" onClick={() => { callbacksRef.current.onDeletePrimitive(pieceMenu.primitiveId); setPieceMenu(null); }}>Eliminar</button>
+          </div>
+          <div className="parametric-solids__context-operation">
+            <strong>Operar con otra pieza</strong>
+            {!canOperate ? <p>Selecciona una segunda pieza 3D disponible. Los perfiles deben tener extrusión y cada pieza participa en una sola operación a la vez.</p> : <>
+              <label><span>Pieza A</span><select value={pieceMenu.primitiveId} disabled aria-label="Pieza A"><option value={pieceMenu.primitiveId}>{source?.name}</option></select></label>
+              <label><span>Pieza B</span><select aria-label="Pieza B" value={pieceMenu.targetPrimitiveId} onChange={(event) => setPieceMenu((current) => current ? { ...current, targetPrimitiveId: event.target.value } : current)}>
+                {targets.map((item) => <option key={item.id} value={item.id}>{item.name} · {primitiveLabel(item.type)}</option>)}
+              </select></label>
+              <label><span>Operación</span><select aria-label="Tipo de operación booleana" value={pieceMenu.kind} onChange={(event) => setPieceMenu((current) => current ? { ...current, kind: event.target.value as ParametricBooleanOperationKind } : current)}>
+                {BOOLEAN_OPERATION_KINDS.map((kind) => <option key={kind} value={kind}>{BOOLEAN_OPERATION_LABELS[kind]}</option>)}
+              </select></label>
+              {pieceMenu.kind === 'weld' && <label><span>Tolerancia de soldadura</span><span className="parametric-solids__context-tolerance"><input aria-label="Tolerancia de soldadura en milímetros" type="number" min={0} max={10} step={0.01} value={pieceMenu.weldToleranceMm} onChange={(event) => { const value = Number(event.target.value); if (Number.isFinite(value)) setPieceMenu((current) => current ? { ...current, weldToleranceMm: THREE.MathUtils.clamp(value, 0, 10) } : current); }} /><small>mm</small></span></label>}
+              <button type="button" className="is-primary" onClick={applyContextOperation}>{pieceMenu.kind === 'weld' ? 'Soldar piezas' : `Aplicar ${BOOLEAN_OPERATION_LABELS[pieceMenu.kind].toLowerCase()}`}</button>
+            </>}
+          </div>
+        </div>;
+      })()}
       {error && <div className="parametric-solids__viewer-alert" role="status">{error}</div>}
-      <span className="parametric-solids__viewer-hint">{pendingPlacement ? `Haz clic en una cara para colocar ${pendingPlacement.operation === 'hole' ? 'el vaciado' : pendingPlacement.operation === 'profile' ? 'el perfil' : 'la pieza'} · Esc cancela` : 'Cotas en mm · arrastra los cuadros para cambiar medidas · G mover · R girar · S escalar'}</span>
+      <span className="parametric-solids__viewer-hint">{pendingPlacement ? `Haz clic en una cara para colocar ${pendingPlacement.operation === 'hole' ? 'el vaciado' : pendingPlacement.operation === 'profile' ? 'el perfil' : 'la pieza'} · Esc cancela` : 'Cotas en mm · arrastra los cuadros para cambiar medidas · clic derecho: opciones · G mover · R girar · S escalar'}</span>
     </div>
   );
 }
