@@ -2007,3 +2007,61 @@
     flex-wrap: wrap;
   }
 }
+
+.site-content-pagination {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 14px;
+  color: var(--muted, #6c6675);
+  font-size: 13px;
+}
+
+.site-content-pagination-controls,
+.site-content-pagination-controls label {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.site-content-pagination-controls label > span {
+  color: var(--muted, #6c6675);
+}
+
+.site-content-pagination-controls select,
+.site-content-pagination-controls button {
+  min-height: 36px;
+  max-width: 100%;
+  border: 1px solid var(--line, #ded9e4);
+  border-radius: 9px;
+  background: var(--surface, #fff);
+  color: var(--ink, #201b27);
+  padding: 0 10px;
+  font: inherit;
+}
+
+.site-content-pagination-controls button:not(:disabled) {
+  cursor: pointer;
+}
+
+.site-content-pagination-controls button:disabled {
+  cursor: not-allowed;
+  opacity: .52;
+}
+
+@media (max-width: 560px) {
+  .site-content-pagination {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .site-content-pagination-controls {
+    justify-content: space-between;
+  }
+}

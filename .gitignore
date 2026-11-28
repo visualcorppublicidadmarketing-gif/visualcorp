@@ -33,6 +33,9 @@ public/media/resources/*milagro*.webp
 scripts/excel_analysis.json
 docs/inventario/borrador_migracion_local.json
 
+# Raw reverse-engineering captures include full third-party page markup/demo data; keep them local.
+docs/reverse-engineering/*/evidence.json
+
 # Vínculo local del proyecto Vercel; se mantiene en el disco de trabajo.
 .vercel/
 outputs/

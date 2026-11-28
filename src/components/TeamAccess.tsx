@@ -286,6 +286,9 @@ export function TeamAccess() {
   const [error, setError] = useState('');
   const [accountQuery, setAccountQuery] = useState('');
   const [accountState, setAccountState] = useState<'all' | 'active' | 'blocked' | 'unassigned' | 'with_personnel' | 'without_personnel'>('all');
+  const [accountSort, setAccountSort] = useState<'name' | 'last_sign_in_desc'>('name');
+  const [accountPageSize, setAccountPageSize] = useState<10 | 25 | 50>(10);
+  const [accountPage, setAccountPage] = useState(1);
   const [profileFilterId, setProfileFilterId] = useState('all');
   const [branchFilterId, setBranchFilterId] = useState<'all' | 'global' | string>('all');
   const [matrixFilter, setMatrixFilter] = useState('');
@@ -630,6 +633,37 @@ export function TeamAccess() {
       return !query || haystack.includes(query);
     });
   }, [accountDirectory, accountQuery, accountState, profileFilterId, branchFilterId]);
+
+  const sortedAccounts = useMemo(() => {
+    const compareNames = (left: (typeof filteredAccounts)[number], right: (typeof filteredAccounts)[number]) =>
+      (left.full_name || left.email).localeCompare(right.full_name || right.email, 'es');
+
+    return [...filteredAccounts].sort((left, right) => {
+      if (accountSort === 'last_sign_in_desc') {
+        const leftAccess = left.last_sign_in_at ? Date.parse(left.last_sign_in_at) : Number.NaN;
+        const rightAccess = right.last_sign_in_at ? Date.parse(right.last_sign_in_at) : Number.NaN;
+        const leftHasAccess = Number.isFinite(leftAccess);
+        const rightHasAccess = Number.isFinite(rightAccess);
+
+        if (leftHasAccess && rightHasAccess && leftAccess !== rightAccess) return rightAccess - leftAccess;
+        if (leftHasAccess !== rightHasAccess) return leftHasAccess ? -1 : 1;
+      }
+      return compareNames(left, right);
+    });
+  }, [filteredAccounts, accountSort]);
+
+  useEffect(() => {
+    setAccountPage(1);
+  }, [accountQuery, accountState, profileFilterId, branchFilterId, accountSort, accountPageSize]);
+
+  const accountPageCount = Math.max(1, Math.ceil(sortedAccounts.length / accountPageSize));
+  const safeAccountPage = Math.min(accountPage, accountPageCount);
+  useEffect(() => {
+    if (accountPage > accountPageCount) setAccountPage(accountPageCount);
+  }, [accountPage, accountPageCount]);
+  const accountResultStart = sortedAccounts.length ? (safeAccountPage - 1) * accountPageSize + 1 : 0;
+  const accountResultEnd = Math.min(safeAccountPage * accountPageSize, sortedAccounts.length);
+  const visibleAccounts = sortedAccounts.slice(accountResultStart - 1, accountResultEnd);
 
   const selectProfile = (id: string) => {
     setSelectedId(id);
@@ -1329,8 +1363,15 @@ export function TeamAccess() {
                         <option value="without_personnel">Sin ficha laboral</option>
                       </select>
                     </label>
+                    <label className="team-account-state">
+                      <span className="sr-only">Ordenar usuarios</span>
+                      <select aria-label="Ordenar usuarios" value={accountSort} onChange={(event) => setAccountSort(event.target.value as typeof accountSort)}>
+                        <option value="name">Nombre (A–Z)</option>
+                        <option value="last_sign_in_desc">Último acceso (reciente)</option>
+                      </select>
+                    </label>
                     <span className="team-account-result-count" aria-live="polite">
-                      {filteredAccounts.length} de {accountDirectory.length}
+                      {sortedAccounts.length} de {accountDirectory.length}
                     </span>
                   </div>
 
@@ -1365,7 +1406,7 @@ export function TeamAccess() {
                       <b>Aún no hay usuarios registrados</b>
                       <span>Las cuentas aparecerán aquí cuando inicien sesión o reciban un perfil de acceso.</span>
                     </div>
-                  ) : filteredAccounts.length === 0 ? (
+                  ) : sortedAccounts.length === 0 ? (
                     <div className="team-account-empty">
                       <span className="team-empty-mark">
                         <Search size={20} />
@@ -1374,8 +1415,9 @@ export function TeamAccess() {
                       <span>Prueba con otro nombre, cargo, sucursal, perfil o estado.</span>
                     </div>
                   ) : (
+                    <>
                     <div className="team-access-list">
-                      {filteredAccounts.map((account) => {
+                      {visibleAccounts.map((account) => {
                         const accountActive = account.memberships.some((membership: any) => membership.active);
                         const protectedOwner = account.memberships.some((membership: any) => membership.role === 'owner');
                         const hasAdminMembership = account.memberships.some((membership: any) => ['admin', 'website_admin'].includes(membership.role));
@@ -1638,6 +1680,35 @@ export function TeamAccess() {
                         );
                       })}
                     </div>
+                    {sortedAccounts.length > 0 && (
+                      <nav className="team-account-pagination" aria-label="Paginación del directorio de usuarios">
+                        <label className="team-account-page-size">
+                          <span>Usuarios por página</span>
+                          <select
+                            aria-label="Usuarios por página"
+                            value={accountPageSize}
+                            onChange={(event) => setAccountPageSize(Number(event.target.value) as typeof accountPageSize)}
+                          >
+                            <option value={10}>10</option>
+                            <option value={25}>25</option>
+                            <option value={50}>50</option>
+                          </select>
+                        </label>
+                        <span className="team-account-page-status" aria-live="polite">
+                          Mostrando {accountResultStart}–{accountResultEnd} de {sortedAccounts.length}
+                        </span>
+                        <div className="team-account-page-controls">
+                          <button type="button" disabled={safeAccountPage <= 1} onClick={() => setAccountPage((page) => Math.max(1, page - 1))}>
+                            Anterior
+                          </button>
+                          <span>Página {safeAccountPage} de {accountPageCount}</span>
+                          <button type="button" disabled={safeAccountPage >= accountPageCount} onClick={() => setAccountPage((page) => Math.min(accountPageCount, page + 1))}>
+                            Siguiente
+                          </button>
+                        </div>
+                      </nav>
+                    )}
+                    </>
                   )}
                 </section>
 

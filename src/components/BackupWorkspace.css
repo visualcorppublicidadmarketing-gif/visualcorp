@@ -212,6 +212,32 @@
   overflow-wrap: anywhere;
 }
 
+.backup-preview-summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  min-width: 0;
+  margin-top: 4px;
+}
+
+.backup-preview-summary > span {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+  padding: 9px 10px;
+  border: 1px solid var(--admin-clear-border, var(--vc-line, #e5e0ea));
+  border-radius: 10px;
+  background: var(--admin-clear-bg, var(--vc-surface, #ffffff));
+  color: var(--vc-muted, #5e566b);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.backup-preview-summary > span > b {
+  color: var(--vc-ink, #191522);
+  text-transform: capitalize;
+}
+
 .backup-preview .button {
   justify-self: start;
   margin-top: 5px;
@@ -301,6 +327,11 @@
   text-transform: capitalize;
 }
 
+.backup-audit-note {
+  margin-bottom: 0;
+  font-size: 12px;
+}
+
 :is(.work-app.theme-dark, [data-theme='dark']) .backup-intro-icon,
 :is(.work-app.theme-dark, [data-theme='dark']) .backup-card-icon {
   color: var(--admin-glass-accent, #e3bcff);
@@ -328,6 +359,7 @@
 
 @media (max-width: 760px) {
   .backup-stats,
+  .backup-preview-summary,
   .backup-result-grid {
     grid-template-columns: 1fr;
   }

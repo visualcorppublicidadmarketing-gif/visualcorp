@@ -37,6 +37,7 @@ export function AppFrame({ area, children }: AppFrameProps) {
   const connectionLabel = connectionStatus === 'connected' ? 'Conexión con Supabase activa' : connectionStatus === 'checking' ? 'Comprobando conexión con Supabase' : connectionStatus === 'unavailable' ? 'Supabase no está configurado' : 'Sin conexión con Supabase';
   const connectionColor = connectionStatus === 'connected' ? '#10b981' : connectionStatus === 'checking' ? '#d88928' : '#e05d70';
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const mobileMenuButtonRef = useRef<HTMLButtonElement>(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
     try { return window.localStorage.getItem('vc-suite-sidebar-collapsed') === 'true'; } catch { return false; }
   });
@@ -50,6 +51,7 @@ export function AppFrame({ area, children }: AppFrameProps) {
     : { ...DEFAULT_NAVIGATION_PREFERENCES, userId: user?.id || null };
   const { style: navigationStyle, density: navigationDensity, width: navigationWidth } = savedNavigationPreferences;
   const isAdaptiveTablet = navigationStyle === 'adaptive' && viewportWidth >= 768 && viewportWidth <= 1100;
+  const isMobileDrawer = viewportWidth <= 1100 && !isAdaptiveTablet;
   const isCompactSidebar = navigationStyle === 'rail'
     || isAdaptiveTablet
     || ((navigationStyle === 'categories' || navigationStyle === 'adaptive') && sidebarCollapsed);
@@ -65,6 +67,10 @@ export function AppFrame({ area, children }: AppFrameProps) {
     return () => window.removeEventListener('resize', updateViewportWidth);
   }, []);
 
+  useEffect(() => {
+    if (!isMobileDrawer && mobileNavOpen) setMobileNavOpen(false);
+  }, [isMobileDrawer, mobileNavOpen]);
+
   const saveNavigationSettings = (preferences: NavigationPreferences) => {
     const userId = user?.id || null;
     setNavigationPreference({ userId, ...preferences });
@@ -77,6 +83,10 @@ export function AppFrame({ area, children }: AppFrameProps) {
     try { window.localStorage.setItem('vc-suite-sidebar-collapsed', String(next)); } catch { /* Storage can be unavailable in private browsing. */ }
     return next;
   });
+  const closeMobileNavFromBackdrop = () => {
+    setMobileNavOpen(false);
+    mobileMenuButtonRef.current?.focus();
+  };
 
   // Atajo global Ctrl+B para expandir/contraer
   useEffect(() => {
@@ -202,8 +212,8 @@ export function AppFrame({ area, children }: AppFrameProps) {
       theme={theme}
       toggleTheme={toggleTheme}
     />
-    {mobileNavOpen && <button className="mobile-nav-backdrop" aria-label="Cerrar menú" onClick={() => setMobileNavOpen(false)}/>}
-    <div className="main-shell"><header className="topbar"><button className="desktop-sidebar-toggle" type="button" aria-label={isCompactSidebar ? 'Expandir barra lateral (Ctrl+B)' : 'Contraer barra lateral (Ctrl+B)'} aria-pressed={isCompactSidebar} title={isCompactSidebar ? 'Expandir barra lateral (Ctrl+B)' : 'Contraer barra lateral (Ctrl+B)'} onClick={toggleSidebar}>{isCompactSidebar ? <PanelLeftOpen size={18}/> : <PanelLeftClose size={18}/>}</button><button className="mobile-menu-button" type="button" aria-label={mobileNavOpen ? 'Cerrar menú de navegación' : 'Abrir menú de navegación'} aria-expanded={mobileNavOpen} aria-controls="sidebar-workspace" onClick={() => setMobileNavOpen((open) => !open)}>{mobileNavOpen ? <X size={20}/> : <Menu size={20}/>}</button><div className="breadcrumbs"><span>{areaTitle}</span><ChevronRight size={14}/><b>{data.settings.name}</b></div><div className="topbar-right"><ThemeSwitcher theme={theme} onToggle={toggleTheme} variant="capsule" /><AdminCommandPalette items={nav}/><ContextMenu scope="document" label="Acciones de navegación" actions={contextActions}/><ProductionAttention/><span className="local-badge connection-indicator" title={connectionLabel}><PulsingBeacon size={8} color={connectionColor} label={connectionLabel}/></span><button className="top-avatar" aria-label={`Cerrar sesión de ${userDisplayName}`} title={userDisplayName} onClick={signOut}><Avatar name={userDisplayName} src={googleAvatarUrl} size="sm" badge={googleAvatarUrl ? <span className="vc-google-avatar-mark">G</span> : undefined}/></button></div></header><main className="main-content"><motion.div key={pathname} className="vc-route-frame" initial={reduceMotion ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: reduceMotion ? 0 : 0.24 }}>{children}</motion.div><footer className="local-footer">Acceso autenticado y permisos comprobados en Supabase.</footer></main></div>
+    {mobileNavOpen && isMobileDrawer && <button className="mobile-nav-backdrop" aria-label="Cerrar menú" onClick={closeMobileNavFromBackdrop}/>}
+    <div className="main-shell"><header className="topbar"><button className="desktop-sidebar-toggle" type="button" aria-label={isCompactSidebar ? 'Expandir barra lateral (Ctrl+B)' : 'Contraer barra lateral (Ctrl+B)'} aria-pressed={isCompactSidebar} title={isCompactSidebar ? 'Expandir barra lateral (Ctrl+B)' : 'Contraer barra lateral (Ctrl+B)'} onClick={toggleSidebar}>{isCompactSidebar ? <PanelLeftOpen size={18}/> : <PanelLeftClose size={18}/>}</button><button ref={mobileMenuButtonRef} className="mobile-menu-button" type="button" aria-label={isMobileDrawer && mobileNavOpen ? 'Cerrar menú de navegación' : 'Abrir menú de navegación'} aria-expanded={isMobileDrawer && mobileNavOpen} aria-controls="sidebar-workspace" onClick={() => setMobileNavOpen((open) => !open)}>{isMobileDrawer && mobileNavOpen ? <X size={20}/> : <Menu size={20}/>}</button><div className="breadcrumbs"><span>{areaTitle}</span><ChevronRight size={14}/><b>{data.settings.name}</b></div><div className="topbar-right"><ThemeSwitcher theme={theme} onToggle={toggleTheme} variant="capsule" /><AdminCommandPalette items={nav}/><ContextMenu scope="document" label="Acciones de navegación" actions={contextActions}/><ProductionAttention/><span className="local-badge connection-indicator" title={connectionLabel}><PulsingBeacon size={8} color={connectionColor} label={connectionLabel}/></span><button className="top-avatar" aria-label={`Cerrar sesión de ${userDisplayName}`} title={userDisplayName} onClick={signOut}><Avatar name={userDisplayName} src={googleAvatarUrl} size="sm" badge={googleAvatarUrl ? <span className="vc-google-avatar-mark">G</span> : undefined}/></button></div></header><main className="main-content"><motion.div key={pathname} className="vc-route-frame" initial={reduceMotion ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: reduceMotion ? 0 : 0.24 }}>{children}</motion.div><footer className="local-footer">Acceso autenticado y permisos comprobados en Supabase.</footer></main></div>
   </div>;
 }
 

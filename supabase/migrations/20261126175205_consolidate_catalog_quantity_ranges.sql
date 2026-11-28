@@ -21,19 +21,30 @@ begin
   select id into strict v_org
   from public.organizations
   where slug='visual-corp';
-  select m.user_id into owner_id
-  from public.organization_memberships m
-  where m.organization_id = v_org
-    and role='owner' and active
-  order by created_at
-  limit 1;
-  if owner_id is null then
-    raise exception 'No active organization owner is available to update catalog prices';
-  end if;
-  perform set_config('request.jwt.claim.sub', owner_id::text, true);
-  if not app_private.has_visualcorp_access(v_org,'catalog_admin','edit',null)
-     or not app_private.has_visualcorp_access(v_org,'catalog_admin','edit_prices',null) then
-    raise exception 'Organization owner lacks catalog edit permissions';
+  -- A migration-only database has no imported catalog rows and no bootstrap user.
+  -- Require the owner only when this migration has real source rows to edit.
+  if exists (
+    select 1
+    from public.catalog_products p
+    where p.organization_id=v_org
+      and p.is_published
+      and p.calc_type='scale'
+      and p.id ~ '^prod-(dtf-a3-colores|dtf-a4-colores|polo-bordado|sublimacion-a3|sublimacion-a4|almohadas-blanco|body-recien-nacido|bolso-cambrella|mochila-tela-rodeo)-[0-9]+(-[0-9]+)?$'
+  ) then
+    select m.user_id into owner_id
+    from public.organization_memberships m
+    where m.organization_id = v_org
+      and role='owner' and active
+    order by created_at
+    limit 1;
+    if owner_id is null then
+      raise exception 'No active organization owner is available to update catalog prices';
+    end if;
+    perform set_config('request.jwt.claim.sub', owner_id::text, true);
+    if not app_private.has_visualcorp_access(v_org,'catalog_admin','edit',null)
+       or not app_private.has_visualcorp_access(v_org,'catalog_admin','edit_prices',null) then
+      raise exception 'Organization owner lacks catalog edit permissions';
+    end if;
   end if;
 
   for family in select * from (values
