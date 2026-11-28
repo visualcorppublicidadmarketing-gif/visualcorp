@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDownToLine, ArrowLeftRight, Box, Circle, Copy, Eye, EyeOff, FileUp, FolderOpen, Plus, Redo2, RotateCcw, Save, Trash2, Undo2, X } from 'lucide-react';
+import { ArrowDownToLine, ArrowLeftRight, Box, Circle, Copy, Eye, EyeOff, FileUp, FolderOpen, ImageUp, Plus, Redo2, RotateCcw, Save, Sun, Trash2, Undo2, X } from 'lucide-react';
 import * as THREE from 'three';
 import { restoreParametricSolidsProject, serializeParametricSolidsProject } from './parametricSolidProjectFile';
 import {
@@ -13,18 +13,24 @@ import {
   PARAMETRIC_SOLIDS_MAX_BOOLEAN_OPERATIONS,
   PARAMETRIC_SOLIDS_MAX_PRIMITIVES,
   PARAMETRIC_PROFILE_MAX_POINTS,
+  PARAMETRIC_TEXTURE_MAX_DATA_URL_CHARS,
+  PARAMETRIC_TEXTURES_MAX_TOTAL_CHARS,
   PRIMITIVE_KIND_GROUPS,
   primitiveLabel,
   primitiveHalfExtents,
   resizePrimitiveDimension,
+  sceneLightingPreset,
 } from './parametricSolidModel';
-import type { ParametricBooleanOperation, ParametricBooleanOperationKind, ParametricPrimitive, ParametricSolidsDocument, PrimitiveDimensionAxis, PrimitiveKind, PrimitiveOperation, PrimitiveTransform, PrimitiveTransformMode, PrimitiveTransformSpace, ProfilePoint2D } from './parametricSolidModel';
+import type { LightingPreset, ParametricBooleanOperation, ParametricBooleanOperationKind, ParametricPrimitive, ParametricSolidsDocument, PrimitiveDimensionAxis, PrimitiveKind, PrimitiveOperation, PrimitiveSurfaceSettings, PrimitiveTransform, PrimitiveTransformMode, PrimitiveTransformSpace, ProfilePoint2D, SceneLightingSettings, SurfacePattern } from './parametricSolidModel';
 import { ParametricSolids3DViewer } from './ParametricSolids3DViewer';
 import './parametric-solids.css';
 
-const draftKey = 'visualcorp.parametric-solids.draft.v3';
-const previousDraftKey = 'visualcorp.parametric-solids.draft.v2';
+const draftKey = 'visualcorp.parametric-solids.draft.v4';
+const previousDraftKey = 'visualcorp.parametric-solids.draft.v3';
+const previousDraftKey2 = 'visualcorp.parametric-solids.draft.v2';
 const legacyDraftKey = 'visualcorp.parametric-solids.draft.v1';
+const MAX_TEXTURE_FILE_BYTES = 10 * 1024 * 1024;
+const MAX_COMPRESSED_TEXTURE_CHARS = Math.min(300_000, PARAMETRIC_TEXTURE_MAX_DATA_URL_CHARS);
 const geometryFields: Record<PrimitiveKind, Array<{ key: string; label: string; min: number; max: number; step: number }>> = {
   box: [
     { key: 'widthMm', label: 'Ancho', min: 0.1, max: 5000, step: 0.1 },
@@ -117,7 +123,7 @@ const scaleFields: Array<{ key: 'scaleX' | 'scaleY' | 'scaleZ'; label: string }>
 function readDraft(): ParametricSolidsDocument {
   if (typeof window !== 'undefined') {
     try {
-      const stored = window.localStorage.getItem(draftKey) ?? window.localStorage.getItem(previousDraftKey) ?? window.localStorage.getItem(legacyDraftKey);
+      const stored = window.localStorage.getItem(draftKey) ?? window.localStorage.getItem(previousDraftKey) ?? window.localStorage.getItem(previousDraftKey2) ?? window.localStorage.getItem(legacyDraftKey);
       if (stored) return normalizeParametricSolidsDocument(JSON.parse(stored));
     } catch {
       // A damaged browser draft must not prevent the editor from opening.
@@ -133,6 +139,28 @@ function downloadFile(filename: string, contents: string) {
   anchor.download = filename;
   anchor.click();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+async function compressTextureImage(file: File) {
+  if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) throw new Error('Elige una imagen PNG, JPEG o WebP.');
+  if (file.size > MAX_TEXTURE_FILE_BYTES) throw new Error('La imagen debe pesar 10 MB o menos.');
+  const bitmap = await createImageBitmap(file);
+  try {
+    const scale = Math.min(1, 512 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('No se pudo preparar la imagen en este navegador.');
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    for (const quality of [0.82, 0.7, 0.58, 0.46]) {
+      const dataUrl = canvas.toDataURL('image/webp', quality);
+      if (dataUrl.length <= MAX_COMPRESSED_TEXTURE_CHARS) return dataUrl;
+    }
+    throw new Error('La imagen sigue siendo demasiado grande al comprimirla. Prueba con otra imagen.');
+  } finally {
+    bitmap.close();
+  }
 }
 
 function NumericDraft({ label, value, min, max, step, suffix, onCommit }: {
@@ -243,6 +271,8 @@ export function ParametricSolidsStudio() {
   const [titleDraft, setTitleDraft] = useState(document.title);
   const [nameDraft, setNameDraft] = useState(selected?.name ?? '');
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const textureInputRef = useRef<HTMLInputElement>(null);
+  const [textureError, setTextureError] = useState('');
   const canUndo = historyIndex > 0;
   const canRedo = historyIndex < history.length - 1;
 
@@ -290,6 +320,37 @@ export function ParametricSolidsStudio() {
       primitives: document.primitives.map((item) => item.id === id ? update(structuredClone(item)) : item),
     };
     pushDocument(next);
+  };
+
+  const updateSurface = (id: string, update: (surface: PrimitiveSurfaceSettings) => PrimitiveSurfaceSettings) => {
+    patchPrimitive(id, (item) => ({ ...item, surface: update(structuredClone(item.surface)) }));
+  };
+
+  const updateLighting = (update: Partial<SceneLightingSettings>) => {
+    pushDocument({ ...document, lighting: { ...document.lighting, ...update, preset: 'custom' } });
+  };
+
+  const selectLightingPreset = (preset: LightingPreset) => {
+    pushDocument({ ...document, lighting: preset === 'custom' ? { ...document.lighting, preset } : sceneLightingPreset(preset) });
+  };
+
+  const handleTextureFile = async (file: File | undefined, primitiveId: string) => {
+    if (!file) return;
+    setTextureError('');
+    try {
+      const imageDataUrl = await compressTextureImage(file);
+      const target = document.primitives.find((item) => item.id === primitiveId);
+      if (!target) return;
+      const totalWithoutThisImage = document.primitives.reduce((total, item) => total + item.surface.imageDataUrl.length, 0) - target.surface.imageDataUrl.length;
+      if (totalWithoutThisImage + imageDataUrl.length > PARAMETRIC_TEXTURES_MAX_TOTAL_CHARS) {
+        throw new Error('El proyecto admite hasta 1,5 MB de imágenes de textura integradas. Quita una imagen o elige otra más pequeña.');
+      }
+      patchPrimitive(primitiveId, (item) => ({ ...item, surface: { ...item.surface, pattern: 'image', imageDataUrl } }));
+    } catch (error) {
+      setTextureError(error instanceof Error ? error.message : 'No se pudo preparar la imagen.');
+    } finally {
+      if (textureInputRef.current) textureInputRef.current.value = '';
+    }
   };
 
   const addAtOrigin = (type: PrimitiveKind, operation: PrimitiveOperation) => {
@@ -409,6 +470,11 @@ export function ParametricSolidsStudio() {
       return;
     }
     const duplicate = copyPrimitive(source, document.primitives.length + 1);
+    const totalTextureChars = document.primitives.reduce((total, item) => total + item.surface.imageDataUrl.length, 0);
+    if (totalTextureChars + duplicate.surface.imageDataUrl.length > PARAMETRIC_TEXTURES_MAX_TOTAL_CHARS) {
+      setNotice('No se duplicó la imagen: el proyecto alcanzaría el límite de 1,5 MB en texturas integradas.');
+      return;
+    }
     pushDocument({ ...document, primitives: [...document.primitives, duplicate] });
     setSelectedId(duplicate.id);
   };
@@ -612,13 +678,65 @@ export function ParametricSolidsStudio() {
                   onCommit={(value) => patchPrimitive(selected.id, (item) => ({ ...item, transform: { ...item.transform, [field.key]: value } }))} />)}
               </div></section>
 
-              <label className="parametric-solids__field parametric-solids__color-field"><span>Color de referencia</span><input type="color" value={selected.color} onChange={(event) => patchPrimitive(selected.id, (item) => ({ ...item, color: event.target.value }))} /></label>
+              <label className="parametric-solids__field parametric-solids__color-field"><span>Color base / tinte</span><input type="color" value={selected.color} onChange={(event) => patchPrimitive(selected.id, (item) => ({ ...item, color: event.target.value }))} /></label>
+
+              <section className="parametric-solids__field-group parametric-solids__surface-editor" aria-label="Textura y material">
+                <h3>Textura y material</h3>
+                <label className="parametric-solids__field"><span>Superficie</span><select value={selected.surface.pattern} onChange={(event) => {
+                  const pattern = event.target.value as SurfacePattern;
+                  if (pattern === 'image' && !selected.surface.imageDataUrl) { textureInputRef.current?.click(); return; }
+                  updateSurface(selected.id, (surface) => ({ ...surface, pattern }));
+                }}>
+                  <option value="none">Color plano</option><option value="checker">Cuadrícula</option><option value="stripes">Franjas</option><option value="dots">Puntos</option><option value="brick">Ladrillo</option><option value="wood">Madera</option><option value="noise">Concreto / grano</option><option value="image">Imagen local</option>
+                </select></label>
+                <div className="parametric-solids__texture-actions">
+                  <input ref={textureInputRef} className="parametric-solids__file-input" type="file" accept="image/png,image/jpeg,image/webp" aria-label={`Elegir textura para ${selected.name}`} onChange={(event) => void handleTextureFile(event.target.files?.[0], selected.id)} />
+                  <button type="button" className="parametric-solids__add-point" onClick={() => textureInputRef.current?.click()}><ImageUp size={13} /> {selected.surface.imageDataUrl ? 'Cambiar imagen' : 'Cargar imagen'}</button>
+                  {selected.surface.imageDataUrl && <button type="button" className="parametric-solids__add-point" onClick={() => updateSurface(selected.id, (surface) => ({ ...surface, imageDataUrl: '', pattern: surface.pattern === 'image' ? 'none' : surface.pattern }))}>Quitar imagen</button>}
+                </div>
+                <small className="parametric-solids__helper">PNG, JPEG o WebP; se reduce a 512 px y se incorpora al proyecto. Límite del proyecto: 1,5 MB en imágenes.</small>
+                {textureError && <small className="parametric-solids__inline-error" role="alert">{textureError}</small>}
+                {selected.surface.pattern !== 'none' && <>
+                  <div className="parametric-solids__field-grid">
+                    <NumericDraft label="Repeticiones U" value={selected.surface.repeatX} min={0.1} max={20} step={0.1} onCommit={(value) => updateSurface(selected.id, (surface) => ({ ...surface, repeatX: value }))} />
+                    <NumericDraft label="Repeticiones V" value={selected.surface.repeatY} min={0.1} max={20} step={0.1} onCommit={(value) => updateSurface(selected.id, (surface) => ({ ...surface, repeatY: value }))} />
+                    <NumericDraft label="Giro de textura" value={selected.surface.rotationDeg} min={-180} max={180} step={1} suffix="°" onCommit={(value) => updateSurface(selected.id, (surface) => ({ ...surface, rotationDeg: value }))} />
+                    <NumericDraft label="Rugosidad" value={selected.surface.roughness} min={0} max={1} step={0.01} onCommit={(value) => updateSurface(selected.id, (surface) => ({ ...surface, roughness: value }))} />
+                    <NumericDraft label="Metallicidad" value={selected.surface.metalness} min={0} max={1} step={0.01} onCommit={(value) => updateSurface(selected.id, (surface) => ({ ...surface, metalness: value }))} />
+                    <NumericDraft label="Relieve" value={selected.surface.bumpScale} min={0} max={2} step={0.01} onCommit={(value) => updateSurface(selected.id, (surface) => ({ ...surface, bumpScale: value }))} />
+                  </div>
+                </>}
+              </section>
               <div className="parametric-solids__piece-actions">
                 <button type="button" className="button button-outline" onClick={() => duplicatePrimitive(selected.id)} disabled={document.primitives.length >= PARAMETRIC_SOLIDS_MAX_PRIMITIVES}><Copy size={14} /> Duplicar</button>
                 <button type="button" className="button button-outline danger" onClick={() => deletePrimitive(selected.id)}><Trash2 size={14} /> Eliminar</button>
               </div>
             </div>
           )}
+          <details className="parametric-solids__lighting-settings">
+            <summary><Sun size={14} /> Iluminación y sombras</summary>
+            <div className="parametric-solids__lighting-content">
+              <label className="parametric-solids__field"><span>Estudio de luz</span><select value={document.lighting.preset} onChange={(event) => selectLightingPreset(event.target.value as LightingPreset)}>
+                <option value="studio">Estudio</option><option value="daylight">Luz día</option><option value="warm">Cálida</option><option value="dramatic">Dramática</option><option value="custom">Personalizada</option>
+              </select></label>
+              <div className="parametric-solids__field-grid">
+                <NumericDraft label="Ambiente" value={document.lighting.ambientIntensity} min={0} max={5} step={0.1} onCommit={(value) => updateLighting({ ambientIntensity: value })} />
+                <NumericDraft label="Luz principal" value={document.lighting.keyIntensity} min={0} max={8} step={0.1} onCommit={(value) => updateLighting({ keyIntensity: value })} />
+                <NumericDraft label="Relleno" value={document.lighting.fillIntensity} min={0} max={5} step={0.1} onCommit={(value) => updateLighting({ fillIntensity: value })} />
+                <NumericDraft label="Reflejos de entorno" value={document.lighting.environmentIntensity} min={0} max={2} step={0.05} onCommit={(value) => updateLighting({ environmentIntensity: value })} />
+                <NumericDraft label="Azimut" value={document.lighting.keyAzimuthDeg} min={-180} max={180} step={1} suffix="°" onCommit={(value) => updateLighting({ keyAzimuthDeg: value })} />
+                <NumericDraft label="Elevación" value={document.lighting.keyElevationDeg} min={5} max={85} step={1} suffix="°" onCommit={(value) => updateLighting({ keyElevationDeg: value })} />
+              </div>
+              <div className="parametric-solids__lighting-colors">
+                <label className="parametric-solids__field parametric-solids__color-field"><span>Color ambiente</span><input type="color" value={document.lighting.ambientColor} onChange={(event) => updateLighting({ ambientColor: event.target.value })} /></label>
+                <label className="parametric-solids__field parametric-solids__color-field"><span>Luz principal</span><input type="color" value={document.lighting.keyColor} onChange={(event) => updateLighting({ keyColor: event.target.value })} /></label>
+                <label className="parametric-solids__field parametric-solids__color-field"><span>Luz de relleno</span><input type="color" value={document.lighting.fillColor} onChange={(event) => updateLighting({ fillColor: event.target.value })} /></label>
+              </div>
+              <NumericDraft label="Opacidad de sombra" value={document.lighting.shadowOpacity} min={0} max={1} step={0.01} onCommit={(value) => updateLighting({ shadowOpacity: value })} />
+              <label className="parametric-solids__shadow-toggle"><input type="checkbox" checked={document.lighting.shadowsEnabled} onChange={(event) => updateLighting({ shadowsEnabled: event.target.checked })} /><span>Sombras proyectadas</span></label>
+              <small className="parametric-solids__helper">Los cambios quedan guardados en el borrador y en el archivo del proyecto.</small>
+            </div>
+          </details>
         </aside>
       </div>
       <div className="parametric-solids__footnote"><ArrowLeftRight size={14} /><span>Los modelos permanecen editables en archivos <code>.vcparam.json</code>. La vista CSG es experimental; este editor no genera archivos CAD certificados ni planos de fabricación.</span><FileUp size={14} /></div>

@@ -1,8 +1,68 @@
 export const PARAMETRIC_SOLIDS_FORMAT = 'visualcorp.parametric-solids' as const;
-export const PARAMETRIC_SOLIDS_VERSION = 3 as const;
+export const PARAMETRIC_SOLIDS_VERSION = 4 as const;
 export const PARAMETRIC_SOLIDS_MAX_PRIMITIVES = 32;
 export const PARAMETRIC_SOLIDS_MAX_BOOLEAN_OPERATIONS = 16;
 export const PARAMETRIC_PROFILE_MAX_POINTS = 64;
+export const PARAMETRIC_TEXTURE_MAX_DATA_URL_CHARS = 350_000;
+export const PARAMETRIC_TEXTURES_MAX_TOTAL_CHARS = 1_500_000;
+
+export type SurfacePattern = 'none' | 'checker' | 'stripes' | 'dots' | 'brick' | 'wood' | 'noise' | 'image';
+export interface PrimitiveSurfaceSettings {
+  pattern: SurfacePattern;
+  repeatX: number;
+  repeatY: number;
+  rotationDeg: number;
+  roughness: number;
+  metalness: number;
+  bumpScale: number;
+  imageDataUrl: string;
+}
+
+export type LightingPreset = 'studio' | 'daylight' | 'warm' | 'dramatic' | 'custom';
+export interface SceneLightingSettings {
+  preset: LightingPreset;
+  ambientColor: string;
+  ambientIntensity: number;
+  keyColor: string;
+  keyIntensity: number;
+  fillColor: string;
+  fillIntensity: number;
+  keyAzimuthDeg: number;
+  keyElevationDeg: number;
+  environmentIntensity: number;
+  shadowsEnabled: boolean;
+  shadowOpacity: number;
+}
+
+export const DEFAULT_PRIMITIVE_SURFACE: PrimitiveSurfaceSettings = {
+  pattern: 'none', repeatX: 2, repeatY: 2, rotationDeg: 0, roughness: 0.52, metalness: 0.02, bumpScale: 0.12, imageDataUrl: '',
+};
+
+export const DEFAULT_SCENE_LIGHTING: SceneLightingSettings = {
+  preset: 'studio', ambientColor: '#e9edff', ambientIntensity: 2.1,
+  keyColor: '#ffe6c5', keyIntensity: 3.2, fillColor: '#9cb9ff', fillIntensity: 1.2,
+  keyAzimuthDeg: 42, keyElevationDeg: 44, environmentIntensity: 0.55,
+  shadowsEnabled: true, shadowOpacity: 0.24,
+};
+
+export function sceneLightingPreset(preset: LightingPreset): SceneLightingSettings {
+  if (preset === 'daylight') return {
+    ...DEFAULT_SCENE_LIGHTING, preset, ambientColor: '#f4f8ff', ambientIntensity: 2.3,
+    keyColor: '#fff7e8', keyIntensity: 3.8, fillColor: '#dcecff', fillIntensity: 0.8,
+    environmentIntensity: 0.7, shadowOpacity: 0.2,
+  };
+  if (preset === 'warm') return {
+    ...DEFAULT_SCENE_LIGHTING, preset, ambientColor: '#fff1dd', ambientIntensity: 1.8,
+    keyColor: '#ffcb8d', keyIntensity: 3.4, fillColor: '#ee9d63', fillIntensity: 0.7,
+    keyAzimuthDeg: 35, keyElevationDeg: 38, environmentIntensity: 0.45, shadowOpacity: 0.28,
+  };
+  if (preset === 'dramatic') return {
+    ...DEFAULT_SCENE_LIGHTING, preset, ambientColor: '#b9c2e8', ambientIntensity: 0.9,
+    keyColor: '#ffe0ba', keyIntensity: 4.2, fillColor: '#8ea9ff', fillIntensity: 0.35,
+    keyAzimuthDeg: 130, keyElevationDeg: 32, environmentIntensity: 0.35, shadowOpacity: 0.38,
+  };
+  return { ...DEFAULT_SCENE_LIGHTING, preset: 'studio' };
+}
 
 export type PrimitiveKind =
   | 'box' | 'cylinder' | 'cone' | 'sphere' | 'prism' | 'pyramid'
@@ -59,6 +119,7 @@ interface PrimitiveBase {
   operation: PrimitiveOperation;
   visible: boolean;
   color: string;
+  surface: PrimitiveSurfaceSettings;
   transform: PrimitiveTransform;
 }
 
@@ -107,6 +168,7 @@ export interface ParametricSolidsDocument {
   coordinateSystem: 'right-handed-y-up';
   primitives: ParametricPrimitive[];
   booleanOperations: ParametricBooleanOperation[];
+  lighting: SceneLightingSettings;
 }
 
 const labels: Record<PrimitiveKind, string> = {
@@ -136,6 +198,49 @@ function safeText(value: unknown, fallback: string, maximum: number) {
   if (typeof value !== 'string') return fallback;
   const text = value.trim().slice(0, maximum);
   return text || fallback;
+}
+
+function normalizeSurface(value: unknown): PrimitiveSurfaceSettings {
+  const source = record(value) ? value : {};
+  const requestedPattern = source.pattern as SurfacePattern;
+  const pattern: SurfacePattern = ['none', 'checker', 'stripes', 'dots', 'brick', 'wood', 'noise', 'image'].includes(requestedPattern)
+    ? requestedPattern
+    : 'none';
+  const imageDataUrl = typeof source.imageDataUrl === 'string'
+    && source.imageDataUrl.length <= PARAMETRIC_TEXTURE_MAX_DATA_URL_CHARS
+    && /^data:image\/(?:webp|png|jpeg);base64,[A-Za-z\d+/]+=*$/i.test(source.imageDataUrl)
+    ? source.imageDataUrl
+    : '';
+  return {
+    pattern: pattern === 'image' && !imageDataUrl ? 'none' : pattern,
+    repeatX: numeric(source.repeatX, DEFAULT_PRIMITIVE_SURFACE.repeatX, 0.1, 20),
+    repeatY: numeric(source.repeatY, DEFAULT_PRIMITIVE_SURFACE.repeatY, 0.1, 20),
+    rotationDeg: numeric(source.rotationDeg, DEFAULT_PRIMITIVE_SURFACE.rotationDeg, -180, 180),
+    roughness: numeric(source.roughness, DEFAULT_PRIMITIVE_SURFACE.roughness, 0, 1),
+    metalness: numeric(source.metalness, DEFAULT_PRIMITIVE_SURFACE.metalness, 0, 1),
+    bumpScale: numeric(source.bumpScale, DEFAULT_PRIMITIVE_SURFACE.bumpScale, 0, 2),
+    imageDataUrl,
+  };
+}
+
+function normalizeLighting(value: unknown): SceneLightingSettings {
+  const source = record(value) ? value : {};
+  const color = (entry: unknown, fallback: string) => typeof entry === 'string' && /^#[\da-f]{6}$/i.test(entry) ? entry : fallback;
+  const preset = ['studio', 'daylight', 'warm', 'dramatic', 'custom'].includes(source.preset as string) ? source.preset as LightingPreset : DEFAULT_SCENE_LIGHTING.preset;
+  return {
+    preset,
+    ambientColor: color(source.ambientColor, DEFAULT_SCENE_LIGHTING.ambientColor),
+    ambientIntensity: numeric(source.ambientIntensity, DEFAULT_SCENE_LIGHTING.ambientIntensity, 0, 5),
+    keyColor: color(source.keyColor, DEFAULT_SCENE_LIGHTING.keyColor),
+    keyIntensity: numeric(source.keyIntensity, DEFAULT_SCENE_LIGHTING.keyIntensity, 0, 8),
+    fillColor: color(source.fillColor, DEFAULT_SCENE_LIGHTING.fillColor),
+    fillIntensity: numeric(source.fillIntensity, DEFAULT_SCENE_LIGHTING.fillIntensity, 0, 5),
+    keyAzimuthDeg: numeric(source.keyAzimuthDeg, DEFAULT_SCENE_LIGHTING.keyAzimuthDeg, -180, 180),
+    keyElevationDeg: numeric(source.keyElevationDeg, DEFAULT_SCENE_LIGHTING.keyElevationDeg, 5, 85),
+    environmentIntensity: numeric(source.environmentIntensity, DEFAULT_SCENE_LIGHTING.environmentIntensity, 0, 2),
+    shadowsEnabled: typeof source.shadowsEnabled === 'boolean' ? source.shadowsEnabled : DEFAULT_SCENE_LIGHTING.shadowsEnabled,
+    shadowOpacity: numeric(source.shadowOpacity, DEFAULT_SCENE_LIGHTING.shadowOpacity, 0, 1),
+  };
 }
 
 function transform(value: unknown): PrimitiveTransform {
@@ -183,6 +288,7 @@ function primitive(value: unknown, index: number): ParametricPrimitive {
     operation: requestedOperation,
     visible: typeof value.visible === 'boolean' ? value.visible : true,
     color: typeof value.color === 'string' && /^#[\da-f]{6}$/i.test(value.color) ? value.color : colors[index % colors.length],
+    surface: normalizeSurface(value.surface),
     transform: transform(value.transform),
   };
   const finish = <T extends PrimitiveGeometry>(normalized: T) => ({ ...base, operation: operationForProfile(type, normalized, requestedOperation), type, geometry: normalized }) as ParametricPrimitive;
@@ -218,13 +324,17 @@ export function isTwoDimensionalPrimitive(value: PrimitiveKind | ParametricPrimi
 }
 
 export function normalizeParametricSolidsDocument(value: unknown): ParametricSolidsDocument {
-  if (!record(value) || value.format !== PARAMETRIC_SOLIDS_FORMAT || (value.version !== 1 && value.version !== 2 && value.version !== PARAMETRIC_SOLIDS_VERSION)) {
+  if (!record(value) || value.format !== PARAMETRIC_SOLIDS_FORMAT || (value.version !== 1 && value.version !== 2 && value.version !== 3 && value.version !== PARAMETRIC_SOLIDS_VERSION)) {
     throw new Error('El archivo no es un modelo paramétrico de sólidos compatible.');
   }
   if (!Array.isArray(value.primitives) || value.primitives.length > PARAMETRIC_SOLIDS_MAX_PRIMITIVES) {
     throw new Error(`El modelo debe tener hasta ${PARAMETRIC_SOLIDS_MAX_PRIMITIVES} piezas.`);
   }
   const primitives = value.primitives.map(primitive);
+  const totalTextureChars = primitives.reduce((total, item) => total + item.surface.imageDataUrl.length, 0);
+  if (totalTextureChars > PARAMETRIC_TEXTURES_MAX_TOTAL_CHARS) {
+    throw new Error('El modelo supera el límite de imágenes de textura integradas. Reduce el número o el tamaño de las imágenes.');
+  }
   const ids = new Set(primitives.map((item) => item.id));
   if (ids.size !== primitives.length) throw new Error('El modelo contiene IDs de pieza repetidos.');
   if (value.booleanOperations !== undefined && !Array.isArray(value.booleanOperations)) throw new Error('Las operaciones booleanas del modelo no son válidas.');
@@ -262,6 +372,7 @@ export function normalizeParametricSolidsDocument(value: unknown): ParametricSol
     coordinateSystem: 'right-handed-y-up',
     primitives,
     booleanOperations,
+    lighting: normalizeLighting(value.lighting),
   };
 }
 
@@ -275,6 +386,7 @@ export function createEmptyParametricSolidsDocument(): ParametricSolidsDocument 
     coordinateSystem: 'right-handed-y-up',
     primitives: [],
     booleanOperations: [],
+    lighting: DEFAULT_SCENE_LIGHTING,
   });
 }
 
