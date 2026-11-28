@@ -3,10 +3,11 @@ import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerE
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { DIFFERENCE, ADDITION, Brush, Evaluator, INTERSECTION, REVERSE_SUBTRACTION, SUBTRACTION } from 'three-bvh-csg';
 import type { CSGOperation } from 'three-bvh-csg';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import type { ParametricBooleanOperation, ParametricBooleanOperationKind, ParametricPrimitive, ParametricProfilePrimitive, ParametricSolidsDocument, PrimitiveDimensionAxis, PrimitiveKind, PrimitiveOperation, PrimitiveTransform, PrimitiveTransformMode, PrimitiveTransformSpace } from './parametricSolidModel';
+import type { ParametricBooleanOperation, ParametricBooleanOperationKind, ParametricPrimitive, ParametricProfilePrimitive, ParametricSolidsDocument, PrimitiveDimensionAxis, PrimitiveKind, PrimitiveOperation, PrimitiveSurfaceSettings, PrimitiveTransform, PrimitiveTransformMode, PrimitiveTransformSpace } from './parametricSolidModel';
 import { BOOLEAN_OPERATION_KINDS, BOOLEAN_OPERATION_LABELS, createParametricBooleanOperation, isTwoDimensionalPrimitive, primitiveLabel } from './parametricSolidModel';
 
 type FacePlacement = {
@@ -194,9 +195,136 @@ function disposeObject(object: THREE.Object3D) {
     if (!(child instanceof THREE.Mesh) && !(child instanceof THREE.LineSegments)) return;
     child.geometry.dispose();
     const materials = Array.isArray(child.material) ? child.material : [child.material];
-    materials.forEach((material) => material.dispose());
+    materials.forEach(disposeMaterial);
   });
   object.clear();
+}
+
+function disposeMaterial(material: THREE.Material) {
+  const textures = new Set<THREE.Texture>();
+  for (const value of Object.values(material)) {
+    if (value instanceof THREE.Texture) textures.add(value);
+  }
+  textures.forEach((texture) => texture.dispose());
+  material.dispose();
+}
+
+function createPatternCanvas(pattern: Exclude<PrimitiveSurfaceSettings['pattern'], 'none' | 'image'>) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const context = canvas.getContext('2d');
+  if (!context) return null;
+  context.fillStyle = '#e5e5e5';
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.strokeStyle = '#777777';
+  context.fillStyle = '#777777';
+  context.lineWidth = 12;
+  if (pattern === 'checker') {
+    const size = 64;
+    for (let y = 0; y < 4; y += 1) for (let x = 0; x < 4; x += 1) {
+      context.fillStyle = (x + y) % 2 ? '#fafafa' : '#777777';
+      context.fillRect(x * size, y * size, size, size);
+    }
+  } else if (pattern === 'stripes') {
+    for (let offset = -256; offset < 512; offset += 52) {
+      context.beginPath(); context.moveTo(offset, 0); context.lineTo(offset + 256, 256); context.stroke();
+    }
+  } else if (pattern === 'dots') {
+    for (let y = 24; y < 256; y += 48) for (let x = 24; x < 256; x += 48) {
+      context.beginPath(); context.arc(x, y, 11, 0, Math.PI * 2); context.fill();
+    }
+  } else if (pattern === 'brick') {
+    context.lineWidth = 7;
+    for (let y = 0; y <= 256; y += 64) {
+      context.beginPath(); context.moveTo(0, y); context.lineTo(256, y); context.stroke();
+    }
+    for (let row = 0; row < 4; row += 1) {
+      const offset = row % 2 ? 64 : 0;
+      for (let x = offset; x <= 256; x += 128) {
+        context.beginPath(); context.moveTo(x, row * 64); context.lineTo(x, (row + 1) * 64); context.stroke();
+      }
+    }
+  } else if (pattern === 'wood') {
+    context.lineWidth = 5;
+    for (let row = 0; row < 7; row += 1) {
+      context.beginPath();
+      for (let x = 0; x <= 256; x += 8) {
+        const y = row * 42 + Math.sin(x / 18 + row) * 7 + Math.sin(x / 7 + row * 2) * 2;
+        if (x === 0) context.moveTo(x, y); else context.lineTo(x, y);
+      }
+      context.stroke();
+    }
+    context.lineWidth = 3;
+    context.beginPath(); context.ellipse(76, 46, 34, 12, 0.2, 0, Math.PI * 2); context.stroke();
+    context.beginPath(); context.ellipse(76, 46, 21, 6, 0.2, 0, Math.PI * 2); context.stroke();
+  } else if (pattern === 'noise') {
+    const image = context.createImageData(128, 128);
+    let seed = 8731;
+    for (let index = 0; index < image.data.length; index += 4) {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      const value = 150 + (seed % 90);
+      image.data[index] = value; image.data[index + 1] = value; image.data[index + 2] = value; image.data[index + 3] = 255;
+    }
+    const noise = document.createElement('canvas');
+    noise.width = 128; noise.height = 128;
+    noise.getContext('2d')?.putImageData(image, 0, 0);
+    context.drawImage(noise, 0, 0, 256, 256);
+  }
+  return canvas;
+}
+
+function createSurfaceMap(primitive: ParametricPrimitive, onLoad: () => void, onError: () => void) {
+  const settings = primitive.surface;
+  if (settings.pattern === 'none') return null;
+  let texture: THREE.Texture;
+  if (settings.pattern === 'image') {
+    if (!settings.imageDataUrl) return null;
+    texture = new THREE.TextureLoader().load(settings.imageDataUrl, onLoad, undefined, onError);
+  } else {
+    const canvas = createPatternCanvas(settings.pattern);
+    if (!canvas) return null;
+    texture = new THREE.CanvasTexture(canvas);
+  }
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(settings.repeatX, settings.repeatY);
+  texture.rotation = THREE.MathUtils.degToRad(settings.rotationDeg);
+  texture.center.set(0.5, 0.5);
+  if (settings.pattern !== 'image') texture.needsUpdate = true;
+  return texture;
+}
+
+function createPrimitiveMaterial(primitive: ParametricPrimitive, onTextureLoad: () => void, onTextureError: () => void, environmentIntensity: number, options: { transparent?: boolean; opacity?: number; depthWrite?: boolean; wireframe?: boolean } = {}) {
+  let map: THREE.Texture | null = null;
+  let bumpMap: THREE.Texture | null = null;
+  map = createSurfaceMap(primitive, () => {
+    if (map && bumpMap) {
+      bumpMap.image = map.image;
+      bumpMap.needsUpdate = true;
+    }
+    onTextureLoad();
+  }, onTextureError);
+  bumpMap = map && primitive.surface.bumpScale > 0 ? map.clone() : null;
+  if (bumpMap) {
+    bumpMap.colorSpace = THREE.NoColorSpace;
+    bumpMap.needsUpdate = true;
+  }
+  return new THREE.MeshStandardMaterial({
+    color: primitive.color,
+    map,
+    bumpMap,
+    bumpScale: primitive.surface.bumpScale,
+    roughness: primitive.surface.roughness,
+    metalness: primitive.surface.metalness,
+    envMapIntensity: environmentIntensity,
+    transparent: options.transparent ?? false,
+    opacity: options.opacity ?? 1,
+    depthWrite: options.depthWrite,
+    wireframe: options.wireframe ?? false,
+    side: THREE.DoubleSide,
+  });
 }
 
 function setSelected(mesh: THREE.Mesh, selected: boolean) {
@@ -363,6 +491,11 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
   const attachedMeshRef = useRef<THREE.Mesh | null>(null);
   const transformDirtyRef = useRef(false);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
+  const sceneRef = useRef<THREE.Scene | null>(null);
+  const ambientLightRef = useRef<THREE.HemisphereLight | null>(null);
+  const keyLightRef = useRef<THREE.DirectionalLight | null>(null);
+  const fillLightRef = useRef<THREE.DirectionalLight | null>(null);
+  const shadowGroundRef = useRef<THREE.Mesh | null>(null);
   const selectableMeshesRef = useRef<THREE.Mesh[]>([]);
   const surfaceMeshesRef = useRef<THREE.Mesh[]>([]);
   const selectionOverlayRef = useRef<THREE.LineSegments | null>(null);
@@ -505,6 +638,8 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.05;
+    renderer.shadowMap.enabled = documentRef.current.lighting.shadowsEnabled;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.domElement.className = 'parametric-solids__canvas';
     renderer.domElement.tabIndex = 0;
     renderer.domElement.setAttribute('aria-label', 'Vista 3D. Haz clic en una pieza para seleccionarla; al elegir una forma, haz clic sobre una cara para colocarla.');
@@ -512,6 +647,19 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color('#141824');
+    let environmentTarget: ReturnType<THREE.PMREMGenerator['fromScene']> | null = null;
+    const environment = new RoomEnvironment();
+    let pmremGenerator: THREE.PMREMGenerator | null = null;
+    try {
+      pmremGenerator = new THREE.PMREMGenerator(renderer);
+      environmentTarget = pmremGenerator.fromScene(environment, 0.04);
+      scene.environment = environmentTarget.texture;
+    } catch {
+      // PBR surfaces remain usable without image-based environment lighting on limited GPUs.
+    } finally {
+      environment.dispose();
+      pmremGenerator?.dispose();
+    }
     const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 50000);
     camera.position.set(185, 145, 210);
     const controls = new OrbitControls(camera, renderer.domElement);
@@ -524,10 +672,23 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
     transformControls.setSize(0.78);
     scene.add(transformControls.getHelper());
 
-    scene.add(new THREE.HemisphereLight(0xe9edff, 0x252536, 2.1));
+    const ambientLight = new THREE.HemisphereLight(0xe9edff, 0x252536, 2.1);
+    scene.add(ambientLight);
     const keyLight = new THREE.DirectionalLight(0xffe6c5, 3.2);
     keyLight.position.set(150, 220, 135);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.set(1024, 1024);
+    keyLight.shadow.camera.left = -240;
+    keyLight.shadow.camera.right = 240;
+    keyLight.shadow.camera.top = 240;
+    keyLight.shadow.camera.bottom = -240;
+    keyLight.shadow.camera.near = 0.1;
+    keyLight.shadow.camera.far = 1800;
+    keyLight.shadow.bias = -0.00035;
+    keyLight.shadow.normalBias = 0.025;
+    keyLight.shadow.intensity = 0.65;
     scene.add(keyLight);
+    scene.add(keyLight.target);
     const fillLight = new THREE.DirectionalLight(0x9cb9ff, 1.2);
     fillLight.position.set(-160, 80, -80);
     scene.add(fillLight);
@@ -536,6 +697,13 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
     const gridMaterials = Array.isArray(grid.material) ? grid.material : [grid.material];
     gridMaterials.forEach((material) => { material.transparent = true; material.opacity = 0.34; });
     scene.add(grid);
+
+    const shadowGround = new THREE.Mesh(new THREE.PlaneGeometry(100000, 100000), new THREE.ShadowMaterial({ color: '#111522', opacity: documentRef.current.lighting.shadowOpacity }));
+    shadowGround.rotation.x = -Math.PI / 2;
+    shadowGround.position.y = -0.22;
+    shadowGround.receiveShadow = true;
+    shadowGround.visible = documentRef.current.lighting.shadowsEnabled;
+    scene.add(shadowGround);
 
     const model = new THREE.Group();
     scene.add(model);
@@ -761,10 +929,15 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
     });
     observer.observe(host);
     modelRef.current = model;
+    sceneRef.current = scene;
     cameraRef.current = camera;
     controlsRef.current = controls;
     transformControlsRef.current = transformControls;
     rendererRef.current = renderer;
+    ambientLightRef.current = ambientLight;
+    keyLightRef.current = keyLight;
+    fillLightRef.current = fillLight;
+    shadowGroundRef.current = shadowGround;
     render();
 
     return () => {
@@ -784,6 +957,11 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
       renderer.domElement.removeEventListener('contextmenu', handleContextMenu);
       window.removeEventListener('keydown', handleKeyDown);
       disposeObject(model);
+      scene.environment = null;
+      environmentTarget?.dispose();
+      scene.remove(shadowGround);
+      shadowGround.geometry.dispose();
+      disposeMaterial(shadowGround.material);
       selectionOverlayRef.current = null;
       compositeModeRef.current = false;
       gridMaterials.forEach((material) => material.dispose());
@@ -796,6 +974,11 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
       cameraRef.current = null;
       controlsRef.current = null;
       rendererRef.current = null;
+      sceneRef.current = null;
+      ambientLightRef.current = null;
+      keyLightRef.current = null;
+      fillLightRef.current = null;
+      shadowGroundRef.current = null;
       transformControlsRef.current = null;
       attachedMeshRef.current = null;
     };
@@ -819,16 +1002,13 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
       const sources = visible.filter((item) => item.operation === 'solid' || (includeHoles && item.operation === 'hole'));
       for (const primitive of sources) {
         const geometry = geometryFor(primitive);
-        const material = new THREE.MeshStandardMaterial({
-          color: primitive.color,
-          roughness: 0.52,
-          metalness: 0.02,
-          transparent: hidden || primitive.operation === 'hole',
-          opacity: hidden ? 0 : primitive.operation === 'hole' ? 0.18 : 1,
-          depthWrite: !hidden && primitive.operation !== 'hole',
-          wireframe: !hidden && primitive.operation === 'hole',
-          side: THREE.DoubleSide,
-        });
+        const material = createPrimitiveMaterial(
+          primitive,
+          () => renderRef.current(),
+          () => setError(`No se pudo cargar la textura de “${primitive.name}”. Vuelve a elegir una imagen.`),
+          document.lighting.environmentIntensity,
+          { transparent: hidden || primitive.operation === 'hole', opacity: hidden ? 0 : primitive.operation === 'hole' ? 0.18 : 1, depthWrite: !hidden && primitive.operation !== 'hole', wireframe: !hidden && primitive.operation === 'hole' },
+        );
         const mesh = new THREE.Mesh(geometry, material);
         mesh.position.set(primitive.transform.xMm, primitive.transform.yMm, primitive.transform.zMm);
         mesh.rotation.set(
@@ -837,6 +1017,8 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
           THREE.MathUtils.degToRad(primitive.transform.rotationZDeg),
         );
         mesh.scale.set(primitive.transform.scaleX, primitive.transform.scaleY, primitive.transform.scaleZ);
+        mesh.castShadow = !hidden && primitive.operation === 'solid' && document.lighting.shadowsEnabled;
+        mesh.receiveShadow = !hidden && primitive.operation === 'solid' && document.lighting.shadowsEnabled;
         mesh.userData.parametricPrimitiveId = primitive.id;
         model.add(mesh);
         selectable.push(mesh);
@@ -845,10 +1027,13 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
     };
     const addProfiles = () => {
       for (const primitive of visible.filter((item) => item.operation === 'profile')) {
-        const mesh = new THREE.Mesh(geometryFor(primitive), new THREE.MeshStandardMaterial({ color: primitive.color, roughness: 0.52, metalness: 0.02, side: THREE.DoubleSide }));
+        const material = createPrimitiveMaterial(primitive, () => renderRef.current(), () => setError(`No se pudo cargar la textura de “${primitive.name}”. Vuelve a elegir una imagen.`), document.lighting.environmentIntensity);
+        const mesh = new THREE.Mesh(geometryFor(primitive), material);
         mesh.position.set(primitive.transform.xMm, primitive.transform.yMm, primitive.transform.zMm);
         mesh.rotation.set(THREE.MathUtils.degToRad(primitive.transform.rotationXDeg), THREE.MathUtils.degToRad(primitive.transform.rotationYDeg), THREE.MathUtils.degToRad(primitive.transform.rotationZDeg));
         mesh.scale.set(primitive.transform.scaleX, primitive.transform.scaleY, primitive.transform.scaleZ);
+        mesh.castShadow = document.lighting.shadowsEnabled;
+        mesh.receiveShadow = document.lighting.shadowsEnabled;
         mesh.userData.parametricPrimitiveId = primitive.id;
         mesh.userData.includeInFit = true;
         model.add(mesh);
@@ -861,8 +1046,15 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
       compositeModeRef.current = true;
       try {
         const resultGeometry = buildBooleanPreview(visible, document.booleanOperations);
-        const resultMaterial = new THREE.MeshStandardMaterial({ color: '#8f7db9', roughness: 0.54, metalness: 0.02, side: THREE.DoubleSide });
+        const materialSource = document.booleanOperations
+          .map((operation) => visible.find((item) => item.id === operation.leftPrimitiveId))
+          .find((item): item is ParametricPrimitive => item !== undefined) ?? solids[0];
+        const resultMaterial = materialSource
+          ? createPrimitiveMaterial(materialSource, () => renderRef.current(), () => setError('No se pudo cargar la textura del resultado CSG.'), document.lighting.environmentIntensity)
+          : new THREE.MeshStandardMaterial({ color: '#8f7db9', roughness: 0.54, metalness: 0.02, side: THREE.DoubleSide });
         const result = new THREE.Mesh(resultGeometry, resultMaterial);
+        result.castShadow = document.lighting.shadowsEnabled;
+        result.receiveShadow = document.lighting.shadowsEnabled;
         result.userData.compositeSurface = true;
         model.add(result);
         surfaces.push(result);
@@ -884,6 +1076,61 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
     if (!visible.length) setError('Añade una forma desde la barra superior para empezar a construir.');
     renderRef.current();
   }, [document.primitives, document.booleanOperations]);
+
+  useEffect(() => {
+    const lighting = document.lighting;
+    const renderer = rendererRef.current;
+    const scene = sceneRef.current;
+    const ambient = ambientLightRef.current;
+    const key = keyLightRef.current;
+    const fill = fillLightRef.current;
+    const ground = shadowGroundRef.current;
+    if (!renderer || !scene || !ambient || !key || !fill || !ground) return;
+
+    ambient.color.set(lighting.ambientColor);
+    ambient.intensity = lighting.ambientIntensity;
+    key.color.set(lighting.keyColor);
+    key.intensity = lighting.keyIntensity;
+    fill.color.set(lighting.fillColor);
+    fill.intensity = lighting.fillIntensity;
+
+    const bounds = new THREE.Box3();
+    surfaceMeshesRef.current.forEach((mesh) => {
+      if (!mesh.visible) return;
+      mesh.updateWorldMatrix(true, false);
+      bounds.expandByObject(mesh);
+    });
+    const center = bounds.isEmpty() ? new THREE.Vector3() : bounds.getCenter(new THREE.Vector3());
+    const radius = bounds.isEmpty() ? 180 : Math.max(50, bounds.getBoundingSphere(new THREE.Sphere()).radius * 1.6);
+    const azimuth = THREE.MathUtils.degToRad(lighting.keyAzimuthDeg);
+    const elevation = THREE.MathUtils.degToRad(lighting.keyElevationDeg);
+    const horizontal = Math.cos(elevation) * radius * 2.4;
+    key.target.position.copy(center);
+    key.position.set(center.x + Math.cos(azimuth) * horizontal, center.y + Math.sin(elevation) * radius * 2.4, center.z + Math.sin(azimuth) * horizontal);
+    key.shadow.camera.left = -radius;
+    key.shadow.camera.right = radius;
+    key.shadow.camera.top = radius;
+    key.shadow.camera.bottom = -radius;
+    key.shadow.camera.far = radius * 6;
+    key.shadow.camera.updateProjectionMatrix();
+    key.shadow.needsUpdate = true;
+
+    renderer.shadowMap.enabled = lighting.shadowsEnabled;
+    ground.visible = lighting.shadowsEnabled;
+    if (ground.material instanceof THREE.ShadowMaterial) ground.material.opacity = lighting.shadowOpacity;
+    surfaceMeshesRef.current.forEach((mesh) => {
+      mesh.castShadow = lighting.shadowsEnabled;
+      mesh.receiveShadow = lighting.shadowsEnabled;
+    });
+    modelRef.current?.traverse((child) => {
+      if (!(child instanceof THREE.Mesh)) return;
+      const materials = Array.isArray(child.material) ? child.material : [child.material];
+      materials.forEach((material) => {
+        if (material instanceof THREE.MeshStandardMaterial) material.envMapIntensity = lighting.environmentIntensity;
+      });
+    });
+    renderRef.current();
+  }, [document.lighting, document.primitives, document.booleanOperations]);
 
   useEffect(() => {
     const model = modelRef.current;

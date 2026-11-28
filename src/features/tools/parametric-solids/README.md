@@ -19,15 +19,22 @@ Las formas fuente conservan su tipo, parámetros, posición, rotación y escala.
 
 La pieza seleccionada muestra cotas X/Y/Z proyectadas desde su caja envolvente local a un SVG superpuesto; por eso las líneas y etiquetas permanecen legibles cuando cambia la cámara. Los cuadros de los extremos redimensionan la geometría y su parámetro asociado, y se pueden operar con teclado. En perfiles planos solo se muestran las cotas con extensión distinta de cero. En formas radiales, cambiar un eje conserva la sección circular/radial; en perfiles personalizados el eje arrastrado se ajusta de manera independiente.
 
+## Materiales, texturas e iluminación
+
+Cada pieza puede conservar color/tinte, rugosidad, metallicidad, relieve, repetición y giro de textura. Incluye patrones de cuadrícula, franjas, puntos, ladrillo, madera y grano; también permite cargar una imagen PNG, JPEG o WebP local. Las imágenes se reducen a un máximo de 512 px por lado, se comprimen y se integran en el proyecto, sin subirlas a un servicio remoto. Se limita a 1,5 MB el total de imágenes integradas por proyecto para mantener controlado el almacenamiento local; el editor informa cuando se alcanza ese límite.
+
+Los controles de iluminación guardan presets de estudio, luz día, cálida y dramática, o valores personalizados para ambiente, luz principal, relleno, entorno PBR, dirección y sombras. Las sombras usan un solo mapa direccional de 1024 × 1024 y pueden apagarse desde el inspector. Los resultados CSG usan los parámetros de superficie de la primera pieza operando; las piezas originales conservan sus propios materiales editables.
+
 ## Archivos y compatibilidad
 
-Los proyectos nuevos se guardan en `.vcparam.json`, payload `visualcorp.parametric-solids` v3, con operaciones CSG como registros paramétricos. Se siguen leyendo archivos v1 y v2: se conservan tipos, parámetros y transformaciones; los modelos anteriores reciben una lista vacía de operaciones CSG. El borrador local busca claves v3, v2 y v1, y escribe en la nueva clave v3 sin borrar las fuentes anteriores.
+Los proyectos nuevos se guardan en `.vcparam.json`, payload `visualcorp.parametric-solids` v4, con parámetros de superficie, iluminación y operaciones CSG. Se siguen leyendo archivos v1, v2 y v3: se conservan tipos, parámetros, transformaciones y operaciones ya guardadas; reciben los valores de superficie e iluminación predeterminados. El borrador local busca claves v4, v3, v2 y v1, y escribe en la clave v4 sin borrar las fuentes anteriores.
 
 El preview booleano de unión/resta/intersección/soldadura sigue siendo experimental y no produce sólidos CAD certificados, STEP, STL ni planos de fabricación. La biblioteca requiere geometría cerrada y puede fallar con caras degeneradas o tolerancias numéricas; ante un fallo el visor vuelve a mostrar las piezas fuente y presenta un aviso.
 
 ## Referencias de implementación
 
 - Three.js r0.187 declarado por el proyecto; geometrías y controles vienen de la dependencia ya instalada.
+- [MeshStandardMaterial](https://threejs.org/docs/pages/MeshStandardMaterial.html), [Texture](https://threejs.org/docs/pages/Texture.html), [RoomEnvironment](https://threejs.org/docs/pages/RoomEnvironment.html), [PMREMGenerator](https://threejs.org/docs/pages/PMREMGenerator.html), [WebGLRenderer](https://threejs.org/docs/pages/WebGLRenderer.html) y [LightShadow](https://threejs.org/docs/pages/LightShadow.html) documentan materiales PBR, espacio de color, reflejos de entorno y configuración de sombras.
 - [TransformControls](https://threejs.org/docs/pages/TransformControls.html), [ShapeGeometry](https://threejs.org/docs/pages/ShapeGeometry.html) y [ExtrudeGeometry](https://threejs.org/docs/pages/ExtrudeGeometry.html).
 - [Vector3.project](https://threejs.org/docs/pages/Vector3.html) convierte los puntos del mundo a NDC para proyectar las cotas sobre la capa SVG.
 - Referencia visual indicada por el usuario: [Math Figures — Composite 3D Shape](https://mathfigures.com/composite-3d-shape). Se retoma el patrón de piezas paramétricas y vista de composición, sin copiar su implementación.

@@ -167,6 +167,22 @@
 .parametric-solids__add-point:disabled { cursor: not-allowed; opacity: .45; }
 .parametric-solids__color-field { grid-template-columns: 1fr auto; align-items: center; }
 .parametric-solids__color-field input[type="color"] { width: 38px; height: 30px; padding: 2px; border: 1px solid var(--vc-line, #e4e0e8); border-radius: 6px; background: transparent; cursor: pointer; }
+.parametric-solids__surface-editor { padding-top: 9px; border-top: 1px solid var(--vc-line, #e4e0e8); }
+.parametric-solids__texture-actions { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 5px; }
+.parametric-solids__texture-actions .parametric-solids__add-point { min-height: 28px; }
+.parametric-solids__helper { color: var(--vc-muted, #777080); font-size: 8px; line-height: 1.45; }
+.parametric-solids__inline-error { color: #a83f43; font-size: 9px; line-height: 1.4; }
+.parametric-solids__lighting-settings { display: grid; gap: 9px; margin: 0 10px 10px; padding: 9px; border: 1px solid var(--vc-line, #e4e0e8); border-radius: 9px; }
+.parametric-solids__lighting-settings>summary { display: flex; min-height: 26px; align-items: center; gap: 6px; color: var(--vc-text, #332d3b); cursor: pointer; font-size: 10px; font-weight: 750; list-style: none; }
+.parametric-solids__lighting-settings>summary::-webkit-details-marker { display: none; }
+.parametric-solids__lighting-settings>summary::after { margin-inline-start: auto; content: '⌄'; color: var(--vc-muted, #777080); }
+.parametric-solids__lighting-settings[open]>summary::after { content: '⌃'; }
+.parametric-solids__lighting-content { display: grid; gap: 8px; }
+.parametric-solids__lighting-colors { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+.parametric-solids__shadow-toggle { display: flex; min-height: 30px; align-items: center; gap: 7px; color: var(--vc-muted, #706a78); font-size: 9px; font-weight: 640; }
+.parametric-solids__shadow-toggle input { width: 14px; height: 14px; accent-color: var(--vc-brand-magenta, #a51091); }
+.parametric-solids__lighting-settings :focus-visible,
+.parametric-solids__texture-actions button:focus-visible { outline: 2px solid color-mix(in srgb, var(--vc-brand-magenta, #a51091), transparent 40%); outline-offset: 2px; }
 .parametric-solids__piece-actions { display: flex; flex-wrap: wrap; gap: 7px; }
 .parametric-solids__piece-actions .button { min-height: 30px; padding: 6px 8px; font-size: 9px; }
 .parametric-solids__piece-actions .danger { color: #a83f43; }
