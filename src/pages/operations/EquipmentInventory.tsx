@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { BriefcaseBusiness, Camera, CircleAlert, Computer, Copy, LayoutGrid, List, Pencil, Plus, Printer, Search, Wrench, X } from 'lucide-react';
 import { useAuth } from '../../auth/AuthProvider';
 import { supabase } from '../../lib/supabaseClient';
@@ -31,27 +31,39 @@ export function EquipmentInventory() {
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [hasLoaded, setHasLoaded] = useState(false);
+  const [loadedForOrganizationId, setLoadedForOrganizationId] = useState<string | null>(null);
+  const [settledForOrganizationId, setSettledForOrganizationId] = useState<string | null | undefined>(undefined);
   const [inkBusy, setInkBusy] = useState(false);
   const [inkMessage, setInkMessage] = useState('');
   const [error, setError] = useState('');
+  const loadSequence = useRef(0);
 
   const load = useCallback(async () => {
+    const requestId = ++loadSequence.current;
     setHasLoaded(false);
+    setLoadedForOrganizationId(null);
+    setSettledForOrganizationId(undefined);
+    setAssets([]);
+    setAreas([]);
+    setBranches([]);
+    setLoading(true);
+    setError('');
     if (!supabase || !organizationId) {
       setError(!supabase ? 'No hay una conexión activa para consultar los equipos.' : 'No se identificó una organización activa para consultar los equipos.');
+      setSettledForOrganizationId(organizationId);
       setLoading(false);
       return;
     }
-    setLoading(true);
-    setError('');
     try {
       const [assetResult, areaResult, branchResult] = await Promise.all([
         supabase.from('equipment_assets').select('*').eq('organization_id', organizationId).neq('status', 'Retirado').order('name'),
         supabase.from('equipment_areas').select('id,name,code').eq('organization_id', organizationId).eq('active', true).order('name'),
         supabase.from('branches').select('id,name').eq('organization_id', organizationId).eq('active', true).order('name'),
       ]);
+      if (requestId !== loadSequence.current) return;
       if (assetResult.error) throw assetResult.error;
       setAssets((assetResult.data || []) as Asset[]);
+      setLoadedForOrganizationId(organizationId);
       setHasLoaded(true);
       setAreas((areaResult.data || []) as Area[]);
       setBranches((branchResult.data || []) as {id:string;name:string}[]);
@@ -61,12 +73,18 @@ export function EquipmentInventory() {
       const message = loadError && typeof loadError === 'object' && 'message' in loadError && typeof loadError.message === 'string'
         ? loadError.message
         : 'No se pudieron cargar los equipos.';
-      setError(message);
+      if (requestId === loadSequence.current) setError(message);
     } finally {
-      setLoading(false);
+      if (requestId === loadSequence.current) {
+        setSettledForOrganizationId(organizationId);
+        setLoading(false);
+      }
     }
   }, [organizationId]);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    void load();
+    return () => { loadSequence.current += 1; };
+  }, [load]);
 
   const filtered = useMemo(() => assets.filter(asset => {
     const query = term.toLocaleLowerCase();
@@ -77,6 +95,8 @@ export function EquipmentInventory() {
       || (statusFilter === 'attention' && ['En mantenimiento', 'Fuera de servicio'].includes(asset.status));
     return matches && (!areaFilter || asset.area_id === areaFilter) && (!branchFilter || asset.branch_id === branchFilter) && (!conditionFilter || asset.condition === conditionFilter) && matchesStatus;
   }), [assets, term, areaFilter, branchFilter, conditionFilter, statusFilter]);
+  const isDataCurrent = !!organizationId && hasLoaded && loadedForOrganizationId === organizationId;
+  const scopeReady = !loading && settledForOrganizationId === organizationId;
   const areaName = (id: string | null) => id
     ? areas.find(area => area.id === id)?.name || 'Área asignada no disponible'
     : 'Área pendiente';
@@ -103,6 +123,8 @@ export function EquipmentInventory() {
     event.preventDefault();
     if (!supabase || !organizationId || !user || !canManage || !draft.name.trim()) return;
     setBusy(true); setError('');
+    let areaStepCompleted = false;
+    const areaStepName = draft.area_name.trim();
     try {
       let areaId = draft.area_id || null;
       if (draft.area_name.trim()) {
@@ -111,6 +133,7 @@ export function EquipmentInventory() {
           const { data: savedArea, error: areaError } = await supabase.from('equipment_areas').upsert({ organization_id: organizationId, code, name, active: true }, { onConflict: 'organization_id,code' }).select('id').single();
           if (areaError) throw areaError;
           areaId = savedArea.id;
+          areaStepCompleted = true;
       }
       const { area_name: _areaName, ...fields } = draft;
       const payload = { ...fields, area_id: areaId, branch_id: draft.branch_id || null, name: draft.name.trim(), manufacturer: draft.manufacturer.trim(), model: draft.model.trim(), serial_number: draft.serial_number.trim(), location: draft.location.trim(), notes: draft.notes.trim(), reference_image_url: draft.reference_image_url.trim() || null, updated_at: new Date().toISOString() };
@@ -123,7 +146,12 @@ export function EquipmentInventory() {
         if (insertError) throw insertError;
       }
       setShowForm(false); setDraft(fresh); setEditing(null); await load();
-    } catch (saveError) { setError(saveError instanceof Error ? saveError.message : 'No se pudo guardar el equipo.'); }
+    } catch (saveError) {
+      const message = saveError instanceof Error ? saveError.message : 'No se pudo guardar el equipo.';
+      setError(areaStepCompleted
+        ? `No se guardó el equipo. El paso del área “${areaStepName}” sí terminó antes del error; verifica el inventario de áreas antes de reintentar. ${message}`
+        : message);
+    }
     finally { setBusy(false); }
   };
 
@@ -149,14 +177,14 @@ export function EquipmentInventory() {
     <header className="equipment-intro"><div><span className="eyebrow">ACTIVOS DURADEROS · POR ÁREA</span><h2>Equipos de Visual Corp</h2><p>Registra máquinas, computadoras, mobiliario y herramientas por área, sucursal y estado. Las fichas nuevas quedan pendientes de verificación hasta completar placa, ubicación y condición.</p></div>{canManage&&<button className="button button-dark" onClick={openNew}><Plus size={16}/> Añadir equipo</button>}</header>
     {error&&<div className="equipment-error" role="alert"><CircleAlert size={16}/>{error}</div>}
     <section className="equipment-ink-callout"><div><span className="eyebrow">CONSUMIBLES · TINTAS Y TÓNER</span><h3>Separar por tecnología, familia y color</h3><p>Prepara fichas para Galaxy TEE y DX-Eco, FUSION sublimación, Epson T544/T664 y tóner Ricoh MP C3503. El conteo escrito en la foto queda como referencia y no se convierte en saldo hasta confirmar sucursal y ubicación.</p>{inkMessage&&<small role="status">{inkMessage}</small>}</div><div className="equipment-ink-actions">{canManage&&<button className="button button-outline" onClick={prepareInkCatalog} disabled={inkBusy}>{inkBusy?'Preparando…':'Preparar catálogo de consumibles'}</button>}<a className="button button-dark" href="/operaciones/inventario">Abrir materiales y conteo</a></div></section>
-    {hasLoaded && <section className="equipment-stats" aria-label="Filtros rápidos por estado">
+    {isDataCurrent && <section className="equipment-stats" aria-label="Filtros rápidos por estado">
       <button type="button" className={`${statusFilter === 'all' ? 'is-active' : ''} ${stats.total === 0 ? 'is-clear' : ''}`} aria-label={`Activos registrados: ${stats.total}. Mostrar todos los equipos.`} aria-pressed={statusFilter === 'all'} onClick={() => setStatusFilter('all')}><BriefcaseBusiness aria-hidden="true"/><span>Activos registrados</span><b>{stats.total}</b></button>
       <button type="button" className={`is-operational ${stats.operational === 0 ? 'is-clear' : ''} ${statusFilter === 'operational' ? 'is-active' : ''}`} aria-label={`Operativos: ${stats.operational}. ${stats.operational ? 'Mostrar equipos operativos.' : 'No hay equipos registrados como operativos.'}`} aria-pressed={statusFilter === 'operational'} onClick={() => setStatusFilter(current => current === 'operational' ? 'all' : 'operational')}><Computer aria-hidden="true"/><span>Operativos</span><b>{stats.operational}</b></button>
       <button type="button" className={`is-pending ${stats.pending === 0 ? 'is-clear' : ''} ${statusFilter === 'pending' ? 'is-active' : ''}`} aria-label={`Por verificar: ${stats.pending}. ${stats.pending ? 'Mostrar equipos pendientes de verificación.' : 'No hay equipos pendientes de verificación.'}`} aria-pressed={statusFilter === 'pending'} onClick={() => setStatusFilter(current => current === 'pending' ? 'all' : 'pending')}><CircleAlert aria-hidden="true"/><span>Por verificar</span><b>{stats.pending}</b></button>
       <button type="button" className={`is-attention ${stats.maintenance === 0 ? 'is-clear' : ''} ${statusFilter === 'attention' ? 'is-active' : ''}`} aria-label={`Requieren atención: ${stats.maintenance}. ${stats.maintenance ? 'Mostrar equipos en mantenimiento o fuera de servicio.' : 'No hay equipos en mantenimiento ni fuera de servicio.'}`} aria-pressed={statusFilter === 'attention'} onClick={() => setStatusFilter(current => current === 'attention' ? 'all' : 'attention')}><Wrench aria-hidden="true"/><span>Requieren atención</span><b>{stats.maintenance}</b></button>
     </section>}
     <section className="equipment-list panel"><div className="equipment-toolbar"><label className="equipment-search"><Search size={16}/><input value={term} onChange={event=>setTerm(event.target.value)} placeholder="Buscar nombre, marca, modelo o serie" aria-label="Buscar equipos"/></label><select value={areaFilter} onChange={event=>setAreaFilter(event.target.value)} aria-label="Filtrar por área"><option value="">Todas las áreas</option>{areas.map(area=><option key={area.id} value={area.id}>{area.name}</option>)}</select><select value={branchFilter} onChange={event=>setBranchFilter(event.target.value)} aria-label="Filtrar por sucursal"><option value="">Todas las sucursales</option>{branches.map(branch=><option key={branch.id} value={branch.id}>{branch.name}</option>)}</select><select value={conditionFilter} onChange={event=>setConditionFilter(event.target.value)} aria-label="Filtrar por condición"><option value="">Todas las condiciones</option>{conditions.map(condition=><option key={condition}>{condition}</option>)}</select><select value={statusFilter} onChange={event=>setStatusFilter(event.target.value as typeof statusFilter)} aria-label="Filtrar por estado"><option value="all">Todos los estados</option><option value="operational">Operativos</option><option value="pending">Por verificar</option><option value="attention">Requieren atención</option></select><div className="equipment-view-toggle" role="group" aria-label="Presentación del inventario"><button type="button" aria-pressed={viewMode==='cards'} className={viewMode==='cards'?'is-active':''} onClick={()=>setViewMode('cards')} title="Tarjetas"><LayoutGrid size={15}/></button><button type="button" aria-pressed={viewMode==='table'} className={viewMode==='table'?'is-active':''} onClick={()=>setViewMode('table')} title="Tabla"><List size={15}/></button></div></div>
-      {loading?<div className="equipment-empty" role="status"><Computer size={28}/><h3>Cargando equipos…</h3><p>Consultando las fichas de activos de la organización.</p></div>:filtered.length===0?<div className="equipment-empty"><Computer size={28}/><h3>{error&&!assets.length?'No se pudieron cargar los equipos':assets.length?'Sin coincidencias':'Empieza el inventario de equipos'}</h3><p>{error&&!assets.length?'Revisa el aviso anterior y vuelve a intentar.':assets.length?'Prueba otro término o área, o limpia los filtros.':'Añade las impresoras y máquinas identificadas, luego continúa con computadoras, mobiliario y herramientas.'}</p>{error&&!assets.length?<button type="button" className="button button-outline" onClick={() => void load()}>Reintentar</button>:assets.length>0?<button type="button" className="button button-outline" onClick={() => { setTerm(''); setAreaFilter(''); setBranchFilter(''); setConditionFilter(''); setStatusFilter('all'); }}>Limpiar filtros</button>:canManage&&<button className="button button-outline" onClick={openNew}><Plus size={15}/> Registrar primer equipo</button>}</div>:viewMode==='table'?<div className="equipment-table-wrap"><table className="equipment-table"><thead><tr><th>Activo</th><th>Tipo</th><th>Área / sucursal</th><th>Estado</th><th>Condición</th><th>Ubicación / serie</th><th>Acciones</th></tr></thead><tbody>{filtered.map(asset=><tr key={asset.id}><td><strong>{asset.name}</strong><small>{asset.asset_code} · {[asset.manufacturer,asset.model].filter(Boolean).join(' ')||'Sin marca o modelo'}</small></td><td>{asset.equipment_type}</td><td>{areaName(asset.area_id)}<small>{branchName(asset.branch_id)}</small></td><td><Badge tone={asset.status==='Operativo'?'success':asset.status==='Fuera de servicio'?'danger':asset.status==='En mantenimiento'?'warning':'info'}>{asset.status}</Badge></td><td>{asset.condition}</td><td>{asset.location||'Ubicación pendiente'}<small>{asset.serial_number||'Serie pendiente'}</small></td><td>{canManage&&<button className="equipment-edit" onClick={()=>openEdit(asset)} aria-label={`Editar ${asset.name}`}><Pencil size={14}/> Editar</button>}</td></tr>)}</tbody></table></div>:<div className="equipment-grid">{filtered.map(asset=><ContextMenu className="equipment-card-context" key={asset.id} label={`Acciones para ${asset.name}`} actions={assetActions(asset)}><article className="equipment-card">
+      {!scopeReady?<div className="equipment-empty" role="status"><Computer size={28}/><h3>Cargando equipos…</h3><p>Consultando las fichas de activos de la organización.</p></div>:filtered.length===0?<div className="equipment-empty"><Computer size={28}/><h3>{error&&!assets.length?'No se pudieron cargar los equipos':assets.length?'Sin coincidencias':'Empieza el inventario de equipos'}</h3><p>{error&&!assets.length?'Revisa el aviso anterior y vuelve a intentar.':assets.length?'Prueba otro término o área, o limpia los filtros.':'Añade las impresoras y máquinas identificadas, luego continúa con computadoras, mobiliario y herramientas.'}</p>{error&&!assets.length?<button type="button" className="button button-outline" onClick={() => void load()}>Reintentar</button>:assets.length>0?<button type="button" className="button button-outline" onClick={() => { setTerm(''); setAreaFilter(''); setBranchFilter(''); setConditionFilter(''); setStatusFilter('all'); }}>Limpiar filtros</button>:canManage&&<button className="button button-outline" onClick={openNew}><Plus size={15}/> Registrar primer equipo</button>}</div>:viewMode==='table'?<div className="equipment-table-wrap"><table className="equipment-table"><thead><tr><th>Activo</th><th>Tipo</th><th>Área / sucursal</th><th>Estado</th><th>Condición</th><th>Ubicación / serie</th><th>Acciones</th></tr></thead><tbody>{filtered.map(asset=><tr key={asset.id}><td><strong>{asset.name}</strong><small>{asset.asset_code} · {[asset.manufacturer,asset.model].filter(Boolean).join(' ')||'Sin marca o modelo'}</small></td><td>{asset.equipment_type}</td><td>{areaName(asset.area_id)}<small>{branchName(asset.branch_id)}</small></td><td><Badge tone={asset.status==='Operativo'?'success':asset.status==='Fuera de servicio'?'danger':asset.status==='En mantenimiento'?'warning':'info'}>{asset.status}</Badge></td><td>{asset.condition}</td><td>{asset.location||'Ubicación pendiente'}<small>{asset.serial_number||'Serie pendiente'}</small></td><td>{canManage&&<button className="equipment-edit" onClick={()=>openEdit(asset)} aria-label={`Editar ${asset.name}`}><Pencil size={14}/> Editar</button>}</td></tr>)}</tbody></table></div>:<div className="equipment-grid">{filtered.map(asset=><ContextMenu className="equipment-card-context" key={asset.id} label={`Acciones para ${asset.name}`} actions={assetActions(asset)}><article className="equipment-card">
         {asset.reference_image_url?<img className="equipment-photo" src={asset.reference_image_url} alt={`Referencia visual: ${asset.name}`} loading="lazy"/>:<div className="equipment-photo equipment-photo-empty"><Printer size={26}/><span>Foto pendiente</span></div>}
         <div className="equipment-card-body"><div className="equipment-card-top"><span className="equipment-code">{asset.asset_code}</span><Badge className={`equipment-state is-${asset.status==='Operativo'?'operational':asset.status==='Por verificar'?'pending':asset.status==='En mantenimiento'?'maintenance':'offline'}`} tone={asset.status==='Operativo'?'success':asset.status==='Fuera de servicio'?'danger':asset.status==='En mantenimiento'?'warning':'info'}>{asset.status}</Badge></div><h3>{asset.name}</h3><p>{[asset.manufacturer,asset.model].filter(Boolean).join(' · ')||'Marca y modelo por identificar'}</p><div className="equipment-facts"><span>{areaName(asset.area_id)}</span><span>{branchName(asset.branch_id)}</span><span className={`equipment-condition is-${asset.condition.toLowerCase().replaceAll(' ','-')}`}>{asset.condition}</span></div>{asset.location&&<small>Ubicación: {asset.location}</small>}{asset.serial_number&&<small>Serie: {asset.serial_number}</small>}{asset.notes&&<p className="equipment-notes">{asset.notes}</p>}</div>
         {canManage&&<button className="equipment-edit" onClick={()=>openEdit(asset)} aria-label={`Editar ${asset.name}`}><Pencil size={15}/> Editar ficha</button>}

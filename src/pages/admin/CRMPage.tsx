@@ -57,11 +57,12 @@ function buildLeadWhatsApp(phone?: string, name?: string, service?: string): str
 export interface LeadsTableProps {
   collection?: string;
   remoteItems?: any[];
+  readOnly?: boolean;
   onStatusChange?: (item: any, nextStage: string) => void;
   onConvertToCustomer?: (item: any) => void;
 }
 
-export function LeadsTable({ collection = 'leads', remoteItems, onStatusChange, onConvertToCustomer }: LeadsTableProps) {
+export function LeadsTable({ collection = 'leads', remoteItems, readOnly = false, onStatusChange, onConvertToCustomer }: LeadsTableProps) {
   const { data, update } = useWorkspace();
   const { hasPermission } = useAuth();
   const canEdit = hasPermission('crm', 'edit');
@@ -112,10 +113,10 @@ export function LeadsTable({ collection = 'leads', remoteItems, onStatusChange, 
                   )}
                   {item.quoteData && <QuoteRequestDetails quote={item.quoteData} />}
                 </td>
-                <td>{item.source || 'Sitio web'}</td>
+                <td>{item.source === 'Sitio web' && item.request_type === 'quote' ? 'Cotizador público' : item.source || 'Sitio web'}</td>
                 <td>{formatDate(item.createdAt)}</td>
                 <td>
-                  {canEdit ? (
+                  {canEdit && !readOnly ? (
                     <select
                       className="stage-select"
                       value={item.stage}
@@ -131,7 +132,7 @@ export function LeadsTable({ collection = 'leads', remoteItems, onStatusChange, 
                       <option>Cerrado</option>
                     </select>
                   ) : (
-                    <StageBadge stage={item.stage} />
+                    <StageBadge stage={item.stage || 'Nuevo'} />
                   )}
                 </td>
                 <td>

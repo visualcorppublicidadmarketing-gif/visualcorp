@@ -517,6 +517,62 @@
   font-variant-numeric: tabular-nums;
 }
 
+.team-account-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  min-width: 0;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--team-border);
+}
+
+.team-account-page-size,
+.team-account-page-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.team-account-page-size,
+.team-account-page-status,
+.team-account-page-controls > span {
+  color: var(--vc-muted, var(--muted));
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.team-account-page-size select,
+.team-account-page-controls button {
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--team-border);
+  border-radius: 9px;
+  background: var(--vc-surface, var(--panel));
+  color: var(--vc-ink, var(--ink));
+  font: inherit;
+  font-size: 11px;
+}
+
+.team-account-page-controls button {
+  cursor: pointer;
+}
+
+.team-account-page-controls button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.team-account-page-controls button:focus-visible,
+.team-account-page-size select:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--vc-focus, var(--team-accent)) 25%, transparent);
+  outline-offset: 1px;
+}
+
 .team-quick-filter-pills {
   display: flex;
   align-items: center;
@@ -2146,6 +2202,15 @@
 
   .team-account-header {
     flex-wrap: wrap;
+  }
+
+  .team-account-pagination {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .team-account-page-controls {
+    justify-content: space-between;
   }
 
   .team-access-role {

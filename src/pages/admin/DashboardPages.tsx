@@ -200,7 +200,10 @@ export function UnifiedHome() {
   const [weather, setWeather] = useState<{ temperature: number; code: number } | null>(null);
   const [weatherLoading, setWeatherLoading] = useState(true);
   const canViewSummary = hasPermission('dashboard', 'view');
+  const canViewCRM = hasPermission('crm', 'view');
   const [summary, setSummary] = useState<any>(null);
+  const [recentRequests, setRecentRequests] = useState<any[]>([]);
+  const [recentRequestsMode, setRecentRequestsMode] = useState<'loading' | 'ready' | 'error' | 'offline'>('loading');
   const [metricTrends, setMetricTrends] = useState<Partial<Record<'sales_today_total' | 'quotes_this_month', MetricTrend>>>({});
   const [trendLimitReached, setTrendLimitReached] = useState<string[]>([]);
   const [loading, setLoading] = useState(Boolean(supabase) && canViewSummary);
@@ -322,6 +325,53 @@ export function UnifiedHome() {
     })();
     return () => { active = false; };
   }, [canViewSummary, refreshKey]);
+
+  useEffect(() => {
+    if (!canViewCRM) {
+      setRecentRequests([]);
+      setRecentRequestsMode('ready');
+      return undefined;
+    }
+    if (!supabase) {
+      setRecentRequests([]);
+      setRecentRequestsMode('offline');
+      return undefined;
+    }
+
+    const controller = new AbortController();
+    let active = true;
+    setRecentRequestsMode('loading');
+    void (async () => {
+      try {
+        const { data: rows, error: queryError } = await supabase.from('public_requests')
+          .select('id,request_type,name,company,phone,email,service,message,quote_data,customer_id,status,source,created_at')
+          .not('status', 'in', '("won","lost","closed")')
+          .order('created_at', { ascending: false })
+          .limit(5)
+          .abortSignal(controller.signal);
+        if (!active) return;
+        if (queryError) throw queryError;
+        const stageLabels: Record<string, string> = {
+          new: 'Nuevo', contacted: 'Contactado', quoted: 'Cotizando', won: 'Ganado', lost: 'Perdido', closed: 'Cerrado',
+        };
+        setRecentRequests((rows || []).map((row: any) => ({
+          ...row,
+          createdAt: row.created_at,
+          details: row.message,
+          quoteData: row.quote_data,
+          customerId: row.customer_id,
+          stage: stageLabels[row.status] || 'Nuevo',
+        })));
+        setRecentRequestsMode('ready');
+      } catch {
+        if (active && !controller.signal.aborted) {
+          setRecentRequests([]);
+          setRecentRequestsMode('error');
+        }
+      }
+    })();
+    return () => { active = false; controller.abort(); };
+  }, [canViewCRM, user?.id, refreshKey]);
 
   useEffect(() => {
     setTrendLimitReached([]);
@@ -485,7 +535,12 @@ export function UnifiedHome() {
       </AnimatedList>
     </section>}
     <div id="dashboard-all-tools" className="dashboard-all-tools"><WorkspaceLauncher key={user?.id || 'anonymous'} userId={user?.id || 'anonymous'} groups={visibleGroups} descriptions={descriptions} heading={`Herramientas para ${primaryRole}`}/></div>
-    {hasPermission('crm', 'view') && <section className="panel unified-recent-panel"><div className="panel-heading"><div><span className="eyebrow">SEGUIMIENTO COMERCIAL</span><h2>Solicitudes recientes</h2></div><Link className="text-link" to="/operaciones/crm">Abrir CRM <ArrowUpRight size={14}/></Link></div><LeadsTable/></section>}
+    {canViewCRM && <section className="panel unified-recent-panel"><div className="panel-heading"><div><span className="eyebrow">SEGUIMIENTO COMERCIAL</span><h2>Solicitudes recientes</h2></div><Link className="text-link" to="/operaciones/crm">Abrir CRM <ArrowUpRight size={14}/></Link></div>
+      {recentRequestsMode === 'loading' && <p role="status">Cargando solicitudes recientes…</p>}
+      {recentRequestsMode === 'offline' && <p role="status">Las solicitudes requieren conexión con la base compartida.</p>}
+      {recentRequestsMode === 'error' && <div className="unified-summary-error" role="alert"><span>No se pudieron cargar las solicitudes recientes.</span><button type="button" className="button button-outline" onClick={() => setRefreshKey((value) => value + 1)}>Reintentar</button></div>}
+      {recentRequestsMode === 'ready' && <LeadsTable remoteItems={recentRequests} readOnly/>}
+    </section>}
     {hasPermission('team', 'view') && <ChangeLogPanel area="operations" compact/>}
     </div>
   </AppFrame>;

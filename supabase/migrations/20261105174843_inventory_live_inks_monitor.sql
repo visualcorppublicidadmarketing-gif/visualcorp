@@ -268,13 +268,15 @@ grant execute on function public.record_ink_daily_percent(uuid, numeric, text, t
 grant execute on function public.refill_active_ink(uuid, boolean, text, text) to authenticated;
 grant execute on function public.batch_record_machine_inks(jsonb, text, text) to authenticated;
 
--- Sembrar configuración inicial de los 4 plotters principales con sus 4 canales CMYK cada uno
+-- Sembrar configuración inicial de los 4 plotters principales con sus 4 canales CMYK cada uno.
+-- Resolver organización y sucursal por claves estables para que un reset local no dependa
+-- de UUIDs generados en una instancia concreta de Supabase.
 insert into public.inventory_active_inks (
   organization_id, branch_id, variant_id, machine_name, color_code, color_name, color_hex, ink_type, tank_capacity_ml, remaining_percent, status, notes
 )
 select
-  '57b8e2ab-9dd3-491b-9402-7176da9ba98c'::uuid,
-  'f499caf7-6286-4c6e-abd7-d79fa58c27d0'::uuid,
+  o.id,
+  b.id,
   v.id,
   m.machine_name,
   c.color_code,
@@ -299,12 +301,20 @@ cross join (
     ('Y', 'Amarillo', '#FACC15', 18.0),
     ('K', 'Negro', '#18181B', 80.0)
 ) as c(color_code, color_name, color_hex, initial_pct)
+cross join public.organizations o
+join public.branches b
+  on b.organization_id = o.id
+ and b.code = 'VIS'
 left join lateral (
   select id from public.inventory_variants
   where (
+    organization_id = o.id
+    and (
     (m.ink_type = 'ecosolvente' and sku like 'VC-INK-GALAXY-TEE-' || upper(case when c.color_code = 'K' then 'BLACK' when c.color_code = 'C' then 'CYAN' when c.color_code = 'M' then 'MAGENTA' when c.color_code = 'Y' then 'YELLOW' else '' end))
     or
     (m.ink_type = 'sublimacion' and sku like 'VC-INK-FUSION-SUB-' || upper(case when c.color_code = 'K' then 'BLACK' when c.color_code = 'C' then 'CYAN' when c.color_code = 'M' then 'MAGENTA' when c.color_code = 'Y' then 'YELLOW' else '' end))
+    )
   )
   limit 1
-) v on true;
+) v on true
+where o.slug = 'visual-corp';
