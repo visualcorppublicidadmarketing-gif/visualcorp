@@ -1,22 +1,26 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDownToLine, ArrowLeftRight, Box, Circle, Copy, Eye, EyeOff, FileUp, FolderOpen, Redo2, RotateCcw, Save, Trash2, Undo2, X } from 'lucide-react';
+import { ArrowDownToLine, ArrowLeftRight, Box, Circle, Copy, Eye, EyeOff, FileUp, FolderOpen, Plus, Redo2, RotateCcw, Save, Trash2, Undo2, X } from 'lucide-react';
 import * as THREE from 'three';
 import { restoreParametricSolidsProject, serializeParametricSolidsProject } from './parametricSolidProjectFile';
 import {
   createEmptyParametricSolidsDocument,
   createParametricPrimitive,
   createParametricSolidsSample,
+  isTwoDimensionalPrimitive,
   normalizeParametricSolidsDocument,
   PARAMETRIC_SOLIDS_MAX_PRIMITIVES,
+  PARAMETRIC_PROFILE_MAX_POINTS,
+  PRIMITIVE_KIND_GROUPS,
   primitiveLabel,
   primitiveHalfExtents,
+  resizePrimitiveDimension,
 } from './parametricSolidModel';
-import type { ParametricPrimitive, ParametricSolidsDocument, PrimitiveKind, PrimitiveOperation, PrimitiveTransform } from './parametricSolidModel';
+import type { ParametricPrimitive, ParametricSolidsDocument, PrimitiveDimensionAxis, PrimitiveKind, PrimitiveOperation, PrimitiveTransform, PrimitiveTransformMode, PrimitiveTransformSpace, ProfilePoint2D } from './parametricSolidModel';
 import { ParametricSolids3DViewer } from './ParametricSolids3DViewer';
 import './parametric-solids.css';
 
-const draftKey = 'visualcorp.parametric-solids.draft.v1';
-const primitiveKinds: PrimitiveKind[] = ['box', 'cylinder', 'cone', 'sphere', 'prism', 'pyramid'];
+const draftKey = 'visualcorp.parametric-solids.draft.v2';
+const legacyDraftKey = 'visualcorp.parametric-solids.draft.v1';
 const geometryFields: Record<PrimitiveKind, Array<{ key: string; label: string; min: number; max: number; step: number }>> = {
   box: [
     { key: 'widthMm', label: 'Ancho', min: 0.1, max: 5000, step: 0.1 },
@@ -34,7 +38,11 @@ const geometryFields: Record<PrimitiveKind, Array<{ key: string; label: string; 
     { key: 'heightMm', label: 'Alto', min: 0.1, max: 5000, step: 0.1 },
     { key: 'sides', label: 'Lados', min: 8, max: 64, step: 1 },
   ],
-  sphere: [{ key: 'radiusMm', label: 'Radio', min: 0.1, max: 2500, step: 0.1 }],
+  sphere: [
+    { key: 'radiusMm', label: 'Radio', min: 0.1, max: 2500, step: 0.1 },
+    { key: 'widthSegments', label: 'Segmentos X', min: 8, max: 128, step: 1 },
+    { key: 'heightSegments', label: 'Segmentos Y', min: 6, max: 64, step: 1 },
+  ],
   prism: [
     { key: 'radiusMm', label: 'Radio circunscrito', min: 0.1, max: 2500, step: 0.1 },
     { key: 'heightMm', label: 'Alto', min: 0.1, max: 5000, step: 0.1 },
@@ -45,6 +53,50 @@ const geometryFields: Record<PrimitiveKind, Array<{ key: string; label: string; 
     { key: 'heightMm', label: 'Alto', min: 0.1, max: 5000, step: 0.1 },
     { key: 'sides', label: 'Lados', min: 3, max: 12, step: 1 },
   ],
+  torus: [
+    { key: 'radiusMm', label: 'Radio mayor', min: 0.1, max: 2500, step: 0.1 },
+    { key: 'tubeRadiusMm', label: 'Radio del tubo', min: 0.1, max: 1000, step: 0.1 },
+    { key: 'radialSegments', label: 'Segmentos del tubo', min: 3, max: 64, step: 1 },
+    { key: 'tubularSegments', label: 'Segmentos del aro', min: 8, max: 128, step: 1 },
+  ],
+  capsule: [
+    { key: 'radiusMm', label: 'Radio', min: 0.1, max: 2000, step: 0.1 },
+    { key: 'cylinderHeightMm', label: 'Alto recto', min: 0, max: 4000, step: 0.1 },
+    { key: 'radialSegments', label: 'Segmentos radiales', min: 3, max: 64, step: 1 },
+    { key: 'capSegments', label: 'Segmentos de tapa', min: 1, max: 32, step: 1 },
+  ],
+  tetrahedron: [{ key: 'radiusMm', label: 'Radio', min: 0.1, max: 2500, step: 0.1 }, { key: 'detail', label: 'Detalle', min: 0, max: 3, step: 1 }],
+  octahedron: [{ key: 'radiusMm', label: 'Radio', min: 0.1, max: 2500, step: 0.1 }, { key: 'detail', label: 'Detalle', min: 0, max: 3, step: 1 }],
+  dodecahedron: [{ key: 'radiusMm', label: 'Radio', min: 0.1, max: 2500, step: 0.1 }, { key: 'detail', label: 'Detalle', min: 0, max: 3, step: 1 }],
+  icosahedron: [{ key: 'radiusMm', label: 'Radio', min: 0.1, max: 2500, step: 0.1 }, { key: 'detail', label: 'Detalle', min: 0, max: 3, step: 1 }],
+  rectangle2d: [
+    { key: 'widthMm', label: 'Ancho', min: 0.1, max: 5000, step: 0.1 },
+    { key: 'heightMm', label: 'Alto', min: 0.1, max: 5000, step: 0.1 },
+    { key: 'depthMm', label: 'Extrusión', min: 0, max: 5000, step: 0.1 },
+  ],
+  circle2d: [{ key: 'radiusMm', label: 'Radio', min: 0.1, max: 2500, step: 0.1 }, { key: 'depthMm', label: 'Extrusión', min: 0, max: 5000, step: 0.1 }],
+  ellipse2d: [
+    { key: 'radiusXmm', label: 'Radio X', min: 0.1, max: 2500, step: 0.1 },
+    { key: 'radiusYmm', label: 'Radio Y', min: 0.1, max: 2500, step: 0.1 },
+    { key: 'depthMm', label: 'Extrusión', min: 0, max: 5000, step: 0.1 },
+  ],
+  polygon2d: [
+    { key: 'radiusMm', label: 'Radio', min: 0.1, max: 2500, step: 0.1 },
+    { key: 'sides', label: 'Lados', min: 3, max: 64, step: 1 },
+    { key: 'depthMm', label: 'Extrusión', min: 0, max: 5000, step: 0.1 },
+  ],
+  star2d: [
+    { key: 'outerRadiusMm', label: 'Radio exterior', min: 0.1, max: 2500, step: 0.1 },
+    { key: 'innerRadiusMm', label: 'Radio interior', min: 0.1, max: 2500, step: 0.1 },
+    { key: 'points', label: 'Puntas', min: 3, max: 32, step: 1 },
+    { key: 'depthMm', label: 'Extrusión', min: 0, max: 5000, step: 0.1 },
+  ],
+  ring2d: [
+    { key: 'innerRadiusMm', label: 'Radio interior', min: 0.1, max: 2499, step: 0.1 },
+    { key: 'outerRadiusMm', label: 'Radio exterior', min: 0.2, max: 2500, step: 0.1 },
+    { key: 'depthMm', label: 'Extrusión', min: 0, max: 5000, step: 0.1 },
+  ],
+  customPolygon2d: [{ key: 'depthMm', label: 'Extrusión', min: 0, max: 5000, step: 0.1 }],
 };
 const transformFields: Array<{ key: keyof PrimitiveTransform; label: string; step: number; min: number; max: number }> = [
   { key: 'xMm', label: 'X', step: 0.1, min: -10000, max: 10000 },
@@ -54,11 +106,14 @@ const transformFields: Array<{ key: keyof PrimitiveTransform; label: string; ste
   { key: 'rotationYDeg', label: 'Rotación Y', step: 0.1, min: -3600, max: 3600 },
   { key: 'rotationZDeg', label: 'Rotación Z', step: 0.1, min: -3600, max: 3600 },
 ];
+const scaleFields: Array<{ key: 'scaleX' | 'scaleY' | 'scaleZ'; label: string }> = [
+  { key: 'scaleX', label: 'Escala X' }, { key: 'scaleY', label: 'Escala Y' }, { key: 'scaleZ', label: 'Escala Z' },
+];
 
 function readDraft(): ParametricSolidsDocument {
   if (typeof window !== 'undefined') {
     try {
-      const stored = window.localStorage.getItem(draftKey);
+      const stored = window.localStorage.getItem(draftKey) ?? window.localStorage.getItem(legacyDraftKey);
       if (stored) return normalizeParametricSolidsDocument(JSON.parse(stored));
     } catch {
       // A damaged browser draft must not prevent the editor from opening.
@@ -114,12 +169,52 @@ function NumericDraft({ label, value, min, max, step, suffix, onCommit }: {
   );
 }
 
+function ProfilePointEditor({ points, onChange }: { points: ProfilePoint2D[]; onChange: (points: ProfilePoint2D[]) => void }) {
+  return (
+    <section className="parametric-solids__field-group">
+      <h3>Vértices del contorno · {points.length}</h3>
+      <div className="parametric-solids__profile-points">
+        {points.map((point, index) => (
+          <div className="parametric-solids__profile-point" key={`point-${index}`}>
+            <strong>V{index + 1}</strong>
+            <NumericDraft label="X" value={point.xMm} min={-2500} max={2500} step={0.1} suffix="mm"
+              onCommit={(value) => onChange(points.map((entry, entryIndex) => entryIndex === index ? { ...entry, xMm: value } : entry))} />
+            <NumericDraft label="Y" value={point.yMm} min={-2500} max={2500} step={0.1} suffix="mm"
+              onCommit={(value) => onChange(points.map((entry, entryIndex) => entryIndex === index ? { ...entry, yMm: value } : entry))} />
+            <button type="button" aria-label={`Eliminar vértice ${index + 1}`} disabled={points.length <= 3}
+              onClick={() => onChange(points.filter((_, entryIndex) => entryIndex !== index))}><X size={13} /></button>
+          </div>
+        ))}
+      </div>
+      <button type="button" className="parametric-solids__add-point" disabled={points.length >= PARAMETRIC_PROFILE_MAX_POINTS}
+        onClick={() => {
+          const last = points.at(-1) ?? { xMm: 0, yMm: 0 };
+          const first = points[0] ?? last;
+          onChange([...points, { xMm: (last.xMm + first.xMm) / 2, yMm: (last.yMm + first.yMm) / 2 }]);
+        }}><Plus size={13} /> Añadir vértice</button>
+    </section>
+  );
+}
+
 function copyPrimitive(primitive: ParametricPrimitive, count: number) {
   const clone = structuredClone(primitive);
   clone.id = `piece-${globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`}`;
   clone.name = `${primitive.name} copia`;
   clone.transform.xMm += Math.max(8, primitiveHalfExtents(primitive).x * 0.45);
   return normalizeParametricSolidsDocument({ ...createEmptyParametricSolidsDocument(), primitives: [clone] }).primitives[0] ?? createParametricPrimitive(primitive.type, primitive.operation, count);
+}
+
+function stretchCutterAlongNormal(item: ParametricPrimitive, depthMm: number) {
+  const depth = Math.min(5000, Math.max(1, depthMm));
+  if (isTwoDimensionalPrimitive(item)) {
+    item.geometry.depthMm = depth;
+    return;
+  }
+  if (item.type === 'box' || item.type === 'cylinder' || item.type === 'cone' || item.type === 'prism' || item.type === 'pyramid') {
+    item.geometry.heightMm = depth;
+    return;
+  }
+  if (item.type === 'capsule') item.geometry.cylinderHeightMm = Math.max(0, depth - item.geometry.radiusMm * 2);
 }
 
 export function ParametricSolidsStudio() {
@@ -129,6 +224,14 @@ export function ParametricSolidsStudio() {
   const [selectedId, setSelectedId] = useState('');
   const selected = document.primitives.find((item) => item.id === selectedId) ?? null;
   const [placement, setPlacement] = useState<{ type: PrimitiveKind; operation: PrimitiveOperation } | null>(null);
+  const [transformMode, setTransformMode] = useState<PrimitiveTransformMode>('translate');
+  const [transformSpace, setTransformSpace] = useState<PrimitiveTransformSpace>('world');
+  const [snapEnabled, setSnapEnabled] = useState(false);
+  const [snapSteps, setSnapSteps] = useState({ translate: 1, rotate: 15, scale: 0.1 });
+  const activeSnapStep = transformMode === 'translate' ? snapSteps.translate : transformMode === 'rotate' ? snapSteps.rotate : snapSteps.scale;
+  const updateSnapStep = (value: number) => {
+    setSnapSteps((current) => ({ ...current, [transformMode]: value }));
+  };
   const [notice, setNotice] = useState('');
   const [fileError, setFileError] = useState('');
   const [titleDraft, setTitleDraft] = useState(document.title);
@@ -189,6 +292,7 @@ export function ParametricSolidsStudio() {
       return;
     }
     const primitive = createParametricPrimitive(type, operation, document.primitives.length, document.primitives.length);
+    if (operation === 'hole' && isTwoDimensionalPrimitive(primitive)) primitive.geometry.depthMm = 12;
     const solidPieces = document.primitives.filter((item) => item.visible && item.operation === 'solid');
     if (operation === 'hole' && solidPieces.length) {
       const limits = solidPieces.reduce((current, item) => {
@@ -202,7 +306,7 @@ export function ParametricSolidsStudio() {
       primitive.transform.xMm = (limits.minX + limits.maxX) / 2;
       primitive.transform.yMm = (limits.minY + limits.maxY) / 2;
       primitive.transform.zMm = (limits.minZ + limits.maxZ) / 2;
-      if (primitive.type !== 'sphere') primitive.geometry.heightMm = Math.min(5000, Math.max(48, limits.maxY - limits.minY + 8));
+      stretchCutterAlongNormal(primitive, limits.maxY - limits.minY + 8);
     } else if (operation === 'solid') {
       const size = Math.max(...solidPieces.map((item) => primitiveHalfExtents(item).x), 0);
       if (size > 0) primitive.transform.xMm = size + primitiveHalfExtents(primitive).x + 4;
@@ -217,8 +321,9 @@ export function ParametricSolidsStudio() {
     if (document.primitives.length >= PARAMETRIC_SOLIDS_MAX_PRIMITIVES) return;
     const primitive = createParametricPrimitive(type, operation, document.primitives.length, document.primitives.length);
     const direction = new THREE.Vector3(...normal).normalize();
-    if (operation === 'hole' && primitive.type !== 'sphere') {
-      const limits = document.primitives.filter((item) => item.visible && item.operation === 'solid').reduce((current, item) => {
+    const solidPieces = document.primitives.filter((item) => item.visible && item.operation === 'solid');
+    if (operation === 'hole' && solidPieces.length) {
+      const limits = solidPieces.reduce((current, item) => {
         const half = primitiveHalfExtents(item);
         const { xMm, yMm, zMm } = item.transform;
         return {
@@ -230,16 +335,27 @@ export function ParametricSolidsStudio() {
       const projectedSpan = Math.abs(direction.x) * (limits.maxX - limits.minX)
         + Math.abs(direction.y) * (limits.maxY - limits.minY)
         + Math.abs(direction.z) * (limits.maxZ - limits.minZ);
-      primitive.geometry.heightMm = Math.min(5000, Math.max(48, projectedSpan + 8));
+      stretchCutterAlongNormal(primitive, projectedSpan + 8);
     }
-    const orientation = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction);
+    const normalAxis = isTwoDimensionalPrimitive(primitive) || primitive.type === 'torus'
+      ? new THREE.Vector3(0, 0, 1)
+      : new THREE.Vector3(0, 1, 0);
+    const orientation = new THREE.Quaternion().setFromUnitVectors(normalAxis, direction);
     const euler = new THREE.Euler().setFromQuaternion(orientation, 'XYZ');
     primitive.transform.rotationXDeg = THREE.MathUtils.radToDeg(euler.x);
     primitive.transform.rotationYDeg = THREE.MathUtils.radToDeg(euler.y);
     primitive.transform.rotationZDeg = THREE.MathUtils.radToDeg(euler.z);
-    const halfHeight = primitive.type === 'sphere' ? primitive.geometry.radiusMm : primitive.geometry.heightMm / 2;
-    const distance = operation === 'solid' ? Math.max(0, halfHeight - 0.5) : Math.max(0.3, halfHeight - 0.25);
-    const sign = operation === 'solid' ? 1 : -1;
+    const halfHeight = isTwoDimensionalPrimitive(primitive)
+      ? primitive.geometry.depthMm / 2
+      : primitive.type === 'sphere'
+        ? primitive.geometry.radiusMm
+        : primitive.type === 'torus'
+          ? primitive.geometry.tubeRadiusMm
+          : primitive.type === 'capsule'
+            ? primitive.geometry.cylinderHeightMm / 2 + primitive.geometry.radiusMm
+            : 'heightMm' in primitive.geometry ? primitive.geometry.heightMm / 2 : 0;
+    const distance = operation === 'hole' ? Math.max(0.3, halfHeight - 0.25) : Math.max(0, halfHeight - 0.5);
+    const sign = operation === 'hole' ? -1 : 1;
     primitive.transform.xMm = point[0] + direction.x * distance * sign;
     primitive.transform.yMm = point[1] + direction.y * distance * sign;
     primitive.transform.zMm = point[2] + direction.z * distance * sign;
@@ -287,6 +403,14 @@ export function ParametricSolidsStudio() {
     setSelectedId(duplicate.id);
   };
 
+  const commitTransform = (id: string, transform: PrimitiveTransform) => {
+    patchPrimitive(id, (item) => ({ ...item, transform }));
+  };
+
+  const commitDimensionResize = (id: string, axis: PrimitiveDimensionAxis, geometryDeltaMm: number, currentAxisExtentMm: number) => {
+    patchPrimitive(id, (item) => resizePrimitiveDimension(item, axis, geometryDeltaMm, currentAxisExtentMm));
+  };
+
   const deleteSelected = () => {
     if (!selected) return;
     pushDocument({ ...document, primitives: document.primitives.filter((item) => item.id !== selected.id) });
@@ -316,21 +440,25 @@ export function ParametricSolidsStudio() {
 
       <div className="parametric-solids__modebar" aria-label="Crear pieza" role="toolbar">
         <div className="parametric-solids__mode-select">
-          <button type="button" className={!placement || placement.operation === 'solid' ? 'is-active' : ''} onClick={() => setPlacement({ type: placement?.type ?? 'box', operation: 'solid' })}><Box size={15} /> Sólido</button>
-          <button type="button" className={placement?.operation === 'hole' ? 'is-active is-hole' : ''} onClick={() => setPlacement({ type: placement?.type ?? 'cylinder', operation: 'hole' })}><Circle size={15} /> Vaciado</button>
+          <button type="button" aria-pressed={!placement || placement.operation === 'solid'} className={!placement || placement.operation === 'solid' ? 'is-active' : ''} onClick={() => setPlacement({ type: placement?.type ?? 'box', operation: 'solid' })}><Box size={15} /> Sólido</button>
+          <button type="button" aria-pressed={placement?.operation === 'hole'} className={placement?.operation === 'hole' ? 'is-active is-hole' : ''} onClick={() => setPlacement({ type: placement?.type ?? 'cylinder', operation: 'hole' })}><Circle size={15} /> Vaciado</button>
+          <button type="button" aria-pressed={placement?.operation === 'profile'} className={placement?.operation === 'profile' ? 'is-active' : ''} onClick={() => setPlacement({ type: placement?.type ?? 'rectangle2d', operation: 'profile' })}>Perfil 2D</button>
         </div>
         <span className="parametric-solids__mode-divider" aria-hidden="true" />
-        <div className="parametric-solids__shape-buttons">
-          {primitiveKinds.map((kind) => (
-            <button type="button" key={kind} disabled={document.primitives.length >= PARAMETRIC_SOLIDS_MAX_PRIMITIVES}
-              className={placement?.type === kind ? 'is-selected' : ''}
-              onClick={() => setPlacement({ type: kind, operation: placement?.operation ?? 'solid' })}>
-              <span>{primitiveLabel(kind)}</span>
-            </button>
-          ))}
+        <div className="parametric-solids__shape-groups">
+          {PRIMITIVE_KIND_GROUPS.map((group) => <div className="parametric-solids__shape-group" key={group.dimension} aria-label={group.label}>
+            <strong>{group.dimension}</strong>
+            <div className="parametric-solids__shape-buttons">{group.types.map((kind) => (
+              <button type="button" key={kind} disabled={document.primitives.length >= PARAMETRIC_SOLIDS_MAX_PRIMITIVES}
+                className={placement?.type === kind ? 'is-selected' : ''} aria-pressed={placement?.type === kind}
+                onClick={() => setPlacement({ type: kind, operation: isTwoDimensionalPrimitive(kind) ? 'profile' : placement?.operation === 'profile' ? 'solid' : placement?.operation ?? 'solid' })}>
+                <span>{primitiveLabel(kind)}</span>
+              </button>
+            ))}</div>
+          </div>)}
         </div>
         <button type="button" className="parametric-solids__origin-add" onClick={() => addAtOrigin(placement?.type ?? 'box', placement?.operation ?? 'solid')} disabled={document.primitives.length >= PARAMETRIC_SOLIDS_MAX_PRIMITIVES}>
-          <ArrowDownToLine size={14} /> Añadir en origen
+          <ArrowDownToLine size={14} /> Añadir selección
         </button>
         {placement && <button type="button" className="parametric-solids__cancel" onClick={() => setPlacement(null)}><X size={14} /> Cancelar</button>}
       </div>
@@ -346,7 +474,7 @@ export function ParametricSolidsStudio() {
                 <li key={item.id} className={item.id === selectedId ? 'is-selected' : ''}>
                   <button type="button" className="parametric-solids__piece-select" onClick={() => setSelectedId(item.id)}>
                     <i style={{ backgroundColor: item.color }} />
-                    <span><strong>{item.name}</strong><small>{item.operation === 'hole' ? 'Vaciado' : 'Sólido'} · {primitiveLabel(item.type)}</small></span>
+                    <span><strong>{item.name}</strong><small>{item.operation === 'hole' ? 'Vaciado' : item.operation === 'profile' ? 'Perfil / malla independiente' : 'Sólido'} · {primitiveLabel(item.type)}</small></span>
                   </button>
                   <button type="button" className="parametric-solids__piece-visibility" title={item.visible ? 'Ocultar pieza' : 'Mostrar pieza'} aria-label={item.visible ? `Ocultar ${item.name}` : `Mostrar ${item.name}`}
                     onClick={() => patchPrimitive(item.id, (current) => ({ ...current, visible: !current.visible }))}>{item.visible ? <Eye size={15} /> : <EyeOff size={15} />}</button>
@@ -363,9 +491,17 @@ export function ParametricSolidsStudio() {
         </aside>
 
         <main className="parametric-solids__canvas-panel" aria-label="Modelo 3D">
-          <div className="parametric-solids__canvas-heading"><div><span>VISTA DE TRABAJO</span><strong>{document.title || 'Modelo sin título'}</strong></div><span>Órbita · selección · colocación</span></div>
+          <div className="parametric-solids__canvas-heading"><div><span>VISTA DE TRABAJO</span><strong>{document.title || 'Modelo sin título'}</strong></div><span>Órbita · selección · transformación · colocación</span></div>
           <ParametricSolids3DViewer document={document} selectedPrimitiveId={selectedId} pendingPlacement={placement}
-            onSelect={setSelectedId} onPlace={placeOnFace} onCancelPlacement={() => setPlacement(null)} />
+            transformMode={transformMode} transformSpace={transformSpace}
+            translationSnapMm={snapEnabled && transformMode === 'translate' ? snapSteps.translate : null}
+            rotationSnapDeg={snapEnabled && transformMode === 'rotate' ? snapSteps.rotate : null}
+            scaleSnap={snapEnabled && transformMode === 'scale' ? snapSteps.scale : null}
+            snapEnabled={snapEnabled} snapStep={activeSnapStep}
+            onSelect={setSelectedId} onPlace={placeOnFace} onTransformCommit={commitTransform}
+            onDimensionResizeCommit={commitDimensionResize}
+            onTransformModeChange={setTransformMode} onTransformSpaceChange={setTransformSpace}
+            onSnapEnabledChange={setSnapEnabled} onSnapStepChange={updateSnapStep} onCancelPlacement={() => setPlacement(null)} />
           <p className="parametric-solids__precision-note">Las piezas se guardan como parámetros originales. La unión y los vaciados se calculan solo para esta vista previa.</p>
         </main>
 
@@ -374,18 +510,35 @@ export function ParametricSolidsStudio() {
           {!selected ? <p className="parametric-solids__empty">Selecciona una pieza en la lista o en la vista 3D para editar sus parámetros.</p> : (
             <div className="parametric-solids__inspector-content">
               <label className="parametric-solids__field"><span>Nombre</span><input type="text" value={nameDraft} maxLength={80} onChange={(event) => setNameDraft(event.target.value)} onBlur={() => patchPrimitive(selected.id, (item) => ({ ...item, name: nameDraft.trim() || primitiveLabel(item.type) }))} /></label>
-              <label className="parametric-solids__field"><span>Operación</span><select value={selected.operation} onChange={(event) => patchPrimitive(selected.id, (item) => ({ ...item, operation: event.target.value as PrimitiveOperation }))}><option value="solid">Sólido · añade volumen</option><option value="hole">Vaciado · resta volumen</option></select></label>
+              <label className="parametric-solids__field"><span>Operación</span><select value={selected.operation} onChange={(event) => {
+                const operation = event.target.value as PrimitiveOperation;
+                patchPrimitive(selected.id, (item) => {
+                  if (isTwoDimensionalPrimitive(item) && operation !== 'profile') return { ...item, operation, geometry: { ...item.geometry, depthMm: Math.max(1, item.geometry.depthMm) } } as ParametricPrimitive;
+                  return { ...item, operation };
+                });
+              }}><option value="solid">Sólido · añade volumen</option><option value="hole">Vaciado · resta volumen</option><option value="profile">Perfil / malla independiente</option></select></label>
 
-              <section className="parametric-solids__field-group"><h3>Forma · {primitiveLabel(selected.type)}</h3><div className="parametric-solids__field-grid">
+              <section className="parametric-solids__field-group"><h3>{isTwoDimensionalPrimitive(selected) ? 'Perfil 2D' : 'Sólido 3D'} · {primitiveLabel(selected.type)}</h3><div className="parametric-solids__field-grid">
                 {geometryFields[selected.type].map((field) => {
                   const geometry = selected.geometry as unknown as Record<string, number>;
-                  return <NumericDraft key={field.key} label={field.label} value={geometry[field.key]} min={field.min} max={field.max} step={field.step} suffix={field.key.endsWith('Mm') ? 'mm' : undefined}
-                    onCommit={(value) => patchPrimitive(selected.id, (item) => ({ ...item, geometry: { ...item.geometry, [field.key]: value } } as ParametricPrimitive))} />;
+                  return <NumericDraft key={field.key} label={field.label} value={geometry[field.key]} min={field.min} max={field.max} step={field.step} suffix={field.key.toLowerCase().endsWith('mm') ? 'mm' : undefined}
+                    onCommit={(value) => patchPrimitive(selected.id, (item) => ({
+                      ...item,
+                      ...(isTwoDimensionalPrimitive(item) && field.key === 'depthMm' && value === 0 ? { operation: 'profile' as const } : {}),
+                      geometry: { ...item.geometry, [field.key]: value },
+                    } as ParametricPrimitive))} />;
                 })}
               </div></section>
 
+              {selected.type === 'customPolygon2d' && <ProfilePointEditor points={selected.geometry.points} onChange={(points) => patchPrimitive(selected.id, (item) => item.type === 'customPolygon2d' ? { ...item, geometry: { ...item.geometry, points } } : item)} />}
+
               <section className="parametric-solids__field-group"><h3>Posición y giro</h3><div className="parametric-solids__field-grid parametric-solids__field-grid--transform">
                 {transformFields.map((field) => <NumericDraft key={field.key} label={field.label} value={selected.transform[field.key]} min={field.min} max={field.max} step={field.step} suffix={field.key.endsWith('Mm') ? 'mm' : '°'}
+                  onCommit={(value) => patchPrimitive(selected.id, (item) => ({ ...item, transform: { ...item.transform, [field.key]: value } }))} />)}
+              </div></section>
+
+              <section className="parametric-solids__field-group"><h3>Escala por eje</h3><div className="parametric-solids__field-grid">
+                {scaleFields.map((field) => <NumericDraft key={field.key} label={field.label} value={selected.transform[field.key]} min={0.01} max={100} step={0.01} suffix="×"
                   onCommit={(value) => patchPrimitive(selected.id, (item) => ({ ...item, transform: { ...item.transform, [field.key]: value } }))} />)}
               </div></section>
 
