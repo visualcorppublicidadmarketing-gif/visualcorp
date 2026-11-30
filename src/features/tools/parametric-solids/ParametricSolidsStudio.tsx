@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import type { DragEvent as ReactDragEvent } from 'react';
 import { ArrowDownToLine, ArrowLeftRight, Box, Circle, Copy, Eye, EyeOff, FileUp, FolderOpen, ImageUp, Plus, Redo2, RotateCcw, Save, Sun, Trash2, Undo2, X } from 'lucide-react';
 import * as THREE from 'three';
 import { restoreParametricSolidsProject, serializeParametricSolidsProject } from './parametricSolidProjectFile';
@@ -10,6 +11,8 @@ import {
   createParametricSolidsSample,
   isTwoDimensionalPrimitive,
   normalizeParametricSolidsDocument,
+  PARAMETRIC_FACE_DESIGNS_MAX,
+  PARAMETRIC_FACE_DESIGNS_PER_PRIMITIVE_MAX,
   PARAMETRIC_SOLIDS_MAX_BOOLEAN_OPERATIONS,
   PARAMETRIC_SOLIDS_MAX_PRIMITIVES,
   PARAMETRIC_PROFILE_MAX_POINTS,
@@ -21,13 +24,16 @@ import {
   resizePrimitiveDimension,
   sceneLightingPreset,
 } from './parametricSolidModel';
-import type { LightingPreset, ParametricBooleanOperation, ParametricBooleanOperationKind, ParametricPrimitive, ParametricSolidsDocument, PrimitiveDimensionAxis, PrimitiveKind, PrimitiveOperation, PrimitiveSurfaceSettings, PrimitiveTransform, PrimitiveTransformMode, PrimitiveTransformSpace, ProfilePoint2D, SceneLightingSettings, SurfacePattern } from './parametricSolidModel';
+import type { LightingPreset, ParametricBooleanOperation, ParametricBooleanOperationKind, ParametricFaceDesign, ParametricFaceDesignAsset, ParametricPrimitive, ParametricSolidsDocument, PrimitiveDimensionAxis, PrimitiveKind, PrimitiveOperation, PrimitiveSurfaceSettings, PrimitiveTransform, PrimitiveTransformMode, PrimitiveTransformSpace, ProfilePoint2D, SceneLightingSettings, SurfacePattern } from './parametricSolidModel';
+import type { FaceDesignPlacement } from './ParametricSolids3DViewer';
 import { ParametricSolids3DViewer } from './ParametricSolids3DViewer';
+import { ParametricFaceWorkspace } from './ParametricFaceWorkspace';
 import './parametric-solids.css';
 
-const draftKey = 'visualcorp.parametric-solids.draft.v4';
-const previousDraftKey = 'visualcorp.parametric-solids.draft.v3';
-const previousDraftKey2 = 'visualcorp.parametric-solids.draft.v2';
+const draftKey = 'visualcorp.parametric-solids.draft.v5';
+const previousDraftKey = 'visualcorp.parametric-solids.draft.v4';
+const previousDraftKey2 = 'visualcorp.parametric-solids.draft.v3';
+const previousDraftKey3 = 'visualcorp.parametric-solids.draft.v2';
 const legacyDraftKey = 'visualcorp.parametric-solids.draft.v1';
 const MAX_TEXTURE_FILE_BYTES = 10 * 1024 * 1024;
 const MAX_COMPRESSED_TEXTURE_CHARS = Math.min(300_000, PARAMETRIC_TEXTURE_MAX_DATA_URL_CHARS);
@@ -123,7 +129,7 @@ const scaleFields: Array<{ key: 'scaleX' | 'scaleY' | 'scaleZ'; label: string }>
 function readDraft(): ParametricSolidsDocument {
   if (typeof window !== 'undefined') {
     try {
-      const stored = window.localStorage.getItem(draftKey) ?? window.localStorage.getItem(previousDraftKey) ?? window.localStorage.getItem(previousDraftKey2) ?? window.localStorage.getItem(legacyDraftKey);
+      const stored = window.localStorage.getItem(draftKey) ?? window.localStorage.getItem(previousDraftKey) ?? window.localStorage.getItem(previousDraftKey2) ?? window.localStorage.getItem(previousDraftKey3) ?? window.localStorage.getItem(legacyDraftKey);
       if (stored) return normalizeParametricSolidsDocument(JSON.parse(stored));
     } catch {
       // A damaged browser draft must not prevent the editor from opening.
@@ -155,12 +161,28 @@ async function compressTextureImage(file: File) {
     context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
     for (const quality of [0.82, 0.7, 0.58, 0.46]) {
       const dataUrl = canvas.toDataURL('image/webp', quality);
-      if (dataUrl.length <= MAX_COMPRESSED_TEXTURE_CHARS) return dataUrl;
+      if (dataUrl.length <= MAX_COMPRESSED_TEXTURE_CHARS) return { dataUrl, width: canvas.width, height: canvas.height };
     }
     throw new Error('La imagen sigue siendo demasiado grande al comprimirla. Prueba con otra imagen.');
   } finally {
     bitmap.close();
   }
+}
+
+function embeddedImageCharacterCount(document: ParametricSolidsDocument) {
+  return document.primitives.reduce((total, item) => total + item.surface.imageDataUrl.length, 0)
+    + document.faceDesignAssets.reduce((total, asset) => total + asset.dataUrl.length, 0);
+}
+
+function createFaceAssetId() {
+  return `face-asset-${globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 9)}`}`;
+}
+
+function formatFaceArea(areaMm2: number) {
+  const formatter = new Intl.NumberFormat('es-EC', { maximumFractionDigits: 1 });
+  if (areaMm2 >= 1_000_000) return `${formatter.format(areaMm2 / 1_000_000)} m²`;
+  if (areaMm2 >= 10_000) return `${formatter.format(areaMm2 / 10_000)} cm²`;
+  return `${formatter.format(areaMm2)} mm²`;
 }
 
 function NumericDraft({ label, value, min, max, step, suffix, onCommit }: {
@@ -233,7 +255,11 @@ function copyPrimitive(primitive: ParametricPrimitive, count: number) {
   clone.id = `piece-${globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`}`;
   clone.name = `${primitive.name} copia`;
   clone.transform.xMm += Math.max(8, primitiveHalfExtents(primitive).x * 0.45);
-  return normalizeParametricSolidsDocument({ ...createEmptyParametricSolidsDocument(), primitives: [clone] }).primitives[0] ?? createParametricPrimitive(primitive.type, primitive.operation, count);
+  clone.faceDesigns = clone.faceDesigns.map((design) => ({
+    ...design,
+    id: `face-design-${globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 9)}`}`,
+  }));
+  return clone ?? createParametricPrimitive(primitive.type, primitive.operation, count);
 }
 
 function stretchCutterAlongNormal(item: ParametricPrimitive, depthMm: number) {
@@ -251,11 +277,31 @@ function stretchCutterAlongNormal(item: ParametricPrimitive, depthMm: number) {
 
 export function ParametricSolidsStudio() {
   const [document, setDocument] = useState(readDraft);
+  const documentRef = useRef(document);
+  documentRef.current = document;
+  const documentSessionRef = useRef(0);
   const [history, setHistory] = useState<ParametricSolidsDocument[]>(() => [document]);
   const [historyIndex, setHistoryIndex] = useState(0);
+  const historyRef = useRef(history);
+  historyRef.current = history;
+  const historyIndexRef = useRef(historyIndex);
+  historyIndexRef.current = historyIndex;
   const [selectedId, setSelectedId] = useState('');
+  const [inspectedFace, setInspectedFace] = useState<FaceDesignPlacement | null>(null);
+  const [showInspectedFace, setShowInspectedFace] = useState(false);
   const selected = document.primitives.find((item) => item.id === selectedId) ?? null;
+  const [selectedFaceDesignId, setSelectedFaceDesignId] = useState('');
+  const selectedFaceDesign = selected?.faceDesigns.find((design) => design.id === selectedFaceDesignId) ?? null;
   const [placement, setPlacement] = useState<{ type: PrimitiveKind; operation: PrimitiveOperation } | null>(null);
+  const repositionRef = useRef<{ primitiveId: string; designId: string } | null>(null);
+  const replacementInputRef = useRef<HTMLInputElement>(null);
+  const replacementRequests = useRef(new Map<string, symbol>());
+  const selectedFaceAsset = document.faceDesignAssets.find((asset) => asset.id === selectedFaceDesign?.assetId);
+  const [pendingFaceAsset, setPendingFaceAsset] = useState<ParametricFaceDesignAsset | null>(null);
+  const canvasPanelRef = useRef<HTMLElement>(null);
+  const [faceDesignError, setFaceDesignError] = useState('');
+  const [faceDesignDropActive, setFaceDesignDropActive] = useState(false);
+  const [textureDropActive, setTextureDropActive] = useState(false);
   const [transformMode, setTransformMode] = useState<PrimitiveTransformMode>('translate');
   const [transformSpace, setTransformSpace] = useState<PrimitiveTransformSpace>('world');
   const [snapEnabled, setSnapEnabled] = useState(false);
@@ -272,6 +318,8 @@ export function ParametricSolidsStudio() {
   const [nameDraft, setNameDraft] = useState(selected?.name ?? '');
   const fileInputRef = useRef<HTMLInputElement>(null);
   const textureInputRef = useRef<HTMLInputElement>(null);
+  const faceDesignInputRef = useRef<HTMLInputElement>(null);
+  const pushDocumentRef = useRef<(next: ParametricSolidsDocument) => void>(() => {});
   const [textureError, setTextureError] = useState('');
   const canUndo = historyIndex > 0;
   const canRedo = historyIndex < history.length - 1;
@@ -286,31 +334,50 @@ export function ParametricSolidsStudio() {
   }, [document.primitives, selectedId]);
 
   useEffect(() => { setNameDraft(selected?.name ?? ''); }, [selected?.id, selected?.name]);
+  useEffect(() => {
+    if (!pendingFaceAsset) return;
+    canvasPanelRef.current?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+  }, [pendingFaceAsset]);
   useEffect(() => { setTitleDraft(document.title); }, [document.title]);
+  useEffect(() => {
+    if (!selected?.faceDesigns.some((design) => design.id === selectedFaceDesignId)) {
+      setSelectedFaceDesignId(selected?.faceDesigns.at(-1)?.id ?? '');
+    }
+  }, [selected?.id, selected?.faceDesigns, selectedFaceDesignId]);
 
   const pushDocument = (next: ParametricSolidsDocument) => {
     const normalized = normalizeParametricSolidsDocument(next);
-    if (JSON.stringify(normalized) === JSON.stringify(document)) return;
-    const updatedHistory = [...history.slice(0, historyIndex + 1), normalized].slice(-80);
+    if (JSON.stringify(normalized) === JSON.stringify(documentRef.current)) return;
+    const updatedHistory = [...historyRef.current.slice(0, historyIndexRef.current + 1), normalized].slice(-80);
+    historyRef.current = updatedHistory;
+    historyIndexRef.current = updatedHistory.length - 1;
+    documentRef.current = normalized;
     setHistory(updatedHistory);
     setHistoryIndex(updatedHistory.length - 1);
     setDocument(normalized);
     setNotice('');
     setFileError('');
   };
+  pushDocumentRef.current = pushDocument;
 
   const undo = () => {
-    if (!canUndo) return;
-    const nextIndex = historyIndex - 1;
+    if (historyIndexRef.current <= 0) return;
+    const nextIndex = historyIndexRef.current - 1;
+    const nextDocument = historyRef.current[nextIndex];
+    historyIndexRef.current = nextIndex;
+    documentRef.current = nextDocument;
     setHistoryIndex(nextIndex);
-    setDocument(history[nextIndex]);
+    setDocument(nextDocument);
     setNotice('');
   };
   const redo = () => {
-    if (!canRedo) return;
-    const nextIndex = historyIndex + 1;
+    if (historyIndexRef.current >= historyRef.current.length - 1) return;
+    const nextIndex = historyIndexRef.current + 1;
+    const nextDocument = historyRef.current[nextIndex];
+    historyIndexRef.current = nextIndex;
+    documentRef.current = nextDocument;
     setHistoryIndex(nextIndex);
-    setDocument(history[nextIndex]);
+    setDocument(nextDocument);
     setNotice('');
   };
 
@@ -336,21 +403,159 @@ export function ParametricSolidsStudio() {
 
   const handleTextureFile = async (file: File | undefined, primitiveId: string) => {
     if (!file) return;
+    const requestedModelId = documentRef.current.id;
+    const requestedSession = documentSessionRef.current;
     setTextureError('');
     try {
-      const imageDataUrl = await compressTextureImage(file);
-      const target = document.primitives.find((item) => item.id === primitiveId);
+      const compressed = await compressTextureImage(file);
+      const current = documentRef.current;
+      if (current.id !== requestedModelId || documentSessionRef.current !== requestedSession) return;
+      const target = current.primitives.find((item) => item.id === primitiveId);
       if (!target) return;
-      const totalWithoutThisImage = document.primitives.reduce((total, item) => total + item.surface.imageDataUrl.length, 0) - target.surface.imageDataUrl.length;
-      if (totalWithoutThisImage + imageDataUrl.length > PARAMETRIC_TEXTURES_MAX_TOTAL_CHARS) {
+      const totalWithoutThisImage = embeddedImageCharacterCount(current) - target.surface.imageDataUrl.length;
+      if (totalWithoutThisImage + compressed.dataUrl.length > PARAMETRIC_TEXTURES_MAX_TOTAL_CHARS) {
         throw new Error('El proyecto admite hasta 1,5 MB de imágenes de textura integradas. Quita una imagen o elige otra más pequeña.');
       }
-      patchPrimitive(primitiveId, (item) => ({ ...item, surface: { ...item.surface, pattern: 'image', imageDataUrl } }));
+      pushDocumentRef.current({
+        ...current,
+        primitives: current.primitives.map((item) => item.id === primitiveId
+          ? { ...item, surface: { ...item.surface, pattern: 'image', imageDataUrl: compressed.dataUrl } }
+          : item),
+      });
     } catch (error) {
-      setTextureError(error instanceof Error ? error.message : 'No se pudo preparar la imagen.');
+      if (documentRef.current.id === requestedModelId && documentSessionRef.current === requestedSession) setTextureError(error instanceof Error ? error.message : 'No se pudo preparar la imagen.');
     } finally {
       if (textureInputRef.current) textureInputRef.current.value = '';
     }
+  };
+
+  const handleFaceDesignFile = async (file: File | undefined) => {
+    if (!file) return;
+    const requestedModelId = documentRef.current.id;
+    const requestedSession = documentSessionRef.current;
+    setFaceDesignError('');
+    try {
+      const compressed = await compressTextureImage(file);
+      const current = documentRef.current;
+      if (current.id !== requestedModelId || documentSessionRef.current !== requestedSession) return;
+      if (compressed.dataUrl.length > PARAMETRIC_TEXTURE_MAX_DATA_URL_CHARS
+        || embeddedImageCharacterCount(current) + compressed.dataUrl.length > PARAMETRIC_TEXTURES_MAX_TOTAL_CHARS) {
+        throw new Error('El proyecto admite hasta 1,5 MB de imágenes integradas. Quita una imagen o elige otra más pequeña.');
+      }
+      repositionRef.current = null;
+      setPendingFaceAsset({
+        id: createFaceAssetId(),
+        name: file.name.replace(/[\\/]/g, '_').slice(0, 120) || 'Diseño local',
+        dataUrl: compressed.dataUrl,
+        aspectRatio: compressed.width / compressed.height,
+        width: compressed.width,
+        height: compressed.height,
+      });
+      setPlacement(null);
+      setNotice('Diseño listo: haz clic en una cara visible para medirla y ajustarlo automáticamente.');
+    } catch (error) {
+      if (documentRef.current.id === requestedModelId && documentSessionRef.current === requestedSession) setFaceDesignError(error instanceof Error ? error.message : 'No se pudo preparar el diseño.');
+    } finally {
+      if (faceDesignInputRef.current) faceDesignInputRef.current.value = '';
+    }
+  };
+
+  const replaceFaceImage = async (file: File, primitiveId: string, designId: string) => {
+    const session = documentSessionRef.current;
+    const modelId = documentRef.current.id;
+    const request = Symbol(designId);
+    replacementRequests.current.set(designId, request);
+    const isCurrent = () => documentRef.current.id === modelId
+      && session === documentSessionRef.current
+      && replacementRequests.current.get(designId) === request;
+    setFaceDesignError('');
+    try {
+      const image = await compressTextureImage(file);
+      const current = documentRef.current;
+      if (!isCurrent()) return;
+      const design = current.primitives.find((item) => item.id === primitiveId)?.faceDesigns.find((item) => item.id === designId);
+      if (!design) return;
+      const asset = { ...image, id: createFaceAssetId(), name: file.name, aspectRatio: image.width / image.height };
+      const primitives = current.primitives.map((item) => item.id === primitiveId
+        ? { ...item, faceDesigns: item.faceDesigns.map((entry) => entry.id === designId ? { ...entry, assetId: asset.id } : entry) }
+        : item);
+      const used = new Set(primitives.flatMap((item) => item.faceDesigns.map((entry) => entry.assetId)));
+      const next = { ...current, primitives, faceDesignAssets: [...current.faceDesignAssets.filter((entry) => used.has(entry.id)), asset] };
+      if (embeddedImageCharacterCount(next) > PARAMETRIC_TEXTURES_MAX_TOTAL_CHARS) throw new Error('La imagen supera el espacio disponible del proyecto.');
+      pushDocumentRef.current(next);
+    } catch (error) {
+      if (isCurrent()) {
+        setFaceDesignError(error instanceof Error ? error.message : 'No se pudo cambiar la imagen.');
+      }
+    } finally {
+      if (replacementRequests.current.get(designId) === request) replacementRequests.current.delete(designId);
+    }
+  };
+
+  const placeFaceDesign = (placementInfo: FaceDesignPlacement) => {
+    if (!pendingFaceAsset) return;
+    const reposition = repositionRef.current;
+    if (reposition) {
+      if (!documentRef.current.primitives.find((piece) => piece.id === reposition.primitiveId)?.faceDesigns.some((design) => design.id === reposition.designId)) {
+        cancelFaceDesignPlacement();
+        return;
+      }
+      if (placementInfo.primitiveId !== reposition.primitiveId) {
+        setFaceDesignError('Selecciona una cara de la misma pieza.');
+        return;
+      }
+      updateFaceDesign(reposition.primitiveId, reposition.designId, (design) => ({
+        ...design, anchorLocal: placementInfo.anchorLocal, normalLocal: placementInfo.normalLocal,
+        tangentLocal: placementInfo.tangentLocal, faceSignature: placementInfo.faceSignature, offsetU: 0, offsetV: 0,
+      }));
+      repositionRef.current = null;
+      setPendingFaceAsset(null);
+      setFaceDesignError('');
+      return;
+    }
+    const current = documentRef.current;
+    const target = current.primitives.find((item) => item.id === placementInfo.primitiveId && item.visible);
+    if (!target) {
+      setFaceDesignError('La pieza elegida ya no está disponible. Selecciona una pieza visible.');
+      return;
+    }
+    const designCount = current.primitives.reduce((total, item) => total + item.faceDesigns.length, 0);
+    if (designCount >= PARAMETRIC_FACE_DESIGNS_MAX || target.faceDesigns.length >= PARAMETRIC_FACE_DESIGNS_PER_PRIMITIVE_MAX) {
+      setFaceDesignError('El proyecto o esta pieza alcanzó el límite de diseños por cara.');
+      return;
+    }
+    const alreadyStored = current.faceDesignAssets.some((asset) => asset.id === pendingFaceAsset.id);
+    if (!alreadyStored && embeddedImageCharacterCount(current) + pendingFaceAsset.dataUrl.length > PARAMETRIC_TEXTURES_MAX_TOTAL_CHARS) {
+      setFaceDesignError('Se alcanzó el límite de 1,5 MB de imágenes integradas. Quita una imagen o usa un archivo más pequeño.');
+      setPendingFaceAsset(null);
+      return;
+    }
+    const design: ParametricFaceDesign = {
+      id: `face-design-${globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 9)}`}`,
+      assetId: pendingFaceAsset.id,
+      faceSignature: placementInfo.faceSignature,
+      anchorLocal: placementInfo.anchorLocal,
+      normalLocal: placementInfo.normalLocal,
+      tangentLocal: placementInfo.tangentLocal,
+      fitRatio: 0.9,
+      rotationDeg: 0,
+    };
+    const next = {
+      ...current,
+      faceDesignAssets: alreadyStored ? current.faceDesignAssets : [...current.faceDesignAssets, pendingFaceAsset],
+      primitives: current.primitives.map((item) => item.id === target.id ? { ...item, faceDesigns: [...item.faceDesigns, design] } : item),
+    };
+    pushDocumentRef.current(next);
+    setSelectedId(target.id);
+    setSelectedFaceDesignId(design.id);
+    setShowInspectedFace(false);
+    setPendingFaceAsset(null);
+    setFaceDesignError('');
+    let fitWidth = placementInfo.widthMm * design.fitRatio;
+    let fitHeight = placementInfo.heightMm * design.fitRatio;
+    if (fitWidth / fitHeight > pendingFaceAsset.aspectRatio) fitWidth = fitHeight * pendingFaceAsset.aspectRatio;
+    else fitHeight = fitWidth / pendingFaceAsset.aspectRatio;
+    setNotice(`Diseño ajustado a ${placementInfo.curved ? 'superficie curva' : 'cara plana'} · área ${formatFaceArea(placementInfo.areaMm2)} · tamaño ${fitWidth.toFixed(1)} × ${fitHeight.toFixed(1)} mm.`);
   };
 
   const addAtOrigin = (type: PrimitiveKind, operation: PrimitiveOperation) => {
@@ -381,6 +586,7 @@ export function ParametricSolidsStudio() {
     pushDocument({ ...document, primitives: [...document.primitives, primitive] });
     setSelectedId(primitive.id);
     setPlacement(null);
+    setPendingFaceAsset(null);
     setNotice(`${primitiveLabel(type)} añadida al origen. Ajusta su posición en el inspector.`);
   };
 
@@ -429,6 +635,7 @@ export function ParametricSolidsStudio() {
     pushDocument({ ...document, primitives: [...document.primitives, primitive] });
     setSelectedId(primitive.id);
     setPlacement(null);
+    setPendingFaceAsset(null);
     setNotice(`${primitiveLabel(type)} colocada sobre la cara. Puedes ajustar cualquier medida y coordenada.`);
   };
 
@@ -437,11 +644,18 @@ export function ParametricSolidsStudio() {
     try {
       const parsed: unknown = JSON.parse(await file.text());
       const next = restoreParametricSolidsProject(parsed);
+      documentSessionRef.current += 1;
+      historyRef.current = [next];
+      historyIndexRef.current = 0;
+      documentRef.current = next;
+      setInspectedFace(null);
       setHistory([next]);
       setHistoryIndex(0);
       setDocument(next);
       setSelectedId(next.primitives[0]?.id ?? '');
       setPlacement(null);
+      setPendingFaceAsset(null);
+      setSelectedFaceDesignId('');
       setNotice(`Proyecto “${next.title}” abierto.`);
       setFileError('');
     } catch (error) {
@@ -469,8 +683,13 @@ export function ParametricSolidsStudio() {
       setNotice(`El modelo admite hasta ${PARAMETRIC_SOLIDS_MAX_PRIMITIVES} piezas.`);
       return;
     }
+    const designCount = document.primitives.reduce((total, item) => total + item.faceDesigns.length, 0);
+    if (designCount + source.faceDesigns.length > PARAMETRIC_FACE_DESIGNS_MAX) {
+      setNotice(`No se duplicó la pieza: el proyecto admite hasta ${PARAMETRIC_FACE_DESIGNS_MAX} diseños por cara.`);
+      return;
+    }
     const duplicate = copyPrimitive(source, document.primitives.length + 1);
-    const totalTextureChars = document.primitives.reduce((total, item) => total + item.surface.imageDataUrl.length, 0);
+    const totalTextureChars = embeddedImageCharacterCount(document);
     if (totalTextureChars + duplicate.surface.imageDataUrl.length > PARAMETRIC_TEXTURES_MAX_TOTAL_CHARS) {
       setNotice('No se duplicó la imagen: el proyecto alcanzaría el límite de 1,5 MB en texturas integradas.');
       return;
@@ -518,12 +737,56 @@ export function ParametricSolidsStudio() {
 
   const deletePrimitive = (id: string) => {
     if (!document.primitives.some((item) => item.id === id)) return;
+    const primitives = document.primitives.filter((item) => item.id !== id);
+    const usedAssets = new Set(primitives.flatMap((item) => item.faceDesigns.map((design) => design.assetId)));
     pushDocument({
       ...document,
-      primitives: document.primitives.filter((item) => item.id !== id),
+      primitives,
+      faceDesignAssets: document.faceDesignAssets.filter((asset) => usedAssets.has(asset.id)),
       booleanOperations: document.booleanOperations.filter((item) => item.leftPrimitiveId !== id && item.rightPrimitiveId !== id),
     });
     if (selectedId === id) setSelectedId('');
+  };
+
+  const updateFaceDesign = (primitiveId: string, designId: string, update: (design: ParametricFaceDesign) => ParametricFaceDesign) => {
+    patchPrimitive(primitiveId, (item) => ({
+      ...item,
+      faceDesigns: item.faceDesigns.map((design) => design.id === designId ? update(structuredClone(design)) : design),
+    }));
+  };
+
+  const deleteFaceDesign = (primitiveId: string, designId: string) => {
+    const primitives = document.primitives.map((item) => item.id === primitiveId
+      ? { ...item, faceDesigns: item.faceDesigns.filter((design) => design.id !== designId) }
+      : item);
+    const usedAssets = new Set(primitives.flatMap((item) => item.faceDesigns.map((design) => design.assetId)));
+    pushDocument({ ...document, primitives, faceDesignAssets: document.faceDesignAssets.filter((asset) => usedAssets.has(asset.id)) });
+    if (selectedFaceDesignId === designId) setSelectedFaceDesignId('');
+  };
+
+  const cancelFaceDesignPlacement = () => {
+    repositionRef.current = null;
+    setPendingFaceAsset(null);
+    setFaceDesignError('');
+    setNotice('Colocación del diseño cancelada.');
+  };
+
+  const beginPrimitivePlacement = (next: { type: PrimitiveKind; operation: PrimitiveOperation }) => {
+    setPendingFaceAsset(null);
+    setFaceDesignError('');
+    setPlacement(next);
+  };
+
+  const handleFaceDesignDrop = (event: ReactDragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    setFaceDesignDropActive(false);
+    void handleFaceDesignFile(event.dataTransfer.files?.[0]);
+  };
+
+  const handleTextureDrop = (event: ReactDragEvent<HTMLDivElement>, primitiveId: string) => {
+    event.preventDefault();
+    setTextureDropActive(false);
+    void handleTextureFile(event.dataTransfer.files?.[0], primitiveId);
   };
 
   const commitTransform = (id: string, transform: PrimitiveTransform) => {
@@ -557,9 +820,9 @@ export function ParametricSolidsStudio() {
 
       <div className="parametric-solids__modebar" aria-label="Crear pieza" role="toolbar">
         <div className="parametric-solids__mode-select">
-          <button type="button" aria-pressed={!placement || placement.operation === 'solid'} className={!placement || placement.operation === 'solid' ? 'is-active' : ''} onClick={() => setPlacement({ type: placement?.type ?? 'box', operation: 'solid' })}><Box size={15} /> Sólido</button>
-          <button type="button" aria-pressed={placement?.operation === 'hole'} className={placement?.operation === 'hole' ? 'is-active is-hole' : ''} onClick={() => setPlacement({ type: placement?.type ?? 'cylinder', operation: 'hole' })}><Circle size={15} /> Vaciado</button>
-          <button type="button" aria-pressed={placement?.operation === 'profile'} className={placement?.operation === 'profile' ? 'is-active' : ''} onClick={() => setPlacement({ type: placement?.type ?? 'rectangle2d', operation: 'profile' })}>Perfil 2D</button>
+          <button type="button" aria-pressed={!placement || placement.operation === 'solid'} className={!placement || placement.operation === 'solid' ? 'is-active' : ''} onClick={() => beginPrimitivePlacement({ type: placement?.type ?? 'box', operation: 'solid' })}><Box size={15} /> Sólido</button>
+          <button type="button" aria-pressed={placement?.operation === 'hole'} className={placement?.operation === 'hole' ? 'is-active is-hole' : ''} onClick={() => beginPrimitivePlacement({ type: placement?.type ?? 'cylinder', operation: 'hole' })}><Circle size={15} /> Vaciado</button>
+          <button type="button" aria-pressed={placement?.operation === 'profile'} className={placement?.operation === 'profile' ? 'is-active' : ''} onClick={() => beginPrimitivePlacement({ type: placement?.type ?? 'rectangle2d', operation: 'profile' })}>Perfil 2D</button>
         </div>
         <span className="parametric-solids__mode-divider" aria-hidden="true" />
         <div className="parametric-solids__shape-groups">
@@ -568,7 +831,7 @@ export function ParametricSolidsStudio() {
             <div className="parametric-solids__shape-buttons">{group.types.map((kind) => (
               <button type="button" key={kind} disabled={document.primitives.length >= PARAMETRIC_SOLIDS_MAX_PRIMITIVES}
                 className={placement?.type === kind ? 'is-selected' : ''} aria-pressed={placement?.type === kind}
-                onClick={() => setPlacement({ type: kind, operation: isTwoDimensionalPrimitive(kind) ? 'profile' : placement?.operation === 'profile' ? 'solid' : placement?.operation ?? 'solid' })}>
+                onClick={() => beginPrimitivePlacement({ type: kind, operation: isTwoDimensionalPrimitive(kind) ? 'profile' : placement?.operation === 'profile' ? 'solid' : placement?.operation ?? 'solid' })}>
                 <span>{primitiveLabel(kind)}</span>
               </button>
             ))}</div>
@@ -616,28 +879,31 @@ export function ParametricSolidsStudio() {
           </section>}
           <button type="button" className="parametric-solids__sample" onClick={() => {
             const sample = createParametricSolidsSample();
+            documentSessionRef.current += 1;
             pushDocument(sample);
             setSelectedId(sample.primitives[0]?.id ?? '');
             setPlacement(null);
+            setPendingFaceAsset(null);
+            setSelectedFaceDesignId('');
           }}><RotateCcw size={14} /> Cargar figura de ejemplo</button>
         </aside>
 
-        <main className="parametric-solids__canvas-panel" aria-label="Modelo 3D">
+        <main ref={canvasPanelRef} className="parametric-solids__canvas-panel" aria-label="Modelo 2D y 3D">
           <div className="parametric-solids__canvas-heading"><div><span>VISTA DE TRABAJO</span><strong>{document.title || 'Modelo sin título'}</strong></div><span>Órbita · selección · transformación · colocación</span></div>
-          <ParametricSolids3DViewer document={document} selectedPrimitiveId={selectedId} pendingPlacement={placement}
+          <ParametricSolids3DViewer document={document} selectedPrimitiveId={selectedId} pendingPlacement={placement} pendingFaceDesign={Boolean(pendingFaceAsset)}
             transformMode={transformMode} transformSpace={transformSpace}
             translationSnapMm={snapEnabled && transformMode === 'translate' ? snapSteps.translate : null}
             rotationSnapDeg={snapEnabled && transformMode === 'rotate' ? snapSteps.rotate : null}
             scaleSnap={snapEnabled && transformMode === 'scale' ? snapSteps.scale : null}
             snapEnabled={snapEnabled} snapStep={activeSnapStep}
             objectSnapEnabled={objectSnapEnabled} objectSnapDistanceMm={objectSnapDistanceMm}
-            onSelect={setSelectedId} onPlace={placeOnFace} onTransformCommit={commitTransform}
+            onInspectFace={(face) => { setInspectedFace(face); setShowInspectedFace(Boolean(face)); }} onSelect={setSelectedId} onPlace={placeOnFace} onPlaceFaceDesign={placeFaceDesign} onTransformCommit={commitTransform}
             onDimensionResizeCommit={commitDimensionResize}
             onTransformModeChange={setTransformMode} onTransformSpaceChange={setTransformSpace}
             onSnapEnabledChange={setSnapEnabled} onSnapStepChange={updateSnapStep}
             onObjectSnapEnabledChange={setObjectSnapEnabled} onObjectSnapDistanceChange={setObjectSnapDistanceMm}
             onBooleanOperation={addBooleanOperation} onDuplicatePrimitive={duplicatePrimitive} onDeletePrimitive={deletePrimitive} onTogglePrimitiveVisibility={togglePrimitiveVisibility}
-            onCancelPlacement={() => setPlacement(null)} />
+            onCancelPlacement={() => setPlacement(null)} onCancelFaceDesign={cancelFaceDesignPlacement} />
           <p className="parametric-solids__precision-note">Las piezas fuente conservan sus parámetros. Uniones, restas, intersecciones y soldaduras se recalculan solo para esta vista previa.</p>
         </main>
 
@@ -689,13 +955,76 @@ export function ParametricSolidsStudio() {
                 }}>
                   <option value="none">Color plano</option><option value="checker">Cuadrícula</option><option value="stripes">Franjas</option><option value="dots">Puntos</option><option value="brick">Ladrillo</option><option value="wood">Madera</option><option value="noise">Concreto / grano</option><option value="image">Imagen local</option>
                 </select></label>
-                <div className="parametric-solids__texture-actions">
-                  <input ref={textureInputRef} className="parametric-solids__file-input" type="file" accept="image/png,image/jpeg,image/webp" aria-label={`Elegir textura para ${selected.name}`} onChange={(event) => void handleTextureFile(event.target.files?.[0], selected.id)} />
-                  <button type="button" className="parametric-solids__add-point" onClick={() => textureInputRef.current?.click()}><ImageUp size={13} /> {selected.surface.imageDataUrl ? 'Cambiar imagen' : 'Cargar imagen'}</button>
-                  {selected.surface.imageDataUrl && <button type="button" className="parametric-solids__add-point" onClick={() => updateSurface(selected.id, (surface) => ({ ...surface, imageDataUrl: '', pattern: surface.pattern === 'image' ? 'none' : surface.pattern }))}>Quitar imagen</button>}
+                <div className={`parametric-solids__texture-drop${textureDropActive ? ' is-active' : ''}`}
+                  onDragEnter={(event) => { event.preventDefault(); setTextureDropActive(true); }}
+                  onDragOver={(event) => { event.preventDefault(); setTextureDropActive(true); }}
+                  onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setTextureDropActive(false); }}
+                  onDrop={(event) => handleTextureDrop(event, selected.id)}>
+                  <div className="parametric-solids__texture-actions">
+                    <input ref={textureInputRef} className="parametric-solids__file-input" type="file" accept="image/png,image/jpeg,image/webp" aria-label={`Elegir textura para ${selected.name}`} onChange={(event) => void handleTextureFile(event.target.files?.[0], selected.id)} />
+                    <button type="button" className="parametric-solids__add-point" onClick={() => textureInputRef.current?.click()}><ImageUp size={13} /> {selected.surface.imageDataUrl ? 'Cambiar imagen' : 'Cargar imagen'}</button>
+                    {selected.surface.imageDataUrl && <button type="button" className="parametric-solids__add-point" onClick={() => updateSurface(selected.id, (surface) => ({ ...surface, imageDataUrl: '', pattern: surface.pattern === 'image' ? 'none' : surface.pattern }))}>Quitar imagen</button>}
+                  </div>
+                  <small className="parametric-solids__helper">Suelta aquí una textura PNG, JPEG o WebP; también puedes seleccionarla. Se reduce a 512 px y se guarda en el proyecto (límite total: 1,5 MB).</small>
                 </div>
-                <small className="parametric-solids__helper">PNG, JPEG o WebP; se reduce a 512 px y se incorpora al proyecto. Límite del proyecto: 1,5 MB en imágenes.</small>
                 {textureError && <small className="parametric-solids__inline-error" role="alert">{textureError}</small>}
+                <input ref={faceDesignInputRef} className="parametric-solids__file-input" type="file" accept="image/png,image/jpeg,image/webp" aria-label="Elegir diseño para colocar en una cara" onChange={(event) => void handleFaceDesignFile(event.target.files?.[0])} />
+                <div className={`parametric-solids__face-design-drop${faceDesignDropActive ? ' is-active' : ''}`}
+                  onDragEnter={(event) => { event.preventDefault(); setFaceDesignDropActive(true); }}
+                  onDragOver={(event) => { event.preventDefault(); setFaceDesignDropActive(true); }}
+                  onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFaceDesignDropActive(false); }}
+                  onDrop={handleFaceDesignDrop}>
+                  <div><strong>Diseño en una cara</strong><span>Arrastra una imagen aquí o selecciónala. Después, haz clic en la cara.</span></div>
+                  <button type="button" className="parametric-solids__add-point" onClick={() => faceDesignInputRef.current?.click()}><ImageUp size={13} /> Cargar diseño</button>
+                </div>
+                {pendingFaceAsset && <div className="parametric-solids__pending-face-design" role="status">
+                  <span><strong>{pendingFaceAsset.name}</strong> · listo para colocar</span>
+                  <button type="button" onClick={cancelFaceDesignPlacement}>Cancelar</button>
+                </div>}
+                {faceDesignError && <small className="parametric-solids__inline-error" role="alert">{faceDesignError}</small>}
+                {selected.faceDesigns.length > 0 && <div className="parametric-solids__face-design-list" aria-label="Diseños colocados en las caras">
+                  <strong>Diseños en caras · {selected.faceDesigns.length}</strong>
+                  {selected.faceDesigns.map((design, index) => {
+                    const asset = document.faceDesignAssets.find((candidate) => candidate.id === design.assetId);
+                    return <button type="button" key={design.id} className={selectedFaceDesignId === design.id && !showInspectedFace ? 'is-selected' : ''} aria-pressed={selectedFaceDesignId === design.id && !showInspectedFace} onClick={() => { setSelectedFaceDesignId(design.id); setShowInspectedFace(false); }}>
+                      <span>{asset?.name || `Diseño ${index + 1}`}</span><small>{index + 1}</small>
+                    </button>;
+                  })}
+                </div>}
+                {showInspectedFace && inspectedFace?.primitiveId === selected.id && <ParametricFaceWorkspace primitive={selected} design={{
+                  ...inspectedFace, id: 'inspection', assetId: '', fitRatio: 1, rotationDeg: 0,
+                }} />}
+                {selectedFaceDesign && !(showInspectedFace && inspectedFace?.primitiveId === selected.id) && <div className="parametric-solids__face-design-controls">
+                  <strong>Ajuste del diseño</strong>
+                  {selectedFaceAsset && <ParametricFaceWorkspace key={selectedFaceDesign.id} primitive={selected} design={selectedFaceDesign} asset={selectedFaceAsset}
+                    onMove={(offset) => updateFaceDesign(selected.id, selectedFaceDesign.id, (design) => ({ ...design, ...offset }))}
+                    onFit={(fit) => updateFaceDesign(selected.id, selectedFaceDesign.id, (design) => ({ ...design, ...fit }))} />}
+                  <div className="parametric-solids__face-tools">
+                    <button type="button" className="parametric-solids__add-point" onClick={() => updateFaceDesign(selected.id, selectedFaceDesign.id, (design) => ({ ...design, offsetU: 0, offsetV: 0 }))}>Centrar</button>
+                    <button type="button" className="parametric-solids__add-point" onClick={() => {
+                      if (!selectedFaceAsset) return;
+                      repositionRef.current = { primitiveId: selected.id, designId: selectedFaceDesign.id };
+                      setPlacement(null);
+                      setPendingFaceAsset(selectedFaceAsset);
+                    }}>Recolocar</button>
+                    <button type="button" className="parametric-solids__add-point" onClick={() => replacementInputRef.current?.click()}>Cambiar imagen</button>
+                    <input ref={replacementInputRef} type="file" hidden accept="image/png,image/jpeg,image/webp" onChange={(event) => {
+                      const file = event.currentTarget.files?.[0];
+                      event.currentTarget.value = '';
+                      if (file) void replaceFaceImage(file, selected.id, selectedFaceDesign.id);
+                    }} />
+                  </div>
+                  <div className="parametric-solids__field-grid">
+                    {(['offsetU', 'offsetV'] as const).map((key, index) => <NumericDraft key={key} label={index ? 'Desplazamiento vertical' : 'Desplazamiento horizontal'}
+                      value={Math.round((selectedFaceDesign[key] ?? 0) * 100)} min={-100} max={100} step={1} suffix="%"
+                      onCommit={(value) => updateFaceDesign(selected.id, selectedFaceDesign.id, (design) => ({ ...design, [key]: value / 100 }))} />)}
+                  </div>
+                  <NumericDraft label="Tamaño sobre la cara" value={selectedFaceDesign.fitRatio} min={0.1} max={1} step={0.05} suffix="×"
+                    onCommit={(value) => updateFaceDesign(selected.id, selectedFaceDesign.id, (design) => ({ ...design, fitRatio: value }))} />
+                  <NumericDraft label="Giro sobre la cara" value={selectedFaceDesign.rotationDeg} min={-180} max={180} step={1} suffix="°"
+                    onCommit={(value) => updateFaceDesign(selected.id, selectedFaceDesign.id, (design) => ({ ...design, rotationDeg: value }))} />
+                  <button type="button" className="parametric-solids__add-point" onClick={() => deleteFaceDesign(selected.id, selectedFaceDesign.id)}>Quitar este diseño</button>
+                </div>}
                 {selected.surface.pattern !== 'none' && <>
                   <div className="parametric-solids__field-grid">
                     <NumericDraft label="Repeticiones U" value={selected.surface.repeatX} min={0.1} max={20} step={0.1} onCommit={(value) => updateSurface(selected.id, (surface) => ({ ...surface, repeatX: value }))} />

@@ -4,17 +4,43 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { DecalGeometry } from 'three/addons/geometries/DecalGeometry.js';
 import { DIFFERENCE, ADDITION, Brush, Evaluator, INTERSECTION, REVERSE_SUBTRACTION, SUBTRACTION } from 'three-bvh-csg';
 import type { CSGOperation } from 'three-bvh-csg';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import type { ParametricBooleanOperation, ParametricBooleanOperationKind, ParametricPrimitive, ParametricProfilePrimitive, ParametricSolidsDocument, PrimitiveDimensionAxis, PrimitiveKind, PrimitiveOperation, PrimitiveSurfaceSettings, PrimitiveTransform, PrimitiveTransformMode, PrimitiveTransformSpace } from './parametricSolidModel';
+import type { ParametricBooleanOperation, ParametricBooleanOperationKind, ParametricFaceDesign, ParametricFaceDesignAsset, ParametricPrimitive, ParametricProfilePrimitive, ParametricSolidsDocument, PrimitiveDimensionAxis, PrimitiveKind, PrimitiveOperation, PrimitiveSurfaceSettings, PrimitiveTransform, PrimitiveTransformMode, PrimitiveTransformSpace } from './parametricSolidModel';
 import { BOOLEAN_OPERATION_KINDS, BOOLEAN_OPERATION_LABELS, createParametricBooleanOperation, isTwoDimensionalPrimitive, primitiveLabel } from './parametricSolidModel';
+import { createSurfacePatchResolver, detectSurfacePatch, geometryForSurfacePatch } from './parametricFaceDesignGeometry';
 
 type FacePlacement = {
   type: PrimitiveKind;
   operation: PrimitiveOperation;
   point: [number, number, number];
   normal: [number, number, number];
+};
+
+export type FaceDesignPlacement = {
+  primitiveId: string;
+  anchorLocal: [number, number, number];
+  normalLocal: [number, number, number];
+  tangentLocal: [number, number, number];
+  areaMm2: number;
+  widthMm: number;
+  heightMm: number;
+  curved: boolean;
+  faceSignature?: string;
+};
+
+type CameraView = 'perspective' | 'front' | 'side' | 'top';
+
+type PerspectiveCameraSnapshot = {
+  position: THREE.Vector3;
+  quaternion: THREE.Quaternion;
+  up: THREE.Vector3;
+  target: THREE.Vector3;
+  near: number;
+  far: number;
+  zoom: number;
 };
 
 type ProjectedDimension = {
@@ -62,6 +88,7 @@ interface ParametricSolids3DViewerProps {
   document: ParametricSolidsDocument;
   selectedPrimitiveId: string;
   pendingPlacement: { type: PrimitiveKind; operation: PrimitiveOperation } | null;
+  pendingFaceDesign: boolean;
   transformMode: PrimitiveTransformMode;
   transformSpace: PrimitiveTransformSpace;
   translationSnapMm: number | null;
@@ -72,7 +99,9 @@ interface ParametricSolids3DViewerProps {
   objectSnapEnabled: boolean;
   objectSnapDistanceMm: number;
   onSelect: (primitiveId: string) => void;
+  onInspectFace?: (placement: FaceDesignPlacement | null) => void;
   onPlace: (placement: FacePlacement) => void;
+  onPlaceFaceDesign: (placement: FaceDesignPlacement) => void;
   onTransformCommit: (primitiveId: string, transform: PrimitiveTransform) => void;
   onDimensionResizeCommit: (primitiveId: string, axis: PrimitiveDimensionAxis, geometryDeltaMm: number, currentAxisExtentMm: number) => void;
   onTransformModeChange: (mode: PrimitiveTransformMode) => void;
@@ -86,6 +115,7 @@ interface ParametricSolids3DViewerProps {
   onDeletePrimitive: (primitiveId: string) => void;
   onTogglePrimitiveVisibility: (primitiveId: string) => void;
   onCancelPlacement: () => void;
+  onCancelFaceDesign: () => void;
 }
 
 function profileShapeFor(primitive: ParametricProfilePrimitive) {
@@ -190,13 +220,24 @@ function geometryFor(primitive: ParametricPrimitive) {
   throw new Error('La forma paramétrica no tiene una geometría 3D compatible.');
 }
 
+export { geometryFor as geometryForPrimitive };
+
 function disposeObject(object: THREE.Object3D) {
+  const materials = new Set<THREE.Material>();
+  const textures = new Set<THREE.Texture>();
   object.traverse((child) => {
     if (!(child instanceof THREE.Mesh) && !(child instanceof THREE.LineSegments)) return;
     child.geometry.dispose();
-    const materials = Array.isArray(child.material) ? child.material : [child.material];
-    materials.forEach(disposeMaterial);
+    const childMaterials = Array.isArray(child.material) ? child.material : [child.material];
+    childMaterials.forEach((material) => {
+      materials.add(material);
+      Object.values(material).forEach((value) => {
+        if (value instanceof THREE.Texture) textures.add(value);
+      });
+    });
   });
+  materials.forEach((material) => material.dispose());
+  textures.forEach((texture) => texture.dispose());
   object.clear();
 }
 
@@ -321,10 +362,133 @@ function createPrimitiveMaterial(primitive: ParametricPrimitive, onTextureLoad: 
     envMapIntensity: environmentIntensity,
     transparent: options.transparent ?? false,
     opacity: options.opacity ?? 1,
-    depthWrite: options.depthWrite,
+    depthWrite: options.depthWrite ?? true,
     wireframe: options.wireframe ?? false,
     side: THREE.DoubleSide,
   });
+}
+
+export function worldSurfacePatchMetrics(
+  mesh: THREE.Mesh,
+  patch: ReturnType<typeof detectSurfacePatch>,
+  tangentLocal?: [number, number, number],
+  rotationDeg = 0,
+) {
+  if (!patch) return null;
+  mesh.updateWorldMatrix(true, false);
+  const normalMatrix = new THREE.Matrix3().getNormalMatrix(mesh.matrixWorld);
+  const linearMatrix = new THREE.Matrix3().setFromMatrix4(mesh.matrixWorld);
+  const normal = patch.normal.clone().applyMatrix3(normalMatrix).normalize();
+  let tangent = new THREE.Vector3(...(tangentLocal ?? patch.tangent.toArray() as [number, number, number]))
+    .applyMatrix3(linearMatrix).projectOnPlane(normal).normalize();
+  if (tangent.lengthSq() < 1e-8) tangent = patch.tangent.clone().applyMatrix3(linearMatrix).projectOnPlane(normal).normalize();
+  tangent.applyAxisAngle(normal, THREE.MathUtils.degToRad(rotationDeg));
+  const bitangent = normal.clone().cross(tangent).normalize();
+  const center = patch.center.clone().applyMatrix4(mesh.matrixWorld);
+  let minU = Infinity; let maxU = -Infinity; let minV = Infinity; let maxV = -Infinity;
+  let areaMm2 = 0;
+  let maxDepthMm = 0;
+  patch.triangles.forEach((triangle) => {
+    const [a, b, c] = triangle.vertices.map((vertex) => vertex.clone().applyMatrix4(mesh.matrixWorld));
+    areaMm2 += b.clone().sub(a).cross(c.clone().sub(a)).length() * 0.5;
+    [a, b, c].forEach((vertex) => {
+      const relative = vertex.clone().sub(center);
+      const u = relative.dot(tangent);
+      const v = relative.dot(bitangent);
+      minU = Math.min(minU, u); maxU = Math.max(maxU, u);
+      minV = Math.min(minV, v); maxV = Math.max(maxV, v);
+      maxDepthMm = Math.max(maxDepthMm, Math.abs(relative.dot(normal)));
+    });
+  });
+  return {
+    center, normal, tangent, bitangent,
+    widthMm: Math.max(0.01, maxU - minU),
+    heightMm: Math.max(0.01, maxV - minV),
+    areaMm2,
+    maxDepthMm,
+  };
+}
+
+function createFaceDesignDecal(
+  mesh: THREE.Mesh,
+  patchResolver: ReturnType<typeof createSurfacePatchResolver>,
+  design: ParametricFaceDesign,
+  asset: ParametricFaceDesignAsset,
+  textures: Map<string, THREE.Texture>,
+  onTextureLoad: () => void,
+  onTextureError: () => void,
+) {
+  const patch = patchResolver.restore(design.anchorLocal, design.normalLocal, design.tangentLocal, design.faceSignature);
+  if (!patch) return null;
+  // Offsets use the unrotated tangent frame so U/V stay stable while the decal rotates.
+  const baseMetrics = worldSurfacePatchMetrics(mesh, patch, design.tangentLocal);
+  if (!baseMetrics) return null;
+  const metrics = worldSurfacePatchMetrics(mesh, patch, design.tangentLocal, design.rotationDeg);
+  if (!metrics) return null;
+
+  let width = metrics.widthMm * design.fitRatio;
+  let height = metrics.heightMm * design.fitRatio;
+  if (width / height > asset.aspectRatio) width = height * asset.aspectRatio;
+  else height = width / asset.aspectRatio;
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width < 0.05 || height < 0.05) return null;
+
+  const patchGeometry = geometryForSurfacePatch(patch);
+  const patchSource = new THREE.Mesh(patchGeometry, new THREE.MeshBasicMaterial());
+  mesh.updateWorldMatrix(true, false);
+  patchSource.matrix.copy(mesh.matrix);
+  patchSource.matrixWorld.copy(mesh.matrixWorld);
+  patchSource.matrixAutoUpdate = false;
+  const orientationMatrix = new THREE.Matrix4().makeBasis(metrics.tangent, metrics.bitangent, metrics.normal);
+  const orientation = new THREE.Euler().setFromRotationMatrix(orientationMatrix, 'XYZ');
+  const transformLinear = new THREE.Matrix3().setFromMatrix4(mesh.matrixWorld);
+  const maximumScale = Math.max(
+    new THREE.Vector3(1, 0, 0).applyMatrix3(transformLinear).length(),
+    new THREE.Vector3(0, 1, 0).applyMatrix3(transformLinear).length(),
+    new THREE.Vector3(0, 0, 1).applyMatrix3(transformLinear).length(),
+  );
+  const depth = Math.max(0.25, metrics.maxDepthMm * 2 + 0.25, patch.maxDepthMm * maximumScale * 2 + 0.25);
+  const size = new THREE.Vector3(width, height, depth);
+  const projectorPoint = metrics.center.clone()
+    .addScaledVector(baseMetrics.tangent, baseMetrics.widthMm * (design.offsetU ?? 0))
+    .addScaledVector(baseMetrics.bitangent, baseMetrics.heightMm * (design.offsetV ?? 0))
+    .addScaledVector(metrics.normal, 0.02);
+  let geometry: THREE.BufferGeometry;
+  try {
+    geometry = new DecalGeometry(patchSource, projectorPoint, orientation, size);
+  } catch {
+    patchGeometry.dispose();
+    patchSource.material.dispose();
+    return null;
+  }
+  patchGeometry.dispose();
+  patchSource.material.dispose();
+  if (!geometry.getAttribute('position')?.count) {
+    geometry.dispose();
+    return null;
+  }
+  geometry.translate(metrics.normal.x * 0.02, metrics.normal.y * 0.02, metrics.normal.z * 0.02);
+
+  let map = textures.get(asset.id);
+  if (!map) {
+    map = new THREE.TextureLoader().load(asset.dataUrl, onTextureLoad, undefined, onTextureError);
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.name = asset.name;
+    textures.set(asset.id, map);
+  }
+  const material = new THREE.MeshBasicMaterial({
+    map,
+    transparent: true,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+    side: THREE.DoubleSide,
+    toneMapped: false,
+  });
+  const decal = new THREE.Mesh(geometry, material);
+  decal.renderOrder = 3;
+  decal.userData.faceDesignId = design.id;
+  return decal;
 }
 
 function setSelected(mesh: THREE.Mesh, selected: boolean) {
@@ -479,13 +643,19 @@ function buildBooleanPreview(primitives: ParametricPrimitive[], booleanOperation
   }
 }
 
-export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendingPlacement, transformMode, transformSpace, translationSnapMm, rotationSnapDeg, scaleSnap, snapEnabled, snapStep, objectSnapEnabled, objectSnapDistanceMm, onSelect, onPlace, onTransformCommit, onDimensionResizeCommit, onTransformModeChange, onTransformSpaceChange, onSnapEnabledChange, onSnapStepChange, onObjectSnapEnabledChange, onObjectSnapDistanceChange, onBooleanOperation, onDuplicatePrimitive, onDeletePrimitive, onTogglePrimitiveVisibility, onCancelPlacement }: ParametricSolids3DViewerProps) {
+export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendingPlacement, pendingFaceDesign, transformMode, transformSpace, translationSnapMm, rotationSnapDeg, scaleSnap, snapEnabled, snapStep, objectSnapEnabled, objectSnapDistanceMm, onSelect, onInspectFace, onPlace, onPlaceFaceDesign, onTransformCommit, onDimensionResizeCommit, onTransformModeChange, onTransformSpaceChange, onSnapEnabledChange, onSnapStepChange, onObjectSnapEnabledChange, onObjectSnapDistanceChange, onBooleanOperation, onDuplicatePrimitive, onDeletePrimitive, onTogglePrimitiveVisibility, onCancelPlacement, onCancelFaceDesign }: ParametricSolids3DViewerProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const viewerWrapRef = useRef<HTMLDivElement>(null);
   const contextMenuRef = useRef<HTMLDivElement>(null);
   const selectedPrimitiveIdRef = useRef(selectedPrimitiveId);
   const modelRef = useRef<THREE.Group | null>(null);
-  const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
+  const cameraRef = useRef<THREE.Camera | null>(null);
+  const perspectiveCameraRef = useRef<THREE.PerspectiveCamera | null>(null);
+  const orthographicCameraRef = useRef<THREE.OrthographicCamera | null>(null);
+  const perspectiveSnapshotRef = useRef<PerspectiveCameraSnapshot | null>(null);
+  const homePerspectiveSnapshotRef = useRef<PerspectiveCameraSnapshot | null>(null);
+  const cameraViewRef = useRef<CameraView>('perspective');
+  const orthographicFitRef = useRef<{ width: number; height: number } | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
   const transformControlsRef = useRef<TransformControls | null>(null);
   const attachedMeshRef = useRef<THREE.Mesh | null>(null);
@@ -503,22 +673,74 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
   const compositeModeRef = useRef(false);
   const documentRef = useRef(document);
   const pendingRef = useRef(pendingPlacement);
+  const pendingFaceDesignRef = useRef(pendingFaceDesign);
   const transformModeRef = useRef(transformMode);
   const objectSnapSettingsRef = useRef({ enabled: objectSnapEnabled, distanceMm: objectSnapDistanceMm });
-  const callbacksRef = useRef({ onSelect, onPlace, onTransformCommit, onDimensionResizeCommit, onTransformModeChange, onTransformSpaceChange, onCancelPlacement, onObjectSnapEnabledChange, onObjectSnapDistanceChange, onBooleanOperation, onDuplicatePrimitive, onDeletePrimitive, onTogglePrimitiveVisibility });
+  const callbacksRef = useRef({ onSelect, onInspectFace, onPlace, onPlaceFaceDesign, onTransformCommit, onDimensionResizeCommit, onTransformModeChange, onTransformSpaceChange, onCancelPlacement, onCancelFaceDesign, onObjectSnapEnabledChange, onObjectSnapDistanceChange, onBooleanOperation, onDuplicatePrimitive, onDeletePrimitive, onTogglePrimitiveVisibility });
   const renderRef = useRef<() => void>(() => {});
+  const stopPresentationRef = useRef<() => void>(() => {});
+  const fitCameraRef = useRef<() => void>(() => {});
+  const reducedMotionRef = useRef(false);
+  const presentationPlayingRef = useRef(false);
+  const explodedViewRef = useRef(false);
   const [error, setError] = useState('');
+  const [cameraView, setCameraView] = useState<CameraView>('perspective');
+  const [presentationPlaying, setPresentationPlaying] = useState(false);
+  const [isExplodedView, setIsExplodedView] = useState(false);
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
   const [dimensions, setDimensions] = useState<ProjectedDimension[]>([]);
   const [overlayViewport, setOverlayViewport] = useState({ width: 1, height: 1 });
   const [pieceMenu, setPieceMenu] = useState<PieceContextMenu | null>(null);
   const dimensionMarkerId = useId().replace(/:/g, '');
   selectedPrimitiveIdRef.current = selectedPrimitiveId;
   pendingRef.current = pendingPlacement;
+  pendingFaceDesignRef.current = pendingFaceDesign;
   transformModeRef.current = transformMode;
   objectSnapSettingsRef.current = { enabled: objectSnapEnabled, distanceMm: objectSnapDistanceMm };
-  callbacksRef.current = { onSelect, onPlace, onTransformCommit, onDimensionResizeCommit, onTransformModeChange, onTransformSpaceChange, onCancelPlacement, onObjectSnapEnabledChange, onObjectSnapDistanceChange, onBooleanOperation, onDuplicatePrimitive, onDeletePrimitive, onTogglePrimitiveVisibility };
+  callbacksRef.current = { onSelect, onInspectFace, onPlace, onPlaceFaceDesign, onTransformCommit, onDimensionResizeCommit, onTransformModeChange, onTransformSpaceChange, onCancelPlacement, onCancelFaceDesign, onObjectSnapEnabledChange, onObjectSnapDistanceChange, onBooleanOperation, onDuplicatePrimitive, onDeletePrimitive, onTogglePrimitiveVisibility };
+  cameraViewRef.current = cameraView;
+  explodedViewRef.current = isExplodedView;
   documentRef.current = document;
+  const visiblePrimitives = document.primitives.filter((item) => item.visible);
+  const hasCsgComposition = document.booleanOperations.length > 0
+    || (visiblePrimitives.some((item) => item.operation === 'solid') && visiblePrimitives.some((item) => item.operation === 'hole'));
+  const canExplodeView = !hasCsgComposition
+    && visiblePrimitives.filter((item) => item.operation === 'solid' || item.operation === 'profile').length > 1;
+  stopPresentationRef.current = () => {
+    if (!presentationPlayingRef.current) return;
+    presentationPlayingRef.current = false;
+    const controls = controlsRef.current;
+    if (controls) controls.autoRotate = false;
+    rendererRef.current?.setAnimationLoop(null);
+    setPresentationPlaying(false);
+    renderRef.current();
+  };
   const clearDimensions = () => setDimensions((current) => current.length ? [] : current);
+
+  useEffect(() => {
+    const query = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const syncMotionPreference = () => {
+      reducedMotionRef.current = query.matches;
+      setPrefersReducedMotion(query.matches);
+      if (query.matches) stopPresentationRef.current();
+    };
+    syncMotionPreference();
+    query.addEventListener('change', syncMotionPreference);
+    const pauseWhenHidden = () => {
+      if (window.document.visibilityState === 'hidden') stopPresentationRef.current();
+    };
+    window.document.addEventListener('visibilitychange', pauseWhenHidden);
+    return () => {
+      query.removeEventListener('change', syncMotionPreference);
+      window.document.removeEventListener('visibilitychange', pauseWhenHidden);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!pendingFaceDesign) return;
+    transformControlsRef.current?.detach();
+    attachedMeshRef.current = null;
+  }, [pendingFaceDesign]);
 
   useEffect(() => {
     if (!pieceMenu) return undefined;
@@ -564,6 +786,7 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
   };
 
   const updateDimensionPreview = (event: ReactPointerEvent<SVGGElement>) => {
+    if (explodedViewRef.current) return;
     const drag = resizeDragRef.current;
     if (!drag || drag.pointerId !== event.pointerId || drag.pixelsPerGeometryMm < 0.15) return;
     event.preventDefault();
@@ -591,7 +814,7 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
   };
 
   const beginDimensionResize = (event: ReactPointerEvent<SVGGElement>, dimension: ProjectedDimension) => {
-    if (event.button !== 0 || pendingRef.current || dimension.pixelsPerGeometryMm < 0.15) return;
+    if (event.button !== 0 || pendingRef.current || pendingFaceDesignRef.current || explodedViewRef.current || dimension.pixelsPerGeometryMm < 0.15) return;
     const mesh = selectableMeshesRef.current.find((item) => item.userData.parametricPrimitiveId === selectedPrimitiveIdRef.current);
     const primitiveId = mesh?.userData.parametricPrimitiveId;
     if (!mesh || typeof primitiveId !== 'string') return;
@@ -616,6 +839,7 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
   };
 
   const handleDimensionKeyDown = (event: ReactKeyboardEvent<SVGGElement>, dimension: ProjectedDimension) => {
+    if (explodedViewRef.current) return;
     if (!['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft'].includes(event.key)) return;
     event.preventDefault();
     const direction = event.key === 'ArrowUp' || event.key === 'ArrowRight' ? 1 : -1;
@@ -662,12 +886,34 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
     }
     const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 50000);
     camera.position.set(185, 145, 210);
+    const orthographicCamera = new THREE.OrthographicCamera(-250, 250, 250, -250, 0.1, 50000);
+    perspectiveCameraRef.current = camera;
+    orthographicCameraRef.current = orthographicCamera;
+    cameraRef.current = camera;
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = false;
     controls.target.set(0, 42, 0);
     controls.minDistance = 8;
     controls.maxDistance = 30000;
     controls.update();
+    perspectiveSnapshotRef.current = {
+      position: camera.position.clone(),
+      quaternion: camera.quaternion.clone(),
+      up: camera.up.clone(),
+      target: controls.target.clone(),
+      near: camera.near,
+      far: camera.far,
+      zoom: camera.zoom,
+    };
+    homePerspectiveSnapshotRef.current = {
+      position: camera.position.clone(),
+      quaternion: camera.quaternion.clone(),
+      up: camera.up.clone(),
+      target: controls.target.clone(),
+      near: camera.near,
+      far: camera.far,
+      zoom: camera.zoom,
+    };
     const transformControls = new TransformControls(camera, renderer.domElement);
     transformControls.setSize(0.78);
     scene.add(transformControls.getHelper());
@@ -711,9 +957,10 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
     const pointer = new THREE.Vector2();
     let pointerStart: { x: number; y: number; pointerId: number } | null = null;
     const render = () => {
-      camera.updateMatrixWorld();
+      const activeCamera = cameraRef.current ?? camera;
+      activeCamera.updateMatrixWorld();
       model.updateMatrixWorld(true);
-      renderer.render(scene, camera);
+      renderer.render(scene, activeCamera);
       const rect = renderer.domElement.getBoundingClientRect();
       const width = Math.max(1, rect.width);
       const height = Math.max(1, rect.height);
@@ -737,9 +984,9 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
       const min = bounds.min;
       const max = bounds.max;
       const extent = max.clone().sub(min);
-      const cameraLocal = camera.getWorldPosition(new THREE.Vector3()).applyMatrix4(mesh.matrixWorld.clone().invert());
+      const cameraLocal = activeCamera.getWorldPosition(new THREE.Vector3()).applyMatrix4(mesh.matrixWorld.clone().invert());
       const project = (point: THREE.Vector3) => {
-        const ndc = point.project(camera);
+        const ndc = point.project(activeCamera);
         return { x: (ndc.x + 1) * width / 2, y: (1 - ndc.y) * height / 2, depth: ndc.z };
       };
       const axisKeys = ['x', 'y', 'z'] as const;
@@ -801,8 +1048,26 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
       const rect = renderer.domElement.getBoundingClientRect();
       if (!rect.width || !rect.height) return false;
       pointer.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
-      raycaster.setFromCamera(pointer, camera);
+      raycaster.setFromCamera(pointer, cameraRef.current ?? camera);
       return true;
+    };
+    const inspectFaceHit = (hit: THREE.Intersection<THREE.Object3D> | undefined): FaceDesignPlacement | null => {
+      if (!hit || !(hit.object instanceof THREE.Mesh) || typeof hit.object.userData.parametricPrimitiveId !== 'string'
+        || hit.object.userData.compositeSurface || typeof hit.faceIndex !== 'number') return null;
+      const patch = detectSurfacePatch(hit.object.geometry, hit.faceIndex);
+      const metrics = worldSurfacePatchMetrics(hit.object, patch);
+      if (!patch || !metrics || !Number.isFinite(metrics.areaMm2) || metrics.areaMm2 <= 0) return null;
+      return {
+        primitiveId: hit.object.userData.parametricPrimitiveId,
+        anchorLocal: patch.center.toArray() as [number, number, number],
+        normalLocal: patch.normal.toArray() as [number, number, number],
+        tangentLocal: patch.tangent.toArray() as [number, number, number],
+        areaMm2: metrics.areaMm2,
+        widthMm: metrics.widthMm,
+        heightMm: metrics.heightMm,
+        curved: patch.curved,
+        ...(!patch.curved ? { faceSignature: patch.signature } : {}),
+      };
     };
     const handlePointerDown = (event: PointerEvent) => {
       if (event.button !== 0 || !event.isPrimary) return;
@@ -822,13 +1087,26 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
         callbacksRef.current.onPlace({ type: pending.type, operation: pending.operation, point: [hit.point.x, hit.point.y, hit.point.z], normal: [normal.x, normal.y, normal.z] });
         return;
       }
+      if (pendingFaceDesignRef.current) {
+        const hit = raycaster.intersectObjects(surfaceMeshesRef.current, false)[0];
+        if (!hit) return;
+        const placementInfo = inspectFaceHit(hit);
+        if (!placementInfo) {
+          setError('Para colocar un diseño, selecciona una pieza paramétrica individual. La vista booleana debe separarse antes de editar sus caras.');
+          return;
+        }
+        setError('');
+        callbacksRef.current.onPlaceFaceDesign(placementInfo);
+        return;
+      }
       const hit = raycaster.intersectObjects(selectableMeshesRef.current, false)[0];
       const primitiveId = hit?.object.userData.parametricPrimitiveId;
       callbacksRef.current.onSelect(typeof primitiveId === 'string' ? primitiveId : '');
+      callbacksRef.current.onInspectFace?.(inspectFaceHit(hit));
     };
     const handleContextMenu = (event: MouseEvent) => {
       event.preventDefault();
-      if (pendingRef.current || !pointerNdc(event)) return;
+      if (pendingRef.current || pendingFaceDesignRef.current || !pointerNdc(event)) return;
       const hit = raycaster.intersectObjects(selectableMeshesRef.current, false)[0];
       const primitiveId = hit?.object.userData.parametricPrimitiveId;
       if (typeof primitiveId !== 'string') return;
@@ -837,7 +1115,8 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
     };
     const handlePointerCancel = () => { pointerStart = null; };
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && pendingRef.current) callbacksRef.current.onCancelPlacement();
+      if (event.key === 'Escape' && pendingFaceDesignRef.current) callbacksRef.current.onCancelFaceDesign();
+      else if (event.key === 'Escape' && pendingRef.current) callbacksRef.current.onCancelPlacement();
       const isContextMenuKey = event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey);
       if (isContextMenuKey && event.target === renderer.domElement && selectedPrimitiveIdRef.current) {
         event.preventDefault();
@@ -845,7 +1124,7 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
         openPieceMenu(selectedPrimitiveIdRef.current, bounds.left + Math.min(40, bounds.width / 2), bounds.top + Math.min(40, bounds.height / 2));
         return;
       }
-      if (pendingRef.current || event.altKey || event.ctrlKey || event.metaKey) return;
+      if (pendingRef.current || pendingFaceDesignRef.current || explodedViewRef.current || event.altKey || event.ctrlKey || event.metaKey) return;
       if (event.target instanceof HTMLElement && event.target.closest('input, textarea, select, button, [contenteditable="true"]')) return;
       const key = event.key.toLowerCase();
       if (key === 'g') callbacksRef.current.onTransformModeChange('translate');
@@ -858,6 +1137,7 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
       if (isDragging) transformDirtyRef.current = false;
       render();
     };
+    const handleControlsStart = () => stopPresentationRef.current();
     const handleObjectChange = () => {
       const mesh = attachedMeshRef.current;
       const outline = selectionOverlayRef.current;
@@ -911,6 +1191,7 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
     renderer.domElement.addEventListener('pointercancel', handlePointerCancel);
     renderer.domElement.addEventListener('contextmenu', handleContextMenu);
     window.addEventListener('keydown', handleKeyDown);
+    controls.addEventListener('start', handleControlsStart);
     controls.addEventListener('change', render);
     transformControls.addEventListener('change', render);
     transformControls.addEventListener('dragging-changed', handleDraggingChanged);
@@ -922,8 +1203,21 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
       if (!entry) return;
       const width = Math.max(1, Math.floor(entry.contentRect.width));
       const height = Math.max(1, Math.floor(entry.contentRect.height));
-      camera.aspect = width / height;
-      camera.updateProjectionMatrix();
+      const activeCamera = cameraRef.current ?? camera;
+      const aspect = width / height;
+      if (activeCamera instanceof THREE.PerspectiveCamera) {
+        activeCamera.aspect = aspect;
+        activeCamera.updateProjectionMatrix();
+      } else if (activeCamera instanceof THREE.OrthographicCamera) {
+        const frame = orthographicFitRef.current;
+        const frameHeight = frame ? Math.max(frame.height, frame.width / aspect) : activeCamera.top - activeCamera.bottom;
+        const frameWidth = frame ? frameHeight * aspect : activeCamera.right - activeCamera.left;
+        activeCamera.left = -frameWidth / 2;
+        activeCamera.right = frameWidth / 2;
+        activeCamera.top = frameHeight / 2;
+        activeCamera.bottom = -frameHeight / 2;
+        activeCamera.updateProjectionMatrix();
+      }
       renderer.setSize(width, height, false);
       render();
     });
@@ -942,6 +1236,10 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
 
     return () => {
       observer.disconnect();
+      presentationPlayingRef.current = false;
+      controls.autoRotate = false;
+      renderer.setAnimationLoop(null);
+      controls.removeEventListener('start', handleControlsStart);
       controls.removeEventListener('change', render);
       controls.dispose();
       transformControls.removeEventListener('change', render);
@@ -975,6 +1273,13 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
       controlsRef.current = null;
       rendererRef.current = null;
       sceneRef.current = null;
+      perspectiveCameraRef.current = null;
+      orthographicCameraRef.current = null;
+      perspectiveSnapshotRef.current = null;
+      homePerspectiveSnapshotRef.current = null;
+      orthographicFitRef.current = null;
+      cameraViewRef.current = 'perspective';
+      explodedViewRef.current = false;
       ambientLightRef.current = null;
       keyLightRef.current = null;
       fillLightRef.current = null;
@@ -996,7 +1301,30 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
     const holes = visible.filter((item) => item.operation === 'hole');
     const selectable: THREE.Mesh[] = [];
     const surfaces: THREE.Mesh[] = [];
+    const faceDesignTextures = new Map<string, THREE.Texture>();
     setError('');
+
+    const addFaceDesigns = (primitive: ParametricPrimitive, mesh: THREE.Mesh) => {
+      if (!primitive.faceDesigns.length) return;
+      const patchResolver = createSurfacePatchResolver(mesh.geometry);
+      for (const design of primitive.faceDesigns) {
+        const asset = document.faceDesignAssets.find((candidate) => candidate.id === design.assetId);
+        if (!asset) continue;
+        const decal = createFaceDesignDecal(
+          mesh,
+          patchResolver,
+          design,
+          asset,
+          faceDesignTextures,
+          () => renderRef.current(),
+          () => setError(`No se pudo cargar el diseño “${asset.name}”. Vuelve a seleccionar la imagen.`),
+        );
+        if (decal) {
+          decal.userData.parametricPrimitiveId = primitive.id;
+          model.add(decal);
+        }
+      }
+    };
 
     const addSourceMeshes = (includeHoles: boolean, hidden: boolean) => {
       const sources = visible.filter((item) => item.operation === 'solid' || (includeHoles && item.operation === 'hole'));
@@ -1021,6 +1349,7 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
         mesh.receiveShadow = !hidden && primitive.operation === 'solid' && document.lighting.shadowsEnabled;
         mesh.userData.parametricPrimitiveId = primitive.id;
         model.add(mesh);
+        if (!hidden && primitive.operation === 'solid') addFaceDesigns(primitive, mesh);
         selectable.push(mesh);
         if (!hidden && primitive.operation === 'solid') surfaces.push(mesh);
       }
@@ -1037,6 +1366,7 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
         mesh.userData.parametricPrimitiveId = primitive.id;
         mesh.userData.includeInFit = true;
         model.add(mesh);
+        addFaceDesigns(primitive, mesh);
         selectable.push(mesh);
         surfaces.push(mesh);
       }
@@ -1143,7 +1473,7 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
       transformControls.setRotationSnap(rotationSnapDeg === null ? null : THREE.MathUtils.degToRad(rotationSnapDeg));
       transformControls.setScaleSnap(scaleSnap);
       const selectedMesh = selectableMeshesRef.current.find((mesh) => mesh.userData.parametricPrimitiveId === selectedPrimitiveId) ?? null;
-      if (selectedMesh && !pendingPlacement) {
+      if (selectedMesh && !pendingPlacement && !pendingFaceDesign && !isExplodedView) {
         attachedMeshRef.current = selectedMesh;
         transformControls.attach(selectedMesh);
       } else {
@@ -1175,6 +1505,7 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
           outline.position.copy(source.position);
           outline.rotation.copy(source.rotation);
           outline.scale.copy(source.scale);
+          outline.userData.parametricPrimitiveId = selected.id;
         }
         outline.renderOrder = 4;
         model.add(outline);
@@ -1182,7 +1513,67 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
       }
     }
     renderRef.current();
-  }, [document.primitives, selectedPrimitiveId, pendingPlacement, transformMode, transformSpace, translationSnapMm, rotationSnapDeg, scaleSnap]);
+  }, [document.primitives, selectedPrimitiveId, pendingPlacement, pendingFaceDesign, isExplodedView, transformMode, transformSpace, translationSnapMm, rotationSnapDeg, scaleSnap]);
+
+  useEffect(() => {
+    const model = modelRef.current;
+    if (!model) return;
+
+    // First undo any previous preview offsets, so toggling or rebuilding never compounds them.
+    let restoredExplosion = false;
+    for (const child of model.children) {
+      const stored = child.userData.explosionOffset;
+      if (!Array.isArray(stored) || stored.length !== 3 || !stored.every(Number.isFinite)) continue;
+      child.position.sub(new THREE.Vector3(stored[0], stored[1], stored[2]));
+      delete child.userData.explosionOffset;
+      restoredExplosion = true;
+    }
+
+    if (!isExplodedView || !canExplodeView) {
+      if (isExplodedView && !canExplodeView) setIsExplodedView(false);
+      renderRef.current();
+      if (restoredExplosion) fitCameraRef.current();
+      return;
+    }
+
+    const parts = selectableMeshesRef.current.filter((mesh) => mesh.visible && typeof mesh.userData.parametricPrimitiveId === 'string');
+    if (parts.length < 2) {
+      setIsExplodedView(false);
+      return;
+    }
+    const modelBounds = new THREE.Box3();
+    const partCenters = parts.map((mesh) => {
+      mesh.updateWorldMatrix(true, false);
+      const bounds = new THREE.Box3().setFromObject(mesh);
+      modelBounds.union(bounds);
+      return bounds.getCenter(new THREE.Vector3());
+    });
+    if (modelBounds.isEmpty()) return;
+
+    const center = modelBounds.getCenter(new THREE.Vector3());
+    const spread = Math.max(20, modelBounds.getBoundingSphere(new THREE.Sphere()).radius * 0.42);
+    const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+    parts.forEach((part, index) => {
+      const primitiveId = part.userData.parametricPrimitiveId as string;
+      const direction = partCenters[index].clone().sub(center);
+      if (direction.lengthSq() < 1e-6) {
+        const y = 1 - 2 * ((index + 0.5) / parts.length);
+        const radial = Math.sqrt(Math.max(0, 1 - y * y));
+        const angle = goldenAngle * index;
+        direction.set(Math.cos(angle) * radial, y, Math.sin(angle) * radial);
+      } else {
+        direction.normalize();
+      }
+      const offset = direction.multiplyScalar(spread);
+      for (const child of model.children) {
+        if (child.userData.parametricPrimitiveId !== primitiveId) continue;
+        child.position.add(offset);
+        child.userData.explosionOffset = offset.toArray();
+      }
+    });
+    renderRef.current();
+    fitCameraRef.current();
+  }, [isExplodedView, canExplodeView, document.primitives]);
 
   const fitCamera = () => {
     const model = modelRef.current;
@@ -1200,19 +1591,195 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
     }
     if (box.isEmpty()) return;
     const sphere = box.getBoundingSphere(new THREE.Sphere());
-    const distance = Math.max(28, sphere.radius / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2)) * 1.12);
+    const oldTarget = controls.target.clone();
+    let direction = camera.position.clone().sub(oldTarget);
+    if (direction.lengthSq() < 1e-8) direction.set(1, 0.75, 1);
+    direction.normalize();
     controls.target.copy(sphere.center);
-    const direction = camera.position.clone().sub(controls.target).normalize();
-    camera.position.copy(sphere.center).addScaledVector(direction, distance);
-    camera.near = Math.max(0.1, distance / 10000);
-    camera.far = Math.max(1000, distance * 30);
-    camera.updateProjectionMatrix();
+    if (camera instanceof THREE.PerspectiveCamera) {
+      const distance = Math.max(28, sphere.radius / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2)) * 1.12);
+      camera.position.copy(sphere.center).addScaledVector(direction, distance);
+      camera.near = Math.max(0.1, distance / 10000);
+      camera.far = Math.max(1000, distance * 30);
+      camera.updateProjectionMatrix();
+    } else if (camera instanceof THREE.OrthographicCamera) {
+      const rect = renderer.domElement.getBoundingClientRect();
+      const aspect = Math.max(1, rect.width) / Math.max(1, rect.height);
+      const cameraRight = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion).normalize();
+      const cameraUp = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion).normalize();
+      const corners = [
+        new THREE.Vector3(box.min.x, box.min.y, box.min.z), new THREE.Vector3(box.min.x, box.min.y, box.max.z),
+        new THREE.Vector3(box.min.x, box.max.y, box.min.z), new THREE.Vector3(box.min.x, box.max.y, box.max.z),
+        new THREE.Vector3(box.max.x, box.min.y, box.min.z), new THREE.Vector3(box.max.x, box.min.y, box.max.z),
+        new THREE.Vector3(box.max.x, box.max.y, box.min.z), new THREE.Vector3(box.max.x, box.max.y, box.max.z),
+      ];
+      let halfWidth = 0;
+      let halfHeight = 0;
+      corners.forEach((corner) => {
+        const relative = corner.sub(sphere.center);
+        halfWidth = Math.max(halfWidth, Math.abs(relative.dot(cameraRight)));
+        halfHeight = Math.max(halfHeight, Math.abs(relative.dot(cameraUp)));
+      });
+      const frameWidth = Math.max(1, halfWidth * 2 * 1.14, halfHeight * 2 * aspect * 1.14);
+      const frameHeight = frameWidth / aspect;
+      camera.left = -frameWidth / 2;
+      camera.right = frameWidth / 2;
+      camera.top = frameHeight / 2;
+      camera.bottom = -frameHeight / 2;
+      camera.zoom = 1;
+      orthographicFitRef.current = { width: frameWidth, height: frameHeight };
+      const distance = Math.max(50, sphere.radius * 3);
+      camera.position.copy(sphere.center).addScaledVector(direction, distance);
+      camera.lookAt(sphere.center);
+      camera.near = 0.1;
+      camera.far = Math.max(1000, distance + sphere.radius * 2);
+      camera.updateProjectionMatrix();
+    }
     controls.update();
     renderRef.current();
   };
+  fitCameraRef.current = fitCamera;
+
+  const selectCameraView = (view: CameraView) => {
+    const perspectiveCamera = perspectiveCameraRef.current;
+    const orthographicCamera = orthographicCameraRef.current;
+    const controls = controlsRef.current;
+    if (!perspectiveCamera || !orthographicCamera || !controls) return;
+    stopPresentationRef.current();
+
+    const activeCamera = cameraRef.current;
+    if (activeCamera === perspectiveCamera) {
+      perspectiveSnapshotRef.current = {
+        position: perspectiveCamera.position.clone(),
+        quaternion: perspectiveCamera.quaternion.clone(),
+        up: perspectiveCamera.up.clone(),
+        target: controls.target.clone(),
+        near: perspectiveCamera.near,
+        far: perspectiveCamera.far,
+        zoom: perspectiveCamera.zoom,
+      };
+    }
+
+    if (view === 'perspective') {
+      const snapshot = perspectiveSnapshotRef.current;
+      if (snapshot) {
+        perspectiveCamera.position.copy(snapshot.position);
+        perspectiveCamera.quaternion.copy(snapshot.quaternion);
+        perspectiveCamera.up.copy(snapshot.up);
+        perspectiveCamera.near = snapshot.near;
+        perspectiveCamera.far = snapshot.far;
+        perspectiveCamera.zoom = snapshot.zoom;
+        perspectiveCamera.updateProjectionMatrix();
+        controls.target.copy(snapshot.target);
+      }
+      cameraRef.current = perspectiveCamera;
+      controls.object = perspectiveCamera;
+      controls.enableRotate = true;
+      if (transformControlsRef.current) transformControlsRef.current.camera = perspectiveCamera;
+      controls.update();
+      cameraViewRef.current = 'perspective';
+      setCameraView('perspective');
+      renderRef.current();
+      return;
+    }
+
+    const rect = rendererRef.current?.domElement.getBoundingClientRect();
+    const aspect = Math.max(1, rect?.width ?? 1) / Math.max(1, rect?.height ?? 1);
+    const target = controls.target.clone();
+    const cameraPose = view === 'front'
+      ? { direction: new THREE.Vector3(0, 0, 1), up: new THREE.Vector3(0, 1, 0) }
+      : view === 'side'
+        ? { direction: new THREE.Vector3(1, 0, 0), up: new THREE.Vector3(0, 1, 0) }
+        : { direction: new THREE.Vector3(0, 1, 0), up: new THREE.Vector3(0, 0, 1) };
+    const distance = Math.max(100, perspectiveCamera.position.distanceTo(controls.target));
+    orthographicCamera.up.copy(cameraPose.up);
+    orthographicCamera.position.copy(target).addScaledVector(cameraPose.direction, distance);
+    orthographicCamera.lookAt(target);
+    orthographicCamera.zoom = 1;
+    const frameHeight = Math.max(1, orthographicCamera.top - orthographicCamera.bottom);
+    const frameWidth = frameHeight * aspect;
+    orthographicCamera.left = -frameWidth / 2;
+    orthographicCamera.right = frameWidth / 2;
+    orthographicCamera.top = frameHeight / 2;
+    orthographicCamera.bottom = -frameHeight / 2;
+    orthographicCamera.updateProjectionMatrix();
+    cameraRef.current = orthographicCamera;
+    controls.object = orthographicCamera;
+    controls.target.copy(target);
+    controls.enableRotate = false;
+    if (transformControlsRef.current) transformControlsRef.current.camera = orthographicCamera;
+    controls.update();
+    cameraViewRef.current = view;
+    setCameraView(view);
+    fitCamera();
+  };
+
+  const resetView = () => {
+    const perspectiveCamera = perspectiveCameraRef.current;
+    const home = homePerspectiveSnapshotRef.current;
+    const controls = controlsRef.current;
+    if (!perspectiveCamera || !home || !controls) return;
+    stopPresentationRef.current();
+    perspectiveCamera.position.copy(home.position);
+    perspectiveCamera.quaternion.copy(home.quaternion);
+    perspectiveCamera.up.copy(home.up);
+    perspectiveCamera.near = home.near;
+    perspectiveCamera.far = home.far;
+    perspectiveCamera.zoom = home.zoom;
+    perspectiveCamera.updateProjectionMatrix();
+    controls.target.copy(home.target);
+    cameraRef.current = perspectiveCamera;
+    controls.object = perspectiveCamera;
+    controls.enableRotate = true;
+    controls.autoRotate = false;
+    orthographicFitRef.current = null;
+    if (transformControlsRef.current) transformControlsRef.current.camera = perspectiveCamera;
+    controls.update();
+    cameraViewRef.current = 'perspective';
+    setCameraView('perspective');
+    fitCamera();
+    perspectiveSnapshotRef.current = {
+      position: perspectiveCamera.position.clone(),
+      quaternion: perspectiveCamera.quaternion.clone(),
+      up: perspectiveCamera.up.clone(),
+      target: controls.target.clone(),
+      near: perspectiveCamera.near,
+      far: perspectiveCamera.far,
+      zoom: perspectiveCamera.zoom,
+    };
+  };
+
+  const toggleExplodedView = () => {
+    if (!canExplodeView && !isExplodedView) return;
+    stopPresentationRef.current();
+    setIsExplodedView((current) => !current);
+  };
+
+  const togglePresentation = () => {
+    if (presentationPlayingRef.current) {
+      stopPresentationRef.current();
+      return;
+    }
+    if (cameraViewRef.current !== 'perspective') selectCameraView('perspective');
+    const renderer = rendererRef.current;
+    const controls = controlsRef.current;
+    if (!renderer || !controls) return;
+    controls.enableRotate = true;
+    controls.autoRotate = true;
+    controls.autoRotateSpeed = reducedMotionRef.current ? 0.45 : 1.1;
+    presentationPlayingRef.current = true;
+    setPresentationPlaying(true);
+    let previousTime = 0;
+    renderer.setAnimationLoop((time) => {
+      if (!presentationPlayingRef.current) return;
+      const delta = previousTime ? Math.min(0.05, Math.max(0, (time - previousTime) / 1000)) : 0;
+      previousTime = time;
+      controls.update(delta);
+    });
+  };
 
   return (
-    <div ref={viewerWrapRef} className={`parametric-solids__viewer-wrap${pendingPlacement ? ' is-placement' : ''}`}>
+    <div ref={viewerWrapRef} className={`parametric-solids__viewer-wrap${pendingPlacement ? ' is-placement' : ''}${pendingFaceDesign ? ' is-face-design-placement' : ''}${isExplodedView ? ' is-exploded-view' : ''}`}>
       <div ref={hostRef} className="parametric-solids__viewer" />
       <svg className="parametric-solids__dimension-overlay" viewBox={`0 0 ${overlayViewport.width} ${overlayViewport.height}`} preserveAspectRatio="none" role="group" aria-label="Medidas proyectadas de la pieza seleccionada">
         <defs>
@@ -1225,7 +1792,7 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
             <line x1={dimension.startX} y1={dimension.startY} x2={dimension.endX} y2={dimension.endY}
               markerStart={`url(#${dimensionMarkerId}-arrow)`} markerEnd={`url(#${dimensionMarkerId}-arrow)`} />
             <text x={dimension.labelX} y={dimension.labelY} textAnchor="middle" dominantBaseline="central">{dimension.text}</text>
-            {dimension.pixelsPerGeometryMm >= 0.15 && (
+            {!isExplodedView && dimension.pixelsPerGeometryMm >= 0.15 && (
               <g className="parametric-solids__dimension-handle" role="slider" tabIndex={0}
                 aria-label={`${dimension.text}. Arrastra para redimensionar la geometría.`}
                 aria-orientation={dimension.axis === 'y' ? 'vertical' : 'horizontal'}
@@ -1244,12 +1811,12 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
           </g>
         ))}
       </svg>
-      <button type="button" className="parametric-solids__context-trigger" disabled={!selectedPrimitiveId || Boolean(pendingPlacement)} onClick={() => {
+      <button type="button" className="parametric-solids__context-trigger" disabled={!selectedPrimitiveId || Boolean(pendingPlacement) || pendingFaceDesign} onClick={() => {
         const bounds = viewerWrapRef.current?.getBoundingClientRect();
         if (bounds && selectedPrimitiveId) openPieceMenu(selectedPrimitiveId, bounds.right - 12, bounds.top + 46);
       }}>Más opciones</button>
       <button type="button" className="parametric-solids__fit" onClick={fitCamera}>Ajustar vista</button>
-      <div className="parametric-solids__transform-toolbar" role="toolbar" aria-label="Herramientas de transformación">
+      <div className="parametric-solids__transform-toolbar" role="toolbar" aria-label="Transformación, vistas y presentación">
         {([
           ['translate', 'Mover', 'G'], ['rotate', 'Rotar', 'R'], ['scale', 'Escalar', 'S'],
         ] as const).map(([mode, label, shortcut]) => (
@@ -1264,6 +1831,20 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
         <small>{transformMode === 'translate' ? 'mm' : transformMode === 'rotate' ? '°' : '×'}</small>
         <label className="parametric-solids__snap-toggle" title="Ajusta la pieza a las caras de otras piezas al moverla"><input type="checkbox" checked={objectSnapEnabled} onChange={(event) => onObjectSnapEnabledChange(event.target.checked)} /><span>A piezas</span></label>
         <label className="parametric-solids__snap-step"><span>Tol.</span><input aria-label="Tolerancia del ajuste entre piezas en milímetros" type="number" min={0.1} max={100} step={0.1} value={objectSnapDistanceMm} disabled={!objectSnapEnabled} onChange={(event) => { const value = Number(event.target.value); if (Number.isFinite(value)) onObjectSnapDistanceChange(THREE.MathUtils.clamp(value, 0.1, 100)); }} /><small>mm</small></label>
+        <span className="parametric-solids__mode-divider" role="separator" aria-orientation="vertical" />
+        <div className="parametric-solids__view-modes" role="group" aria-label="Vistas de cámara y presentación">
+          <button type="button" aria-pressed={cameraView === 'front'} title="Proyección ortográfica frontal" onClick={() => selectCameraView('front')}>Frontal</button>
+          <button type="button" aria-pressed={cameraView === 'side'} title="Proyección ortográfica lateral" onClick={() => selectCameraView('side')}>Lateral</button>
+          <button type="button" aria-pressed={cameraView === 'top'} title="Proyección ortográfica superior" onClick={() => selectCameraView('top')}>Superior</button>
+          <button type="button" aria-pressed={cameraView === 'perspective'} title="Restaurar la cámara perspectiva" onClick={() => selectCameraView('perspective')}>Perspectiva</button>
+          <button type="button" aria-pressed={presentationPlaying} aria-label={presentationPlaying ? 'Pausar presentación' : prefersReducedMotion ? 'Iniciar presentación con movimiento reducido' : 'Iniciar presentación'}
+            title={prefersReducedMotion ? 'Movimiento lento por preferencia de accesibilidad' : 'Giro lento alrededor del modelo'}
+            onClick={togglePresentation}>{presentationPlaying ? 'Pausar' : 'Presentar'}</button>
+          <button type="button" onClick={resetView} title="Volver a la orientación inicial y encuadrar el modelo">Reiniciar vista</button>
+          <button type="button" aria-pressed={isExplodedView} disabled={!canExplodeView && !isExplodedView}
+            title={canExplodeView ? 'Separación temporal de piezas visibles; no modifica el modelo' : 'Disponible con dos o más piezas visibles y sin operaciones booleanas'}
+            onClick={toggleExplodedView}>{isExplodedView ? 'Restaurar piezas' : 'Vista explotada'}</button>
+        </div>
       </div>
       {pieceMenu && (() => {
         const source = document.primitives.find((item) => item.id === pieceMenu.primitiveId);
@@ -1293,7 +1874,7 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
         </div>;
       })()}
       {error && <div className="parametric-solids__viewer-alert" role="status">{error}</div>}
-      <span className="parametric-solids__viewer-hint">{pendingPlacement ? `Haz clic en una cara para colocar ${pendingPlacement.operation === 'hole' ? 'el vaciado' : pendingPlacement.operation === 'profile' ? 'el perfil' : 'la pieza'} · Esc cancela` : 'Cotas en mm · arrastra los cuadros para cambiar medidas · clic derecho: opciones · G mover · R girar · S escalar'}</span>
+      <span className="parametric-solids__viewer-hint">{pendingFaceDesign ? 'Diseño listo · haz clic en una cara para medirla y ajustarlo · Esc cancela' : pendingPlacement ? `Haz clic en una cara para colocar ${pendingPlacement.operation === 'hole' ? 'el vaciado' : pendingPlacement.operation === 'profile' ? 'el perfil' : 'la pieza'} · Esc cancela` : isExplodedView ? 'Vista explotada temporal · selecciona “Restaurar piezas” para volver al modelo editable' : 'Cotas en mm · arrastra los cuadros para cambiar medidas · clic derecho: opciones · G mover · R girar · S escalar'}</span>
     </div>
   );
 }
