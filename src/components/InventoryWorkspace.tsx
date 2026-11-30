@@ -9,7 +9,7 @@ import './InventoryWorkspace.css';
 import './InventoryWorkspaceRefinement.css';
 import './InventoryImportTriage.css';
 import { InventoryInsights } from './InventoryInsights';
-import { InventoryMovementModal } from './InventoryMovementModal';
+import { InventoryMovementModal, type InventoryItemSummary, type MovementForm } from './InventoryMovementModal';
 import { Dialog, useConfirm } from './ui/OperationalKit';
 import { InventoryLocations } from './InventoryLocations';
 import { InventorySpecificationFields, type InventorySpecificationDraft } from './InventorySpecificationFields';
@@ -137,6 +137,23 @@ export function InventoryWorkspace() {
   const [collectionFilter,setCollectionFilter]=useState('main');
   const [groupSaving,setGroupSaving]=useState<string|null>(null);
   const [showQuickPad, setShowQuickPad] = useState(false);
+  const [expressRetryLocked, setExpressRetryLocked] = useState(false);
+  const [expressError, setExpressError] = useState('');
+  const expressStorageKey = user?.id ? `visualcorp.inventory-express:${organizationId ?? ''}:${user.id}` : '';
+  const pendingExpress = useRef<{
+    storageKey: string;
+    item: InventoryItemSummary;
+    draft: MovementForm;
+    request: {
+      p_request_id: string;
+      p_variant_id: string;
+      p_branch_id: string;
+      p_movement_type: 'receipt' | 'consumption';
+      p_quantity: number;
+      p_reason: string;
+      p_location_code: string;
+    };
+  } | null>(null);
   const [inventoryBrandScope,setInventoryBrandScope]=useState<'general'|'visual'|'giga'>('general');
   const [inventoryAssignmentRequest,setInventoryAssignmentRequest]=useState<{groupId:string;sequence:number;remoteItemIds:string[]}|null>(null);
   const [catalogIntegrityRows,setCatalogIntegrityRows]=useState<any[]>([]);
@@ -147,6 +164,25 @@ export function InventoryWorkspace() {
   const [variantRepairBusy,setVariantRepairBusy]=useState(false);
   const [term,setTerm]=useState(''); const [area,setArea]=useState('Todas'); const [branch,setBranch]=useState('Todas'); const [category,setCategory]=useState('Todas');
   const [showForm,setShowForm]=useState(false); const [savingItem,setSavingItem]=useState(false); const savingItemLock=useRef(false); const pendingItemCreation=useRef<{identity:string;token:string}|null>(null); const [metadataSaveBusy,setMetadataSaveBusy]=useState(false); const metadataSaveLock=useRef(false); const [movement,setMovement]=useState(null); const [transferBusy,setTransferBusy]=useState(false); const movementSaveLock=useRef(false); const [reservationBusy,setReservationBusy]=useState(false); const reservationSaveLock=useRef(false); const [costBusy,setCostBusy]=useState(false); const costSaveLock=useRef(false); const sectionNavRef=useRef<HTMLDivElement>(null); const [navScrollState,setNavScrollState]=useState({canLeft:false,canRight:false}); const [draft,setDraft]=useState(blankItem); const [newProductImages,setNewProductImages]=useState<InventoryGalleryImage[]>([]); const [costEdit,setCostEdit]=useState(null); const [countSession,setCountSession]=useState(null); const [countBusy,setCountBusy]=useState(false); const [countMovementContext,setCountMovementContext]=useState({status:'idle',openedAt:'',total:0,events:[],error:''}); const [countMovementRefresh,setCountMovementRefresh]=useState(0); const [movementPageBusy,setMovementPageBusy]=useState(false); const [movementHistoryExhausted,setMovementHistoryExhausted]=useState(false); const [movementVisibleCount,setMovementVisibleCount]=useState(30);
+  useEffect(() => {
+    pendingExpress.current = null;
+    setExpressRetryLocked(false);
+    setExpressError('');
+    setMovement(null);
+    if (!expressStorageKey) return;
+    try {
+      const stored = sessionStorage.getItem(expressStorageKey);
+      if (!stored) return;
+      const pending: typeof pendingExpress.current = JSON.parse(stored);
+      if (pending?.storageKey !== expressStorageKey || !pending.request?.p_request_id
+        || !pending.item?.id || pending.draft?.itemId !== pending.item.id || !pending.draft.express) return;
+      pendingExpress.current = pending;
+      setMovement(pending.draft);
+      setExpressRetryLocked(true);
+    } catch {
+      // If storage is blocked, the form will report it before sending a new request.
+    }
+  }, [expressStorageKey]);
   const [movementSearch,setMovementSearch]=useState(''); const [movementTypeFilter,setMovementTypeFilter]=useState('Todos'); const [movementBranchFilter,setMovementBranchFilter]=useState('Todas'); const [movementLocationFilter,setMovementLocationFilter]=useState('Todas');
   const [specificationDraft,setSpecificationDraft]=useState<InventorySpecificationDraft>({});
   const [typeFilter,setTypeFilter]=useState('Todos'); const [statusFilter,setStatusFilter]=useState('Todos'); const [tagFilter,setTagFilter]=useState('Todos'); const [viewMode,setViewMode]=useState('table'); const [metadataEdit,setMetadataEdit]=useState<any>(null); const [reservationEdit,setReservationEdit]=useState<any>(null);
@@ -555,8 +591,8 @@ export function InventoryWorkspace() {
         <button type="button" aria-label={`Ver detalle y bitácora de ${i.name}`} title="Ver detalle y bitácora" onClick={()=>setDetailItemId(i.id)}><Eye size={15}/></button>
         {canSeeCosts&&<button type="button" aria-label={`Editar costo privado de ${i.name}`} title="Editar costo privado" onClick={()=>setCostEdit({variantId:i.variantId,unitCost:i.unitCost??'',supplierName:i.supplierName||'',name:i.name})}><DollarSign size={15}/></button>}
         {isRoll?<button type="button" className="button button-outline" onClick={()=>setActiveSection('live-rolls')}>Libro de rollos</button>:<>
-          <button type="button" aria-label={`Registrar entrada para ${i.name}`} title={i.branchId?'Registrar entrada':'Asigna una sucursal antes de registrar stock'} disabled={!i.branchId||!canManageInventory} onClick={()=>setMovement({itemId:i.id,type:'entrada',quantity:'',actor:'',reason:'',reference:''})}><ArrowDownToLine size={15}/></button>
-          <button type="button" aria-label={`Registrar consumo o merma de ${i.name}`} title={i.branchId?'Consumo / salida / merma':'Asigna una sucursal antes de registrar movimientos'} disabled={!i.branchId||!canManageInventory} onClick={()=>setMovement({itemId:i.id,type:'consumo',quantity:'',actor:'',reason:'',reference:''})}><ArrowUpFromLine size={15}/></button>
+          <button type="button" aria-label={`Registrar entrada para ${i.name}`} title={i.branchId?'Registrar entrada':'Asigna una sucursal antes de registrar stock'} disabled={!i.branchId||!canManageInventory} onClick={()=>openItemMovement(i,'entrada')}><ArrowDownToLine size={15}/></button>
+          <button type="button" aria-label={`Registrar salida de ${i.name}`} title={i.branchId?'Registrar salida':'Asigna una sucursal antes de registrar movimientos'} disabled={!i.branchId||!canManageInventory} onClick={()=>openItemMovement(i,'consumo')}><ArrowUpFromLine size={15}/></button>
           <button type="button" aria-label={`Registrar conteo físico de ${i.name}`} title={i.branchId?'Confirmar conteo físico':'Asigna una sucursal antes de contar'} disabled={!i.branchId||!canManageInventory} onClick={()=>setMovement({itemId:i.id,type:'ajuste',quantity:'',actor:'',reason:'',reference:''})}><ClipboardCheck size={15}/></button>
           <button type="button" className="inventory-transfer-action" aria-label={`Mover ${i.name} a otra sucursal`} title={!i.branchId?'Asigna una sucursal antes de registrar movimientos':canManageInventory?'Mover a otra sucursal':'Tu perfil no tiene permiso para editar inventario'} disabled={!i.branchId||!canManageInventory} onClick={()=>openTransferRequest(i,branches.find(b=>b!==i.branch))}><ArrowLeftRight size={15}/><span>Mover</span></button>
           <button type="button" className="inventory-delete-small" title="Eliminar del catálogo activo; conservar historial" onClick={()=>removeItem(i)}><Trash2 size={13}/>Eliminar</button>
@@ -1055,13 +1091,124 @@ export function InventoryWorkspace() {
   };
   const openImportReview=(row:any)=>{const candidate=row.candidate||{};const raw=row.raw_row||{};setReviewVariantSearch('');setReviewEditor({id:row.id,batchId:row.batch_id,sourceSheet:row.source_sheet,sourceRow:row.source_row,sourceReference:row.source_reference,sourceFile:importBatches[row.batch_id]?.source_file||'Inventario importado',candidate,raw,decision:'mapped',variantId:'',note:row.review_note||''});};
   const reviewImportRow=async(event)=>{event.preventDefault();if(!reviewEditor||!supabase||!canReviewImports)return;const continueAfterSave=event.nativeEvent?.submitter?.value==='save-next';const currentIndex=importRows.findIndex(row=>row.id===reviewEditor.id);const targetIndex=Math.max(0,currentIndex);const mapped=reviewEditor.decision==='mapped';if(mapped&&!reviewEditor.variantId){flash('Selecciona la variante correcta antes de vincular.');return;}if(!mapped&&!reviewEditor.note.trim()){flash('Indica por qué se excluye esta fila.');return;}setReviewBusy(true);try{const {error}=await supabase.rpc('review_inventory_import_row',{p_row_id:reviewEditor.id,p_decision:reviewEditor.decision,p_variant_id:mapped?reviewEditor.variantId:null,p_note:reviewEditor.note.trim()});if(error)throw error;const nextMatchCount=Math.max(0,Number(matchingImportCount||0)-1);const nextPage=Math.min(importPage,Math.max(0,Math.ceil(nextMatchCount/50)-1));const nextReloadKey=importReloadKey+1;setImportRows(rows=>rows.filter(row=>row.id!==reviewEditor.id));setPendingImportCount(count=>Math.max(0,Number(count||0)-1));setMatchingImportCount(nextMatchCount);setImportPage(nextPage);setReviewEditor(null);setReviewContinuation(continueAfterSave?{reloadKey:nextReloadKey,targetIndex}:null);setImportReloadKey(nextReloadKey);flash(continueAfterSave?'Revisión guardada. Abriendo la siguiente fila pendiente…':mapped?'Fila vinculada al artículo. El inventario sigue pendiente de conteo físico.':'Fila excluida con motivo e historial auditado.');}catch(error){flash(`No se pudo guardar la revisión: ${error.message}`);}finally{setReviewBusy(false);}};
+  const openItemMovement = (item, type) => {
+    if (!canManageInventory || pendingExpress.current) return;
+    if (!item.branchId) {
+      flash('Asigna una sucursal antes de registrar movimientos.');
+      return;
+    }
+    if (type === 'transferencia') {
+      openTransferRequest(item, branches.find(value => value !== item.branch));
+      return;
+    }
+    setExpressError('');
+    setMovement({
+      itemId: item.id,
+      type,
+      express: item.customFields?.inventory_model !== 'roll' && (type === 'entrada' || type === 'consumo'),
+      quantity: '',
+      actor: '',
+      reason: '',
+      reference: '',
+    });
+  };
+
+  const saveExpressMovement = async () => {
+    const pending = pendingExpress.current;
+    if (!pending || pending.storageKey !== expressStorageKey || !supabase || movementSaveLock.current) return;
+    const clearPending = () => {
+      // A retained copy can only replay the same completed request.
+      try { sessionStorage.removeItem(pending.storageKey); } catch {}
+      if (pendingExpress.current === pending) pendingExpress.current = null;
+    };
+    movementSaveLock.current = true;
+    setExpressError('');
+    setTransferBusy(true);
+    try {
+      const { data: saved, error, status } = await supabase.rpc('record_inventory_express_movement', pending.request);
+      if (pendingExpress.current !== pending) return;
+      if (error) {
+        const uncertain = status === 0 || [408, 502, 503, 504].includes(status)
+          || (status >= 500 && !/^[A-Z0-9]{5}$/.test(error.code || ''))
+          || /^08/.test(error.code || '') || error.code === '40001';
+        if (uncertain || (expressRetryLocked && [401, 403].includes(status))) {
+          setExpressRetryLocked(true);
+          if ([401, 403].includes(status)) {
+            setExpressError('Tu sesión o permiso requiere revisión. Recupera el acceso y reintenta desde esta pestaña.');
+          }
+          return;
+        }
+        clearPending();
+        setExpressRetryLocked(false);
+        setExpressError(`No se pudo registrar el movimiento: ${error.message}`);
+        return;
+      }
+
+      clearPending();
+      setExpressRetryLocked(false);
+      setMovement(null);
+      const unit = pending.item.unit;
+      const balance = formatInventoryQuantity(Number(saved.quantity_after), unit);
+      flash(`Movimiento registrado. Saldo tras el movimiento: ${balance}.`);
+      try {
+        await refreshRemote();
+      } catch {
+        flash('Movimiento registrado. Actualiza la lista para ver el saldo.');
+      }
+    } catch {
+      if (pendingExpress.current === pending) setExpressRetryLocked(true);
+    } finally {
+      movementSaveLock.current = false;
+      setTransferBusy(false);
+    }
+  };
+
   const applyMovement=async(e)=>{
-    e.preventDefault();if(!canManageInventory||movementSaveLock.current||transferBusy)return;const qty=Number(movement.quantity);if(!Number.isFinite(qty)||qty<0||(movement.type!=='ajuste'&&qty===0)){flash('Ingresa una cantidad válida antes de continuar.');return;}
+    e.preventDefault();
+    if (movementSaveLock.current || transferBusy || !movement) return;
+    if (pendingExpress.current) {
+      await saveExpressMovement();
+      return;
+    }
+    if (!canManageInventory) return;
+    const qty=Number(movement.quantity);if(!Number.isFinite(qty)||qty<0||(movement.type!=='ajuste'&&qty===0)){flash('Ingresa una cantidad válida antes de continuar.');return;}
     const item=items.find(x=>x.id===movement.itemId);if(!item||!supabase)return;
     if(inventoryUnitIsDiscrete(item.unit)&&!Number.isSafeInteger(qty)){flash('Los movimientos de artículos contables deben usar números enteros.');return;}
     const availableQuantity=Number(item.availableQuantity??(Number(item.quantity||0)-Number(item.reservedQuantity||0)));
     const shortage=['consumo','merma','venta','transferencia'].includes(movement.type)?Math.max(0,qty-availableQuantity):0;
     if(shortage){flash(movement.type==='venta'?'Registra la venta desde el POS para que el faltante quede como compra urgente.':'Stock insuficiente; registra primero una compra recibida o corrige el conteo físico.');return;}
+    if (movement.express && (movement.type === 'entrada' || movement.type === 'consumo')) {
+      if (!item.branchId || !item.variantId) return;
+      const reason = movement.reason.trim() || (movement.type === 'entrada' ? 'Entrada de stock' : 'Consumo interno');
+      const reference = movement.reference.trim();
+      if (!expressStorageKey) return;
+      const pending = {
+        storageKey: expressStorageKey,
+        item: {
+          id: item.id, name: item.name, variant: item.variant, sku: item.variantSku || item.sku,
+          branch: item.branch, branchId: item.branchId, location: item.location, unit: item.unit,
+        },
+        draft: { ...movement, actor: '', reason: '', reference: '' },
+        request: {
+          p_request_id: crypto.randomUUID(),
+          p_variant_id: item.variantId,
+          p_branch_id: item.branchId,
+          p_movement_type: movement.type === 'entrada' ? 'receipt' as const : 'consumption' as const,
+          p_quantity: qty,
+          p_reason: reference ? `${reason} · Ref. ${reference}` : reason,
+          p_location_code: item.location || 'MAIN',
+        },
+      };
+      try {
+        sessionStorage.setItem(expressStorageKey, JSON.stringify(pending));
+      } catch {
+        setExpressError('Habilita el almacenamiento de esta pestaña para que podamos recuperar el envío si se interrumpe la conexión.');
+        return;
+      }
+      pendingExpress.current = pending;
+      await saveExpressMovement();
+      return;
+    }
     const note=movement.type==='ajuste'?`${movement.reason.trim()}${movement.reference?`; ref: ${movement.reference}`:''}`:`${movement.reason.trim()}; responsable: ${movement.actor}${movement.reference?`; ref: ${movement.reference}`:''}`;
     movementSaveLock.current=true;setTransferBusy(true);
     try{
@@ -1455,6 +1602,9 @@ export function InventoryWorkspace() {
   return <div className="inventory-workspace">
     <PageHeading eyebrow="INVENTARIO · VISUAL CORP + GIGAPRINT" title="Inventarios por marca, sucursal y área" description={`${pendingImportCount===null?'Cargando las fuentes de inventario…':`${pendingImportCount} filas de origen pendientes de cotejo; no son stock activo.`} Las fichas actuales pertenecen a Visual Corp; el inventario de Giga se habilita al cargar sus artículos.`} action={canManageInventory && (
       <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+        <button type="button" className="button button-dark" onClick={() => setShowQuickPad(true)}>
+          <Zap size={16} /> Movimiento exprés
+        </button>
         <button
           type="button"
           className="button button-outline"
@@ -1634,7 +1784,7 @@ export function InventoryWorkspace() {
     {activeSection==='catalog'&&catalogIntegrityStatus==='loading'&&<section className="inventory-catalog-integrity is-loading" role="status">Comprobando que cada ficha tenga al menos una variante activa…</section>}
     {activeSection==='catalog'&&catalogIntegrityStatus==='error'&&<section className="inventory-catalog-integrity is-error" role="status"><CircleAlert size={17}/><span>No se pudo comprobar si hay fichas incompletas. Actualiza la página para reintentar.</span></section>}
     {activeSection==='catalog'&&catalogIntegrityStatus==='ready'&&visibleCatalogIntegrityRows.length>0&&<section className="inventory-catalog-integrity" aria-labelledby="inventory-catalog-integrity-title"><div className="inventory-catalog-integrity-heading"><div><span className="eyebrow">CALIDAD DEL CATÁLOGO</span><h3 id="inventory-catalog-integrity-title">{visibleCatalogIntegrityRows.length} ficha{visibleCatalogIntegrityRows.length===1?'':'s'} sin variante activa</h3><p>No aparecen en existencias ni pueden incluirse en un conteo hasta completar la ficha.</p></div><span className="inventory-catalog-integrity-count">{visibleCatalogIntegrityRows.length}</span></div><div className="inventory-catalog-integrity-list">{visibleCatalogIntegrityRows.map(row=><article key={row.id}><span className="inventory-catalog-integrity-icon"><Boxes size={17}/></span><div className="inventory-catalog-integrity-copy"><b>{row.name}</b><small>{row.sku} · {row.base_unit||'unidad'} · {row.inventory_group_id?inventoryGroups.find(group=>group.id===row.inventory_group_id)?.name||'Colección':''}</small></div>{canManageInventory&&<button type="button" className="button button-outline" onClick={()=>openVariantRepair(row)}>Completar variante</button>}</article>)}</div><p className="inventory-catalog-integrity-note">Completar una ficha no crea existencias. El saldo solo cambia después de registrar un conteo físico.</p></section>}
-    <InventoryInsights key={`inventory-catalog-${collectionFilter}`} id="inventory-catalog" hidden={activeSection!=='catalog'} items={mainScopedItems} optionSourceItems={items} inventoryGroups={inventoryGroups} canSeeCosts={canSeeCosts} canEditCosts={canEditCosts} canEdit={canManageInventory} canReserve={canManageLinks} canMove={canManageInventory} canRequestTransfer={false} assignmentRequest={inventoryAssignmentRequest?.groupId===collectionFilter?inventoryAssignmentRequest:null} onInspect={item=>setDetailItemId(item.id)} onTransfer={(item,branchName)=>item.branchId?openTransferRequest(item,branchName||branches.find(value=>value!==item.branch)):flash('Asigna una sucursal antes de solicitar un traspaso.')} onEdit={(item)=>{const productImages=Array.isArray(item.productImages)&&item.productImages.length?item.productImages.map((image,index)=>({key:`stored-${item.remoteItemId}-${index}`,src:image.url,path:image.path,label:image.label})):item.referenceImageUrl?[{key:`legacy-${item.remoteItemId}`,src:item.referenceImageUrl,path:item.referenceImageStoragePath||item.referenceImageUrl,label:'Imagen de referencia'}]:[];setMetadataEdit({remoteItemId:item.remoteItemId,variantId:item.variantId,name:String(item.name||""),category:String(item.category||""),variant:String(item.variant||""),minimum:String(item.minimum??0),minimumConfigured:Boolean(item.minimumConfigured??Number(item.minimum??0)>0),itemType:item.itemType||'',tags:(item.tags||[]).join(', '),referenceImageUrl:item.referenceImageUrl||'',productImages,customFields:item.customFields||{},brandScope:brandOf(item),inventoryGroupId:item.inventoryGroupId||'',variantAttributes:inventoryVariantSpecificationValues(item.variantAttributes,item.customFields),description:item.description||'',sourceItem:item});}} onReserve={(item)=>item.branchId?setReservationEdit({itemId:item.id,quantity:String(item.reservedQuantity||0),note:''}):flash('Asigna una sucursal antes de reservar existencias.')} onMovement={(item,type)=>item.branchId?(type==='transferencia'?openTransferRequest(item,branches.find(value=>value!==item.branch)):setMovement({itemId:item.id,type,quantity:'',actor:'',reason:'',reference:''})):flash('Asigna una sucursal antes de registrar movimientos.')} onCost={(item)=>setCostEdit({variantId:item.variantId,unitCost:item.unitCost??'',supplierName:item.supplierName||'',name:item.name})} onArchive={removeItem} onArchiveMany={removeItems} branchOptions={branches} onAssignBranch={assignInventoryBranch} onAssignBranchMany={assignInventoryBranchMany} onDuplicate={duplicateItem} formatDate={formatDate} formatMoney={formatMoney} metadataEdit={metadataEdit} setMetadataEdit={setMetadataEdit} reservationEdit={reservationEdit} setReservationEdit={setReservationEdit} onSaveMetadata={saveMetadata} onSaveReservation={saveReservation} metadataSaveBusy={metadataSaveBusy} reservationSaveBusy={reservationBusy}/>
+    <InventoryInsights key={`inventory-catalog-${collectionFilter}`} id="inventory-catalog" hidden={activeSection!=='catalog'} items={mainScopedItems} optionSourceItems={items} inventoryGroups={inventoryGroups} canSeeCosts={canSeeCosts} canEditCosts={canEditCosts} canEdit={canManageInventory} canReserve={canManageLinks} canMove={canManageInventory} canRequestTransfer={false} assignmentRequest={inventoryAssignmentRequest?.groupId===collectionFilter?inventoryAssignmentRequest:null} onInspect={item=>setDetailItemId(item.id)} onTransfer={(item,branchName)=>item.branchId?openTransferRequest(item,branchName||branches.find(value=>value!==item.branch)):flash('Asigna una sucursal antes de solicitar un traspaso.')} onEdit={(item)=>{const productImages=Array.isArray(item.productImages)&&item.productImages.length?item.productImages.map((image,index)=>({key:`stored-${item.remoteItemId}-${index}`,src:image.url,path:image.path,label:image.label})):item.referenceImageUrl?[{key:`legacy-${item.remoteItemId}`,src:item.referenceImageUrl,path:item.referenceImageStoragePath||item.referenceImageUrl,label:'Imagen de referencia'}]:[];setMetadataEdit({remoteItemId:item.remoteItemId,variantId:item.variantId,name:String(item.name||""),category:String(item.category||""),variant:String(item.variant||""),minimum:String(item.minimum??0),minimumConfigured:Boolean(item.minimumConfigured??Number(item.minimum??0)>0),itemType:item.itemType||'',tags:(item.tags||[]).join(', '),referenceImageUrl:item.referenceImageUrl||'',productImages,customFields:item.customFields||{},brandScope:brandOf(item),inventoryGroupId:item.inventoryGroupId||'',variantAttributes:inventoryVariantSpecificationValues(item.variantAttributes,item.customFields),description:item.description||'',sourceItem:item});}} onReserve={(item)=>item.branchId?setReservationEdit({itemId:item.id,quantity:String(item.reservedQuantity||0),note:''}):flash('Asigna una sucursal antes de reservar existencias.')} onMovement={openItemMovement} onCost={(item)=>setCostEdit({variantId:item.variantId,unitCost:item.unitCost??'',supplierName:item.supplierName||'',name:item.name})} onArchive={removeItem} onArchiveMany={removeItems} branchOptions={branches} onAssignBranch={assignInventoryBranch} onAssignBranchMany={assignInventoryBranchMany} onDuplicate={duplicateItem} formatDate={formatDate} formatMoney={formatMoney} metadataEdit={metadataEdit} setMetadataEdit={setMetadataEdit} reservationEdit={reservationEdit} setReservationEdit={setReservationEdit} onSaveMetadata={saveMetadata} onSaveReservation={saveReservation} metadataSaveBusy={metadataSaveBusy} reservationSaveBusy={reservationBusy}/>
     {activeSection==='standard-products'&&canViewStandardProducts&&<div className="inventory-standard-products"><div className="inventory-standard-products-note"><Boxes size={16}/><span><b>Plantillas para vender, separadas del stock físico</b><small>Define modelos, precios, materiales, colores, medidas y datos que cambiarán en cada pedido. Crear una plantilla no suma existencias.</small></span></div><StandardCustomProducts editable={canEditStandardProducts} editablePrices={canEditStandardPrices}/></div>}
     {activeSection==='replenishment'&&<InventoryReplenishment
       items={mainScopedItems}
@@ -1819,11 +1969,13 @@ export function InventoryWorkspace() {
     {costEdit&&<div className="inventory-modal-backdrop" onMouseDown={event=>{if(!costBusy&&event.target===event.currentTarget)setCostEdit(null)}}><form className="inventory-modal" onSubmit={saveCost}><h3>Costo privado · {costEdit.name}</h3><p>Solo propietario, administración POS y gerencia pueden consultar este dato.</p><label>Costo unitario (USD)<input autoFocus type="number" min="0" step="0.0001" required value={costEdit.unitCost} onChange={e=>setCostEdit({...costEdit,unitCost:e.target.value})}/></label><label>Proveedor<input value={costEdit.supplierName} onChange={e=>setCostEdit({...costEdit,supplierName:e.target.value})} placeholder="Opcional"/></label><footer><button type="button" className="button button-outline" onClick={()=>setCostEdit(null)} disabled={costBusy}>Cancelar</button><button className="button button-dark" type="submit" disabled={costBusy}>{costBusy?'Guardando…':'Guardar costo'}</button></footer></form></div>}    {movement && (
       <InventoryMovementModal
         movement={movement}
-        item={items.find(i => i.id === movement.itemId)}
+        item={items.find(i => i.id === movement.itemId) ?? pendingExpress.current?.item}
         branches={branches}
         busy={transferBusy}
-        onChange={setMovement}
-        onClose={() => setMovement(null)}
+        retryLocked={expressRetryLocked}
+        error={movement.express ? expressError : undefined}
+        onChange={next => { setExpressError(''); setMovement(next); }}
+        onClose={() => { if (!pendingExpress.current) setMovement(null); }}
         onSubmit={applyMovement}
         defaultActor={user?.email?.split('@')[0] || 'Esteban'}
         currentUserLabel={countActorLabel}
@@ -1837,14 +1989,18 @@ export function InventoryWorkspace() {
       canManage={canManageInventory}
       canSeeCosts={canSeeCosts}
       onClose={()=>setDetailItemId(null)}
-      onMovement={(item,type)=>{
-        if(!canManageInventory||!item.branchId)return;
-        setMovement({itemId:item.id,type,quantity:'',actor:user?.email?.split('@')[0]||'',reason:'',reference:''});
-      }}
+      onMovement={openItemMovement}
     />}
     <div className="notice-box"><span><CircleAlert size={17}/></span><div><b>Stock registrado entre sucursales</b><p>Los artículos nuevos quedan con ID único y conteo físico auditado. Los costos solo aparecen para propietario, administración POS y gerencia. Las filas importadas pendientes aún deben revisarse antes de tomarlas como existencia real.</p></div></div>
-    {canManageInventory&&<button type="button" className="inventory-mobile-fab" onClick={()=>setShowQuickPad(true)} aria-label="Operación rápida de inventario"><Zap size={17}/> Operación rápida</button>}
-    <InventoryQuickMobilePad isOpen={showQuickPad} onClose={()=>setShowQuickPad(false)} items={items} branches={data.branches||[]} canEdit={canManageInventory} onDone={refreshRemote} onNotice={flash} defaultActor={user?.email?.split('@')[0]||'Taller'} />
+    {canManageInventory && showQuickPad && <InventoryQuickMobilePad
+      items={scopedItems.filter(item => item.branchId && item.variantId && !item.archived
+        && item.customFields?.inventory_model !== 'roll' && (branch === 'Todas' || item.branch === branch))}
+      onClose={() => setShowQuickPad(false)}
+      onSelect={(item, type) => {
+        setShowQuickPad(false);
+        openItemMovement(item, type);
+      }}
+    />}
     {showCmykBatchModal && (
       <InventoryCmykBatchModal
         open={showCmykBatchModal}
