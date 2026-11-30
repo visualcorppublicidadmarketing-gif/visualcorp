@@ -1,7 +1,9 @@
 export const PARAMETRIC_SOLIDS_FORMAT = 'visualcorp.parametric-solids' as const;
-export const PARAMETRIC_SOLIDS_VERSION = 4 as const;
+export const PARAMETRIC_SOLIDS_VERSION = 5 as const;
 export const PARAMETRIC_SOLIDS_MAX_PRIMITIVES = 32;
 export const PARAMETRIC_SOLIDS_MAX_BOOLEAN_OPERATIONS = 16;
+export const PARAMETRIC_FACE_DESIGNS_MAX = 64;
+export const PARAMETRIC_FACE_DESIGNS_PER_PRIMITIVE_MAX = 24;
 export const PARAMETRIC_PROFILE_MAX_POINTS = 64;
 export const PARAMETRIC_TEXTURE_MAX_DATA_URL_CHARS = 350_000;
 export const PARAMETRIC_TEXTURES_MAX_TOTAL_CHARS = 1_500_000;
@@ -16,6 +18,28 @@ export interface PrimitiveSurfaceSettings {
   metalness: number;
   bumpScale: number;
   imageDataUrl: string;
+}
+
+export interface ParametricFaceDesignAsset {
+  id: string;
+  name: string;
+  dataUrl: string;
+  aspectRatio: number;
+  width: number;
+  height: number;
+}
+
+export interface ParametricFaceDesign {
+  id: string;
+  assetId: string;
+  faceSignature?: string;
+  anchorLocal: [number, number, number];
+  normalLocal: [number, number, number];
+  tangentLocal: [number, number, number];
+  offsetU?: number;
+  offsetV?: number;
+  fitRatio: number;
+  rotationDeg: number;
 }
 
 export type LightingPreset = 'studio' | 'daylight' | 'warm' | 'dramatic' | 'custom';
@@ -120,6 +144,7 @@ interface PrimitiveBase {
   visible: boolean;
   color: string;
   surface: PrimitiveSurfaceSettings;
+  faceDesigns: ParametricFaceDesign[];
   transform: PrimitiveTransform;
 }
 
@@ -167,6 +192,7 @@ export interface ParametricSolidsDocument {
   units: 'mm';
   coordinateSystem: 'right-handed-y-up';
   primitives: ParametricPrimitive[];
+  faceDesignAssets: ParametricFaceDesignAsset[];
   booleanOperations: ParametricBooleanOperation[];
   lighting: SceneLightingSettings;
 }
@@ -198,6 +224,61 @@ function safeText(value: unknown, fallback: string, maximum: number) {
   if (typeof value !== 'string') return fallback;
   const text = value.trim().slice(0, maximum);
   return text || fallback;
+}
+
+function vector3(value: unknown, fallback: [number, number, number], normalize = false): [number, number, number] {
+  const source = Array.isArray(value) && value.length === 3 ? value : fallback;
+  const values = source.map((entry, index) => numeric(entry, fallback[index], -10000, 10000));
+  const length = Math.hypot(values[0], values[1], values[2]);
+  if (normalize && length < 1e-6) return fallback;
+  return normalize ? [values[0] / length, values[1] / length, values[2] / length] : values as [number, number, number];
+}
+
+function normalizeFaceDesigns(value: unknown): ParametricFaceDesign[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > PARAMETRIC_FACE_DESIGNS_PER_PRIMITIVE_MAX) {
+    throw new Error(`Cada pieza admite hasta ${PARAMETRIC_FACE_DESIGNS_PER_PRIMITIVE_MAX} diseños por cara.`);
+  }
+  return value.map((entry, index) => {
+    if (!record(entry)) throw new Error(`El diseño por cara ${index + 1} no es válido.`);
+    return {
+      id: safeText(entry.id, makeId('face-design'), 100),
+      assetId: safeText(entry.assetId, '', 100),
+      ...(typeof entry.faceSignature === 'string' && entry.faceSignature.startsWith('face-v1:')
+        ? { faceSignature: entry.faceSignature.slice(0, 160) } : {}),
+      anchorLocal: vector3(entry.anchorLocal, [0, 0, 0]),
+      normalLocal: vector3(entry.normalLocal, [0, 0, 1], true),
+      tangentLocal: vector3(entry.tangentLocal, [1, 0, 0], true),
+      offsetU: numeric(entry.offsetU, 0, -1, 1),
+      offsetV: numeric(entry.offsetV, 0, -1, 1),
+      fitRatio: numeric(entry.fitRatio, 0.9, 0.1, 1),
+      rotationDeg: numeric(entry.rotationDeg, 0, -180, 180),
+    };
+  });
+}
+
+function normalizeFaceDesignAssets(value: unknown): ParametricFaceDesignAsset[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > PARAMETRIC_FACE_DESIGNS_MAX) {
+    throw new Error(`El proyecto admite hasta ${PARAMETRIC_FACE_DESIGNS_MAX} diseños por cara.`);
+  }
+  return value.map((entry, index) => {
+    if (!record(entry)) throw new Error(`La imagen del diseño por cara ${index + 1} no es válida.`);
+    const dataUrl = typeof entry.dataUrl === 'string'
+      && entry.dataUrl.length <= PARAMETRIC_TEXTURE_MAX_DATA_URL_CHARS
+      && /^data:image\/(?:webp|png|jpeg);base64,[A-Za-z\d+/]+=*$/i.test(entry.dataUrl)
+      ? entry.dataUrl
+      : '';
+    if (!dataUrl) throw new Error(`La imagen del diseño por cara ${index + 1} no es compatible o supera el límite por archivo.`);
+    return {
+      id: safeText(entry.id, makeId('face-asset'), 100),
+      name: safeText(entry.name, `Diseño ${index + 1}`, 120),
+      dataUrl,
+      aspectRatio: numeric(entry.aspectRatio, 1, 0.05, 20),
+      width: numeric(entry.width, 512, 1, 512, true),
+      height: numeric(entry.height, 512, 1, 512, true),
+    };
+  });
 }
 
 function normalizeSurface(value: unknown): PrimitiveSurfaceSettings {
@@ -289,6 +370,7 @@ function primitive(value: unknown, index: number): ParametricPrimitive {
     visible: typeof value.visible === 'boolean' ? value.visible : true,
     color: typeof value.color === 'string' && /^#[\da-f]{6}$/i.test(value.color) ? value.color : colors[index % colors.length],
     surface: normalizeSurface(value.surface),
+    faceDesigns: normalizeFaceDesigns(value.faceDesigns),
     transform: transform(value.transform),
   };
   const finish = <T extends PrimitiveGeometry>(normalized: T) => ({ ...base, operation: operationForProfile(type, normalized, requestedOperation), type, geometry: normalized }) as ParametricPrimitive;
@@ -324,14 +406,25 @@ export function isTwoDimensionalPrimitive(value: PrimitiveKind | ParametricPrimi
 }
 
 export function normalizeParametricSolidsDocument(value: unknown): ParametricSolidsDocument {
-  if (!record(value) || value.format !== PARAMETRIC_SOLIDS_FORMAT || (value.version !== 1 && value.version !== 2 && value.version !== 3 && value.version !== PARAMETRIC_SOLIDS_VERSION)) {
+  if (!record(value) || value.format !== PARAMETRIC_SOLIDS_FORMAT || ![1, 2, 3, 4, PARAMETRIC_SOLIDS_VERSION].includes(value.version as number)) {
     throw new Error('El archivo no es un modelo paramétrico de sólidos compatible.');
   }
   if (!Array.isArray(value.primitives) || value.primitives.length > PARAMETRIC_SOLIDS_MAX_PRIMITIVES) {
     throw new Error(`El modelo debe tener hasta ${PARAMETRIC_SOLIDS_MAX_PRIMITIVES} piezas.`);
   }
+  const faceDesignAssets = normalizeFaceDesignAssets(value.faceDesignAssets);
   const primitives = value.primitives.map(primitive);
-  const totalTextureChars = primitives.reduce((total, item) => total + item.surface.imageDataUrl.length, 0);
+  const totalFaceDesigns = primitives.reduce((total, item) => total + item.faceDesigns.length, 0);
+  if (totalFaceDesigns > PARAMETRIC_FACE_DESIGNS_MAX) throw new Error(`El proyecto admite hasta ${PARAMETRIC_FACE_DESIGNS_MAX} diseños por cara.`);
+  const assetIds = new Set(faceDesignAssets.map((asset) => asset.id));
+  if (assetIds.size !== faceDesignAssets.length) throw new Error('El proyecto contiene IDs de imágenes repetidos.');
+  const faceDesignIds = new Set(primitives.flatMap((item) => item.faceDesigns.map((design) => design.id)));
+  if (faceDesignIds.size !== totalFaceDesigns) throw new Error('El proyecto contiene IDs de diseños por cara repetidos.');
+  if (primitives.some((item) => item.faceDesigns.some((design) => !assetIds.has(design.assetId)))) {
+    throw new Error('Un diseño por cara referencia una imagen que no existe en el proyecto.');
+  }
+  const totalTextureChars = primitives.reduce((total, item) => total + item.surface.imageDataUrl.length, 0)
+    + faceDesignAssets.reduce((total, asset) => total + asset.dataUrl.length, 0);
   if (totalTextureChars > PARAMETRIC_TEXTURES_MAX_TOTAL_CHARS) {
     throw new Error('El modelo supera el límite de imágenes de textura integradas. Reduce el número o el tamaño de las imágenes.');
   }
@@ -371,6 +464,7 @@ export function normalizeParametricSolidsDocument(value: unknown): ParametricSol
     units: 'mm',
     coordinateSystem: 'right-handed-y-up',
     primitives,
+    faceDesignAssets,
     booleanOperations,
     lighting: normalizeLighting(value.lighting),
   };
@@ -385,6 +479,7 @@ export function createEmptyParametricSolidsDocument(): ParametricSolidsDocument 
     units: 'mm',
     coordinateSystem: 'right-handed-y-up',
     primitives: [],
+    faceDesignAssets: [],
     booleanOperations: [],
     lighting: DEFAULT_SCENE_LIGHTING,
   });
