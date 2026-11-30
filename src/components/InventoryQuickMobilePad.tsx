@@ -12,13 +12,14 @@ const modes = [
   { value: 'merma', label: 'Merma', Icon: Trash2 },
 ] as const;
 
-export function InventoryQuickMobilePad({ items, onClose, onSelect }: {
+export function InventoryQuickMobilePad({ items, initialMode = 'entrada', onClose, onSelect }: {
   items: InventoryEntry[];
+  initialMode?: QuickMode;
   onClose: () => void;
   onSelect: (item: InventoryEntry, mode: QuickMode) => void;
 }) {
   const [search, setSearch] = useState('');
-  const [mode, setMode] = useState<QuickMode>('entrada');
+  const [mode, setMode] = useState<QuickMode>(initialMode);
   const results = search.trim() ? items.filter(item => matchesInventorySearch(item, search)) : items;
 
   return (

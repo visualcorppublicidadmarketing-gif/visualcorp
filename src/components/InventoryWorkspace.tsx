@@ -23,7 +23,8 @@ import { InventoryRollBook } from './InventoryRollBook';
 import { InventoryLiveInkMonitor } from './InventoryLiveInkMonitor';
 import { InventoryCmykBatchModal } from './InventoryCmykBatchModal';
 import { InventoryQuickMobilePad } from './InventoryQuickMobilePad';
-import { Zap } from 'lucide-react';
+import { InventoryWorkshopHome } from './InventoryWorkshopHome';
+import { InventoryMovementReceipt } from './InventoryMovementReceipt';
 import { INVENTORY_REFERENCE_BUCKET, INVENTORY_REFERENCE_PREFIX, inventoryReferenceObjectPath, prepareInventoryReferenceImage, type InventoryGalleryImage } from './inventoryImageUtils';
 import { isInventoryItemSkuConflict, isRecoverableInventoryItem, isValidInventoryReference, nextInventorySku } from '../lib/inventorySku.mjs';
 import { normalizeInventoryImagePath } from '../lib/inventoryImageReference.mjs';
@@ -136,7 +137,15 @@ export function InventoryWorkspace() {
   const [detailItemId,setDetailItemId]=useState<string|null>(null);
   const [collectionFilter,setCollectionFilter]=useState('main');
   const [groupSaving,setGroupSaving]=useState<string|null>(null);
-  const [showQuickPad, setShowQuickPad] = useState(false);
+  const [quickMode, setQuickMode] = useState<'entrada' | 'consumo' | null>(null);
+  const [movementReceipt, setMovementReceipt] = useState<{
+    type: 'entrada' | 'consumo';
+    itemName: string;
+    location: string;
+    quantityLabel: string;
+    balanceLabel: string;
+  } | null>(null);
+  const [workshopDestination, setWorkshopDestination] = useState<'catalog' | 'movements' | 'counts' | null>(null);
   const [expressRetryLocked, setExpressRetryLocked] = useState(false);
   const [expressError, setExpressError] = useState('');
   const expressStorageKey = user?.id ? `visualcorp.inventory-express:${organizationId ?? ''}:${user.id}` : '';
@@ -169,6 +178,8 @@ export function InventoryWorkspace() {
     setExpressRetryLocked(false);
     setExpressError('');
     setMovement(null);
+    setMovementReceipt(null);
+    setQuickMode(null);
     if (!expressStorageKey) return;
     try {
       const stored = sessionStorage.getItem(expressStorageKey);
@@ -474,6 +485,25 @@ export function InventoryWorkspace() {
   const countItem=countSession?.itemSnapshots?.[countSession.index]||(countSession?items.find(item=>item.id===countSession.ids[countSession.index]):null);
   const countCompleted=countSession?.statuses?.filter(status=>status==='counted'||status==='skipped').length||0;
   const countProgress=countSession?.ids?.length?Math.round((countCompleted/countSession.ids.length)*100):0;
+
+  useEffect(() => {
+    if (!workshopDestination || workshopDestination !== activeSection) return;
+    const frame = requestAnimationFrame(() => {
+      const target = workshopDestination === 'catalog'
+        ? document.querySelector<HTMLInputElement>('#inventory-catalog .inventory-insights-search input')
+        : document.getElementById(`inventory-${workshopDestination}`);
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView({ block: 'center' });
+      setWorkshopDestination(null);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [activeSection, workshopDestination]);
+
+  const openWorkshopSection = (section: 'catalog' | 'movements' | 'counts') => {
+    setActiveSection(section);
+    setWorkshopDestination(section);
+  };
+
   const countDelta=countSession?(countItem?.openingBalanceIntentional?null:inventoryCountDifference(countSession.expected[countSession.index],countSession.quantity)):null;
   const countSessionId=countSession?.sessionId||''; const countCurrentLineId=countSession?.lineIds?.[countSession.index]||''; const countVariantId=countItem?.variantId||''; const countBranchId=countItem?.branchId||''; const countLocation=countItem?.location||'MAIN';
   useEffect(()=>{
@@ -1149,7 +1179,14 @@ export function InventoryWorkspace() {
       setMovement(null);
       const unit = pending.item.unit;
       const balance = formatInventoryQuantity(Number(saved.quantity_after), unit);
-      flash(`Movimiento registrado. Saldo tras el movimiento: ${balance}.`);
+      setDetailItemId(null);
+      setMovementReceipt({
+        type: pending.request.p_movement_type === 'receipt' ? 'entrada' : 'consumo',
+        itemName: [pending.item.name, pending.item.variant].filter(Boolean).join(' · '),
+        location: [pending.item.branch, pending.request.p_location_code].filter(Boolean).join(' · '),
+        quantityLabel: formatInventoryQuantity(pending.request.p_quantity, unit),
+        balanceLabel: balance,
+      });
       try {
         await refreshRemote();
       } catch {
@@ -1600,11 +1637,21 @@ export function InventoryWorkspace() {
     flash('Conteo iniciado. La referencia se capturó al iniciar; las existencias solo cambian al guardar cada conteo físico.');
   };
   return <div className="inventory-workspace">
+    <InventoryWorkshopHome
+      scopeLabel={branch !== 'Todas' ? branch : inventoryBrandScope === 'general' ? 'Todas las sucursales' : inventoryBrandScope === 'visual' ? 'Visual Corp' : 'Gigaprint'}
+      canMove={canManageInventory}
+      onEntry={() => setQuickMode('entrada')}
+      onExit={() => setQuickMode('consumo')}
+      onSearch={() => {
+        setCollectionFilter('all');
+        openWorkshopSection('catalog');
+      }}
+      onHistory={() => openWorkshopSection('movements')}
+      onCount={canManageInventory ? () => openWorkshopSection('counts') : undefined}
+      countProgress={countSession?.ids?.length ? { completed: countCompleted, total: countSession.ids.length } : undefined}
+    />
     <PageHeading eyebrow="INVENTARIO · VISUAL CORP + GIGAPRINT" title="Inventarios por marca, sucursal y área" description={`${pendingImportCount===null?'Cargando las fuentes de inventario…':`${pendingImportCount} filas de origen pendientes de cotejo; no son stock activo.`} Las fichas actuales pertenecen a Visual Corp; el inventario de Giga se habilita al cargar sus artículos.`} action={canManageInventory && (
       <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-        <button type="button" className="button button-dark" onClick={() => setShowQuickPad(true)}>
-          <Zap size={16} /> Movimiento exprés
-        </button>
         <button
           type="button"
           className="button button-outline"
@@ -1857,7 +1904,7 @@ export function InventoryWorkspace() {
     </section>}
 
     {activeSection==='imports'&&pendingImportCount>0&&<section id="inventory-imports" className="panel inventory-import-review"><div className="panel-heading"><div><span className="eyebrow">IMPORTACIÓN CON PROCEDENCIA</span><h3>Conciliar inventario fuente</h3><p>Revisa los artículos importados, enlázalos con una variante real o exclúyelos con motivo. Las filas se limitan a la marca de la sucursal de origen; nunca convierten cantidades fuente en saldo.</p></div><span className="muted-count">{pendingImportCount} pendientes totales</span></div><div className="inventory-import-toolbar"><label>Archivo de origen<select value={importBatchFilter} onChange={event=>{setImportBatchFilter(event.target.value);setImportSheet("Todas");setImportPage(0);}}><option value="Todas">Todos los archivos</option>{Object.values(importBatches).map((batch:any)=><option key={batch.id} value={batch.id}>{batch.source_file}</option>)}</select></label><label className="search-box"><Search size={16} aria-hidden="true"/><input aria-label="Buscar en las filas importadas" value={importSearch} onChange={event=>{setImportSearch(event.target.value);setImportPage(0);}} placeholder="Buscar por nombre, código, stock, estado o nota fuente"/></label><span role="status">{matchingImportCount} resultados · página {Math.min(importPage+1,importPages)} de {importPages}</span></div><section className="inventory-import-triage" aria-label="Resumen de cotejo de las filas pendientes"><div className="inventory-import-triage-heading"><div><span className="eyebrow">GUÍA DE REVISIÓN</span><h4>{importSheet==='Todas'?'Cotejo con el catálogo':`Cotejo · ${importSheet}`}</h4><p>{importTriageLoading?'Calculando coincidencias de las filas pendientes…':'Comparación exacta por código y nombre dentro de la marca correspondiente. Las coincidencias solo orientan la revisión; no se vincula ningún artículo automáticamente.'}</p></div><span className="inventory-import-triage-scope">{selectedImportTriage.pending.toLocaleString('es-EC')} filas analizadas</span></div><div className="inventory-import-triage-metrics" aria-live="polite"><article className="is-success"><b>{selectedImportTriage.codeExact.toLocaleString('es-EC')}</b><span>Código exacto</span></article><article className="is-accent"><b>{selectedImportTriage.nameUnique.toLocaleString('es-EC')}</b><span>Nombre único</span></article><article className="is-warning"><b>{selectedImportTriage.ambiguous.toLocaleString('es-EC')}</b><span>Coincidencias ambiguas</span></article><article className="is-muted"><b>{selectedImportTriage.noScopeCatalog.toLocaleString('es-EC')}</b><span>Sin catálogo de su marca</span></article><article className="is-muted"><b>{selectedImportTriage.noExact.toLocaleString('es-EC')}</b><span>Sin coincidencia exacta</span></article><article className="is-muted"><b>{selectedImportTriage.headers.toLocaleString('es-EC')}</b><span>Filas de encabezado</span></article></div>{!importTriageLoading&&selectedImportTriage.noScopeCatalog>0&&<p className="inventory-import-triage-note"><strong>Prioridad:</strong> estas filas no pueden enlazarse todavía porque no hay artículos activos de la marca de origen. Revisa primero el catálogo de esa marca; después vuelve a cotejarlas.</p>}</section><nav className="inventory-import-sheet-breakdown" aria-label="Filtrar pendientes por hoja de origen"><span>Pendientes por hoja</span><button type="button" aria-pressed={importSheet==="Todas"} onClick={()=>{setImportSheet("Todas");setImportPage(0);}}>Todas las hojas <b>{Object.values(importSheetCounts).reduce((sum,count)=>sum+count,0)}</b></button>{importSheets.map(sheet=><button type="button" key={sheet} aria-pressed={importSheet===sheet} onClick={()=>{setImportSheet(sheet);setImportPage(0);}}>{sheet}<b>{importSheetCounts[sheet]||0}</b></button>)}</nav><div className="table-wrap inventory-import-table-wrap"><table><thead><tr><th>Archivo fuente</th><th>Hoja / fila</th><th>ID anterior</th><th>Artículo fuente</th><th>Datos fuente</th><th>Revisión</th></tr></thead><tbody>{importRowsOnPage.map(row=>{const candidate=row.candidate||{};const raw=row.raw_row||{};const identity=inventoryImportSourceIdentity(candidate,raw,row.source_sheet);const sourceFacts=inventoryImportSourceFacts(raw,row.source_sheet);return <tr key={row.id} className="inventory-import-row"><td data-label="Archivo fuente">{importBatches[row.batch_id]?.source_file||'Inventario importado'}</td><td data-label="Hoja / fila">{row.source_sheet}<small>Fila {row.source_row}</small></td><td data-label="ID anterior">{candidate.legacyCode||raw.Id||'—'}</td><td data-label="Artículo fuente"><b>{identity.name}</b><small className={`inventory-import-identity inventory-import-identity-${identity.kind}`}>{identity.origin}</small><small>{candidate.category||candidate.areaCandidate||raw.Tipo||''}</small></td><td data-label="Datos fuente"><div className="inventory-import-source-facts">{sourceFacts.length?sourceFacts.slice(0,4).map(fact=><span key={fact.label}><b>{fact.label}:</b> {fact.value}</span>):<span>Sin cifras reconocidas en esta fila</span>}</div><small className="inventory-import-source-note">Dato de origen · no actualiza existencias</small>{sourceFacts.length>4&&<small className="inventory-import-source-note">+{sourceFacts.length-4} datos en la ficha</small>}</td><td data-label="Revisión"><button className="button button-outline" type="button" disabled={!canReviewImports} onClick={()=>openImportReview(row)}>Revisar fila</button></td></tr>;})}{!importRowsOnPage.length&&<tr><td colSpan={6}>{matchingImportCount===0?'No hay coincidencias con estos filtros. Cambia la hoja o limpia la búsqueda.':'No hay filas en esta página; vuelve a la primera o ajusta los filtros.'}</td></tr>}</tbody></table><div className="inventory-import-pagination"><button className="button button-outline" type="button" disabled={importPage===0} onClick={()=>setImportPage(page=>Math.max(0,page-1))}>Anterior</button><span>Mostrando {importRows.length} de {matchingImportCount} resultados{importSheet!=='Todas'?` en ${importSheet}`:''} · {pendingImportCount} pendientes en total.</span><button className="button button-outline" type="button" disabled={importPage+1>=importPages} onClick={()=>setImportPage(page=>Math.min(importPages-1,page+1))}>Siguiente</button></div></div></section>}
-    {activeSection==='counts'&&canManageInventory&&<section id="inventory-counts" className="panel inventory-guided-count"><div className="panel-heading"><div><span className="eyebrow">CONCILIACIÓN FÍSICA</span><h3>Conteos físicos</h3><p>{pendingPhysicalCount} artículos siguen pendientes de conteo físico real. {provisionalItems.length?`${provisionalQuantity} unidades tienen saldo inicial intencional; el POS no las considera existencia disponible hasta conciliar.`:''} Las diferencias o movimientos posteriores se revisan antes de actualizar existencias.</p></div>{!countSession&&<button type="button" className="button button-dark" onClick={startGuidedCount} disabled={!countQueue.length||branch==='Todas'||countBusy}><ClipboardCheck size={16}/> {pendingPhysicalCount?'Iniciar conteo':'Nuevo conteo'} ({countQueue.length})</button>}</div>
+    {activeSection==='counts'&&canManageInventory&&<section id="inventory-counts" tabIndex={-1} className="panel inventory-guided-count"><div className="panel-heading"><div><span className="eyebrow">CONCILIACIÓN FÍSICA</span><h3>Conteos físicos</h3><p>{pendingPhysicalCount} artículos siguen pendientes de conteo físico real. {provisionalItems.length?`${provisionalQuantity} unidades tienen saldo inicial intencional; el POS no las considera existencia disponible hasta conciliar.`:''} Las diferencias o movimientos posteriores se revisan antes de actualizar existencias.</p></div>{!countSession&&<button type="button" className="button button-dark" onClick={startGuidedCount} disabled={!countQueue.length||branch==='Todas'||countBusy}><ClipboardCheck size={16}/> {pendingPhysicalCount?'Iniciar conteo':'Nuevo conteo'} ({countQueue.length})</button>}</div>
     {!countSession&&<div className="inventory-counts-scope-bar" aria-label="Alcance del conteo físico">
       <div className="inventory-counts-scope-fields">
         <label><span>Sucursal a contar</span><select aria-label="Sucursal para conteo físico" value={branch} onChange={e=>setBranch(e.target.value)}><option value="Todas">Selecciona una sucursal…</option>{branches.map(b=><option key={b} value={b}>{b}</option>)}</select></label>
@@ -1950,7 +1997,7 @@ export function InventoryWorkspace() {
         <div className="table-wrap inventory-table-wrap"><table><thead><tr><th>Artículo / ID</th><th>Sucursal · área</th><th>Ubicación</th><th>Existencia (Disp / Fís / Res)</th><th>Mínimo</th>{canSeeCosts&&<th>Costo unitario</th>}<th>Estado</th><th>Acciones</th></tr></thead><tbody>{groupedInventory.map(group=>group.rows.length>1?renderInventoryGroup(group):renderInventoryRow(group.rows[0]))}</tbody></table>{!visible.length&&<div className="inventory-empty"><p>{inventoryBrandScope==='giga'?'El inventario de Giga aún está vacío. Cuando ingreses sus artículos, aparecerán aquí separados de Visual.':'No hay artículos con estos filtros. Agrega uno, importa una fuente revisada o limpia los filtros activos.'}</p>{hasStockFilters&&<button type="button" className="button button-outline" onClick={clearStockFilters}>Limpiar filtros</button>}</div>}</div>
       </section>;
     })()}
-    {activeSection==='movements'&&<section id="inventory-movements" className="panel inventory-events">
+    {activeSection==='movements'&&<section id="inventory-movements" tabIndex={-1} className="panel inventory-events">
       <div className="panel-heading"><div><span className="eyebrow">TRAZABILIDAD POR UBICACIÓN</span><h3>Historial de movimientos</h3><p>Revisa qué cambió, dónde ocurrió y quién lo registró.</p></div><span className="muted-count">{filteredMovementEvents.length} de {scopedEvents.length} movimientos</span></div>
       <div className="inventory-movement-toolbar" role="search" aria-label="Filtrar historial de movimientos">
         <label className="inventory-movement-search"><Search size={15}/><input aria-label="Buscar en movimientos" value={movementSearch} onChange={event=>setMovementSearch(event.target.value)} placeholder="Artículo, código, motivo o referencia"/></label>
@@ -1992,12 +2039,30 @@ export function InventoryWorkspace() {
       onMovement={openItemMovement}
     />}
     <div className="notice-box"><span><CircleAlert size={17}/></span><div><b>Stock registrado entre sucursales</b><p>Los artículos nuevos quedan con ID único y conteo físico auditado. Los costos solo aparecen para propietario, administración POS y gerencia. Las filas importadas pendientes aún deben revisarse antes de tomarlas como existencia real.</p></div></div>
-    {canManageInventory && showQuickPad && <InventoryQuickMobilePad
+    {movementReceipt && <InventoryMovementReceipt
+      {...movementReceipt}
+      busy={transferBusy}
+      onClose={() => setMovementReceipt(null)}
+      onHistory={() => {
+        setMovementReceipt(null);
+        setMovementSearch('');
+        setMovementBranchFilter('Todas');
+        setMovementLocationFilter('Todas');
+        setMovementTypeFilter('Todos');
+        openWorkshopSection('movements');
+      }}
+      onRepeat={() => {
+        setQuickMode(movementReceipt.type);
+        setMovementReceipt(null);
+      }}
+    />}
+    {canManageInventory && quickMode && <InventoryQuickMobilePad
+      initialMode={quickMode}
       items={scopedItems.filter(item => item.branchId && item.variantId && !item.archived
         && item.customFields?.inventory_model !== 'roll' && (branch === 'Todas' || item.branch === branch))}
-      onClose={() => setShowQuickPad(false)}
+      onClose={() => setQuickMode(null)}
       onSelect={(item, type) => {
-        setShowQuickPad(false);
+        setQuickMode(null);
         openItemMovement(item, type);
       }}
     />}
