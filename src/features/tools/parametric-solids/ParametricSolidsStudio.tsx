@@ -1,3 +1,4 @@
+import { ParametricTextPanel } from './ParametricTextPanel';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { DragEvent as ReactDragEvent } from 'react';
 import { ArrowDownToLine, ArrowLeftRight, Box, Circle, Copy, Eye, EyeOff, FileUp, FolderOpen, ImageUp, Plus, Redo2, RotateCcw, Save, Sun, Trash2, Undo2, X } from 'lucide-react';
@@ -194,9 +195,13 @@ function NumericDraft({ label, value, min, max, step, suffix, onCommit }: {
   suffix?: string;
   onCommit: (value: number) => void;
 }) {
-  const [draft, setDraft] = useState(String(value));
-  useEffect(() => { setDraft(String(value)); }, [value]);
+  const displayValue = String(Number(value.toFixed(4)));
+  const [draft, setDraft] = useState(displayValue);
+  const cancelled = useRef(false);
+  useEffect(() => { setDraft(displayValue); }, [displayValue]);
   const commit = () => {
+    if (cancelled.current) { cancelled.current = false; return; }
+    if (draft === displayValue) return;
     const parsed = Number(draft);
     if (!draft.trim() || !Number.isFinite(parsed)) {
       setDraft(String(value));
@@ -215,7 +220,7 @@ function NumericDraft({ label, value, min, max, step, suffix, onCommit }: {
           onBlur={commit}
           onKeyDown={(event) => {
             if (event.key === 'Enter') { event.currentTarget.blur(); }
-            if (event.key === 'Escape') { setDraft(String(value)); event.currentTarget.blur(); }
+            if (event.key === 'Escape') { cancelled.current = true; setDraft(displayValue); event.currentTarget.blur(); }
           }} />
         {suffix && <small>{suffix}</small>}
       </span>
@@ -286,7 +291,13 @@ export function ParametricSolidsStudio() {
   historyRef.current = history;
   const historyIndexRef = useRef(historyIndex);
   historyIndexRef.current = historyIndex;
-  const [selectedId, setSelectedId] = useState('');
+  const [selectedId, setSelectedId] = useState(() => document.primitives.at(-1)?.id ?? '');
+  const [selectionTool, setSelectionTool] = useState<'pointer' | 'box' | 'lasso'>('pointer');
+  const [extraSelection, setExtraSelection] = useState<string[]>([]);
+  const [panel, setPanel] = useState('Parámetros');
+  const [animationPanel, setAnimationPanel] = useState<HTMLDivElement | null>(null);
+  const selectedIds = useMemo(() => [...new Set([selectedId, ...extraSelection])]
+    .filter((id) => id && document.primitives.some((piece) => piece.id === id && piece.visible)), [document.primitives, extraSelection, selectedId]);
   const [inspectedFace, setInspectedFace] = useState<FaceDesignPlacement | null>(null);
   const [showInspectedFace, setShowInspectedFace] = useState(false);
   const selected = document.primitives.find((item) => item.id === selectedId) ?? null;
@@ -330,7 +341,7 @@ export function ParametricSolidsStudio() {
   }, [document]);
 
   useEffect(() => {
-    if (!document.primitives.some((item) => item.id === selectedId)) setSelectedId(document.primitives.at(-1)?.id ?? '');
+    if (selectedId && !document.primitives.some((item) => item.id === selectedId)) setSelectedId(document.primitives.at(-1)?.id ?? '');
   }, [document.primitives, selectedId]);
 
   useEffect(() => { setNameDraft(selected?.name ?? ''); }, [selected?.id, selected?.name]);
@@ -547,6 +558,8 @@ export function ParametricSolidsStudio() {
     };
     pushDocumentRef.current(next);
     setSelectedId(target.id);
+    setExtraSelection([]);
+    setPanel('Material y diseño');
     setSelectedFaceDesignId(design.id);
     setShowInspectedFace(false);
     setPendingFaceAsset(null);
@@ -653,6 +666,8 @@ export function ParametricSolidsStudio() {
       setHistoryIndex(0);
       setDocument(next);
       setSelectedId(next.primitives[0]?.id ?? '');
+      setExtraSelection([]);
+      setSelectionTool('pointer');
       setPlacement(null);
       setPendingFaceAsset(null);
       setSelectedFaceDesignId('');
@@ -818,7 +833,7 @@ export function ParametricSolidsStudio() {
         </div>
       </header>
 
-      <div className="parametric-solids__modebar" aria-label="Crear pieza" role="toolbar">
+      <details className="parametric-solids__create"><summary>Añadir forma</summary><div className="parametric-solids__modebar" aria-label="Crear pieza" role="toolbar">
         <div className="parametric-solids__mode-select">
           <button type="button" aria-pressed={!placement || placement.operation === 'solid'} className={!placement || placement.operation === 'solid' ? 'is-active' : ''} onClick={() => beginPrimitivePlacement({ type: placement?.type ?? 'box', operation: 'solid' })}><Box size={15} /> Sólido</button>
           <button type="button" aria-pressed={placement?.operation === 'hole'} className={placement?.operation === 'hole' ? 'is-active is-hole' : ''} onClick={() => beginPrimitivePlacement({ type: placement?.type ?? 'cylinder', operation: 'hole' })}><Circle size={15} /> Vaciado</button>
@@ -843,16 +858,18 @@ export function ParametricSolidsStudio() {
         {placement && <button type="button" className="parametric-solids__cancel" onClick={() => setPlacement(null)}><X size={14} /> Cancelar</button>}
       </div>
 
+      </details>
+
       {(notice || fileError) && <div className={`parametric-solids__notice${fileError ? ' is-error' : ''}`} role={fileError ? 'alert' : 'status'}>{fileError || notice}</div>}
 
       <div className="parametric-solids__workspace">
         <aside className="parametric-solids__panel parametric-solids__tree" aria-label="Piezas del modelo">
-          <div className="parametric-solids__panel-heading"><div><span>ESTRUCTURA</span><h2>Piezas</h2></div><b>{totalVisible} visibles</b></div>
+          <div className="parametric-solids__panel-heading"><div><h2>Capas</h2></div><b>{totalVisible} visibles</b></div>
           {document.primitives.length === 0 ? <p className="parametric-solids__empty">Selecciona una forma y colócala sobre el plano o añade una pieza en el origen.</p> : (
             <ul className="parametric-solids__piece-list">
               {document.primitives.map((item) => (
-                <li key={item.id} className={item.id === selectedId ? 'is-selected' : ''}>
-                  <button type="button" className="parametric-solids__piece-select" onClick={() => setSelectedId(item.id)}>
+                <li key={item.id} className={selectedIds.includes(item.id) || item.id === selectedId ? 'is-selected' : ''}>
+                  <button type="button" className="parametric-solids__piece-select" aria-pressed={selectedIds.includes(item.id) || item.id === selectedId} onClick={() => { setExtraSelection([]); setSelectedId(item.id); setPanel('Parámetros'); }}>
                     <i style={{ backgroundColor: item.color }} />
                     <span><strong>{item.name}</strong><small>{item.operation === 'hole' ? 'Vaciado' : item.operation === 'profile' ? 'Perfil / malla independiente' : 'Sólido'} · {primitiveLabel(item.type)}</small></span>
                   </button>
@@ -882,6 +899,8 @@ export function ParametricSolidsStudio() {
             documentSessionRef.current += 1;
             pushDocument(sample);
             setSelectedId(sample.primitives[0]?.id ?? '');
+            setExtraSelection([]);
+            setSelectionTool('pointer');
             setPlacement(null);
             setPendingFaceAsset(null);
             setSelectedFaceDesignId('');
@@ -890,14 +909,32 @@ export function ParametricSolidsStudio() {
 
         <main ref={canvasPanelRef} className="parametric-solids__canvas-panel" aria-label="Modelo 2D y 3D">
           <div className="parametric-solids__canvas-heading"><div><span>VISTA DE TRABAJO</span><strong>{document.title || 'Modelo sin título'}</strong></div><span>Órbita · selección · transformación · colocación</span></div>
-          <ParametricSolids3DViewer document={document} selectedPrimitiveId={selectedId} pendingPlacement={placement} pendingFaceDesign={Boolean(pendingFaceAsset)}
+          <div className="parametric-solids__tool-strip" role="group" aria-label="Herramientas de selección">
+            {([['pointer', 'Seleccionar'], ['box', 'Rectángulo'], ['lasso', 'Lazo']] as const).map(([tool, label]) => (
+              <button type="button" key={tool} aria-pressed={selectionTool === tool} onClick={() => setSelectionTool(tool)}>{label}</button>
+            ))}
+            <span aria-live="polite">{selectedIds.length} en selección</span>
+            {selectedIds.length > 0 && <button type="button" onClick={() => { setSelectedId(''); setExtraSelection([]); }}>Limpiar</button>}
+            {selectedIds.length > 1 && <button type="button" onClick={() => {
+              pushDocument({ ...document, primitives: document.primitives.map((piece) => selectedIds.includes(piece.id) ? { ...piece, visible: false } : piece) });
+              setSelectedId('');
+              setExtraSelection([]);
+            }}>Ocultar selección</button>}
+          </div>
+          {selectionTool !== 'pointer' && <p className="parametric-solids__precision-note">Rodea el centro de las piezas. Mantén Mayús para ampliar la selección.</p>}
+          <ParametricSolids3DViewer selectionTool={selectionTool} selectedPrimitiveIds={selectedIds} animationPanel={animationPanel}
+            onSelectMany={(ids, additive) => {
+              const next = [...new Set([...(additive ? selectedIds : []), ...ids])];
+              setSelectedId(next[0] ?? '');
+              setExtraSelection(next.slice(1));
+            }} document={document} selectedPrimitiveId={selectedId} pendingPlacement={placement} pendingFaceDesign={Boolean(pendingFaceAsset)}
             transformMode={transformMode} transformSpace={transformSpace}
             translationSnapMm={snapEnabled && transformMode === 'translate' ? snapSteps.translate : null}
             rotationSnapDeg={snapEnabled && transformMode === 'rotate' ? snapSteps.rotate : null}
             scaleSnap={snapEnabled && transformMode === 'scale' ? snapSteps.scale : null}
             snapEnabled={snapEnabled} snapStep={activeSnapStep}
             objectSnapEnabled={objectSnapEnabled} objectSnapDistanceMm={objectSnapDistanceMm}
-            onInspectFace={(face) => { setInspectedFace(face); setShowInspectedFace(Boolean(face)); }} onSelect={setSelectedId} onPlace={placeOnFace} onPlaceFaceDesign={placeFaceDesign} onTransformCommit={commitTransform}
+            onInspectFace={(face) => { setInspectedFace(face); setShowInspectedFace(Boolean(face)); }} onSelect={(id) => { setSelectedId(id); setExtraSelection([]); }} onPlace={placeOnFace} onPlaceFaceDesign={placeFaceDesign} onTransformCommit={commitTransform}
             onDimensionResizeCommit={commitDimensionResize}
             onTransformModeChange={setTransformMode} onTransformSpaceChange={setTransformSpace}
             onSnapEnabledChange={setSnapEnabled} onSnapStepChange={updateSnapStep}
@@ -907,10 +944,25 @@ export function ParametricSolidsStudio() {
           <p className="parametric-solids__precision-note">Las piezas fuente conservan sus parámetros. Uniones, restas, intersecciones y soldaduras se recalculan solo para esta vista previa.</p>
         </main>
 
-        <aside className="parametric-solids__panel parametric-solids__inspector" aria-label="Propiedades de pieza">
+        <aside className="parametric-solids__panel parametric-solids__inspector" aria-label="Paneles del editor">
+          <div className="parametric-solids__panel-switcher" role="group" aria-label="Panel activo">
+            {['Parámetros', 'Material y diseño', 'Texto', 'Animación', 'Iluminación', 'Sombras'].map((name) => (
+              <button type="button" key={name} aria-pressed={panel === name} onClick={() => setPanel(name)}>{name}</button>
+            ))}
+          </div>
+          <div hidden={panel !== 'Animación'}>
+            <h2 className="parametric-solids__section-title">Presentación del modelo</h2>
+            <div className="parametric-solids__tool-strip" ref={setAnimationPanel} />
+          </div>
+          {panel === 'Texto' && <div className="parametric-solids__lighting-content"><ParametricTextPanel onPlace={(file) => void handleFaceDesignFile(file)} />
+            {faceDesignError && <p role="alert">{faceDesignError}</p>}
+            {pendingFaceAsset && <button type="button" className="parametric-solids__add-point" onClick={cancelFaceDesignPlacement}>Cancelar colocación</button>}
+          </div>}
+          {(panel === 'Parámetros' || panel === 'Material y diseño') && <>
           <div className="parametric-solids__panel-heading"><div><span>INSPECTOR</span><h2>{selected ? selected.name : 'Sin selección'}</h2></div></div>
           {!selected ? <p className="parametric-solids__empty">Selecciona una pieza en la lista o en la vista 3D para editar sus parámetros.</p> : (
             <div className="parametric-solids__inspector-content">
+              {panel === 'Parámetros' && <>
               <label className="parametric-solids__field"><span>Nombre</span><input type="text" value={nameDraft} maxLength={80} onChange={(event) => setNameDraft(event.target.value)} onBlur={() => patchPrimitive(selected.id, (item) => ({ ...item, name: nameDraft.trim() || primitiveLabel(item.type) }))} /></label>
               <label className="parametric-solids__field"><span>Operación</span><select value={selected.operation} onChange={(event) => {
                 const operation = event.target.value as PrimitiveOperation;
@@ -944,6 +996,8 @@ export function ParametricSolidsStudio() {
                   onCommit={(value) => patchPrimitive(selected.id, (item) => ({ ...item, transform: { ...item.transform, [field.key]: value } }))} />)}
               </div></section>
 
+              </>}
+              {panel === 'Material y diseño' && <>
               <label className="parametric-solids__field parametric-solids__color-field"><span>Color base / tinte</span><input type="color" value={selected.color} onChange={(event) => patchPrimitive(selected.id, (item) => ({ ...item, color: event.target.value }))} /></label>
 
               <section className="parametric-solids__field-group parametric-solids__surface-editor" aria-label="Textura y material">
@@ -1036,14 +1090,15 @@ export function ParametricSolidsStudio() {
                   </div>
                 </>}
               </section>
-              <div className="parametric-solids__piece-actions">
+              </>}
+              {panel === 'Parámetros' && <div className="parametric-solids__piece-actions">
                 <button type="button" className="button button-outline" onClick={() => duplicatePrimitive(selected.id)} disabled={document.primitives.length >= PARAMETRIC_SOLIDS_MAX_PRIMITIVES}><Copy size={14} /> Duplicar</button>
                 <button type="button" className="button button-outline danger" onClick={() => deletePrimitive(selected.id)}><Trash2 size={14} /> Eliminar</button>
-              </div>
+              </div>}
             </div>
           )}
-          <details className="parametric-solids__lighting-settings">
-            <summary><Sun size={14} /> Iluminación y sombras</summary>
+          </>}
+          {panel === 'Iluminación' && (
             <div className="parametric-solids__lighting-content">
               <label className="parametric-solids__field"><span>Estudio de luz</span><select value={document.lighting.preset} onChange={(event) => selectLightingPreset(event.target.value as LightingPreset)}>
                 <option value="studio">Estudio</option><option value="daylight">Luz día</option><option value="warm">Cálida</option><option value="dramatic">Dramática</option><option value="custom">Personalizada</option>
@@ -1061,11 +1116,15 @@ export function ParametricSolidsStudio() {
                 <label className="parametric-solids__field parametric-solids__color-field"><span>Luz principal</span><input type="color" value={document.lighting.keyColor} onChange={(event) => updateLighting({ keyColor: event.target.value })} /></label>
                 <label className="parametric-solids__field parametric-solids__color-field"><span>Luz de relleno</span><input type="color" value={document.lighting.fillColor} onChange={(event) => updateLighting({ fillColor: event.target.value })} /></label>
               </div>
+            </div>
+          )}
+          {panel === 'Sombras' && (
+            <div className="parametric-solids__lighting-content">
               <NumericDraft label="Opacidad de sombra" value={document.lighting.shadowOpacity} min={0} max={1} step={0.01} onCommit={(value) => updateLighting({ shadowOpacity: value })} />
               <label className="parametric-solids__shadow-toggle"><input type="checkbox" checked={document.lighting.shadowsEnabled} onChange={(event) => updateLighting({ shadowsEnabled: event.target.checked })} /><span>Sombras proyectadas</span></label>
               <small className="parametric-solids__helper">Los cambios quedan guardados en el borrador y en el archivo del proyecto.</small>
             </div>
-          </details>
+          )}
         </aside>
       </div>
       <div className="parametric-solids__footnote"><ArrowLeftRight size={14} /><span>Los modelos permanecen editables en archivos <code>.vcparam.json</code>. La vista CSG es experimental; este editor no genera archivos CAD certificados ni planos de fabricación.</span><FileUp size={14} /></div>
