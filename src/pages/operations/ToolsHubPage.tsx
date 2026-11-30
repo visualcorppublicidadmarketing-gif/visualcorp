@@ -1,4 +1,4 @@
-import { ArrowUpRight, Box, Layers3, Printer, Shapes, Smartphone, Type, Wrench } from 'lucide-react';
+import { ArrowUpRight, Box, Download, Layers3, Printer, Shapes, Smartphone, Type, Wrench } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { AppFrame, PageHeading } from '../../app/layout';
 import './tools-hub-page.css';
@@ -10,6 +10,12 @@ export function ToolsHubPage() {
         eyebrow="CENTRO DE UTILIDADES"
         title="Herramientas"
         description="Utilidades internas de diseño y producción reunidas en un solo lugar."
+        action={
+          <Link to="/admin/aplicaciones" className="button button-outline">
+            <Download size={15} aria-hidden="true" />
+            Apps Windows y Celular
+          </Link>
+        }
       />
       <section className="tools-hub" aria-label="Herramientas disponibles">
         <div className="tools-hub__intro">

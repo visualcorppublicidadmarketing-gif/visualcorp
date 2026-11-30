@@ -1,0 +1,496 @@
+/* ============================================================================
+   Visual Corp — Centro de Descargas Apps (Windows + Celular)
+   Duolingo 3D Tactile + Glassmorphism · Zero Overflow Responsive
+   ============================================================================ */
+
+.vc-apps-root,
+.vc-apps-root * {
+  box-sizing: border-box;
+}
+
+.vc-apps-root {
+  display: grid;
+  gap: 18px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.vc-apps-hero {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(240px, 0.75fr);
+  gap: 20px;
+  align-items: center;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  padding: clamp(18px, 3vw, 28px);
+  border-radius: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background:
+    radial-gradient(ellipse 65% 75% at 10% 10%, rgba(0, 158, 226, 0.24), transparent 62%),
+    radial-gradient(ellipse 65% 75% at 92% 14%, rgba(229, 0, 126, 0.24), transparent 62%),
+    linear-gradient(145deg, rgba(12, 18, 36, 0.94), rgba(16, 23, 44, 0.88));
+  color: #f4f7ff;
+  box-shadow:
+    0 20px 44px rgba(4, 9, 24, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+}
+
+.vc-apps-hero-main {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.vc-apps-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.vc-apps-eyebrow,
+.vc-apps-version-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  max-width: 100%;
+}
+
+.vc-apps-eyebrow {
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #d8e9ff;
+}
+
+.vc-apps-version-pill {
+  background: rgba(88, 204, 2, 0.18);
+  border: 1px solid rgba(88, 204, 2, 0.45);
+  color: #b7ff7a;
+}
+
+.vc-apps-hero h2 {
+  margin: 0;
+  font-size: clamp(1.35rem, 2.3vw, 1.9rem);
+  line-height: 1.18;
+  color: #ffffff;
+}
+
+.vc-apps-hero p {
+  margin: 0;
+  font-size: 0.95rem;
+  line-height: 1.55;
+  color: rgba(235, 241, 255, 0.84);
+}
+
+.vc-apps-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.vc-apps-sync-note {
+  font-size: 12px !important;
+  color: rgba(210, 223, 248, 0.7) !important;
+}
+
+.vc-apps-hero-qr {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 16px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+.vc-apps-qr-box {
+  display: grid;
+  place-items: center;
+  width: 148px;
+  height: 148px;
+  padding: 10px;
+  border-radius: 16px;
+  background: #ffffff;
+  color: #0b1120;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.25);
+}
+
+.vc-apps-qr-box img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.vc-apps-qr-meta {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.vc-apps-qr-meta strong {
+  font-size: 0.95rem;
+  color: #ffffff;
+}
+
+.vc-apps-qr-meta span {
+  font-size: 12px;
+  color: rgba(226, 234, 252, 0.78);
+}
+
+.vc-apps-inline-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin-top: 2px;
+  color: #7dd3fc;
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.vc-apps-inline-link:hover {
+  text-decoration: underline;
+}
+
+/* Grid de 2 tarjetas */
+.vc-apps-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.vc-apps-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 16px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 20px;
+  border-radius: 22px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background:
+    linear-gradient(160deg, rgba(16, 22, 42, 0.92), rgba(11, 15, 29, 0.92));
+  color: #f3f6ff;
+  box-shadow:
+    0 16px 36px rgba(6, 10, 24, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+.vc-apps-card-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  min-width: 0;
+}
+
+.vc-apps-platform-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 48px;
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  color: #ffffff;
+}
+
+.vc-apps-platform-icon--win {
+  background: linear-gradient(135deg, #009ee2, #2563eb);
+  box-shadow: 0 8px 18px rgba(0, 158, 226, 0.32);
+}
+
+.vc-apps-platform-icon--mobile {
+  background: linear-gradient(135deg, #e5007e, #9333ea);
+  box-shadow: 0 8px 18px rgba(229, 0, 126, 0.32);
+}
+
+.vc-apps-card-titles {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.vc-apps-card-titles h3 {
+  margin: 0;
+  font-size: 1.2rem;
+  color: #ffffff;
+}
+
+.vc-apps-card-titles p {
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.45;
+  color: rgba(222, 232, 252, 0.78);
+}
+
+.vc-apps-tag {
+  display: inline-flex;
+  width: fit-content;
+  max-width: 100%;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.vc-apps-tag--ready {
+  background: rgba(88, 204, 2, 0.16);
+  border: 1px solid rgba(88, 204, 2, 0.42);
+  color: #b7ff7a;
+}
+
+.vc-apps-tag--pending {
+  background: rgba(245, 158, 11, 0.16);
+  border: 1px solid rgba(245, 158, 11, 0.44);
+  color: #fde68a;
+}
+
+.vc-apps-feature-list {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.vc-apps-feature-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  font-size: 0.9rem;
+  line-height: 1.45;
+  color: rgba(236, 242, 255, 0.88);
+}
+
+.vc-apps-feature-list li svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+  color: #7dd3fc;
+}
+
+.vc-apps-feature-list code {
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+  font-size: 0.84em;
+}
+
+.vc-apps-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 12px;
+  color: rgba(220, 230, 248, 0.78);
+  word-break: break-word;
+}
+
+.vc-apps-card-actions {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.vc-apps-card-split {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+/* Botones táctiles estilo Duolingo */
+.vc-apps-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 46px;
+  padding: 10px 16px;
+  border-radius: 14px;
+  border: 1px solid transparent;
+  border-bottom-width: 4px;
+  font-family: inherit;
+  font-size: 0.92rem;
+  font-weight: 800;
+  text-decoration: none;
+  text-align: center;
+  cursor: pointer;
+  transition: transform 0.12s ease, filter 0.15s ease;
+  max-width: 100%;
+}
+
+.vc-apps-btn:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.vc-apps-btn:active:not(:disabled) {
+  transform: translateY(2px);
+}
+
+.vc-apps-btn:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.vc-apps-btn--full {
+  width: 100%;
+}
+
+.vc-apps-btn--green {
+  background: #58cc02;
+  border-color: #46a302;
+  color: #ffffff;
+}
+
+.vc-apps-btn--sky {
+  background: #009ee2;
+  border-color: #0277b5;
+  color: #ffffff;
+}
+
+.vc-apps-btn--magenta {
+  background: #e5007e;
+  border-color: #b00060;
+  color: #ffffff;
+}
+
+.vc-apps-btn--amber {
+  background: #f59e0b;
+  border-color: #b45309;
+  color: #0b1120;
+}
+
+.vc-apps-btn--ghost {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.22);
+  color: #f3f6ff;
+}
+
+.vc-apps-pwa-note {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(0, 158, 226, 0.14);
+  border: 1px solid rgba(0, 158, 226, 0.34);
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: #dbeafe;
+}
+
+/* Guía 3 pasos */
+.vc-apps-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.vc-apps-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+  padding: 16px;
+  border-radius: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(14, 20, 38, 0.9);
+  color: #eef3ff;
+}
+
+.vc-apps-step-num {
+  display: grid;
+  place-items: center;
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #009ee2, #e5007e);
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 0.92rem;
+}
+
+.vc-apps-step h4 {
+  margin: 0 0 4px;
+  font-size: 0.95rem;
+  color: #ffffff;
+}
+
+.vc-apps-step p {
+  margin: 0;
+  font-size: 0.85rem;
+  line-height: 1.45;
+  color: rgba(220, 230, 250, 0.78);
+}
+
+.vc-apps-step a {
+  color: #7dd3fc;
+  font-weight: 600;
+}
+
+.vc-apps-spin {
+  animation: vcAppsSpin 1s linear infinite;
+}
+
+@keyframes vcAppsSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Responsive */
+@media (max-width: 1080px) {
+  .vc-apps-hero {
+    grid-template-columns: 1fr;
+  }
+
+  .vc-apps-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .vc-apps-steps {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 540px) {
+  .vc-apps-card-split {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vc-apps-btn,
+  .vc-apps-spin {
+    animation: none;
+    transition: none;
+  }
+}
