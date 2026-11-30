@@ -1,5 +1,5 @@
 import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowRight, ArrowUpRight, FileCheck2, QrCode, Sparkles } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, FileCheck2, QrCode, Smartphone, Sparkles } from 'lucide-react';
 import { AmbientVideoLayer } from '../AmbientVideoLayer';
 import { PageMeta } from '../seo';
 import { ProductDesignStudio } from './ProductDesignStudio';
@@ -63,6 +63,9 @@ export function CreativeToolsPage() {
               <a href="#verificador-arte">
                 <FileCheck2 size={15} aria-hidden="true" /> Verificador DPI
               </a>
+              <Link to="/control-impresora">
+                <Smartphone size={15} aria-hidden="true" /> Control Impresora
+              </Link>
             </nav>
           </div>
         </header>
