@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
+import { createPortal } from 'react-dom';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
@@ -87,6 +88,10 @@ type PieceContextMenu = {
 interface ParametricSolids3DViewerProps {
   document: ParametricSolidsDocument;
   selectedPrimitiveId: string;
+  selectedPrimitiveIds?: string[];
+  selectionTool?: 'pointer' | 'box' | 'lasso';
+  onSelectMany?: (ids: string[], additive: boolean) => void;
+  animationPanel?: HTMLElement | null;
   pendingPlacement: { type: PrimitiveKind; operation: PrimitiveOperation } | null;
   pendingFaceDesign: boolean;
   transformMode: PrimitiveTransformMode;
@@ -643,10 +648,13 @@ function buildBooleanPreview(primitives: ParametricPrimitive[], booleanOperation
   }
 }
 
-export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendingPlacement, pendingFaceDesign, transformMode, transformSpace, translationSnapMm, rotationSnapDeg, scaleSnap, snapEnabled, snapStep, objectSnapEnabled, objectSnapDistanceMm, onSelect, onInspectFace, onPlace, onPlaceFaceDesign, onTransformCommit, onDimensionResizeCommit, onTransformModeChange, onTransformSpaceChange, onSnapEnabledChange, onSnapStepChange, onObjectSnapEnabledChange, onObjectSnapDistanceChange, onBooleanOperation, onDuplicatePrimitive, onDeletePrimitive, onTogglePrimitiveVisibility, onCancelPlacement, onCancelFaceDesign }: ParametricSolids3DViewerProps) {
+export function ParametricSolids3DViewer({ document, selectedPrimitiveId, selectedPrimitiveIds, selectionTool = 'pointer', onSelectMany, animationPanel, pendingPlacement, pendingFaceDesign, transformMode, transformSpace, translationSnapMm, rotationSnapDeg, scaleSnap, snapEnabled, snapStep, objectSnapEnabled, objectSnapDistanceMm, onSelect, onInspectFace, onPlace, onPlaceFaceDesign, onTransformCommit, onDimensionResizeCommit, onTransformModeChange, onTransformSpaceChange, onSnapEnabledChange, onSnapStepChange, onObjectSnapEnabledChange, onObjectSnapDistanceChange, onBooleanOperation, onDuplicatePrimitive, onDeletePrimitive, onTogglePrimitiveVisibility, onCancelPlacement, onCancelFaceDesign }: ParametricSolids3DViewerProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const viewerWrapRef = useRef<HTMLDivElement>(null);
   const contextMenuRef = useRef<HTMLDivElement>(null);
+  const selectionPathRef = useRef<SVGPathElement>(null);
+  const selectionToolRef = useRef(selectionTool);
+  selectionToolRef.current = selectionTool;
   const selectedPrimitiveIdRef = useRef(selectedPrimitiveId);
   const modelRef = useRef<THREE.Group | null>(null);
   const cameraRef = useRef<THREE.Camera | null>(null);
@@ -676,7 +684,7 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
   const pendingFaceDesignRef = useRef(pendingFaceDesign);
   const transformModeRef = useRef(transformMode);
   const objectSnapSettingsRef = useRef({ enabled: objectSnapEnabled, distanceMm: objectSnapDistanceMm });
-  const callbacksRef = useRef({ onSelect, onInspectFace, onPlace, onPlaceFaceDesign, onTransformCommit, onDimensionResizeCommit, onTransformModeChange, onTransformSpaceChange, onCancelPlacement, onCancelFaceDesign, onObjectSnapEnabledChange, onObjectSnapDistanceChange, onBooleanOperation, onDuplicatePrimitive, onDeletePrimitive, onTogglePrimitiveVisibility });
+  const callbacksRef = useRef({ onSelect, onSelectMany, onInspectFace, onPlace, onPlaceFaceDesign, onTransformCommit, onDimensionResizeCommit, onTransformModeChange, onTransformSpaceChange, onCancelPlacement, onCancelFaceDesign, onObjectSnapEnabledChange, onObjectSnapDistanceChange, onBooleanOperation, onDuplicatePrimitive, onDeletePrimitive, onTogglePrimitiveVisibility });
   const renderRef = useRef<() => void>(() => {});
   const stopPresentationRef = useRef<() => void>(() => {});
   const fitCameraRef = useRef<() => void>(() => {});
@@ -686,6 +694,7 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
   const [error, setError] = useState('');
   const [cameraView, setCameraView] = useState<CameraView>('perspective');
   const [presentationPlaying, setPresentationPlaying] = useState(false);
+  const [presentationSpeed, setPresentationSpeed] = useState(1);
   const [isExplodedView, setIsExplodedView] = useState(false);
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
   const [dimensions, setDimensions] = useState<ProjectedDimension[]>([]);
@@ -697,7 +706,7 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
   pendingFaceDesignRef.current = pendingFaceDesign;
   transformModeRef.current = transformMode;
   objectSnapSettingsRef.current = { enabled: objectSnapEnabled, distanceMm: objectSnapDistanceMm };
-  callbacksRef.current = { onSelect, onInspectFace, onPlace, onPlaceFaceDesign, onTransformCommit, onDimensionResizeCommit, onTransformModeChange, onTransformSpaceChange, onCancelPlacement, onCancelFaceDesign, onObjectSnapEnabledChange, onObjectSnapDistanceChange, onBooleanOperation, onDuplicatePrimitive, onDeletePrimitive, onTogglePrimitiveVisibility };
+  callbacksRef.current = { onSelect, onSelectMany, onInspectFace, onPlace, onPlaceFaceDesign, onTransformCommit, onDimensionResizeCommit, onTransformModeChange, onTransformSpaceChange, onCancelPlacement, onCancelFaceDesign, onObjectSnapEnabledChange, onObjectSnapDistanceChange, onBooleanOperation, onDuplicatePrimitive, onDeletePrimitive, onTogglePrimitiveVisibility };
   cameraViewRef.current = cameraView;
   explodedViewRef.current = isExplodedView;
   documentRef.current = document;
@@ -1069,8 +1078,84 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
         ...(!patch.curved ? { faceSignature: patch.signature } : {}),
       };
     };
+    const canvas = renderer.domElement;
+    let region: { pointerId: number; mode: 'box' | 'lasso'; points: THREE.Vector2[]; additive: boolean } | null = null;
+    const regionPoint = (event: PointerEvent) => {
+      const bounds = canvas.getBoundingClientRect();
+      return new THREE.Vector2(
+        THREE.MathUtils.clamp(event.clientX - bounds.left, 0, bounds.width),
+        THREE.MathUtils.clamp(event.clientY - bounds.top, 0, bounds.height),
+      );
+    };
+    const handleRegionStart = (event: PointerEvent) => {
+      const mode = selectionToolRef.current;
+      if (mode === 'pointer' || pendingRef.current || pendingFaceDesignRef.current || event.altKey || event.button !== 0 || !event.isPrimary) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      stopPresentationRef.current();
+      canvas.focus({ preventScroll: true });
+      canvas.setPointerCapture(event.pointerId);
+      region = { pointerId: event.pointerId, mode, points: [regionPoint(event)], additive: event.shiftKey };
+    };
+    const polygonForRegion = (active: NonNullable<typeof region>) => {
+      if (active.mode === 'lasso') return active.points;
+      const a = active.points[0];
+      const b = active.points[active.points.length - 1];
+      return [a, new THREE.Vector2(b.x, a.y), b, new THREE.Vector2(a.x, b.y)];
+    };
+    const handleRegionMove = (event: PointerEvent) => {
+      if (!region || region.pointerId !== event.pointerId) return;
+      event.stopImmediatePropagation();
+      const point = regionPoint(event);
+      if (region.mode === 'box') region.points[1] = point;
+      else if (point.distanceTo(region.points[region.points.length - 1]) >= 2) region.points.push(point);
+      const polygon = polygonForRegion(region);
+      selectionPathRef.current?.setAttribute('d', 'M' + polygon.map(({ x, y }) => [x, y].join(',')).join('L') + 'Z');
+    };
+    const cancelRegion = () => {
+      const active = region;
+      region = null;
+      if (active && canvas.hasPointerCapture(active.pointerId)) canvas.releasePointerCapture(active.pointerId);
+      selectionPathRef.current?.removeAttribute('d');
+    };
+    const handleRegionEnd = (event: PointerEvent) => {
+      if (!region || region.pointerId !== event.pointerId) return;
+      event.stopImmediatePropagation();
+      handleRegionMove(event);
+      const active = region;
+      const polygon = polygonForRegion(active);
+      cancelRegion();
+      const bounds = canvas.getBoundingClientRect();
+      const view = cameraRef.current ?? camera;
+      view.updateMatrixWorld();
+      const contains = (point: THREE.Vector3) => {
+        let inside = false;
+        for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+          const a = polygon[i];
+          const b = polygon[j];
+          if ((a.y > point.y) !== (b.y > point.y) && point.x < (b.x - a.x) * (point.y - a.y) / (b.y - a.y) + a.x) inside = !inside;
+        }
+        return inside;
+      };
+      const ids = new Set<string>();
+      if (polygon.length >= 3) selectableMeshesRef.current.forEach((mesh) => {
+        const id = mesh.userData.parametricPrimitiveId;
+        if (typeof id !== 'string' || !mesh.visible) return;
+        mesh.geometry.computeBoundingBox();
+        mesh.updateWorldMatrix(true, false);
+        const center = mesh.geometry.boundingBox?.getCenter(new THREE.Vector3()).applyMatrix4(mesh.matrixWorld).project(view);
+        if (!center || Math.abs(center.z) > 1) return;
+        center.set((center.x + 1) * bounds.width / 2, (1 - center.y) * bounds.height / 2, center.z);
+        if (contains(center)) ids.add(id);
+      });
+      callbacksRef.current.onInspectFace?.(null);
+      callbacksRef.current.onSelectMany?.([...ids], active.additive);
+    };
+    const handleRegionCancel = (event: PointerEvent) => {
+      if (region?.pointerId === event.pointerId) cancelRegion();
+    };
     const handlePointerDown = (event: PointerEvent) => {
-      if (event.button !== 0 || !event.isPrimary) return;
+      if (event.altKey || event.button !== 0 || !event.isPrimary) return;
       pointerStart = { x: event.clientX, y: event.clientY, pointerId: event.pointerId };
     };
     const handlePointerUp = (event: PointerEvent) => {
@@ -1101,6 +1186,11 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
       }
       const hit = raycaster.intersectObjects(selectableMeshesRef.current, false)[0];
       const primitiveId = hit?.object.userData.parametricPrimitiveId;
+      if (event.shiftKey && callbacksRef.current.onSelectMany && typeof primitiveId === 'string') {
+        callbacksRef.current.onSelectMany([primitiveId], true);
+        callbacksRef.current.onInspectFace?.(null);
+        return;
+      }
       callbacksRef.current.onSelect(typeof primitiveId === 'string' ? primitiveId : '');
       callbacksRef.current.onInspectFace?.(inspectFaceHit(hit));
     };
@@ -1115,6 +1205,7 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
     };
     const handlePointerCancel = () => { pointerStart = null; };
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && region) { cancelRegion(); return; }
       if (event.key === 'Escape' && pendingFaceDesignRef.current) callbacksRef.current.onCancelFaceDesign();
       else if (event.key === 'Escape' && pendingRef.current) callbacksRef.current.onCancelPlacement();
       const isContextMenuKey = event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey);
@@ -1186,6 +1277,11 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
       });
       transformDirtyRef.current = false;
     };
+    canvas.addEventListener('pointerdown', handleRegionStart, true);
+    canvas.addEventListener('pointermove', handleRegionMove, true);
+    canvas.addEventListener('pointerup', handleRegionEnd, true);
+    canvas.addEventListener('pointercancel', handleRegionCancel, true);
+    canvas.addEventListener('lostpointercapture', handleRegionCancel, true);
     renderer.domElement.addEventListener('pointerdown', handlePointerDown);
     renderer.domElement.addEventListener('pointerup', handlePointerUp);
     renderer.domElement.addEventListener('pointercancel', handlePointerCancel);
@@ -1249,6 +1345,12 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
       transformControls.detach();
       scene.remove(transformControls.getHelper());
       transformControls.dispose();
+      canvas.removeEventListener('pointerdown', handleRegionStart, true);
+      canvas.removeEventListener('pointermove', handleRegionMove, true);
+      canvas.removeEventListener('pointerup', handleRegionEnd, true);
+      canvas.removeEventListener('pointercancel', handleRegionCancel, true);
+      canvas.removeEventListener('lostpointercapture', handleRegionCancel, true);
+      cancelRegion();
       renderer.domElement.removeEventListener('pointerdown', handlePointerDown);
       renderer.domElement.removeEventListener('pointerup', handlePointerUp);
       renderer.domElement.removeEventListener('pointercancel', handlePointerCancel);
@@ -1473,7 +1575,7 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
       transformControls.setRotationSnap(rotationSnapDeg === null ? null : THREE.MathUtils.degToRad(rotationSnapDeg));
       transformControls.setScaleSnap(scaleSnap);
       const selectedMesh = selectableMeshesRef.current.find((mesh) => mesh.userData.parametricPrimitiveId === selectedPrimitiveId) ?? null;
-      if (selectedMesh && !pendingPlacement && !pendingFaceDesign && !isExplodedView) {
+      if (selectedMesh && selectionTool === 'pointer' && (selectedPrimitiveIds?.length ?? 0) < 2 && !pendingPlacement && !pendingFaceDesign && !isExplodedView) {
         attachedMeshRef.current = selectedMesh;
         transformControls.attach(selectedMesh);
       } else {
@@ -1483,7 +1585,7 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
     }
     selectableMeshesRef.current.forEach((mesh) => {
       const primitiveId = mesh.userData.parametricPrimitiveId;
-      if (typeof primitiveId === 'string' && mesh.visible) setSelected(mesh, primitiveId === selectedPrimitiveId);
+      if (typeof primitiveId === 'string' && mesh.visible) setSelected(mesh, primitiveId === selectedPrimitiveId || Boolean(selectedPrimitiveIds?.includes(primitiveId)));
     });
     const previous = selectionOverlayRef.current;
     if (previous) {
@@ -1513,7 +1615,7 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
       }
     }
     renderRef.current();
-  }, [document.primitives, selectedPrimitiveId, pendingPlacement, pendingFaceDesign, isExplodedView, transformMode, transformSpace, translationSnapMm, rotationSnapDeg, scaleSnap]);
+  }, [document.primitives, selectedPrimitiveId, selectedPrimitiveIds, selectionTool, pendingPlacement, pendingFaceDesign, isExplodedView, transformMode, transformSpace, translationSnapMm, rotationSnapDeg, scaleSnap]);
 
   useEffect(() => {
     const model = modelRef.current;
@@ -1766,7 +1868,7 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
     if (!renderer || !controls) return;
     controls.enableRotate = true;
     controls.autoRotate = true;
-    controls.autoRotateSpeed = reducedMotionRef.current ? 0.45 : 1.1;
+    controls.autoRotateSpeed = reducedMotionRef.current ? 0.45 : 1.1 * presentationSpeed;
     presentationPlayingRef.current = true;
     setPresentationPlaying(true);
     let previousTime = 0;
@@ -1778,45 +1880,34 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
     });
   };
 
+  const animationControls = <>
+    <button type="button" aria-pressed={presentationPlaying} aria-label={presentationPlaying ? 'Pausar presentación' : prefersReducedMotion ? 'Iniciar presentación con movimiento reducido' : 'Iniciar presentación'}
+      title={prefersReducedMotion ? 'Movimiento lento por preferencia de accesibilidad' : 'Giro lento alrededor del modelo'}
+      onClick={togglePresentation}>{presentationPlaying ? 'Pausar' : 'Presentar'}</button>
+    {animationPanel && <label className="parametric-solids__presentation-speed">
+      Velocidad de órbita
+      <input type="range" min={0.5} max={2} step={0.25} value={presentationSpeed}
+        disabled={prefersReducedMotion} aria-valuetext={`${presentationSpeed}×`} onChange={(event) => {
+          const speed = event.currentTarget.valueAsNumber;
+          setPresentationSpeed(speed);
+          const controls = controlsRef.current;
+          if (controls && presentationPlayingRef.current && !reducedMotionRef.current) controls.autoRotateSpeed = 1.1 * speed;
+        }} />
+      <output>{prefersReducedMotion ? 'Movimiento reducido' : `${presentationSpeed}×`}</output>
+    </label>}
+    <button type="button" aria-pressed={isExplodedView} disabled={!canExplodeView && !isExplodedView}
+      title={canExplodeView ? 'Separación temporal de piezas visibles; no modifica el modelo' : 'Disponible con dos o más piezas visibles y sin operaciones booleanas'}
+      onClick={toggleExplodedView}>{isExplodedView ? 'Restaurar piezas' : 'Vista explotada'}</button>
+  </>;
+
   return (
-    <div ref={viewerWrapRef} className={`parametric-solids__viewer-wrap${pendingPlacement ? ' is-placement' : ''}${pendingFaceDesign ? ' is-face-design-placement' : ''}${isExplodedView ? ' is-exploded-view' : ''}`}>
-      <div ref={hostRef} className="parametric-solids__viewer" />
-      <svg className="parametric-solids__dimension-overlay" viewBox={`0 0 ${overlayViewport.width} ${overlayViewport.height}`} preserveAspectRatio="none" role="group" aria-label="Medidas proyectadas de la pieza seleccionada">
-        <defs>
-          <marker id={`${dimensionMarkerId}-arrow`} markerWidth="7" markerHeight="7" refX="3.5" refY="3.5" orient="auto-start-reverse" markerUnits="strokeWidth" viewBox="0 0 7 7">
-            <path d="M 0 0 L 7 3.5 L 0 7 z" />
-          </marker>
-        </defs>
-        {dimensions.map((dimension) => (
-          <g key={dimension.axis} className={`parametric-solids__dimension parametric-solids__dimension--${dimension.axis}`}>
-            <line x1={dimension.startX} y1={dimension.startY} x2={dimension.endX} y2={dimension.endY}
-              markerStart={`url(#${dimensionMarkerId}-arrow)`} markerEnd={`url(#${dimensionMarkerId}-arrow)`} />
-            <text x={dimension.labelX} y={dimension.labelY} textAnchor="middle" dominantBaseline="central">{dimension.text}</text>
-            {!isExplodedView && dimension.pixelsPerGeometryMm >= 0.15 && (
-              <g className="parametric-solids__dimension-handle" role="slider" tabIndex={0}
-                aria-label={`${dimension.text}. Arrastra para redimensionar la geometría.`}
-                aria-orientation={dimension.axis === 'y' ? 'vertical' : 'horizontal'}
-                aria-valuemin={0.001} aria-valuemax={700000} aria-valuenow={Number(dimension.value.toFixed(3))} aria-valuetext={dimension.text}
-                transform={`translate(${dimension.endX} ${dimension.endY})`}
-                onPointerDown={(event) => beginDimensionResize(event, dimension)}
-                onPointerMove={updateDimensionPreview}
-                onPointerUp={(event) => finishDimensionResize(event, true)}
-                onPointerCancel={(event) => finishDimensionResize(event, false)}
-                onLostPointerCapture={(event) => finishDimensionResize(event, false)}
-                onKeyDown={(event) => handleDimensionKeyDown(event, dimension)}>
-                <circle className="parametric-solids__dimension-handle-target" r="13" />
-                <rect className="parametric-solids__dimension-handle-knob" x="-5.5" y="-5.5" width="11" height="11" rx="2" />
-              </g>
-            )}
-          </g>
-        ))}
-      </svg>
-      <button type="button" className="parametric-solids__context-trigger" disabled={!selectedPrimitiveId || Boolean(pendingPlacement) || pendingFaceDesign} onClick={() => {
-        const bounds = viewerWrapRef.current?.getBoundingClientRect();
-        if (bounds && selectedPrimitiveId) openPieceMenu(selectedPrimitiveId, bounds.right - 12, bounds.top + 46);
-      }}>Más opciones</button>
-      <button type="button" className="parametric-solids__fit" onClick={fitCamera}>Ajustar vista</button>
+    <div className="parametric-solids__viewer-shell">
       <div className="parametric-solids__transform-toolbar" role="toolbar" aria-label="Transformación, vistas y presentación">
+        <button type="button" className="parametric-solids__context-trigger" disabled={!selectedPrimitiveId || Boolean(pendingPlacement) || pendingFaceDesign} onClick={() => {
+          const bounds = viewerWrapRef.current?.getBoundingClientRect();
+          if (bounds && selectedPrimitiveId) openPieceMenu(selectedPrimitiveId, bounds.right - 12, bounds.top + 46);
+        }}>Más opciones</button>
+        <button type="button" className="parametric-solids__fit" onClick={fitCamera}>Ajustar vista</button>
         {([
           ['translate', 'Mover', 'G'], ['rotate', 'Rotar', 'R'], ['scale', 'Escalar', 'S'],
         ] as const).map(([mode, label, shortcut]) => (
@@ -1837,44 +1928,75 @@ export function ParametricSolids3DViewer({ document, selectedPrimitiveId, pendin
           <button type="button" aria-pressed={cameraView === 'side'} title="Proyección ortográfica lateral" onClick={() => selectCameraView('side')}>Lateral</button>
           <button type="button" aria-pressed={cameraView === 'top'} title="Proyección ortográfica superior" onClick={() => selectCameraView('top')}>Superior</button>
           <button type="button" aria-pressed={cameraView === 'perspective'} title="Restaurar la cámara perspectiva" onClick={() => selectCameraView('perspective')}>Perspectiva</button>
-          <button type="button" aria-pressed={presentationPlaying} aria-label={presentationPlaying ? 'Pausar presentación' : prefersReducedMotion ? 'Iniciar presentación con movimiento reducido' : 'Iniciar presentación'}
-            title={prefersReducedMotion ? 'Movimiento lento por preferencia de accesibilidad' : 'Giro lento alrededor del modelo'}
-            onClick={togglePresentation}>{presentationPlaying ? 'Pausar' : 'Presentar'}</button>
           <button type="button" onClick={resetView} title="Volver a la orientación inicial y encuadrar el modelo">Reiniciar vista</button>
-          <button type="button" aria-pressed={isExplodedView} disabled={!canExplodeView && !isExplodedView}
-            title={canExplodeView ? 'Separación temporal de piezas visibles; no modifica el modelo' : 'Disponible con dos o más piezas visibles y sin operaciones booleanas'}
-            onClick={toggleExplodedView}>{isExplodedView ? 'Restaurar piezas' : 'Vista explotada'}</button>
+          {animationPanel ? createPortal(animationControls, animationPanel) : animationControls}
         </div>
       </div>
-      {pieceMenu && (() => {
-        const source = document.primitives.find((item) => item.id === pieceMenu.primitiveId);
-        const targets = availableBooleanTargets(document, pieceMenu.primitiveId);
-        const canOperate = canUseBooleanGeometry(source) && targets.length > 0;
-        return <div ref={contextMenuRef} className="parametric-solids__context-panel" style={{ left: pieceMenu.x, top: pieceMenu.y }} aria-label={`Opciones de ${source?.name ?? 'pieza'}`} role="group">
-          <div className="parametric-solids__context-heading"><strong>{source?.name ?? 'Pieza'}</strong><button type="button" aria-label="Cerrar opciones" onClick={() => setPieceMenu(null)}>×</button></div>
-          <div className="parametric-solids__context-actions">
-            <button type="button" onClick={() => { callbacksRef.current.onDuplicatePrimitive(pieceMenu.primitiveId); setPieceMenu(null); }}>Duplicar</button>
-            <button type="button" onClick={() => { callbacksRef.current.onTogglePrimitiveVisibility(pieceMenu.primitiveId); setPieceMenu(null); }}>{source?.visible ? 'Ocultar' : 'Mostrar'}</button>
-            <button type="button" className="is-danger" onClick={() => { callbacksRef.current.onDeletePrimitive(pieceMenu.primitiveId); setPieceMenu(null); }}>Eliminar</button>
-          </div>
-          <div className="parametric-solids__context-operation">
-            <strong>Operar con otra pieza</strong>
-            {!canOperate ? <p>Selecciona una segunda pieza 3D disponible. Los perfiles deben tener extrusión y cada pieza participa en una sola operación a la vez.</p> : <>
-              <label><span>Pieza A</span><select value={pieceMenu.primitiveId} disabled aria-label="Pieza A"><option value={pieceMenu.primitiveId}>{source?.name}</option></select></label>
-              <label><span>Pieza B</span><select aria-label="Pieza B" value={pieceMenu.targetPrimitiveId} onChange={(event) => setPieceMenu((current) => current ? { ...current, targetPrimitiveId: event.target.value } : current)}>
-                {targets.map((item) => <option key={item.id} value={item.id}>{item.name} · {primitiveLabel(item.type)}</option>)}
-              </select></label>
-              <label><span>Operación</span><select aria-label="Tipo de operación booleana" value={pieceMenu.kind} onChange={(event) => setPieceMenu((current) => current ? { ...current, kind: event.target.value as ParametricBooleanOperationKind } : current)}>
-                {BOOLEAN_OPERATION_KINDS.map((kind) => <option key={kind} value={kind}>{BOOLEAN_OPERATION_LABELS[kind]}</option>)}
-              </select></label>
-              {pieceMenu.kind === 'weld' && <label><span>Tolerancia de soldadura</span><span className="parametric-solids__context-tolerance"><input aria-label="Tolerancia de soldadura en milímetros" type="number" min={0} max={10} step={0.01} value={pieceMenu.weldToleranceMm} onChange={(event) => { const value = Number(event.target.value); if (Number.isFinite(value)) setPieceMenu((current) => current ? { ...current, weldToleranceMm: THREE.MathUtils.clamp(value, 0, 10) } : current); }} /><small>mm</small></span></label>}
-              <button type="button" className="is-primary" onClick={applyContextOperation}>{pieceMenu.kind === 'weld' ? 'Soldar piezas' : `Aplicar ${BOOLEAN_OPERATION_LABELS[pieceMenu.kind].toLowerCase()}`}</button>
-            </>}
-          </div>
-        </div>;
-      })()}
-      {error && <div className="parametric-solids__viewer-alert" role="status">{error}</div>}
-      <span className="parametric-solids__viewer-hint">{pendingFaceDesign ? 'Diseño listo · haz clic en una cara para medirla y ajustarlo · Esc cancela' : pendingPlacement ? `Haz clic en una cara para colocar ${pendingPlacement.operation === 'hole' ? 'el vaciado' : pendingPlacement.operation === 'profile' ? 'el perfil' : 'la pieza'} · Esc cancela` : isExplodedView ? 'Vista explotada temporal · selecciona “Restaurar piezas” para volver al modelo editable' : 'Cotas en mm · arrastra los cuadros para cambiar medidas · clic derecho: opciones · G mover · R girar · S escalar'}</span>
+      <div ref={viewerWrapRef} className={`parametric-solids__viewer-wrap${pendingPlacement ? ' is-placement' : ''}${pendingFaceDesign ? ' is-face-design-placement' : ''}${isExplodedView ? ' is-exploded-view' : ''}`}>
+        <div ref={hostRef} className="parametric-solids__viewer" style={{ cursor: selectionTool !== 'pointer' ? 'crosshair' : undefined }} />
+        <svg aria-hidden="true" className="parametric-solids__selection-overlay" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none', zIndex: 2 }}>
+          <path ref={selectionPathRef} fill="rgba(162, 111, 255, 0.18)" stroke="#c19cff" strokeWidth="1.5" strokeDasharray="5 3" />
+        </svg>
+        <svg className="parametric-solids__dimension-overlay" viewBox={`0 0 ${overlayViewport.width} ${overlayViewport.height}`} preserveAspectRatio="none" role="group" aria-label="Medidas proyectadas de la pieza seleccionada">
+          <defs>
+            <marker id={`${dimensionMarkerId}-arrow`} markerWidth="7" markerHeight="7" refX="3.5" refY="3.5" orient="auto-start-reverse" markerUnits="strokeWidth" viewBox="0 0 7 7">
+              <path d="M 0 0 L 7 3.5 L 0 7 z" />
+            </marker>
+          </defs>
+          {(selectionTool === 'pointer' && (selectedPrimitiveIds?.length ?? 0) < 2 ? dimensions : []).map((dimension) => (
+            <g key={dimension.axis} className={`parametric-solids__dimension parametric-solids__dimension--${dimension.axis}`}>
+              <line x1={dimension.startX} y1={dimension.startY} x2={dimension.endX} y2={dimension.endY}
+                markerStart={`url(#${dimensionMarkerId}-arrow)`} markerEnd={`url(#${dimensionMarkerId}-arrow)`} />
+              <text x={dimension.labelX} y={dimension.labelY} textAnchor="middle" dominantBaseline="central">{dimension.text}</text>
+              {!isExplodedView && dimension.pixelsPerGeometryMm >= 0.15 && (
+                <g className="parametric-solids__dimension-handle" role="slider" tabIndex={0}
+                  aria-label={`${dimension.text}. Arrastra para redimensionar la geometría.`}
+                  aria-orientation={dimension.axis === 'y' ? 'vertical' : 'horizontal'}
+                  aria-valuemin={0.001} aria-valuemax={700000} aria-valuenow={Number(dimension.value.toFixed(3))} aria-valuetext={dimension.text}
+                  transform={`translate(${dimension.endX} ${dimension.endY})`}
+                  onPointerDown={(event) => beginDimensionResize(event, dimension)}
+                  onPointerMove={updateDimensionPreview}
+                  onPointerUp={(event) => finishDimensionResize(event, true)}
+                  onPointerCancel={(event) => finishDimensionResize(event, false)}
+                  onLostPointerCapture={(event) => finishDimensionResize(event, false)}
+                  onKeyDown={(event) => handleDimensionKeyDown(event, dimension)}>
+                  <circle className="parametric-solids__dimension-handle-target" r="13" />
+                  <rect className="parametric-solids__dimension-handle-knob" x="-5.5" y="-5.5" width="11" height="11" rx="2" />
+                </g>
+              )}
+            </g>
+          ))}
+        </svg>
+        {pieceMenu && (() => {
+          const source = document.primitives.find((item) => item.id === pieceMenu.primitiveId);
+          const targets = availableBooleanTargets(document, pieceMenu.primitiveId);
+          const canOperate = canUseBooleanGeometry(source) && targets.length > 0;
+          return <div ref={contextMenuRef} className="parametric-solids__context-panel" style={{ left: pieceMenu.x, top: pieceMenu.y }} aria-label={`Opciones de ${source?.name ?? 'pieza'}`} role="group">
+            <div className="parametric-solids__context-heading"><strong>{source?.name ?? 'Pieza'}</strong><button type="button" aria-label="Cerrar opciones" onClick={() => setPieceMenu(null)}>×</button></div>
+            <div className="parametric-solids__context-actions">
+              <button type="button" onClick={() => { callbacksRef.current.onDuplicatePrimitive(pieceMenu.primitiveId); setPieceMenu(null); }}>Duplicar</button>
+              <button type="button" onClick={() => { callbacksRef.current.onTogglePrimitiveVisibility(pieceMenu.primitiveId); setPieceMenu(null); }}>{source?.visible ? 'Ocultar' : 'Mostrar'}</button>
+              <button type="button" className="is-danger" onClick={() => { callbacksRef.current.onDeletePrimitive(pieceMenu.primitiveId); setPieceMenu(null); }}>Eliminar</button>
+            </div>
+            <div className="parametric-solids__context-operation">
+              <strong>Operar con otra pieza</strong>
+              {!canOperate ? <p>Selecciona una segunda pieza 3D disponible. Los perfiles deben tener extrusión y cada pieza participa en una sola operación a la vez.</p> : <>
+                <label><span>Pieza A</span><select value={pieceMenu.primitiveId} disabled aria-label="Pieza A"><option value={pieceMenu.primitiveId}>{source?.name}</option></select></label>
+                <label><span>Pieza B</span><select aria-label="Pieza B" value={pieceMenu.targetPrimitiveId} onChange={(event) => setPieceMenu((current) => current ? { ...current, targetPrimitiveId: event.target.value } : current)}>
+                  {targets.map((item) => <option key={item.id} value={item.id}>{item.name} · {primitiveLabel(item.type)}</option>)}
+                </select></label>
+                <label><span>Operación</span><select aria-label="Tipo de operación booleana" value={pieceMenu.kind} onChange={(event) => setPieceMenu((current) => current ? { ...current, kind: event.target.value as ParametricBooleanOperationKind } : current)}>
+                  {BOOLEAN_OPERATION_KINDS.map((kind) => <option key={kind} value={kind}>{BOOLEAN_OPERATION_LABELS[kind]}</option>)}
+                </select></label>
+                {pieceMenu.kind === 'weld' && <label><span>Tolerancia de soldadura</span><span className="parametric-solids__context-tolerance"><input aria-label="Tolerancia de soldadura en milímetros" type="number" min={0} max={10} step={0.01} value={pieceMenu.weldToleranceMm} onChange={(event) => { const value = Number(event.target.value); if (Number.isFinite(value)) setPieceMenu((current) => current ? { ...current, weldToleranceMm: THREE.MathUtils.clamp(value, 0, 10) } : current); }} /><small>mm</small></span></label>}
+                <button type="button" className="is-primary" onClick={applyContextOperation}>{pieceMenu.kind === 'weld' ? 'Soldar piezas' : `Aplicar ${BOOLEAN_OPERATION_LABELS[pieceMenu.kind].toLowerCase()}`}</button>
+              </>}
+            </div>
+          </div>;
+        })()}
+        {error && <div className="parametric-solids__viewer-alert" role="status">{error}</div>}
+        <span className="parametric-solids__viewer-hint">{pendingFaceDesign ? 'Diseño listo · haz clic en una cara para medirla y ajustarlo · Esc cancela' : pendingPlacement ? `Haz clic en una cara para colocar ${pendingPlacement.operation === 'hole' ? 'el vaciado' : pendingPlacement.operation === 'profile' ? 'el perfil' : 'la pieza'} · Esc cancela` : isExplodedView ? 'Vista explotada temporal · selecciona “Restaurar piezas” para volver al modelo editable' : selectionTool !== 'pointer' ? 'Rodea los centros · Mayús añade · Alt + arrastre orbita · Esc cancela' : 'Cotas en mm · arrastra los cuadros para cambiar medidas · clic derecho: opciones · G mover · R girar · S escalar'}</span>
+      </div>
     </div>
   );
 }

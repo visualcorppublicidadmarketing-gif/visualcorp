@@ -304,3 +304,97 @@
 @media (prefers-reduced-motion: reduce) {
   .parametric-solids *, .parametric-solids *::before, .parametric-solids *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; scroll-behavior: auto !important; }
 }
+
+/* Keep the working canvas and its controls in the same reading order. */
+.parametric-solids__create {
+  border: 1px solid var(--vc-line, #e4e0e8);
+  border-radius: 12px;
+  padding: 8px 12px;
+}
+.parametric-solids__create > summary {
+  width: fit-content;
+  padding-block: 5px;
+  cursor: pointer;
+  font-weight: 700;
+}
+.parametric-solids__create[open] > summary { margin-bottom: 8px; }
+.parametric-solids__tool-strip,
+.parametric-solids__panel-switcher {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px;
+  min-width: 0;
+}
+.parametric-solids__tool-strip > span { font-size: .75rem; color: var(--vc-muted, #777080); }
+.parametric-solids__tool-strip button,
+.parametric-solids__panel-switcher button {
+  min-height: 34px;
+  max-width: 100%;
+  padding: 5px 9px;
+  border: 1px solid var(--vc-line, #e4e0e8);
+  border-radius: 7px;
+  color: var(--vc-text, #332d3b);
+  background: transparent;
+  cursor: pointer;
+  font-size: .78rem;
+  overflow-wrap: anywhere;
+}
+.parametric-solids__tool-strip button[aria-pressed=true],
+.parametric-solids__panel-switcher button[aria-pressed=true] {
+  border-color: var(--vc-brand-magenta, #a51091);
+  background: color-mix(in srgb, var(--vc-brand-magenta, #a51091) 16%, transparent);
+  font-weight: 700;
+}
+.parametric-solids__tool-strip button:focus-visible,
+.parametric-solids__panel-switcher button:focus-visible {
+  outline: 2px solid var(--vc-brand-magenta, #a51091);
+  outline-offset: 2px;
+}
+.parametric-solids__panel-switcher { border-bottom: 1px solid var(--vc-line, #e4e0e8); }
+.parametric-solids__section-title { margin: 12px 10px 0; font-size: .95rem; }
+.parametric-solids__workspace { grid-template-columns: minmax(145px, .7fr) minmax(0, 2.6fr) minmax(220px, 1fr); align-items: start; }
+.parametric-solids__tree,
+.parametric-solids__inspector { min-width: 0; max-height: 740px; overflow: auto; }
+.parametric-solids__canvas-panel { min-height: 0; }
+.parametric-solids__viewer-wrap { min-height: clamp(370px, 60vh, 640px); }
+.parametric-solids__canvas-heading strong { white-space: normal; overflow-wrap: anywhere; }
+.parametric-solids__transform-toolbar { position: relative; inset: auto; padding: 8px; }
+.parametric-solids__transform-toolbar .parametric-solids__fit,
+.parametric-solids__transform-toolbar .parametric-solids__context-trigger { position: static; }
+.parametric-solids__transform-toolbar button,
+.parametric-solids__transform-toolbar > .parametric-solids__view-modes > button { min-height: 32px; font-size: .72rem; }
+@media (max-width: 1050px) {
+  .parametric-solids__workspace { grid-template-columns: minmax(0, 2fr) minmax(210px, 1fr); }
+  .parametric-solids__canvas-panel { grid-column: 1; grid-row: 1; }
+  .parametric-solids__inspector { grid-column: 2; grid-row: 1 / span 2; }
+  .parametric-solids__tree { grid-column: 1; grid-row: 2; }
+  .parametric-solids__inspector-content { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 720px) {
+  .parametric-solids__workspace { grid-template-columns: minmax(0, 1fr); }
+  .parametric-solids__workspace > * { grid-column: 1; grid-row: auto; }
+  .parametric-solids__canvas-panel { order: -1; }
+  .parametric-solids__tree { max-height: 300px; }
+  .parametric-solids__inspector { max-height: none; }
+  .parametric-solids__viewer-wrap { min-height: 380px; }
+}
+.parametric-solids__workspace { min-height: 0; }
+.parametric-solids__tool-strip > :focus-visible,
+.parametric-solids__create > summary:focus-visible { outline-offset: 2px; }
+.parametric-solids__lighting-content,
+.parametric-solids__inspector-content { min-width: 0; }
+.parametric-solids__field :is(input, select, textarea) { min-width: 0; max-width: 100%; }
+.parametric-solids__viewer-shell { min-width: 0; background: #141824; }
+.parametric-solids__viewer-shell > .parametric-solids__transform-toolbar { margin: 0; }
+.parametric-solids__presentation-speed {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  color: var(--vc-text, #332d3b);
+  font-size: .8rem;
+}
+.parametric-solids__presentation-speed input { grid-column: 1 / -1; min-width: 0; width: 100%; }
