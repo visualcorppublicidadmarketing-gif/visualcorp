@@ -63,3 +63,100 @@
 .purchase-kpi-grid.has-finance{grid-template-columns:repeat(5,minmax(0,1fr))}
 @media(max-width:1260px){.purchase-kpi-grid.has-finance{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){.purchase-kpi-grid.has-finance{grid-template-columns:minmax(0,1fr)}}
+:root .purchase-dashboard{--purchase-chart-axis:#615c68;--purchase-chart-grid:#edeaf0;--purchase-chart-tick:#85818d}
+:root[data-vc-theme="dark"] .purchase-dashboard{--purchase-surface:#171a25;--purchase-surface-raised:#202332;--purchase-line:#3a4056;--purchase-ink:#f1f3f8;--purchase-muted:#b2b8c8;--purchase-chart-axis:#d7dced;--purchase-chart-grid:#3a4056;--purchase-chart-tick:#b2b8c8;color:var(--purchase-ink)}
+:root[data-vc-theme="dark"] .purchase-dashboard .purchase-kpi,:root[data-vc-theme="dark"] .purchase-dashboard .purchase-chart-card,:root[data-vc-theme="dark"] .purchase-dashboard .purchase-dashboard-data .table-wrap{border-color:var(--purchase-line);background:var(--purchase-surface);color:var(--purchase-ink)}
+:root[data-vc-theme="dark"] .purchase-dashboard .purchase-kpi-label,:root[data-vc-theme="dark"] .purchase-dashboard .purchase-kpi>small,:root[data-vc-theme="dark"] .purchase-dashboard .purchase-chart-card header p,:root[data-vc-theme="dark"] .purchase-dashboard .purchase-dashboard-footnote,:root[data-vc-theme="dark"] .purchase-dashboard .purchase-chart-empty small{color:var(--purchase-muted)}
+:root[data-vc-theme="dark"] .purchase-dashboard .purchase-kpi>strong,:root[data-vc-theme="dark"] .purchase-dashboard .purchase-chart-card h3,:root[data-vc-theme="dark"] .purchase-dashboard .purchase-dashboard-data th,:root[data-vc-theme="dark"] .purchase-dashboard .purchase-dashboard-data td{color:var(--purchase-ink)}
+:root[data-vc-theme="dark"] .purchase-dashboard .purchase-kpi-icon{background:#272239;border-color:#48415a}
+:root[data-vc-theme="dark"] .purchase-dashboard .purchase-kpi-overdue .purchase-kpi-icon{background:#33281d;border-color:#54432b}
+:root[data-vc-theme="dark"] .purchase-dashboard .purchase-kpi-ontime .purchase-kpi-icon{background:#1d2c3c;border-color:#30445d}
+:root[data-vc-theme="dark"] .purchase-dashboard .purchase-dashboard-filters select,:root[data-vc-theme="dark"] .purchase-dashboard .purchase-date-range input{border-color:var(--purchase-line);background:#10131d;color:var(--purchase-ink)}
+:root[data-vc-theme="dark"] .purchase-dashboard .purchase-dashboard-data th,:root[data-vc-theme="dark"] .purchase-dashboard .purchase-dashboard-data td{border-color:var(--purchase-line);background:var(--purchase-surface)}
+:root[data-vc-theme="dark"] .purchase-dashboard .purchase-chart-tooltip{border-color:var(--purchase-line);background:#10131d;color:var(--purchase-ink)}
+:root[data-vc-theme="dark"] .purchase-dashboard-error{border-color:#754441;background:#2a1d20;color:#f0b2aa}
+
+/* Glass surfaces: dashboard panels stay readable over the shared work canvas. */
+.purchase-dashboard {
+  --purchase-glass-ink: var(--glass-ink, var(--vc-ink, #191522));
+  --purchase-glass-muted: var(--glass-muted, var(--vc-muted, #5e566b));
+  color: var(--purchase-glass-ink);
+}
+.purchase-dashboard .purchase-dashboard-heading h2,
+.purchase-dashboard .purchase-chart-card h3,
+.purchase-dashboard .purchase-kpi>strong { color: var(--purchase-glass-ink); }
+.purchase-dashboard .purchase-dashboard-heading p,
+.purchase-dashboard .purchase-kpi-label,
+.purchase-dashboard .purchase-kpi>small,
+.purchase-dashboard .purchase-chart-card header p,
+.purchase-dashboard .purchase-chart-empty small { color: var(--purchase-glass-muted); }
+.purchase-dashboard .purchase-dashboard-filters>label,
+.purchase-dashboard .purchase-date-range label { color: var(--purchase-glass-muted); font-size: 11px; }
+.purchase-dashboard .purchase-dashboard-filters select,
+.purchase-dashboard .purchase-dashboard-filters input,
+.purchase-dashboard .purchase-date-range input {
+  border-color: var(--glass-blur-border);
+  background: var(--glass-blur-bg);
+  color: var(--purchase-glass-ink);
+  font-size: 13px;
+}
+.purchase-dashboard .purchase-kpi {
+  border-color: var(--glass-clear-border);
+  background: linear-gradient(145deg, var(--glass-frosted-bg), var(--glass-clear-bg));
+  box-shadow: var(--glass-clear-shadow);
+}
+.purchase-dashboard .purchase-kpi.has-alert { border-color: color-mix(in srgb, #d39b3c 46%, var(--glass-clear-border)); }
+.purchase-dashboard .purchase-kpi-label { font-size: 11px; }
+.purchase-dashboard .purchase-kpi>small { font-size: 11px; }
+.purchase-dashboard .purchase-chart-card {
+  border-color: var(--glass-blur-border);
+  border-radius: 17px;
+  background: var(--glass-blur-bg);
+  box-shadow: var(--glass-blur-shadow);
+  backdrop-filter: blur(var(--glass-blur, 16px)) saturate(140%);
+  -webkit-backdrop-filter: blur(var(--glass-blur, 16px)) saturate(140%);
+}
+.purchase-dashboard .purchase-chart-period,
+.purchase-dashboard .purchase-chart-tooltip,
+.purchase-dashboard .purchase-dashboard-footnote,
+.purchase-dashboard .purchase-chart-empty>span {
+  border-color: var(--glass-clear-border);
+  background: var(--glass-clear-bg);
+  color: var(--purchase-glass-muted);
+}
+.purchase-dashboard .purchase-chart-tooltip>b,
+.purchase-dashboard .purchase-chart-tooltip>span>strong,
+.purchase-dashboard .purchase-chart-empty b { color: var(--purchase-glass-ink); }
+.purchase-dashboard .purchase-chart-legend { color: var(--purchase-glass-muted); }
+.purchase-dashboard .purchase-chart-period,
+.purchase-dashboard .purchase-chart-legend,
+.purchase-dashboard .purchase-dashboard-footnote,
+.purchase-dashboard .purchase-chart-empty b { font-size: 11px; }
+.purchase-dashboard .purchase-dashboard-data { color: var(--purchase-glass-muted); font-size: 12px; }
+.purchase-dashboard .purchase-dashboard-data .table-wrap { border-color: var(--glass-clear-border); }
+.purchase-dashboard .purchase-dashboard-data th,
+.purchase-dashboard .purchase-dashboard-data td { border-color: var(--glass-clear-border); color: var(--purchase-glass-ink); }
+.purchase-dashboard .purchase-dashboard-data th { background: var(--glass-clear-bg); }
+.purchase-dashboard :is(input,select,button,summary):focus-visible { outline-color: var(--vc-focus, #a51091); }
+:root[data-vc-theme="dark"] .purchase-dashboard .purchase-kpi,
+:root[data-vc-theme="dark"] .purchase-dashboard .purchase-chart-card,
+:root[data-vc-theme="dark"] .purchase-dashboard .purchase-dashboard-filters select,
+:root[data-vc-theme="dark"] .purchase-dashboard .purchase-dashboard-filters input,
+:root[data-vc-theme="dark"] .purchase-dashboard .purchase-date-range input,
+:root[data-vc-theme="dark"] .purchase-dashboard .purchase-chart-tooltip,
+:root[data-vc-theme="dark"] .purchase-dashboard .purchase-dashboard-data th,
+:root[data-vc-theme="dark"] .purchase-dashboard .purchase-dashboard-data td {
+  border-color: var(--glass-blur-border);
+  background: var(--glass-blur-bg);
+  color: var(--glass-ink);
+}
+:root[data-vc-theme="dark"] .purchase-dashboard .purchase-kpi-label,
+:root[data-vc-theme="dark"] .purchase-dashboard .purchase-kpi>small,
+:root[data-vc-theme="dark"] .purchase-dashboard .purchase-chart-card header p,
+:root[data-vc-theme="dark"] .purchase-dashboard .purchase-dashboard-footnote,
+:root[data-vc-theme="dark"] .purchase-dashboard .purchase-chart-empty small,
+:root[data-vc-theme="dark"] .purchase-dashboard .purchase-dashboard-data { color: var(--glass-muted); }
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .purchase-dashboard .purchase-chart-card { background: var(--glass-blur-bg); backdrop-filter: none; -webkit-backdrop-filter: none; }
+  .purchase-dashboard .purchase-kpi { background: var(--glass-frosted-bg); }
+}

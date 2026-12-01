@@ -7,10 +7,16 @@ import { supabase } from '../lib/supabaseClient';
 import './PurchasingSourcing.css';
 
 const blankRequestLine = () => ({ variant_id: '', quantity_requested: '', note: '' });
+const requestPageSize = 120;
+const purchaseRequestSelect = `id,organization_id,branch_id,area_id,production_job_id,request_number,title,note,needed_by,status,resolution_note,purchase_order_id,created_by,created_at,updated_at,branches(name),areas(name),production_jobs(title,sale_code),purchase_orders!purchase_requests_order_fk(order_number),purchase_request_lines(id,variant_id,description_snapshot,sku_snapshot,unit_snapshot,quantity_requested,note),purchase_request_events(id,event_key,note,created_at),supplier_quotes(id,supplier_id,reference,valid_until,delivery_date,note,status,created_at,suppliers(name),supplier_quote_lines(id,request_line_id,quantity_quoted,unit_cost,note))`;
 const requestStatus: Record<string, string> = { submitted: 'Por revisar', approved: 'Aprobada · cotizar', rejected: 'Rechazada', converted: 'Orden en borrador', cancelled: 'Cancelada' };
 const eventLabel: Record<string, string> = { submitted: 'Enviada a revisión', approved: 'Solicitud aprobada', rejected: 'Solicitud rechazada', quote_registered: 'Oferta registrada', quote_selected: 'Oferta elegida', order_created: 'Borrador de compra creado' };
 const localDate = (value: string | null | undefined) => value ? new Intl.DateTimeFormat('es-EC', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(`${value.slice(0, 10)}T12:00:00`)) : 'Sin fecha';
-const todayKey = () => { const date = new Date(); return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`; };
+const todayKey = () => {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Guayaquil', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
+  const part = (type: string) => parts.find((value) => value.type === type)?.value || '';
+  return `${part('year')}-${part('month')}-${part('day')}`;
+};
 
 export function PurchasingSourcing({ organizationId: organizationIdProp, refreshVersion = 0, onOpenOrder }: { organizationId?: string | null; refreshVersion?: number; onOpenOrder?: (orderNumber: string) => void }) {
   const { organizationId: sessionOrganizationId, hasPermission, user } = useAuth();
@@ -23,6 +29,9 @@ export function PurchasingSourcing({ organizationId: organizationIdProp, refresh
   const [suppliers, setSuppliers] = useState<any[]>([]);
   const [requests, setRequests] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasLoaded, setHasLoaded] = useState(false);
+  const [requestHasMore, setRequestHasMore] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -37,25 +46,57 @@ export function PurchasingSourcing({ organizationId: organizationIdProp, refresh
   const requestVersion = useRef(0);
 
   const reload = async () => {
-    if (!supabase || !organizationId) { setLoading(false); return; }
+    if (!supabase || !organizationId) {
+      setLoading(false); setHasLoaded(false); setRequests([]); setSuppliers([]);
+      setOptions({ branches: [], areas: [], variants: [], jobs: [] });
+      setError(!supabase ? 'No hay una conexión activa para consultar las solicitudes.' : 'No se identificó una organización activa para consultar las solicitudes.');
+      return;
+    }
     const version = ++requestVersion.current;
-    setLoading(true); setError('');
+    setLoading(true); setHasLoaded(false); setError('');
     const [optionsResult, requestResult, supplierResult] = await Promise.all([
       supabase.rpc('get_purchase_request_options', { p_organization_id: organizationId }),
-      supabase.from('purchase_requests').select(`id,organization_id,branch_id,area_id,production_job_id,request_number,title,note,needed_by,status,resolution_note,purchase_order_id,created_by,created_at,updated_at,branches(name),areas(name),production_jobs(title,sale_code),purchase_orders(order_number),purchase_request_lines(id,variant_id,description_snapshot,sku_snapshot,unit_snapshot,quantity_requested,note),purchase_request_events(id,event_key,note,created_at),supplier_quotes(id,supplier_id,reference,valid_until,delivery_date,note,status,created_at,suppliers(name),supplier_quote_lines(id,request_line_id,quantity_quoted,unit_cost,note))`).eq('organization_id', organizationId).order('created_at', { ascending: false }).limit(120),
+      supabase.from('purchase_requests').select(purchaseRequestSelect).eq('organization_id', organizationId).order('created_at', { ascending: false }).order('id', { ascending: false }).range(0, requestPageSize - 1),
       canManage ? supabase.from('suppliers').select('id,name').eq('organization_id', organizationId).eq('active', true).order('name') : Promise.resolve({ data: [], error: null }),
     ]);
     if (version !== requestVersion.current) return;
     const failure = optionsResult.error || requestResult.error || supplierResult.error;
-    if (failure) setError(`No se actualizaron las solicitudes. ${failure.message}`);
+    if (failure) {
+      setError(`No se actualizaron las solicitudes. ${failure.message}`);
+      setOptions({ branches: [], areas: [], variants: [], jobs: [] });
+      setRequests([]); setSuppliers([]); setRequestHasMore(false);
+    }
     else {
       setOptions(optionsResult.data || { branches: [], areas: [], variants: [], jobs: [] });
       setRequests(requestResult.data || []);
+      setRequestHasMore((requestResult.data || []).length === requestPageSize);
       setSuppliers(supplierResult.data || []);
       const current = optionsResult.data?.branches || [];
       setRequestDraft((draft: any) => ({ ...draft, branch_id: current.some((row: any) => row.id === draft.branch_id) ? draft.branch_id : current[0]?.id || '' }));
+      setHasLoaded(true);
     }
     setLoading(false);
+  };
+
+  const loadMoreRequests = async () => {
+    if (!supabase || !organizationId || loadingMore || !requestHasMore) return;
+    const version = requestVersion.current;
+    const offset = requests.length;
+    setLoadingMore(true);
+    try {
+      const { data, error: pageError } = await supabase.from('purchase_requests').select(purchaseRequestSelect)
+        .eq('organization_id', organizationId).order('created_at', { ascending: false }).order('id', { ascending: false })
+        .range(offset, offset + requestPageSize - 1);
+      if (version !== requestVersion.current) return;
+      if (pageError) { setError(`No se cargaron más solicitudes. ${pageError.message}`); return; }
+      const page = data || [];
+      setRequests((current) => [...current, ...page]);
+      setRequestHasMore(page.length === requestPageSize);
+    } catch (pageError: any) {
+      if (version === requestVersion.current) setError(`No se cargaron más solicitudes. ${pageError?.message || 'Revisa la conexión e intenta de nuevo.'}`);
+    } finally {
+      setLoadingMore(false);
+    }
   };
 
   useEffect(() => { void reload(); return () => { requestVersion.current += 1; }; }, [organizationId, refreshVersion, refreshTick, canManage]);
@@ -137,9 +178,9 @@ export function PurchasingSourcing({ organizationId: organizationIdProp, refresh
     <div className="purchase-sourcing-heading"><div><span className="eyebrow">SOLICITUD → APROBACIÓN → COTIZACIÓN → ORDEN</span><h2 id="purchase-sourcing-title">Solicitudes y ofertas</h2><p>El equipo pide materiales con su área y trabajo asociados. Compras revisa la necesidad, registra ofertas recibidas y compara antes de crear un borrador.</p></div><div className="purchase-sourcing-actions"><button className="button button-outline" type="button" onClick={() => { void reload(); }} disabled={loading}><RefreshCw size={14}/> Actualizar</button>{canRequest && <button className="button button-dark" type="button" onClick={() => { setError(''); setShowRequestForm((value) => !value); }}><Plus size={15}/>{showRequestForm ? 'Cerrar solicitud' : 'Solicitar materiales'}</button>}</div></div>
 
     <div className="purchase-sourcing-stepper" aria-label="Etapas del abastecimiento"><span className="is-current"><i>1</i>Solicitud</span><b/><span><i>2</i>Revisión</span><b/><span><i>3</i>Cotizaciones</span><b/><span><i>4</i>Orden</span></div>
-    {error && <div className="purchase-sourcing-message is-error" role="alert"><AlertTriangle size={16}/><span>{error}</span><button type="button" onClick={() => setError('')} aria-label="Cerrar aviso"><X size={15}/></button></div>}
+    {error && <div className="purchase-sourcing-message is-error" role="alert"><AlertTriangle size={16}/><span>{error}</span><button className="purchase-sourcing-dismiss" type="button" onClick={() => setError('')}>Cerrar aviso</button></div>}
     {success && <div className="purchase-sourcing-message is-success" role="status"><Check size={16}/><span>{success}</span><button type="button" onClick={() => setSuccess('')} aria-label="Cerrar aviso"><X size={15}/></button></div>}
-    {canManage && !suppliers.length && <div className="purchase-sourcing-message is-warn" role="status"><Truck size={15}/><span>No hay proveedores activos para registrar ofertas. Añade un proveedor desde la sección Compras.</span><a href="/operaciones/compras">Abrir Compras <ArrowRight size={13}/></a></div>}
+    {hasLoaded && canManage && !suppliers.length && <div className="purchase-sourcing-message is-warn" role="status"><Truck size={15}/><span>No hay proveedores activos para registrar ofertas. Añade un proveedor desde la sección Compras.</span><a href="/operaciones/compras">Abrir Compras <ArrowRight size={13}/></a></div>}
 
     {showRequestForm && <form className="purchase-request-form" onSubmit={createRequest}>
       <header><span className="purchase-sourcing-icon"><FilePlus2 size={17}/></span><div><b>Nueva solicitud de materiales</b><small>La solicitud no reserva existencias ni crea una compra.</small></div></header>
@@ -162,8 +203,8 @@ export function PurchasingSourcing({ organizationId: organizationIdProp, refresh
       <footer><span><AlertTriangle size={14}/> No se reserva stock hasta que exista una orden aprobada.</span><button className="button button-dark" type="submit" disabled={saving || !options.variants?.length || !options.branches?.length || !options.areas?.length}>{saving ? 'Enviando…' : 'Enviar solicitud'} <Send size={14}/></button></footer>
     </form>}
 
-    <div className="purchase-request-queue-heading"><div><span className="eyebrow">COLA OPERATIVA</span><h3>Solicitudes registradas</h3></div><span className="purchase-request-count"><ClipboardCheck size={14}/>{activeRequests.length} abiertas</span></div>
-    {loading ? <div className="purchase-sourcing-empty"><RefreshCw size={17}/>Cargando solicitudes y cotizaciones…</div> : requests.length ? <div className="purchase-request-list">{requests.map((request: any) => <article className={`purchase-request-card status-${request.status}`} key={request.id}>
+    <div className="purchase-request-queue-heading"><div><span className="eyebrow">COLA OPERATIVA</span><h3>Solicitudes registradas</h3></div><span className="purchase-request-count"><ClipboardCheck size={14}/>{hasLoaded ? activeRequests.length : '—'} abiertas visibles</span></div>
+    {loading ? <div className="purchase-sourcing-empty" role="status"><RefreshCw size={17}/>Cargando solicitudes y cotizaciones…</div> : !hasLoaded ? <div className="purchase-sourcing-empty is-error"><AlertTriangle size={22}/><b>No se pudieron cargar las solicitudes</b><span>Revisa el aviso anterior y vuelve a intentar.</span><button className="button button-outline" type="button" onClick={() => { void reload(); }}>Reintentar <RefreshCw size={14}/></button></div> : requests.length ? <><div className="purchase-request-list">{requests.map((request: any) => <article className={`purchase-request-card status-${request.status}`} key={request.id}>
       <header className="purchase-request-card-heading"><div className="purchase-request-number"><span className={`purchase-request-status is-${request.status}`}>{requestStatus[request.status] || request.status}</span><b>{request.request_number}</b><h4>{request.title}</h4><p>{request.branches?.name || 'Sucursal'} · {request.areas?.name || 'Área'}{request.production_jobs?.title ? ` · ${request.production_jobs.title}` : ''}</p></div><div className="purchase-request-date"><CalendarDays size={14}/><span>Necesario<br/><b>{localDate(request.needed_by)}</b></span></div></header>
       {request.note && <p className="purchase-request-note">{request.note}</p>}
       <div className="purchase-request-line-summary">{(request.purchase_request_lines || []).map((line: any) => <span key={line.id}><PackageCheck size={14}/><b>{line.description_snapshot}</b><small>{Number(line.quantity_requested)} {line.unit_snapshot || 'unid.'}{line.note ? ` · ${line.note}` : ''}</small></span>)}</div>
@@ -174,7 +215,7 @@ export function PurchasingSourcing({ organizationId: organizationIdProp, refresh
       {quoteRequest?.id === request.id && <QuoteForm request={request} suppliers={suppliers} draft={quoteDraft} setDraft={setQuoteDraft} saving={saving} onClose={() => setQuoteRequest(null)} onSubmit={captureQuote}/>}
       {request.purchase_order_id && request.purchase_orders?.order_number && <button className="purchase-converted-link" type="button" onClick={() => onOpenOrder?.(request.purchase_orders.order_number)}><Check size={14}/> Abrir borrador {request.purchase_orders.order_number} <ArrowRight size={14}/></button>}
       <details className="purchase-request-history"><summary><Clock3 size={14}/> Historial de revisión <ChevronDown size={14}/></summary><div>{(request.purchase_request_events || []).map((event: any) => <p key={event.id}><b>{eventLabel[event.event_key] || event.event_key}</b><small>{localDate(event.created_at)}{event.note ? ` · ${event.note}` : ''}</small></p>)}</div></details>
-    </article>)}</div> : <div className="purchase-sourcing-empty"><ClipboardCheck size={22}/><b>Aún no hay solicitudes para mostrar</b><span>{canRequest ? 'Registra una necesidad de materiales para iniciar el flujo.' : 'Las solicitudes de tus trabajos aparecerán aquí cuando se envíen.'}</span>{canRequest && <button className="button button-outline" type="button" onClick={() => setShowRequestForm(true)}>Crear solicitud <Plus size={14}/></button>}</div>}
+    </article>)}</div>{requestHasMore&&<div className="purchase-request-load-more"><span>Se muestran {requests.length} solicitudes recientes.</span><button className="button button-outline" type="button" onClick={() => { void loadMoreRequests(); }} disabled={loadingMore}>{loadingMore?'Cargando…':'Cargar más solicitudes'} <ChevronDown size={14}/></button></div>}</> : <div className="purchase-sourcing-empty"><ClipboardCheck size={22}/><b>Aún no hay solicitudes para mostrar</b><span>{canRequest ? 'Registra una necesidad de materiales para iniciar el flujo.' : 'Las solicitudes de tus trabajos aparecerán aquí cuando se envíen.'}</span>{canRequest && <button className="button button-outline" type="button" onClick={() => setShowRequestForm(true)}>Crear solicitud <Plus size={14}/></button>}</div>}
     {quoteSelection && <Dialog open onOpenChange={(open) => { if (!open && !saving) setQuoteSelection(null); }} eyebrow="COMPRAS · REVISIÓN FINAL" title="Crear borrador desde esta oferta" description={`Se creará una orden en borrador para ${quoteSelection.quote.suppliers?.name || 'el proveedor seleccionado'} vinculada a ${quoteSelection.request.request_number}. El importe y la fecha se copiarán de la cotización.`} tone="warning" size="sm" role="alertdialog" busy={saving} footer={<><button className="vc-dlg-btn variant-outline" type="button" onClick={() => setQuoteSelection(null)} disabled={saving}>Volver a comparar</button><button className="vc-dlg-btn variant-primary" type="button" onClick={() => void confirmQuoteSelection()} disabled={saving}>{saving ? 'Creando borrador…' : 'Crear borrador'} <Check size={14}/></button></>}><div className="purchase-selection-total"><span>Valor cotizado · USD</span><b>{formatMoney(selectionTotal)}</b></div><div className="purchase-selection-note"><Truck size={16}/><span>La orden no se envía al proveedor. Revisa cantidades, sucursal y entrega; una persona autorizada debe marcarla como enviada.</span></div></Dialog>}
   </section>;
 }
