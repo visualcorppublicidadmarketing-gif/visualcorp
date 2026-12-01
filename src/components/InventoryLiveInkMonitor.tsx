@@ -31,6 +31,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { supabase } from '../lib/supabaseClient';
+import { useAuth } from '../auth/AuthProvider';
 import { InventoryLiveActionBar } from './InventoryLiveActionBar';
 import { InventoryCmykBatchModal } from './InventoryCmykBatchModal';
 import './inventory-live-ink-monitor.css';
@@ -473,6 +474,7 @@ export function InventoryLiveInkMonitor({
   categories = [],
   areas = [],
 }: InventoryLiveInkMonitorProps) {
+  const { user, allowedBranchIds } = useAuth();
   const [loadError, setLoadError] = useState('');
   const [printerSaving, setPrinterSaving] = useState(false);
   const [quickEntryRequestId, setQuickEntryRequestId] = useState('');
@@ -532,7 +534,11 @@ export function InventoryLiveInkMonitor({
     channels: [] as ChannelDraft[],
   });
 
-  const activeBranch = branches.find((branch) => branch.id === branchSelection) || branches[0];
+  const visibleBranchIds = allowedBranchIds('inventory', 'view');
+  const editableBranchIds = allowedBranchIds('inventory', 'edit');
+  const visibleBranches = visibleBranchIds === null ? branches : branches.filter((branch) => visibleBranchIds.includes(branch.id));
+  const editableBranches = editableBranchIds === null ? branches : branches.filter((branch) => editableBranchIds.includes(branch.id));
+  const activeBranch = visibleBranches.find((branch) => branch.id === branchSelection) || visibleBranches[0];
   const currentBranchId = activeBranch?.id || '';
   const demo = !supabase || !organizationId;
   const inks = useMemo(() => {
@@ -541,7 +547,7 @@ export function InventoryLiveInkMonitor({
       ? allInks.filter((ink) => ink.branch_id === currentBranchId)
       : [];
   }, [allInks, currentBranchId, demo, loadedOrganization, organizationId]);
-  const canEdit = Boolean(!demo && loadedOrganization === organizationId && currentBranchId && canManageInventory && !loadError && !loading);
+  const canEdit = Boolean(!demo && loadedOrganization === organizationId && currentBranchId && user?.id && canManageInventory && editableBranches.some((branch) => branch.id === currentBranchId) && !loadError && !loading);
 
   // Extraer las opciones de tintas disponibles en el inventario físico de bodega
   const inkInventoryOptions = useMemo<InventoryVariantOption[]>(() => {
@@ -865,7 +871,7 @@ export function InventoryLiveInkMonitor({
 
   const handleCreatePrinterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canEdit || !supabase || printerSaving) return;
+    if (!canEdit || !supabase || !user?.id || printerSaving) return;
     const machineName = createForm.name.trim();
     if (!machineName) {
       onNotice?.('Por favor ingresa el nombre de la impresora o plotter.');
@@ -931,6 +937,7 @@ export function InventoryLiveInkMonitor({
         status: 'Operativo',
         condition: 'Bueno',
         notes: `Tecnología: ${createForm.inkType}. Canales: ${rowsToInsert.map((row) => row.color_code).join(', ')}. ${createForm.notes}`,
+        created_by: user.id,
       });
       if (assetError) onNotice?.(`${machineName} registrada en tintas. Faltó guardarla en Equipos: ${assetError.message}`);
     } catch (error: any) {
@@ -1208,7 +1215,7 @@ export function InventoryLiveInkMonitor({
         <p className="vc-live-load-note">Datos de demostración en modo de consulta.</p>
       )}
 
-      {!demo && branches.length > 1 && (
+      {!demo && visibleBranches.length > 1 && (
         <label className="vc-ink-branch-filter">
           Sucursal
           <select
@@ -1219,7 +1226,7 @@ export function InventoryLiveInkMonitor({
               setSelectedMachine('todas');
             }}
           >
-            {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+            {visibleBranches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
           </select>
         </label>
       )}

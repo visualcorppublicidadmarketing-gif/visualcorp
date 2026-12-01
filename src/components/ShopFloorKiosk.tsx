@@ -511,11 +511,8 @@ export function ShopFloorKiosk({
   // Control de permisos de operador
   const operatorName = user?.user_metadata?.full_name || user?.email?.split('@')[0] || 'Operador en Taller';
   const roleLabel = perms.roleLabels[0] || 'Personal de Taller';
-  const canManageEquipment =
-    perms.canCoordinate ||
-    roles.some((r) => ['owner', 'admin', 'manager', 'warehouse', 'production'].includes(r)) ||
-    hasPermission('inventory', 'edit') ||
-    hasPermission('workshop', 'edit');
+  const canManageEquipment = (asset: EquipmentAssetRow) =>
+    hasPermission('inventory', 'edit', asset.branch_id) || hasPermission('workshop', 'edit', asset.branch_id);
 
   /* ------------------------------------------------------------------------
      Acciones Operativas Reales sobre Etapas de Producción
@@ -749,7 +746,7 @@ export function ShopFloorKiosk({
 
   // Cambio de estado real en equipment_assets
   const handleUpdateMachineStatus = async (asset: EquipmentAssetRow, newStatus: string) => {
-    if (!supabase || busy || !organizationId) return;
+    if (!supabase || busy || !organizationId || !canManageEquipment(asset)) return;
     const ok = await confirm({
       title: `¿Actualizar estado de "${asset.name}"?`,
       eyebrow: 'PARQUE DE MAQUINARIA',
@@ -767,12 +764,12 @@ export function ShopFloorKiosk({
 
     setBusy(true);
     try {
-      const { error } = await supabase
-        .from('equipment_assets')
-        .update({ status: newStatus, updated_at: new Date().toISOString() })
-        .eq('id', asset.id)
-        .eq('organization_id', organizationId);
+      const { data, error } = await supabase.rpc('update_equipment_asset_status_from_operations', {
+        p_asset_id: asset.id,
+        p_status: newStatus,
+      });
       if (error) throw error;
+      if (data !== asset.id) throw new Error('No se confirmó el cambio de estado del equipo.');
       showToast(`🔧 Estado de ${asset.name} actualizado a "${newStatus}".`);
       setMachineStatusModalMachine(null);
       await reloadData();
@@ -938,14 +935,14 @@ export function ShopFloorKiosk({
                       className={`sf-status-badge ${statusClass}`}
                       onClick={(e) => {
                         e.stopPropagation();
-                        if (canManageEquipment) {
+                        if (canManageEquipment(machine)) {
                           setMachineStatusModalMachine(machine);
                         } else {
                           showToast('Tu rol no tiene permiso para cambiar el estado operativo.');
                         }
                       }}
                       title={
-                        canManageEquipment
+                        canManageEquipment(machine)
                           ? 'Toque para cambiar el estado operativo en Supabase'
                           : 'Estado operativo actual'
                       }
