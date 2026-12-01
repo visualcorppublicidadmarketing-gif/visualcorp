@@ -44,6 +44,7 @@ import type {
 
 export type RollInspectorPanelProps = {
   roll: RollRecord | null;
+  measureAsExhausted?: boolean;
   open: boolean;
   activeTab: RollInspectorTab;
   onTabChange: (tab: RollInspectorTab) => void;
@@ -153,6 +154,7 @@ const SLIDER_COMMIT_KEYS = new Set([
 
 export function RollInspectorPanel({
   roll,
+  measureAsExhausted = false,
   open,
   activeTab,
   onTabChange,
@@ -194,17 +196,13 @@ export function RollInspectorPanel({
   // Calibration & Measurement drafts
   const [calibrationMode, setCalibrationMode] = useState<'exact' | 'quick'>('exact');
   const [exactMeters, setExactMeters] = useState('');
-  const [exactReason, setExactReason] = useState('Medición física en taller');
+  const [exactReason, setExactReason] = useState('');
   const [exactReference, setExactReference] = useState('');
   const [quickSliderPct, setQuickSliderPct] = useState<number | null>(null);
-
-  // Swap confirmation
-  const [confirmSwapOpen, setConfirmSwapOpen] = useState(false);
 
   // Sync drafts whenever the inspected roll changes or reloads
   useEffect(() => {
     if (!roll) return;
-    const baseMetrics = computeRollMetrics(roll);
     const inferredFamily = inferRollFamily(roll.material_family, roll.material_name);
     setSelectedMachine(roll.machine_name || availableMachines[0] || '');
     setCustomMachine('');
@@ -214,13 +212,16 @@ export function RollInspectorPanel({
     setConfigLocation(roll.location_code || 'MAIN');
     setConfigNotes(roll.notes || '');
     setConfigReason('');
+  }, [roll?.id, roll?.updated_at, roll?.remaining_m, roll?.standard_length_m, roll?.location_code, roll?.roll_tag, roll?.notes, roll?.material_family, roll?.machine_name]);
 
-    setExactMeters(String(baseMetrics.remainingM));
-    setExactReason(roll.remaining_is_estimate ? 'Confirmación física tras saldo estimado' : 'Medición física en taller');
+  useEffect(() => {
+    if (!roll || activeTab !== 'calibrate') return;
+    setCalibrationMode('exact');
+    setExactMeters(measureAsExhausted ? '0' : roll.remaining_is_estimate ? '' : String(computeRollMetrics(roll).remainingM));
+    setExactReason('');
     setExactReference('');
     setQuickSliderPct(null);
-    setConfirmSwapOpen(false);
-  }, [roll?.id, roll?.updated_at, roll?.remaining_m, roll?.standard_length_m, roll?.location_code, roll?.roll_tag, roll?.notes, roll?.material_family, roll?.machine_name]);
+  }, [roll?.id, roll?.updated_at, roll?.remaining_m, roll?.remaining_is_estimate, activeTab, measureAsExhausted]);
 
   // Escape closes sticky desktop inspector
   useEffect(() => {
@@ -301,13 +302,18 @@ export function RollInspectorPanel({
     configLocation !== (roll.location_code || 'MAIN') ||
     configNotes.trim() !== String(roll.notes || '').trim();
 
+  const defaultMeasureReason = measureAsExhausted
+    ? 'Rollo agotado en taller'
+    : roll.remaining_is_estimate
+      ? 'Confirmación física tras saldo estimado'
+      : 'Medición física en taller';
   const exactNum = Number(exactMeters);
-  const exactDelta = Number.isFinite(exactNum) ? roundMetric(exactNum - metrics.remainingM, 3) : null;
+  const exactDelta = exactMeters.trim() && Number.isFinite(exactNum) ? roundMetric(exactNum - metrics.remainingM, 3) : null;
   const exactValid =
+    exactMeters.trim() !== '' &&
     Number.isFinite(exactNum) &&
     exactNum >= 0 &&
-    (metrics.nominalM === null || exactNum <= metrics.nominalM) &&
-    exactReason.trim().length > 0;
+    (metrics.nominalM === null || exactNum <= metrics.nominalM);
 
   const incomingReplacement = warehouseReplacements[0] || null;
   const incomingMetrics = incomingReplacement ? computeRollMetrics(incomingReplacement) : null;
@@ -357,7 +363,7 @@ export function RollInspectorPanel({
     if (!canEdit || busy || !exactValid) return;
     const ok = await onSaveMeasurement(roll, {
       meters: roundMetric(exactNum, 3),
-      reason: exactReason.trim(),
+      reason: exactReason.trim() || defaultMeasureReason,
       workReference: exactReference.trim(),
     });
     if (ok) {
@@ -770,8 +776,7 @@ export function RollInspectorPanel({
                 {calibrationMode === 'exact' ? (
                   <form className="roll-inspector__block" onSubmit={handleMeasurementSubmit}>
                     <div className="roll-inspector__block-head">
-                      <b>Confirmar saldo físico real</b>
-                      <small>Marca el rollo como “Saldo medido”</small>
+                      <b>{measureAsExhausted ? 'Marcar rollo como agotado' : 'Registrar medición física'}</b>
                     </div>
                     <p className="roll-inspector__hint">
                       Registra el metraje real verificado en taller. La diferencia con el saldo anterior se concilia en el historial del inventario.
@@ -787,6 +792,7 @@ export function RollInspectorPanel({
                             step="0.001"
                             {...(metrics.nominalM ? { max: metrics.nominalM } : {})}
                             value={exactMeters}
+                            readOnly={measureAsExhausted}
                             onChange={(e) => setExactMeters(e.target.value)}
                             disabled={!canEdit || busy}
                             required
@@ -801,31 +807,34 @@ export function RollInspectorPanel({
                           {exactDelta === null ? '—' : `${exactDelta > 0 ? '+' : ''}${formatNumber(exactDelta, 3)} m`}
                         </strong>
                       </div>
-
-                      <label className="roll-inspector__field roll-inspector__field--full">
-                        <span>Motivo de medición</span>
-                        <input
-                          type="text"
-                          value={exactReason}
-                          onChange={(e) => setExactReason(e.target.value)}
-                          placeholder="Medición física en taller"
-                          disabled={!canEdit || busy}
-                          required
-                        />
-                      </label>
-
-                      <label className="roll-inspector__field roll-inspector__field--full">
-                        <span>Orden o trabajo de referencia (opcional)</span>
-                        <input
-                          type="text"
-                          value={exactReference}
-                          onChange={(e) => setExactReference(e.target.value)}
-                          placeholder="Ej. OT-2410 o Inventario semanal"
-                          disabled={!canEdit || busy}
-                        />
-                      </label>
                     </div>
 
+                    <details className="roll-book__disclosure">
+                      <summary>Motivo y referencia</summary>
+                      <div className="roll-inspector__form-grid">
+                        <label className="roll-inspector__field roll-inspector__field--full">
+                          <span>Motivo de medición</span>
+                          <input
+                            type="text"
+                            value={exactReason}
+                            onChange={(e) => setExactReason(e.target.value)}
+                            placeholder={defaultMeasureReason}
+                            disabled={!canEdit || busy}
+                          />
+                        </label>
+
+                        <label className="roll-inspector__field roll-inspector__field--full">
+                          <span>Orden o trabajo de referencia (opcional)</span>
+                          <input
+                            type="text"
+                            value={exactReference}
+                            onChange={(e) => setExactReference(e.target.value)}
+                            placeholder="Ej. OT-2410 o Inventario semanal"
+                            disabled={!canEdit || busy}
+                          />
+                        </label>
+                      </div>
+                    </details>
                     {canEdit && (
                       <button
                         type="submit"
@@ -833,7 +842,7 @@ export function RollInspectorPanel({
                         disabled={busy || !exactValid}
                       >
                         {busy ? <LoaderCircle size={14} className="roll-book__spin" /> : <Ruler size={14} />}
-                        Confirmar saldo medido
+                        {measureAsExhausted ? 'Guardar saldo de 0 m' : 'Guardar medición'}
                       </button>
                     )}
                   </form>
@@ -1002,43 +1011,14 @@ export function RollInspectorPanel({
                     )}
 
                     {incomingReplacement && (
-                      confirmSwapOpen ? (
-                        <div className="roll-book__confirm-replace">
-                          <span>
-                            El rollo actual volverá a bodega y el lote {incomingReplacement.roll_tag || 'siguiente'} quedará montado en {roll.machine_name}. El stock total no cambia.
-                          </span>
-                          <div className="roll-inspector__action-row">
-                            <button
-                              type="button"
-                              className="roll-inspector__btn-primary"
-                              disabled={busy}
-                              onClick={async () => {
-                                const ok = await onReplaceRoll(roll);
-                                if (ok) setConfirmSwapOpen(false);
-                              }}
-                            >
-                              {busy ? 'Intercambiando…' : 'Confirmar intercambio'}
-                            </button>
-                            <button
-                              type="button"
-                              className="roll-inspector__btn-outline"
-                              disabled={busy}
-                              onClick={() => setConfirmSwapOpen(false)}
-                            >
-                              Cancelar
-                            </button>
-                          </div>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          className="roll-inspector__btn-outline roll-inspector__btn-full"
-                          disabled={busy}
-                          onClick={() => setConfirmSwapOpen(true)}
-                        >
-                          <ArrowRightLeft size={14} /> Preparar intercambio de bobina
-                        </button>
-                      )
+                      <button
+                        type="button"
+                        className="roll-inspector__btn-outline roll-inspector__btn-full"
+                        disabled={busy}
+                        onClick={() => void onReplaceRoll(roll)}
+                      >
+                        <ArrowRightLeft size={14} aria-hidden="true" /> {busy ? 'Intercambiando…' : 'Intercambiar rollos'}
+                      </button>
                     )}
                   </div>
                 )}

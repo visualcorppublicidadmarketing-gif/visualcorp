@@ -2677,7 +2677,7 @@
     grid-template-columns: minmax(0, 1fr) minmax(96px, 0.7fr) 28px;
     grid-template-areas:
       'badge badge remove'
-      'variant variant variant'
+      'variant variant remove'
       'capacity capacity remove';
     gap: 8px;
   }
@@ -2694,4 +2694,192 @@
   .vc-batch-preset-btns {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
+}
+
+.vc-live-inks-container,
+.vc-live-inks-container .vc-machine-station-card,
+.vc-live-inks-container .vc-ink-card,
+.vc-live-inks-container .vc-bay-cartridge,
+.vc-live-inks-container .vc-station-title-group,
+.vc-live-inks-container .vc-station-title-group > div,
+.vc-live-inks-container .vc-station-name-row,
+.vc-live-inks-container .vc-station-tags,
+.vc-live-inks-container .vc-station-actions,
+.vc-live-inks-container .vc-live-inks-filters {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.vc-live-inks-container .vc-station-title-group {
+  flex: 1 1 280px;
+  align-items: flex-start;
+}
+
+.vc-live-inks-container .vc-station-icon {
+  flex: 0 0 40px;
+}
+
+.vc-live-inks-container .vc-station-name-row,
+.vc-live-inks-container .vc-station-tags,
+.vc-live-inks-container .vc-cartridge-footer,
+.vc-live-inks-container .vc-live-view-toggle,
+.vc-live-inks-container .vc-station-actions {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.vc-live-inks-container .vc-station-actions {
+  gap: 6px;
+}
+
+.vc-live-inks-container .vc-station-name-row h3,
+.vc-live-inks-container .vc-live-modal h3 {
+  overflow-wrap: anywhere;
+}
+
+.vc-live-inks-container .vc-machine-status-select,
+.vc-live-inks-container .vc-station-nozzle-badge {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+}
+
+.vc-live-inks-container .vc-station-nozzle-badge {
+  flex-wrap: wrap;
+  text-align: left;
+}
+
+.vc-live-inks-container .vc-touch-btn-row {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+.vc-live-inks-container .vc-touch-btn-row button {
+  min-width: 0;
+  min-height: 34px;
+}
+
+.vc-live-inks-container .vc-live-inks-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.vc-live-inks-container .vc-live-search-box,
+.vc-live-inks-container .vc-live-inks-filters > select {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  width: 100%;
+  min-height: 42px;
+  border-radius: 12px;
+}
+
+.vc-live-inks-container .vc-live-inks-filters > select,
+.vc-live-inks-container .vc-ink-level-input input {
+  padding: 7px 10px;
+  border: 1px solid var(--border-soft, #dfd6eb);
+  background: var(--surface-panel, #fff);
+  color: var(--text-heading, #1f142b);
+}
+
+.vc-live-load-note,
+.vc-ink-details {
+  margin: 0;
+  border: 1px solid var(--border-soft, #dfd6eb);
+  border-radius: 12px;
+  padding: 12px;
+  background: var(--surface-panel, #fff);
+  color: var(--text-heading, #1f142b);
+}
+
+.vc-ink-details > summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+
+.vc-ink-details[open] > summary {
+  margin-bottom: 12px;
+}
+
+.vc-ink-optional-fields {
+  padding: 1px;
+}
+
+.vc-live-inks-container .vc-batch-col-controls {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.vc-live-inks-container .vc-ink-level-input {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 650;
+  color: var(--text-heading, #1f142b);
+}
+
+.vc-live-inks-container .vc-ink-level-input input {
+  box-sizing: border-box;
+  width: 6rem;
+  max-width: 100%;
+  min-height: 42px;
+  border-radius: 8px;
+}
+
+@media (max-width: 650px) {
+  .vc-live-inks-container .vc-machine-station-card {
+    padding: 14px;
+  }
+
+  .vc-live-inks-container .vc-station-cmyk-bay,
+  .vc-live-inks-container .vc-live-inks-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .vc-live-inks-container .vc-ink-card,
+  .vc-live-inks-container .vc-bay-cartridge {
+    overflow-wrap: anywhere;
+  }
+
+  .vc-live-inks-container .vc-touch-btn-row button,
+  .vc-live-inks-container .vc-station-actions button,
+  .vc-live-inks-container .vc-btn-refill,
+  .vc-live-inks-container .vc-quick-entry-btn {
+    min-height: 42px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vc-live-inks-container *,
+  .vc-live-inks-container *::before,
+  .vc-live-inks-container *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+.vc-live-inks-container .vc-ink-branch-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  max-width: 100%;
+  min-width: 0;
+  color: var(--text-heading, #1f142b);
+  font-weight: 650;
+}
+
+.vc-live-inks-container .vc-ink-branch-filter select {
+  box-sizing: border-box;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  padding: 7px 10px;
+  border: 1px solid var(--border-soft, #dfd6eb);
+  border-radius: 12px;
+  background: var(--surface-panel, #fff);
+  color: inherit;
 }

@@ -255,8 +255,10 @@ export function InventoryCmykBatchModal({
                   updated_at: new Date().toISOString(),
                 })
                 .eq('organization_id', organizationId)
+                .eq('branch_id', selectedBranchId)
                 .eq('machine_name', targetPrinter)
-                .eq('color_code', col.code);
+                .eq('color_code', col.code)
+                .is('archived_at', null);
             } catch {
               // Ignore link error
             }
