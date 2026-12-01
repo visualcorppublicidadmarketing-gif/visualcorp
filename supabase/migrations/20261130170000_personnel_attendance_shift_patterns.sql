@@ -139,8 +139,10 @@ create or replace function app_private.prepare_personnel_attendance_write()
 returns trigger language plpgsql security invoker set search_path = '' as $$
 begin
   if auth.uid() is null then raise exception 'Inicia sesión para guardar asistencia.' using errcode='42501'; end if;
-  if tg_op='UPDATE' and old.voided_at is not null then
-    raise exception 'La marcación anulada se conserva en el historial y no puede reactivarse ni editarse.' using errcode='42501';
+  if tg_op='UPDATE' then
+    if old.voided_at is not null then
+      raise exception 'La marcación anulada se conserva en el historial y no puede reactivarse ni editarse.' using errcode='42501';
+    end if;
   end if;
   if tg_op='INSERT' then
     new.recorded_by := auth.uid();
