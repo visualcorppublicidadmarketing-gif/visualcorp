@@ -234,7 +234,6 @@ export function PrinterFleetWorkspace() {
         device_type: deviceType,
         code_digest: codeDigest,
         issued_by: user.id,
-        expires_at: new Date(Date.now() + 10 * 60_000).toISOString(),
       });
       if (insertError) throw insertError;
       setActivePairingCode(code);
@@ -502,7 +501,7 @@ export function PrinterFleetWorkspace() {
           </section>
 
           <section className="vc-pr-fleet-card">
-            <div className="vc-pr-fleet-card-title"><Link2 size={19} /><div><h3>Emparejar un dispositivo</h3><p>Código aleatorio de un solo uso, vence en 10 minutos y se guarda como hash.</p></div></div>
+            <div className="vc-pr-fleet-card-title"><Link2 size={19} /><div><h3>Emparejar un dispositivo</h3><p>Código aleatorio de un solo uso, válido por 24 horas y guardado como hash.</p></div></div>
             <form className="vc-pr-fleet-form vc-pr-fleet-enroll" onSubmit={createPairing}>
               <label><span>Tipo de dispositivo</span><select value={deviceType} onChange={(event) => { setDeviceType(event.target.value as 'windows_bridge' | 'android_controller'); setActivePairingCode(''); }}>
                 <option value="windows_bridge">PC con puente Windows</option><option value="android_controller">Celular Android de control</option>
@@ -510,8 +509,8 @@ export function PrinterFleetWorkspace() {
               {deviceType === 'windows_bridge' && <label><span>Impresora inicial (opcional)</span><select value={pairingPrinterId} onChange={(event) => { setPairingPrinterId(event.target.value); setActivePairingCode(''); }}>
                 <option value="">Emparejar el puente con la sucursal</option>{assets.map((asset) => <option key={asset.id} value={asset.id}>{asset.name} · {asset.asset_code}</option>)}
               </select></label>}
-              <p className="vc-pr-fleet-help">Empareja una PC una vez con la sucursal y luego asígnala a una o varias impresoras desde la tabla. También puedes vincular una impresora inicial.</p>
-              <button className="vc-pr-fleet-primary" type="submit" disabled={busy || !canManage || !branchId}><Plus size={15} /> Generar código temporal</button>
+              <p className="vc-pr-fleet-help">Empareja la PC o el celular una vez con la sucursal. La app conserva y renueva su sesión; para quitarle el acceso, revoca el dispositivo. Luego puedes asignar la PC a una o varias impresoras desde la tabla, o vincular una impresora inicial.</p>
+              <button className="vc-pr-fleet-primary" type="submit" disabled={busy || !canManage || !branchId}><Plus size={15} /> Generar código de emparejamiento (24 h)</button>
             </form>
             {activePairingCode && <div className="vc-pr-fleet-code" role="status"><div><small>{DEVICE_TYPE_LABELS[deviceType]} · {activeCodePrinter || branches.find((branch) => branch.id === branchId)?.name || 'Sucursal'}</small><code>{activePairingCode}</code><small>Ingresa el código en el dispositivo. No se puede volver a consultar.</small></div><button type="button" onClick={() => void copyActiveCode()}><Copy size={15} /> Copiar</button></div>}
             <div className="vc-pr-fleet-instructions">
@@ -526,7 +525,7 @@ export function PrinterFleetWorkspace() {
               </article>)}
               {!devices.length && <p className="vc-pr-fleet-empty">Aún no hay dispositivos emparejados.</p>}
             </div>
-            <h4 className="vc-pr-fleet-subtitle">Códigos temporales recientes</h4>
+            <h4 className="vc-pr-fleet-subtitle">Códigos de emparejamiento recientes</h4>
             <div className="vc-pr-fleet-code-list">{pairings.slice(0, 8).map((pairing) => <div key={pairing.id}>
               <span>{DEVICE_TYPE_LABELS[pairing.device_type]} · {assets.find((asset) => asset.id === pairing.printer_asset_id)?.name || 'Sucursal'}</span>
               <small>{pairing.consumed_at ? 'Usado' : pairing.revoked_at ? 'Revocado' : new Date(pairing.expires_at).getTime() > Date.now() ? 'Pendiente' : 'Vencido'} · {timeLabel(pairing.created_at)}</small>
