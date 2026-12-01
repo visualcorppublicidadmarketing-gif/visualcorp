@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -246,6 +246,7 @@ export function PersonnelPage() {
   // Local browser data stays available as a recoverable backup after sync is enabled.
   const [attendanceByPersonnel, setAttendanceByPersonnel] = useState<Record<string, AttendanceEntry[]>>({});
   const [localAttendanceBackup, setLocalAttendanceBackup] = useState<Record<string, AttendanceEntry[]>>({});
+  const attendanceLoadVersion = useRef(0);
 
   useEffect(() => {
     try {
@@ -281,6 +282,36 @@ export function PersonnelPage() {
     [attendanceStorageKey],
   );
 
+  const loadAttendance = useCallback(async () => {
+    const requestVersion = ++attendanceLoadVersion.current;
+    if (!supabase || !organizationId) {
+      setAttendanceSyncState('local');
+      setAttendanceSyncError('');
+      return;
+    }
+
+    setAttendanceSyncState('loading');
+    setAttendanceSyncError('');
+    try {
+      const { data, error } = await fetchAttendanceRows(organizationId);
+      if (requestVersion !== attendanceLoadVersion.current) return;
+      if (error) {
+        setAttendanceSyncState('local');
+        setAttendanceSyncError(error.message || 'No se pudo consultar la asistencia compartida.');
+        return;
+      }
+
+      setAttendanceByPersonnel(attendanceRowsToMap(data || []));
+      setAttendanceSyncState('synced');
+    } catch (error) {
+      if (requestVersion !== attendanceLoadVersion.current) return;
+      setAttendanceSyncState('local');
+      setAttendanceSyncError(
+        error instanceof Error ? error.message : 'No se pudo consultar la asistencia compartida.',
+      );
+    }
+  }, [organizationId]);
+
   // Sync deep-linked ?ficha=
   useEffect(() => {
     const paramFicha = new URLSearchParams(locationSearch).get('ficha');
@@ -303,6 +334,7 @@ export function PersonnelPage() {
     setLoading(true);
     setErrorMessage('');
     setGoogleAccountsLoaded(false);
+    void loadAttendance();
     if (!canManageTeam || !canEdit) setGoogleLinkFilter('all');
 
     const personnelPromise = supabase
@@ -390,7 +422,6 @@ export function PersonnelPage() {
           .eq('organization_id', organizationId)
       : Promise.resolve({ data: [] as Array<{ rotation_id: string; user_id: string; position: number }>, error: null });
 
-    const attendancePromise = fetchAttendanceRows(organizationId);
     const personnelShiftsPromise = canViewSchedule
       ? supabase
           .from('personnel_shift_patterns')
@@ -411,7 +442,6 @@ export function PersonnelPage() {
       exceptionsRes,
       rotationsRes,
       rotationMembersRes,
-      attendanceRes,
       personnelShiftsRes,
     ] = await Promise.all([
       personnelPromise,
@@ -425,7 +455,6 @@ export function PersonnelPage() {
       exceptionsPromise,
       rotationsPromise,
       rotationMembersPromise,
-      attendancePromise,
       personnelShiftsPromise,
     ]);
 
@@ -456,15 +485,6 @@ export function PersonnelPage() {
     setWorkHours((hoursRes.data || []) as TeamWorkHour[]);
     setWorkExceptions((exceptionsRes.data || []) as TeamWorkException[]);
     setPersonnelShifts((personnelShiftsRes.data || []) as PersonnelShiftPattern[]);
-    if (attendanceRes.error) {
-      setAttendanceSyncState('local');
-      setAttendanceSyncError(attendanceRes.error.message || 'No se pudo consultar la asistencia compartida.');
-    } else {
-      setAttendanceSyncState('synced');
-      setAttendanceSyncError('');
-      setAttendanceByPersonnel(attendanceRowsToMap(attendanceRes.data || []));
-    }
-
     const membersByRotation = new Map<string, Array<{ user_id: string; position: number }>>();
     for (const row of (rotationMembersRes.data || []) as Array<{ rotation_id: string; user_id: string; position: number }>) {
       const list = membersByRotation.get(row.rotation_id) || [];
@@ -486,7 +506,7 @@ export function PersonnelPage() {
     });
 
     setLoading(false);
-  }, [organizationId, canManageTeam, canEdit, canViewCompensation, canViewSchedule]);
+  }, [organizationId, canManageTeam, canEdit, canViewCompensation, canViewSchedule, loadAttendance]);
 
   useEffect(() => {
     void loadWorkspace();
@@ -544,7 +564,7 @@ export function PersonnelPage() {
       setErrorMessage(`No se importó el respaldo. El archivo local se conserva: ${error.message}`);
     } else {
       setSuccessMessage(`Se importaron ${data?.length || 0} marcaciones. Las fechas que ya existían no se sobrescribieron.`);
-      await loadWorkspace();
+      await loadAttendance();
     }
     setImportingAttendance(false);
   };
@@ -1743,3 +1763,4 @@ export function PersonnelPage() {
     </div>
   );
 }
+
