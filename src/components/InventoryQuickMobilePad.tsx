@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { ArrowDownToLine, ArrowUpFromLine, Trash2 } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpFromLine, Image as ImageIcon, Trash2 } from 'lucide-react';
+import { inventoryImageCandidatesForItem } from '../data/inventoryProductImages';
 import { formatInventoryQuantity, getInventoryBalance, matchesInventorySearch, type InventoryEntry } from '../lib/inventoryModel';
 import { Dialog } from './ui/OperationalKit';
 import './inventory-quick-mobile-pad.css';
@@ -11,6 +12,37 @@ const modes = [
   { value: 'consumo', label: 'Salida', Icon: ArrowUpFromLine },
   { value: 'merma', label: 'Merma', Icon: Trash2 },
 ] as const;
+
+function InventoryExpressThumbnail({ item }: { item: InventoryEntry }) {
+  const [failedSources, setFailedSources] = useState<Set<string>>(() => new Set());
+  const imageSources = inventoryImageCandidatesForItem(item);
+  const imageSource = imageSources.find(source => !failedSources.has(source));
+
+  return (
+    <span className="inventory-express-thumb" aria-hidden="true">
+      {imageSource ? (
+        <img
+          key={imageSource}
+          src={imageSource}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          onError={() => setFailedSources(previous => {
+            if (previous.has(imageSource)) return previous;
+            const next = new Set(previous);
+            next.add(imageSource);
+            return next;
+          })}
+        />
+      ) : (
+        <span className="inventory-express-thumb-empty">
+          <ImageIcon size={17} strokeWidth={1.8} />
+          <small>Sin imagen</small>
+        </span>
+      )}
+    </span>
+  );
+}
 
 export function InventoryQuickMobilePad({ items, initialMode = 'entrada', onClose, onSelect }: {
   items: InventoryEntry[];
@@ -39,16 +71,19 @@ export function InventoryQuickMobilePad({ items, initialMode = 'entrada', onClos
             placeholder="Nombre, variante o SKU"
             onChange={event => setSearch(event.target.value)} />
         </label>
-        {results.length === 0 && <p role="status">No se encontraron artículos con ubicación en este inventario.</p>}
+        {results.length === 0 && <p className="inventory-express-empty" role="status">No hay coincidencias. Prueba otro nombre, variante o SKU.</p>}
         {results.slice(0, 20).map(item => {
           const { physical, available } = getInventoryBalance(item);
           return <button type="button" key={item.id} className="button button-outline inventory-express-result"
             onClick={() => onSelect(item, mode)}>
-            <strong>{[item.name, item.variant].filter(Boolean).join(' · ')}</strong>
-            <small>{[item.variantSku || item.sku, item.branch, item.location].filter(Boolean).join(' · ')}</small>
-            <small>{physical === null ? 'Sin conteo físico' : available === null
-              ? 'Disponibilidad por verificar'
-              : `Disponible: ${formatInventoryQuantity(available, item.unit)}`}</small>
+            <InventoryExpressThumbnail item={item} />
+            <span className="inventory-express-result-content">
+              <strong className="inventory-express-result-title">{[item.name, item.variant].filter(Boolean).join(' · ')}</strong>
+              <small className="inventory-express-result-meta">{[item.variantSku || item.sku, item.branch, item.location].filter(Boolean).join(' · ')}</small>
+              <small className="inventory-express-result-balance">{physical === null ? 'Sin conteo físico' : available === null
+                ? 'Disponibilidad por verificar'
+                : `Disponible: ${formatInventoryQuantity(available, item.unit)}`}</small>
+            </span>
           </button>;
         })}
         {results.length > 20 && <p>Escribe el nombre o SKU para acotar la búsqueda.</p>}

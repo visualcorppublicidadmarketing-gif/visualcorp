@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Activity, AlertTriangle, Eye, ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, Building2, ChartNoAxesCombined, CheckCircle2, ChevronLeft, ChevronRight, Clock, Copy, DollarSign, Image as ImageIcon, LayoutGrid, List, Lock, MapPin, Package, Search, SlidersHorizontal, Store, Trash2, TrendingUp, X } from 'lucide-react';
 import referenceLibrary from '../data/inventory-reference-index.json';
-import { inventoryImageRecordForSku, inventoryRollMaterialImageRecord } from '../data/inventoryProductImages';
+import { inventoryImageRecordForSku, inventoryRollMaterialImageRecord, inventorySuggestedReferenceForItem } from '../data/inventoryProductImages';
 import { InventoryArticleEditor } from './InventoryArticleEditor';
 import { ContextMenu, type ContextMenuAction } from './ui/ContextMenu';
 import { BorderBeam, NumberTicker } from './ui/MagicComponents';
@@ -47,15 +47,7 @@ const inventoryHealthText = (item, percent) => {
   if (percent === null) return 'No hay datos suficientes para calcular la salud del stock.';
   return `${percent}% de la escala de stock, hasta dos veces el mínimo; mínimo configurado: ${item.minimum} ${item.unit}.`;
 };
-const suggestedReference = (item) => {
-  const query = normalized(`${item.name} ${item.category} ${item.itemType} ${(item.tags || []).join(' ')}`);
-  return referenceProducts
-    .filter((product) => {
-      const name = normalized(product.name);
-      return name.includes(' ') ? query.includes(name) : new RegExp(`\\b${name}\\b`).test(query);
-    })
-    .sort((a, b) => b.name.length - a.name.length)[0]?.images[0];
-};
+const suggestedReference = inventorySuggestedReferenceForItem;
 const productImage = (item) => {
   const materialImage = inventoryRollMaterialImageRecord(item);
   const assigned = inventoryImageRecordForSku(item.sku);
