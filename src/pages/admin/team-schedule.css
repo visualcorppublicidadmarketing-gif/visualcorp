@@ -47,7 +47,7 @@
 
 .team-schedule-stats {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
 }
 
@@ -203,6 +203,126 @@
 .team-hour-row .button {
   min-height: 36px;
   white-space: nowrap;
+}
+
+.person-shift-toolbar {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) auto;
+  align-items: end;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.person-shift-toolbar label,
+.person-shift-times label {
+  display: grid;
+  gap: 6px;
+  color: var(--vc-ink, var(--ink));
+  font-size: 10px;
+  font-weight: 750;
+}
+
+.person-shift-toolbar select,
+.person-shift-times input {
+  width: 100%;
+  min-height: 39px;
+  padding: 8px 10px;
+  border: 1px solid var(--admin-clear-border, var(--vc-line, var(--line)));
+  border-radius: 10px;
+  background: var(--admin-clear-bg, var(--vc-surface-soft, var(--surface-soft)));
+  color: var(--vc-ink, var(--ink));
+  font: inherit;
+  font-size: 11px;
+}
+
+.person-shift-toolbar .vc-semiotic-badge {
+  justify-self: start;
+  margin-bottom: 2px;
+}
+
+.person-shift-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--admin-clear-border, var(--vc-line, var(--line)));
+  border-radius: 12px;
+  background: var(--admin-clear-bg, var(--vc-surface-soft, var(--surface-soft)));
+}
+
+.person-shift-summary p {
+  margin: 0;
+  color: var(--vc-muted, var(--muted));
+  font-size: 11px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.person-shift-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 9px;
+}
+
+.person-shift-day {
+  display: grid;
+  gap: 11px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--admin-clear-border, var(--vc-line, var(--line)));
+  border-radius: 12px;
+  background: var(--admin-clear-bg, var(--vc-surface-soft, var(--surface-soft)));
+}
+
+.person-shift-day-toggle {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  cursor: pointer;
+}
+
+.person-shift-day-toggle input {
+  width: 17px;
+  height: 17px;
+  flex: none;
+  accent-color: var(--vc-brand, var(--magenta));
+}
+
+.person-shift-day-toggle span {
+  display: grid;
+  gap: 3px;
+}
+
+.person-shift-day-toggle b {
+  color: var(--vc-ink, var(--ink));
+  font-size: 11px;
+}
+
+.person-shift-day-toggle small {
+  color: var(--vc-muted, var(--muted));
+  font-size: 10px;
+}
+
+.person-shift-times {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.person-shift-times label {
+  color: var(--vc-muted, var(--muted));
+  font-size: 9px;
+}
+
+.person-shift-times input {
+  min-height: 38px;
+  padding: 7px 9px;
+}
+
+.person-shift-actions {
+  justify-content: flex-end;
+  margin-top: 12px;
 }
 
 .team-schedule-columns {
@@ -514,6 +634,10 @@
 }
 
 @media (max-width: 1050px) {
+  .team-schedule-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .team-schedule-columns {
     grid-template-columns: 1fr;
   }
@@ -553,6 +677,20 @@
 
   .team-schedule-stats {
     grid-template-columns: 1fr;
+  }
+
+  .person-shift-toolbar {
+    grid-template-columns: 1fr;
+  }
+
+  .person-shift-summary {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .person-shift-actions,
+  .team-hours-actions {
+    justify-content: flex-start;
   }
 
   .team-schedule-panel {

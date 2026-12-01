@@ -203,7 +203,7 @@ export function PersonnelCreateEditDialog({
       icon={mode === 'create' ? <UserPlus size={18} /> : <Users size={18} />}
       eyebrow={mode === 'create' ? 'ALTA DE COLABORADOR' : 'EDICIÓN DE FICHA LABORAL'}
       title={mode === 'create' ? 'Nueva ficha de personal' : `Editar ficha · ${editingRecord?.full_name || ''}`}
-      description="Registra identidad, domicilio y área laboral. Las salidas y reingresos se controlan desde el historial de períodos."
+      description="Empieza con los datos necesarios para identificar y organizar al colaborador. Los datos de ubicación son opcionales."
       busy={saving}
       footer={
         <>
@@ -281,7 +281,7 @@ export function PersonnelCreateEditDialog({
           </div>
         </DialogSection>
 
-        <DialogSection title="2. Contacto y domicilio">
+        <DialogSection title="2. Contacto (opcional)">
           <div className="personnel-form-grid">
             <label>
               <span>Correo electrónico</span>
@@ -305,21 +305,29 @@ export function PersonnelCreateEditDialog({
               />
             </label>
 
-            <label>
-              <span>Ciudad o sector</span>
-              <input maxLength={120} placeholder="Ciudad, barrio o sector" value={homeCity} onChange={(event) => setHomeCity(event.target.value)} />
-            </label>
-            <div className="personnel-span-2">
-              <GoogleMapsLocationFields
-                idPrefix="personnel-home"
-                addressLabel="Domicilio del colaborador"
-                mapSearchContext={homeCity}
-                location={homeLocation}
-                onChange={setHomeLocation}
-              />
-            </div>
           </div>
         </DialogSection>
+
+        <details className="personnel-location-details">
+          <summary>Agregar ubicación (opcional)</summary>
+          <DialogSection title="Datos de ubicación" description="Guarda una dirección solo si es necesaria para una tarea concreta. Puedes dejar estos campos vacíos.">
+            <div className="personnel-form-grid">
+              <label>
+                <span>Ciudad o sector</span>
+                <input maxLength={120} placeholder="Ciudad, barrio o sector" value={homeCity} onChange={(event) => setHomeCity(event.target.value)} />
+              </label>
+              <div className="personnel-span-2">
+                <GoogleMapsLocationFields
+                  idPrefix="personnel-home"
+                  addressLabel="Domicilio del colaborador"
+                  mapSearchContext={homeCity}
+                  location={homeLocation}
+                  onChange={setHomeLocation}
+                />
+              </div>
+            </div>
+          </DialogSection>
+        </details>
 
         {mode === 'create' && (
           <DialogSection title="3. Primer período laboral" description="El ingreso inicial queda guardado como el primer período de esta ficha.">
