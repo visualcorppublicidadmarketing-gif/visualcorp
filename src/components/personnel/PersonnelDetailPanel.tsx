@@ -328,10 +328,10 @@ export function PersonnelDetailPanel({
         workHours,
         workExceptions,
         areaRotations,
-        selected.id,
+        selected?.id,
         personnelShifts,
       ),
-    [todayIso, linkedAccount?.user_id, workHours, workExceptions, areaRotations, selected.id, personnelShifts],
+    [todayIso, linkedAccount?.user_id, workHours, workExceptions, areaRotations, selected?.id, personnelShifts],
   );
 
   const attendanceMonthSummary = useMemo(
