@@ -7,6 +7,12 @@ project_id = "visualcorp-suite"
 [functions.telegram-catalog-publisher]
 verify_jwt = true
 
+# Device enrollment starts without a device session; the handler requires a
+# short-lived one-use code, reserves it atomically, and issues a device-scoped
+# Auth session only after verifying the pairing transaction.
+[functions.printer-device-enroll]
+verify_jwt = false
+
 [api]
 enabled = true
 # Port to use for the API URL.

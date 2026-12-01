@@ -154,7 +154,7 @@ export const workspaceNavigation: AppNavLink[] = [
   { to: '/operaciones/herramientas/monogramas', label: 'Editor de monogramas', icon: Type, module: 'workshop', keywords: ['monograma', 'monogramas', 'iniciales', 'texto', 'tipografía', 'SVG', 'corte láser'] },
   { to: '/operaciones/herramientas/vector-modelo', label: 'Importador vectorial', icon: Layers3, module: 'workshop', keywords: ['vector', 'vectorial', 'SVG', 'EPS', 'AI', 'capas', 'extrusión', 'JSON', '3D'] },
   { to: '/operaciones/herramientas/solidos-3d', label: 'Modelador paramétrico 3D', icon: Shapes, module: 'workshop', keywords: ['sólidos', 'figuras', 'primitivas', 'vaciado', 'booleanas', '3D', 'paramétrico'] },
-  { to: '/operaciones/herramientas/control-impresora', label: 'Control impresora (LETOP)', icon: Printer, module: 'workshop', keywords: ['impresora', 'galaxy', 'letop', 'pausa', 'celular', 'remoto'] },
+  { to: '/operaciones/herramientas/control-impresora', label: 'Control de impresión', icon: Printer, module: 'workshop', keywords: ['impresora', 'galaxy', 'letop', 'programas', 'sucursales', 'celular', 'remoto'] },
   { to: '/admin/aplicaciones', aliases: ['/operaciones/aplicaciones'], label: 'Apps descargables', icon: Download, module: 'dashboard', keywords: ['descargar', 'windows', 'apk', 'android', 'celular', 'letop', 'instalador', 'impresora'] },
   { to: '/operaciones/automatizaciones', label: 'Automatizaciones', icon: Sparkles, module: 'workshop', anyOf: ['sales', 'inventory', 'workshop', 'quotes', 'purchases'] },
   { to: '/operaciones/flujos', label: 'Flujos y producción', icon: ClipboardList, module: 'workshop', anyOf: ['sales', 'inventory', 'workshop', 'quotes', 'purchases'] },

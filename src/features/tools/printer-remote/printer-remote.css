@@ -897,6 +897,10 @@
   max-width: 100%;
 }
 
+.vc-pr-dialog-grid.is-settings {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .vc-pr-qr-card {
   display: grid;
   justify-items: center;
@@ -2939,4 +2943,31 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+.vc-pr-configured-trigger-panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+  border: 1px solid rgba(56, 189, 248, .26);
+  border-radius: 14px;
+  padding: 11px 13px;
+  background: rgba(8, 47, 73, .18);
+}
+
+.vc-pr-configured-trigger-panel > div:first-child {
+  display: grid;
+  gap: 3px;
+}
+
+.vc-pr-configured-trigger-panel strong { font-size: .82rem; }
+.vc-pr-configured-trigger-panel small { color: var(--text-muted, #9aa6bd); font-size: .71rem; }
+
+@media (max-width: 560px) {
+  .vc-pr-configured-trigger-panel { align-items: stretch; flex-direction: column; }
+  .vc-pr-configured-trigger-panel .vc-pr-printers-head-actions { flex-wrap: wrap; }
+  .vc-pr-configured-trigger-panel .vc-pr-glass-btn { flex: 1 1 140px; justify-content: center; }
 }

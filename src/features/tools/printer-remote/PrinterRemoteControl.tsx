@@ -1,7 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent, FormEvent, MutableRefObject } from 'react';
 import type { RealtimeChannel } from '@supabase/supabase-js';
-import QRCode from 'qrcode';
 import {
   Activity,
   AlertTriangle,
@@ -28,8 +27,6 @@ import {
   Pause,
   Play,
   Printer,
-  QrCode,
-  Radio,
   RefreshCw,
   Ruler,
   Search,
@@ -55,23 +52,18 @@ import {
   XOctagon,
   Zap,
 } from 'lucide-react';
-import { Dialog } from '../../../components/ui/DialogSystem';
+import { AlertDialog, Dialog } from '../../../components/ui/DialogSystem';
+import { useAuth } from '../../../auth/AuthProvider';
 import { supabase, supabaseConfigured } from '../../../lib/supabaseClient';
 import {
-  ANDROID_APK_DOWNLOAD_URL,
   DEFAULT_PRINTER_STORAGE_KEY,
   GITHUB_RELEASES_LATEST_URL,
-  LETOP_CHANNEL_PREFIX,
   OPERATOR_NAME_STORAGE_KEY,
-  PAIR_CODE_STORAGE_KEY,
   PRINTER_ALIASES_STORAGE_KEY,
   ROLL_PRICES_STORAGE_KEY,
   VOICE_TTS_STORAGE_KEY,
   WINDOWS_INSTALLER_DOWNLOAD_URL,
-  encodeSetupPayload,
-  generatePairCode,
   normalizeBridgePresence,
-  normalizePairCode,
   normalizeWatchdogAlert,
   type BridgePresence,
   type OperatorLogEntry,
@@ -83,8 +75,12 @@ import {
 import './printer-remote.css';
 
 export interface PrinterRemoteControlProps {
-  mode?: 'operations' | 'mobile-direct';
-  initialCode?: string;
+  organizationId?: string;
+  branchId?: string;
+  branchName?: string;
+  printerAssetId?: string;
+  targetId?: string;
+  programProfileId?: string;
 }
 
 type ConnectionState = 'unconfigured' | 'connecting' | 'subscribed' | 'error';
@@ -95,6 +91,14 @@ type MaterialKey = 'lona' | 'vinil' | 'microperforado' | 'dtf';
 interface FeedbackBanner {
   tone: 'ok' | 'error' | 'info';
   text: string;
+}
+
+interface ConfiguredTrigger {
+  id: string;
+  trigger_key: string;
+  action_type: string;
+  action_payload: Record<string, unknown>;
+  requires_confirmation: boolean;
 }
 
 interface InspectionReport {
@@ -138,6 +142,10 @@ interface RollConsumptionEntry {
 interface SendActionOptions {
   source?: 'web' | 'android-volume';
   targetPrinterId?: string;
+  programProfileId?: string;
+  triggerId?: string;
+  triggerKey?: string;
+  confirmed?: boolean;
   macroId?: string;
   macroLabel?: string;
   sequenceId?: string;
@@ -195,6 +203,7 @@ const MATERIAL_LABELS: Record<MaterialKey, string> = {
 const ACTION_LABELS: Record<PrinterAction, string> = {
   pause_resume: 'Pausar / Continuar',
   play: 'Iniciar impresión (Play)',
+  trigger: 'Botón configurado',
   cancel: 'Cancelar impresión',
   ping: 'Prueba de conexión (Ping)',
   custom_macro: 'Macro personalizada',
@@ -218,34 +227,6 @@ function createUniqueId(): string {
     return globalThis.crypto.randomUUID();
   }
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 9)}`;
-}
-
-function readInitialPairCode(initialCode?: string): string {
-  const fromUrl = initialCode ? normalizePairCode(initialCode) : '';
-  if (fromUrl) {
-    persistPairCode(fromUrl);
-    return fromUrl;
-  }
-
-  try {
-    const stored = window.localStorage.getItem(PAIR_CODE_STORAGE_KEY);
-    const normalizedStored = stored ? normalizePairCode(stored) : '';
-    if (normalizedStored) return normalizedStored;
-  } catch {
-    // Storage can be restricted in private browsing contexts.
-  }
-
-  const generated = generatePairCode();
-  persistPairCode(generated);
-  return generated;
-}
-
-function persistPairCode(code: string): void {
-  try {
-    window.localStorage.setItem(PAIR_CODE_STORAGE_KEY, code);
-  } catch {
-    // Ignore storage quota or privacy-mode failures.
-  }
 }
 
 function readStringMap(key: string): Record<string, string> {
@@ -512,17 +493,36 @@ function extractBridgePresences(state: Record<string, unknown[]>): {
     }
 
     for (const rawEntry of entries) {
-      const normalized = normalizeBridgePresence(rawEntry, presenceKey);
-      if (!normalized) continue;
+      const record = rawEntry && typeof rawEntry === 'object'
+        ? rawEntry as Record<string, unknown>
+        : null;
+      const hasTargetList = Array.isArray(record?.targets);
+      const targetEntries = hasTargetList
+        ? (record?.targets as unknown[]).filter((target) => target && typeof target === 'object' && !Array.isArray(target))
+        : [];
+      const candidates = hasTargetList
+        ? targetEntries.map((target) => {
+            const targetRecord = target as Record<string, unknown>;
+            const appStatus = targetRecord.appStatus && typeof targetRecord.appStatus === 'object'
+              ? targetRecord.appStatus as Record<string, unknown>
+              : {};
+            return { ...record, ...appStatus, ...targetRecord, role: 'bridge' };
+          })
+        : [rawEntry];
 
-      const existing = byId.get(normalized.printerId);
-      if (!existing) {
-        byId.set(normalized.printerId, normalized);
-      } else {
-        const existingTime = existing.updatedAt ? Date.parse(existing.updatedAt) : 0;
-        const candidateTime = normalized.updatedAt ? Date.parse(normalized.updatedAt) : 0;
-        if (candidateTime >= existingTime) {
+      for (const candidate of candidates) {
+        const normalized = normalizeBridgePresence(candidate, presenceKey);
+        if (!normalized) continue;
+
+        const existing = byId.get(normalized.printerId);
+        if (!existing) {
           byId.set(normalized.printerId, normalized);
+        } else {
+          const existingTime = existing.updatedAt ? Date.parse(existing.updatedAt) : 0;
+          const candidateTime = normalized.updatedAt ? Date.parse(normalized.updatedAt) : 0;
+          if (candidateTime >= existingTime) {
+            byId.set(normalized.printerId, normalized);
+          }
         }
       }
     }
@@ -792,13 +792,14 @@ const LiveClock = memo(function LiveClock({ className }: { className?: string })
 });
 
 export function PrinterRemoteControl({
-  mode = 'operations',
-  initialCode,
+  organizationId,
+  branchId,
+  branchName,
+  printerAssetId,
+  targetId,
+  programProfileId,
 }: PrinterRemoteControlProps) {
-  const [pairCode, setPairCode] = useState<string>(() => readInitialPairCode(initialCode));
-  const [codeDraft, setCodeDraft] = useState<string>(pairCode);
-  const [codeError, setCodeError] = useState<string>('');
-  const [confirmRotateCode, setConfirmRotateCode] = useState<boolean>(false);
+  const { user } = useAuth();
   const [clientId] = useState<string>(() => createUniqueId().slice(0, 12));
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('mando');
@@ -820,6 +821,8 @@ export function PrinterRemoteControl({
   const [aliases, setAliases] = useState<Record<string, string>>(() => readStringMap(PRINTER_ALIASES_STORAGE_KEY));
   const [defaultPrinterId, setDefaultPrinterId] = useState<string | null>(readDefaultPrinterId);
   const [selectedPrinterId, setSelectedPrinterId] = useState<string | null>(null);
+  const [configuredTriggers, setConfiguredTriggers] = useState<ConfiguredTrigger[]>([]);
+  const [triggerConfirmation, setTriggerConfirmation] = useState<ConfiguredTrigger | null>(null);
 
   const [editingPrinterId, setEditingPrinterId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState<string>('');
@@ -858,8 +861,7 @@ export function PrinterRemoteControl({
   const [mediaSessionEnabled, setMediaSessionEnabled] = useState<boolean>(false);
 
   const [connectModalOpen, setConnectModalOpen] = useState<boolean>(false);
-  const [qrDataUrl, setQrDataUrl] = useState<string>('');
-  const [copiedKey, setCopiedKey] = useState<'setup' | 'link' | 'log' | 'roll' | null>(null);
+  const [copiedKey, setCopiedKey] = useState<'log' | 'roll' | null>(null);
 
   const channelRef = useRef<RealtimeChannel | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
@@ -868,6 +870,7 @@ export function PrinterRemoteControl({
   const wakeLockRef = useRef<WakeLockSentinel | null>(null);
   const pendingTimeoutsRef = useRef<Map<string, number>>(new Map());
   const sentAtMsRef = useRef<Map<string, { sentAtMs: number; isBroadcastAll: boolean }>>(new Map());
+  const expectedCommandsRef = useRef<Map<string, { deviceId: string; action: PrinterAction }>>(new Map());
   const copiedTimerRef = useRef<number | null>(null);
   const importFileInputRef = useRef<HTMLInputElement | null>(null);
   const isMountedRef = useRef<boolean>(true);
@@ -888,7 +891,7 @@ export function PrinterRemoteControl({
   const lastSavedHistoryJsonRef = useRef<string>(JSON.stringify(history.slice(0, MAX_HISTORY_ITEMS)));
   const lastSavedRollLogJsonRef = useRef<string>(JSON.stringify(rollLog.slice(0, MAX_ROLL_LOG_ITEMS)));
 
-  const flashCopied = useCallback((key: 'setup' | 'link' | 'log' | 'roll', ms = 2400) => {
+  const flashCopied = useCallback((key: 'log' | 'roll', ms = 2400) => {
     if (copiedTimerRef.current !== null) {
       window.clearTimeout(copiedTimerRef.current);
     }
@@ -924,14 +927,15 @@ export function PrinterRemoteControl({
     }
   }, [rollLog]);
 
-  // Clear pending ACK timers & latency map when switching pairCode
+  // Clear pending commands and latency when switching branch.
   useEffect(() => {
     pendingTimeoutsRef.current.forEach((timerId) => window.clearTimeout(timerId));
     pendingTimeoutsRef.current.clear();
     sentAtMsRef.current.clear();
+    expectedCommandsRef.current.clear();
     setLastLatency(null);
     setPrinterSearchQuery('');
-  }, [pairCode]);
+  }, [branchId]);
 
   // Absolute unmount cleanup (timers, AudioContext, speechSynthesis, WakeLock, silent audio)
   useEffect(() => {
@@ -941,6 +945,7 @@ export function PrinterRemoteControl({
       pendingTimeoutsRef.current.forEach((timerId) => window.clearTimeout(timerId));
       pendingTimeoutsRef.current.clear();
       sentAtMsRef.current.clear();
+      expectedCommandsRef.current.clear();
       if (copiedTimerRef.current !== null) {
         window.clearTimeout(copiedTimerRef.current);
         copiedTimerRef.current = null;
@@ -974,6 +979,10 @@ export function PrinterRemoteControl({
 
   // Keep selected printer synced with available bridges and defaultPrinterId
   useEffect(() => {
+    if (printerAssetId) {
+      setSelectedPrinterId(printerAssetId);
+      return;
+    }
     if (bridges.length === 0) {
       setSelectedPrinterId(null);
       return;
@@ -988,7 +997,7 @@ export function PrinterRemoteControl({
       }
       return bridges[0].printerId;
     });
-  }, [bridges, defaultPrinterId]);
+  }, [bridges, defaultPrinterId, printerAssetId]);
 
   const activeBridge = useMemo<BridgePresence | null>(() => {
     if (bridges.length === 0) return null;
@@ -1116,53 +1125,18 @@ export function PrinterRemoteControl({
     return activeBridge.webcamUrl?.trim() || null;
   }, [activeBridge, webcamOverrides]);
 
-  // Sync incoming URL pair code if route changes
-  useEffect(() => {
-    if (!initialCode) return;
-    const normalized = normalizePairCode(initialCode);
-    if (!normalized) return;
-    setPairCode(normalized);
-    setCodeDraft(normalized);
-    persistPairCode(normalized);
-  }, [initialCode]);
-
-  // Generate QR code whenever pairCode changes
-  const pairUrl = useMemo(() => {
-    if (typeof window === 'undefined') return `/control-impresora/${pairCode}`;
-    return `${window.location.origin}/control-impresora/${pairCode}`;
-  }, [pairCode]);
-
-  useEffect(() => {
-    let active = true;
-    QRCode.toDataURL(pairUrl, {
-      width: 320,
-      margin: 2,
-      errorCorrectionLevel: 'M',
-      color: { dark: '#0d101b', light: '#ffffff' },
-    })
-      .then((url) => {
-        if (active) setQrDataUrl(url);
-      })
-      .catch(() => {
-        if (active) setQrDataUrl('');
-      });
-    return () => {
-      active = false;
-    };
-  }, [pairUrl]);
-
-  // Subscribe to Supabase Realtime channel for pairCode
+  // Subscribe only to the authenticated private channel for the active branch.
   useEffect(() => {
     setBridges([]);
     setRemoteCount(0);
 
-    if (!supabaseConfigured || !supabase || !pairCode) {
+    if (!supabaseConfigured || !supabase || !organizationId || !branchId || !user?.id) {
       setConnectionState('unconfigured');
       return;
     }
 
     const client = supabase;
-    const topic = `${LETOP_CHANNEL_PREFIX}${pairCode}`;
+    const topic = `printer-control:${organizationId}:${branchId}`;
     let cancelled = false;
     let channel: RealtimeChannel | null = null;
 
@@ -1190,6 +1164,7 @@ export function PrinterRemoteControl({
 
       channel = client.channel(topic, {
         config: {
+          private: true,
           broadcast: { self: false },
           presence: { key: `remote-${clientId}` },
         },
@@ -1229,24 +1204,47 @@ export function PrinterRemoteControl({
             text: `Alerta Watchdog${parsed.printerName ? ` (${parsed.printerName})` : ''}: ${parsed.title} — ${parsed.message}`,
           });
         })
-        .on('broadcast', { event: 'ack' }, (envelope: { payload?: PrinterAck } & Partial<PrinterAck>) => {
+        .on('broadcast', { event: 'ack' }, async (envelope: { payload?: { commandId?: string } } & Record<string, unknown>) => {
           if (cancelled) return;
+          const notice = envelope?.payload ?? envelope;
+          const commandId = typeof notice?.commandId === 'string' ? notice.commandId : '';
+          const expected = commandId ? expectedCommandsRef.current.get(commandId) : undefined;
+          if (!commandId || !expected || !supabase) return;
+          const { data: durableRow, error: durableError } = await supabase
+            .from('printer_remote_commands')
+            .select('device_id,printer_asset_id,action_key,status,ack_payload')
+            .eq('id', commandId)
+            .eq('organization_id', organizationId)
+            .eq('branch_id', branchId)
+            .maybeSingle();
+          if (cancelled || durableError || !durableRow
+            || !['succeeded', 'failed'].includes(durableRow.status)
+            || durableRow.device_id !== expected.deviceId
+            || durableRow.action_key !== expected.action
+            || !durableRow.ack_payload || typeof durableRow.ack_payload !== 'object') return;
+          expectedCommandsRef.current.delete(commandId);
           lastRealtimeActivityRef.current = Date.now();
-          const ack = (envelope?.payload ?? envelope) as Partial<PrinterAck> | undefined;
-          if (!ack || typeof ack.commandId !== 'string' || typeof ack.action !== 'string') return;
+          const ackPayload = durableRow.ack_payload as Partial<PrinterAck>;
+          const ack: Partial<PrinterAck> = {
+            ...ackPayload,
+            commandId,
+            action: durableRow.action_key as PrinterAction,
+            ok: durableRow.status === 'succeeded',
+            printerId: durableRow.printer_asset_id,
+          };
 
-          const pendingTimer = pendingTimeoutsRef.current.get(ack.commandId);
+          const pendingTimer = pendingTimeoutsRef.current.get(commandId);
           if (pendingTimer !== undefined) {
             window.clearTimeout(pendingTimer);
             pendingTimeoutsRef.current.delete(ack.commandId);
           }
 
-          const sentRecord = sentAtMsRef.current.get(ack.commandId);
+          const sentRecord = sentAtMsRef.current.get(commandId);
           const latencyMs = sentRecord
             ? Math.max(1, Math.round(performance.now() - sentRecord.sentAtMs))
             : undefined;
           if (sentRecord && !sentRecord.isBroadcastAll) {
-            sentAtMsRef.current.delete(ack.commandId);
+            sentAtMsRef.current.delete(commandId);
           }
 
           const processingMs =
@@ -1371,6 +1369,29 @@ export function PrinterRemoteControl({
             return [added, ...prev].slice(0, MAX_HISTORY_ITEMS);
           });
         })
+        .on('broadcast', { event: 'screenshot' }, (envelope: { payload?: Record<string, unknown> } & Record<string, unknown>) => {
+          if (cancelled) return;
+          const payload = envelope?.payload ?? envelope;
+          const commandId = typeof payload.commandId === 'string' ? payload.commandId : '';
+          const expected = commandId ? expectedCommandsRef.current.get(commandId) : undefined;
+          const dataUrl = typeof payload.screenshotDataUrl === 'string' ? payload.screenshotDataUrl : '';
+          if (!expected || expected.action !== 'capture_screenshot'
+            || payload.deviceId !== expected.deviceId
+            || dataUrl.length > 2_800_000
+            || !/^data:image\/(png|jpeg|webp);base64,[a-z0-9+/=]+$/i.test(dataUrl)) return;
+          const width = typeof payload.width === 'number' && Number.isFinite(payload.width) ? payload.width : undefined;
+          const height = typeof payload.height === 'number' && Number.isFinite(payload.height) ? payload.height : undefined;
+          const capturedAt = typeof payload.capturedAt === 'string' && payload.capturedAt.length <= 64
+            ? payload.capturedAt
+            : new Date().toISOString();
+          const printerId = typeof payload.printerId === 'string' ? payload.printerId : '';
+          if (!printerId) return;
+          setScreenshotsByPrinter((prev) => ({
+            ...prev,
+            [printerId]: { dataUrl, width, height, capturedAt },
+          }));
+          lastRealtimeActivityRef.current = Date.now();
+        })
         .subscribe(async (status) => {
           if (cancelled) return;
           if (status === 'SUBSCRIBED') {
@@ -1380,7 +1401,7 @@ export function PrinterRemoteControl({
               await channel?.track({
                 role: 'remote',
                 clientId,
-                mode,
+                mode: 'operations',
                 operatorName: operatorNameRef.current,
                 connectedAt: new Date().toISOString(),
               });
@@ -1405,7 +1426,33 @@ export function PrinterRemoteControl({
         void client.removeChannel(channel);
       }
     };
-  }, [pairCode, clientId, mode, reconnectNonce]);
+  }, [organizationId, branchId, user?.id, clientId, reconnectNonce]);
+
+  useEffect(() => {
+    let active = true;
+    if (!supabase || !organizationId || !branchId || !targetId || !programProfileId) {
+      setConfiguredTriggers([]);
+      return;
+    }
+    void supabase
+      .from('printer_trigger_bindings')
+      .select('id,trigger_key,action_type,action_payload,requires_confirmation')
+      .eq('organization_id', organizationId)
+      .eq('branch_id', branchId)
+      .eq('target_id', targetId)
+      .eq('program_profile_id', programProfileId)
+      .eq('enabled', true)
+      .order('trigger_key')
+      .then(({ data, error }) => {
+        if (!active) return;
+        if (error) {
+          setConfiguredTriggers([]);
+          return;
+        }
+        setConfiguredTriggers((data ?? []) as ConfiguredTrigger[]);
+      });
+    return () => { active = false; };
+  }, [organizationId, branchId, targetId, programProfileId, reconnectNonce]);
 
   // Cancel 2-step countdown
   useEffect(() => {
@@ -1458,16 +1505,25 @@ export function PrinterRemoteControl({
       }
 
       const targetPrinterId = options.targetPrinterId ?? activeBridge?.printerId;
-      const targetBridge =
-        targetPrinterId && targetPrinterId !== 'ALL'
-          ? bridges.find((b) => b.printerId === targetPrinterId) ?? activeBridge
-          : null;
-      const printerLabel =
-        targetPrinterId === 'ALL'
-          ? 'TODAS las impresoras'
-          : targetBridge
-            ? getPrinterDisplayName(targetBridge)
-            : undefined;
+      if (targetPrinterId === 'ALL' || !targetPrinterId) {
+        if (!silent) setFeedback({ tone: 'error', text: 'Selecciona una impresora concreta antes de enviar el comando.' });
+        return;
+      }
+      if (!organizationId || !branchId || !targetId || !user?.id) {
+        if (!silent) setFeedback({ tone: 'error', text: 'La sucursal, activo o sesión no está lista para registrar la orden.' });
+        return;
+      }
+      const targetBridge = bridges.find((bridge) => bridge.printerId === targetPrinterId);
+      if (!targetBridge?.deviceId) {
+        if (!silent) setFeedback({ tone: 'error', text: 'No hay un puente Windows activo y emparejado con esta impresora.' });
+        return;
+      }
+      const resolvedProfileId = options.programProfileId || programProfileId;
+      if (action === 'trigger' && (!resolvedProfileId || !options.triggerId)) {
+        if (!silent) setFeedback({ tone: 'error', text: 'El trigger no tiene un perfil o binding válido.' });
+        return;
+      }
+      const printerLabel = getPrinterDisplayName(targetBridge);
 
       const id = createUniqueId();
       const sentAt = new Date().toISOString();
@@ -1478,21 +1534,28 @@ export function PrinterRemoteControl({
         action,
         source,
         sentAt,
+        organizationId,
+        branchId,
+        deviceId: targetBridge.deviceId,
         operatorName: currentOperator,
-        ...(targetPrinterId ? { targetPrinterId } : {}),
+        targetPrinterId,
+        targetId,
+        ...(resolvedProfileId ? { programProfileId: resolvedProfileId } : {}),
+        ...(options.triggerId ? { triggerId: options.triggerId } : {}),
+        ...(options.triggerKey ? { triggerKey: options.triggerKey } : {}),
+        ...(options.confirmed ? { confirmed: true } : {}),
         ...(options.macroId ? { macroId: options.macroId } : {}),
         ...(options.sequenceId ? { sequenceId: options.sequenceId } : {}),
         ...(options.printerName ? { printerName: options.printerName } : {}),
       };
 
-      const busyKey =
-        targetPrinterId === 'ALL'
-          ? `ALL:${action}`
-          : options.macroId
-            ? `macro:${options.macroId}`
-            : options.sequenceId
-              ? `seq:${options.sequenceId}`
-              : action;
+      const busyKey = options.triggerId
+        ? `trigger:${options.triggerId}`
+        : options.macroId
+          ? `macro:${options.macroId}`
+          : options.sequenceId
+            ? `seq:${options.sequenceId}`
+            : action;
 
       const actionLabel = options.macroLabel
         ? `Macro: ${options.macroLabel}`
@@ -1506,8 +1569,9 @@ export function PrinterRemoteControl({
 
       sentAtMsRef.current.set(id, {
         sentAtMs: performance.now(),
-        isBroadcastAll: targetPrinterId === 'ALL',
+        isBroadcastAll: false,
       });
+      expectedCommandsRef.current.set(id, { deviceId: targetBridge.deviceId, action });
 
       setHistory((prev) =>
         [
@@ -1522,10 +1586,7 @@ export function PrinterRemoteControl({
             sentAt,
             status: 'pending' as const,
             macroLabel: options.macroLabel || options.sequenceLabel,
-            message:
-              bridges.length > 0
-                ? `Esperando confirmación de ${printerLabel || 'la impresora'}…`
-                : 'Enviado al canal (PC puente no detectada)',
+            message: `Esperando confirmación de ${printerLabel}…`,
           },
           ...prev,
         ].slice(0, MAX_HISTORY_ITEMS),
@@ -1535,6 +1596,7 @@ export function PrinterRemoteControl({
       const timeoutId = window.setTimeout(() => {
         pendingTimeoutsRef.current.delete(id);
         sentAtMsRef.current.delete(id);
+        expectedCommandsRef.current.delete(id);
         if (!isMountedRef.current) return;
         setHistory((prev) =>
           prev.map((item) =>
@@ -1551,16 +1613,36 @@ export function PrinterRemoteControl({
       pendingTimeoutsRef.current.set(id, timeoutId);
 
       try {
+        const { error: queueError } = await supabase.from('printer_remote_commands').insert({
+          id,
+          organization_id: organizationId,
+          branch_id: branchId,
+          target_id: targetId,
+          printer_asset_id: targetPrinterId,
+          device_id: targetBridge.deviceId,
+          controller_device_id: null,
+          program_profile_id: resolvedProfileId ?? null,
+          trigger_id: options.triggerId ?? null,
+          requested_by: user.id,
+          source: 'web',
+          action_key: action,
+          payload: command,
+          status: 'queued',
+          expires_at: new Date(Date.now() + 2 * 60_000).toISOString(),
+        });
+        if (queueError) throw queueError;
+
         const sendStatus = await activeChannel.send({
           type: 'broadcast',
           event: 'command',
-          payload: command,
+          payload: { commandId: id },
         });
 
         if (sendStatus !== 'ok') {
           window.clearTimeout(timeoutId);
           pendingTimeoutsRef.current.delete(id);
           sentAtMsRef.current.delete(id);
+          expectedCommandsRef.current.delete(id);
           if (!silent) {
             setFeedback({
               tone: 'error',
@@ -1574,6 +1656,11 @@ export function PrinterRemoteControl({
                 : item,
             ),
           );
+          await supabase.from('printer_remote_commands').update({
+            status: 'failed',
+            acknowledged_at: new Date().toISOString(),
+            error_message: `No se pudo notificar al puente (${sendStatus}).`,
+          }).eq('id', id).eq('status', 'queued');
         } else if (!silent) {
           const targetSuffix = printerLabel ? ` → ${printerLabel}` : '';
           setFeedback({
@@ -1585,20 +1672,41 @@ export function PrinterRemoteControl({
         window.clearTimeout(timeoutId);
         pendingTimeoutsRef.current.delete(id);
         sentAtMsRef.current.delete(id);
+        expectedCommandsRef.current.delete(id);
         if (!silent) {
           setFeedback({
             tone: 'error',
-            text: 'Error al transmitir el comando al canal Realtime.',
+            text: 'No se pudo registrar o notificar la orden al puente.',
           });
         }
+        await supabase.from('printer_remote_commands').update({
+          status: 'failed',
+          acknowledged_at: new Date().toISOString(),
+          error_message: 'No se pudo registrar o notificar la orden.',
+        }).eq('id', id).eq('status', 'queued');
       } finally {
         if (!silent && isMountedRef.current) {
           setSendingKey(null);
         }
       }
     },
-    [activeBridge, bridges, connectionState, getPrinterDisplayName],
+    [activeBridge, bridges, branchId, connectionState, getPrinterDisplayName, organizationId, programProfileId, targetId, user?.id],
   );
+
+  const runConfiguredTrigger = useCallback((trigger: ConfiguredTrigger, confirmed = false) => {
+    if (trigger.requires_confirmation && !confirmed) {
+      setTriggerConfirmation(trigger);
+      return;
+    }
+    setTriggerConfirmation(null);
+    void sendAction('trigger', {
+      targetPrinterId: activeBridge?.printerId,
+      programProfileId,
+      triggerId: trigger.id,
+      triggerKey: trigger.trigger_key,
+      confirmed,
+    });
+  }, [activeBridge?.printerId, programProfileId, sendAction]);
 
   // Keep a stable reference for MediaSession callbacks
   const sendActionRef = useRef(sendAction);
@@ -1803,7 +1911,7 @@ export function PrinterRemoteControl({
         void acquireWakeLock();
       }
 
-      if (!supabaseConfigured || !supabase || !pairCode) return;
+      if (!supabaseConfigured || !supabase || !branchId) return;
 
       const ch = channelRef.current;
       const isJoined = Boolean(ch && ch.state === 'joined' && connectionStateRef.current === 'subscribed');
@@ -1822,7 +1930,7 @@ export function PrinterRemoteControl({
     return () => {
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [acquireWakeLock, pairCode]);
+  }, [acquireWakeLock, branchId]);
 
   // Desktop keyboard shortcuts (auto-disabled inside inputs/textareas/selects)
   useEffect(() => {
@@ -1950,7 +2058,7 @@ export function PrinterRemoteControl({
         navigator.mediaSession.metadata = new window.MediaMetadata({
           title: activePrinterName ? `Impresoras · ${activePrinterName}` : 'Control de Impresoras',
           artist: 'Visual Corp Taller',
-          album: `Sala ${pairCode}`,
+          album: 'Control de impresión · Visual Corp',
         });
       }
 
@@ -1980,7 +2088,7 @@ export function PrinterRemoteControl({
         text: 'No se pudo activar el audio silencioso para la pantalla de bloqueo.',
       });
     }
-  }, [activePrinterName, mediaSessionEnabled, pairCode, stopMediaSession]);
+  }, [activePrinterName, mediaSessionEnabled, stopMediaSession]);
 
   useEffect(() => {
     if (!mediaSessionEnabled || !('mediaSession' in navigator) || typeof window.MediaMetadata !== 'function') {
@@ -1989,85 +2097,15 @@ export function PrinterRemoteControl({
     navigator.mediaSession.metadata = new window.MediaMetadata({
       title: activePrinterName ? `Impresoras · ${activePrinterName}` : 'Control de Impresoras',
       artist: 'Visual Corp Taller',
-      album: `Sala ${pairCode}`,
+      album: 'Control de impresión · Visual Corp',
     });
-  }, [mediaSessionEnabled, pairCode, activePrinterName]);
+  }, [mediaSessionEnabled, activePrinterName]);
 
   useEffect(() => {
     return () => {
       stopMediaSession();
     };
   }, [stopMediaSession]);
-
-  // Pair code editing & setup payload
-  const handleApplyCode = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const normalized = normalizePairCode(codeDraft);
-    if (!normalized) {
-      setCodeError('Ingresa un código alfanumérico válido (ej. VC-A7K2-M9P4).');
-      return;
-    }
-    setCodeError('');
-    setConfirmRotateCode(false);
-    setPairCode(normalized);
-    setCodeDraft(normalized);
-    persistPairCode(normalized);
-    setFeedback({
-      tone: 'info',
-      text: `Clave de sala actualizada a ${normalized}.`,
-    });
-  };
-
-  const handleConfirmGenerateNewCode = () => {
-    const nextCode = generatePairCode();
-    setCodeError('');
-    setConfirmRotateCode(false);
-    setPairCode(nextCode);
-    setCodeDraft(nextCode);
-    persistPairCode(nextCode);
-    setFeedback({
-      tone: 'info',
-      text: `Nueva clave generada: ${nextCode}. Actualiza tus PCs y celulares con esta clave.`,
-    });
-  };
-
-  const handleCopyQuickSetup = useCallback(async () => {
-    const supabaseUrl = String(import.meta.env.VITE_SUPABASE_URL || '').trim();
-    const supabaseKey = String(
-      import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || import.meta.env.VITE_SUPABASE_ANON_KEY || '',
-    ).trim();
-
-    if (!supabaseUrl || !supabaseKey) {
-      setFeedback({
-        tone: 'error',
-        text: 'Faltan variables de Supabase (VITE_SUPABASE_URL / KEY) para generar la clave rápida.',
-      });
-      return;
-    }
-
-    const setupUri = encodeSetupPayload({
-      code: pairCode,
-      url: supabaseUrl,
-      key: supabaseKey,
-    });
-
-    const ok = await copyTextToClipboard(setupUri);
-    if (ok) {
-      flashCopied('setup', 2600);
-    } else {
-      setFeedback({
-        tone: 'error',
-        text: 'No se pudo copiar automáticamente al portapapeles.',
-      });
-    }
-  }, [flashCopied, pairCode]);
-
-  const handleCopyPairUrl = useCallback(async () => {
-    const ok = await copyTextToClipboard(pairUrl);
-    if (ok) {
-      flashCopied('link', 2400);
-    }
-  }, [flashCopied, pairUrl]);
 
   // Export / Import Workshop Configuration (JSON, strictly excluding sensitive Supabase keys)
   const handleExportWorkshopConfig = useCallback(() => {
@@ -2318,15 +2356,7 @@ export function PrinterRemoteControl({
           ? 'Esperando PC'
           : 'Conectando…';
 
-  const setupUriPreview = useMemo(() => {
-    const supabaseUrl = String(import.meta.env.VITE_SUPABASE_URL || '').trim();
-    const supabaseKey = String(
-      import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || import.meta.env.VITE_SUPABASE_ANON_KEY || '',
-    ).trim();
-    if (!supabaseUrl || !supabaseKey) return '';
-    return encodeSetupPayload({ code: pairCode, url: supabaseUrl, key: supabaseKey });
-  }, [pairCode]);
-
+  const branchLabel = branchName || (branchId ? branchId.slice(0, 8) : 'sin sucursal');
   const controlsDisabled = !supabaseConfigured || connectionState !== 'subscribed';
   const customMacros = activeBridge?.customMacros ?? [];
   const macroSequences = activeBridge?.macroSequences ?? [];
@@ -2364,7 +2394,7 @@ export function PrinterRemoteControl({
   }, [history, logPrinterFilter]);
 
   return (
-    <div className={`vc-pr-root ${mode === 'mobile-direct' ? 'is-mobile-direct' : 'is-operations'}`}>
+    <div className="vc-pr-root is-operations">
       <div className="vc-pr-deck">
         {/* Clean Glassmorphism Header */}
         <header className="vc-pr-topbar">
@@ -2392,16 +2422,11 @@ export function PrinterRemoteControl({
             <button
               type="button"
               className="vc-pr-code-chip"
-              onClick={() => {
-                setCodeDraft(pairCode);
-                setCodeError('');
-                setConfirmRotateCode(false);
-                setConnectModalOpen(true);
-              }}
-              title="Clave fija de sala: ver QR o compartir"
+              onClick={() => setConnectModalOpen(true)}
+              title="Preferencias locales, respaldo y descargas"
             >
-              <Radio size={14} aria-hidden="true" />
-              <span>{pairCode}</span>
+              <Wrench size={14} aria-hidden="true" />
+              <span>Ajustes</span>
             </button>
 
             {editingOperator ? (
@@ -2467,19 +2492,6 @@ export function PrinterRemoteControl({
               <span>Modo TV</span>
             </button>
 
-            <button
-              type="button"
-              className="vc-pr-connect-btn"
-              onClick={() => {
-                setCodeDraft(pairCode);
-                setCodeError('');
-                setConfirmRotateCode(false);
-                setConnectModalOpen(true);
-              }}
-            >
-              <QrCode size={16} aria-hidden="true" />
-              <span>Conectar</span>
-            </button>
           </div>
         </header>
 
@@ -2550,8 +2562,37 @@ export function PrinterRemoteControl({
             role="tabpanel"
             aria-labelledby="vc-pr-tab-mando"
           >
+            {configuredTriggers.length > 0 && (
+              <section className="vc-pr-configured-trigger-panel" aria-label="Botones configurados para el programa">
+                <div>
+                  <strong>Triggers del programa</strong>
+                  <small>Acciones configuradas para esta impresora y perfil.</small>
+                </div>
+                <div className="vc-pr-printers-head-actions">
+                  {configuredTriggers.map((trigger) => {
+                    const configuredLabel = typeof trigger.action_payload?.label === 'string'
+                      ? trigger.action_payload.label
+                      : trigger.trigger_key;
+                    return (
+                      <button
+                        key={trigger.id}
+                        type="button"
+                        className="vc-pr-glass-btn"
+                        disabled={controlsDisabled || sendingKey === `trigger:${trigger.id}` || !activeBridge}
+                        onClick={() => runConfiguredTrigger(trigger)}
+                        title={`${trigger.action_type}${trigger.requires_confirmation ? ' · requiere confirmación' : ''}`}
+                      >
+                        <Zap size={14} aria-hidden="true" />
+                        <span>{configuredLabel}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+
             {/* Compact Printer Selector */}
-            <section className="vc-pr-printers-section" aria-label="Impresoras conectadas en esta sala">
+            <section className="vc-pr-printers-section" aria-label={`Impresoras conectadas en ${branchLabel}`}>
               <div className="vc-pr-printers-head">
                 <div className="vc-pr-card-title-row">
                   <span className="vc-pr-card-icon" aria-hidden="true">
@@ -2571,43 +2612,14 @@ export function PrinterRemoteControl({
                   <div className="vc-pr-printers-head-actions">
                     <button
                       type="button"
-                      className="vc-pr-glass-btn vc-pr-ping-all-btn"
-                      disabled={controlsDisabled || sendingKey === 'ALL:ping' || sendingKey === 'ping'}
-                      onClick={() => {
-                        void sendAction('ping', {
-                          targetPrinterId: bridges.length >= 2 ? 'ALL' : activeBridge?.printerId,
-                        });
-                      }}
-                      title={
-                        bridges.length >= 2
-                          ? 'Verificar conexión y latencia de todas las impresoras del taller'
-                          : 'Verificar conexión y latencia de la impresora activa'
-                      }
+                      className="vc-pr-glass-btn"
+                      disabled={controlsDisabled || sendingKey === 'ping' || !activeBridge}
+                      onClick={() => void sendAction('ping', { targetPrinterId: activeBridge?.printerId })}
+                      title="Verificar solo la impresora seleccionada"
                     >
                       <Send size={14} aria-hidden="true" />
-                      <span>
-                        {sendingKey === 'ALL:ping' || sendingKey === 'ping'
-                          ? 'Verificando…'
-                          : bridges.length >= 2
-                            ? 'Ping TODAS'
-                            : 'Ping'}
-                      </span>
+                      <span>{sendingKey === 'ping' ? 'Verificando…' : 'Ping seleccionada'}</span>
                     </button>
-
-                    {bridges.length >= 2 && (
-                      <button
-                        type="button"
-                        className="vc-pr-pause-all-btn"
-                        disabled={controlsDisabled || sendingKey === 'ALL:pause_resume'}
-                        onClick={() => {
-                          setCancelCountdown(null);
-                          void sendAction('pause_resume', { targetPrinterId: 'ALL' });
-                        }}
-                      >
-                        <AlertTriangle size={15} aria-hidden="true" />
-                        <span>{sendingKey === 'ALL:pause_resume' ? 'Pausando…' : 'Pausar TODAS'}</span>
-                      </button>
-                    )}
                   </div>
                 )}
               </div>
@@ -2639,8 +2651,8 @@ export function PrinterRemoteControl({
               {bridges.length === 0 ? (
                 <div className="vc-pr-printers-empty">
                   <span>
-                    Ninguna PC puente conectada en la sala <code>{pairCode}</code>. Abre la app{' '}
-                    <strong>Impresoras (Windows)</strong> y pega la clave rápida.
+                    Ninguna PC puente conectada en esta sucursal. Empareja una desde la pestaña{' '}
+                    <strong> Equipos y dispositivos</strong>.
                   </span>
                 </div>
               ) : filteredBridges.length === 0 ? (
@@ -3665,7 +3677,7 @@ export function PrinterRemoteControl({
 
               {sortedBridges.length === 0 ? (
                 <p className="vc-pr-empty-history">
-                  No hay impresoras conectadas en la sala <code>{pairCode}</code>.
+                  No hay impresoras conectadas en la sucursal {branchLabel}.
                 </p>
               ) : (
                 <div className="vc-pr-health-grid">
@@ -3879,7 +3891,7 @@ export function PrinterRemoteControl({
                 <span className="vc-pr-status-dot" aria-hidden="true" />
                 <span>TALLER EN VIVO · {tvStats.total} {tvStats.total === 1 ? 'IMPRESORA' : 'IMPRESORAS'}</span>
               </span>
-              <span className="vc-pr-tv-room">Sala {pairCode}</span>
+              <span className="vc-pr-tv-room">Sucursal {branchLabel}</span>
               {tvStats.total > 0 && (
                 <div className="vc-pr-tv-summary-chips" aria-label="Resumen global del taller">
                   <span className="vc-pr-mini-tag is-ok">{tvStats.green} OK</span>
@@ -3909,7 +3921,7 @@ export function PrinterRemoteControl({
             <div className="vc-pr-tv-empty">
               <Tv size={42} aria-hidden="true" />
               <h2>Esperando impresoras conectadas…</h2>
-              <p>Sala activa: <code>{pairCode}</code></p>
+              <p>Sucursal activa: <code>{branchLabel}</code></p>
             </div>
           ) : (
             <div className="vc-pr-tv-grid">
@@ -3982,130 +3994,41 @@ export function PrinterRemoteControl({
       {/* ====================================================================
           PAIRING, SETTINGS & DOWNLOADS MODAL
          ==================================================================== */}
+      <AlertDialog
+        open={Boolean(triggerConfirmation)}
+        onOpenChange={(open) => { if (!open) setTriggerConfirmation(null); }}
+        title="Confirmar botón de impresora"
+        description={triggerConfirmation
+          ? `Se enviará «${typeof triggerConfirmation.action_payload?.label === 'string' ? triggerConfirmation.action_payload.label : triggerConfirmation.trigger_key}» a ${activePrinterName || 'la impresora seleccionada'}.`
+          : undefined}
+        tone="warning"
+        confirmLabel="Ejecutar trigger"
+        cancelLabel="Volver"
+        onConfirm={() => {
+          if (triggerConfirmation) runConfiguredTrigger(triggerConfirmation, true);
+        }}
+      />
+
       <Dialog
         open={connectModalOpen}
-        onOpenChange={(open) => {
-          setConnectModalOpen(open);
-          if (!open) setConfirmRotateCode(false);
-        }}
-        title="Conectar dispositivos y ajustes"
-        description="Escanea el QR desde el teléfono, copia la clave rápida o configura audio y voz."
-        eyebrow="EMPAREJAMIENTO · IMPRESORAS v2.1"
-        icon={<Smartphone size={18} />}
+        onOpenChange={setConnectModalOpen}
+        title="Ajustes locales de impresión"
+        description="Configura preferencias de taller, respaldos y descargas."
+        eyebrow="PREFERENCIAS LOCALES"
+        icon={<Wrench size={18} />}
         size="lg"
         tone="brand"
         magicBorder
         spotlight
         className="vc-pr-dialog"
       >
-        <div className="vc-pr-dialog-grid">
-          {/* QR Card */}
-          <div className="vc-pr-qr-card">
-            <div className="vc-pr-qr-frame">
-              {qrDataUrl ? (
-                <img src={qrDataUrl} alt={`Código QR para abrir control de impresoras ${pairCode}`} />
-              ) : (
-                <div className="vc-pr-qr-placeholder">Generando QR…</div>
-              )}
-            </div>
-            <button type="button" className="vc-pr-glass-btn" onClick={() => void handleCopyPairUrl()}>
-              {copiedKey === 'link' ? <Check size={14} /> : <Copy size={14} />}
-              <span>{copiedKey === 'link' ? 'Enlace copiado' : 'Copiar enlace directo'}</span>
-            </button>
-            {mode === 'operations' && (
-              <a
-                href={pairUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="vc-pr-releases-anchor"
-              >
-                <span>Abrir vista móvil</span>
-                <ExternalLink size={13} aria-hidden="true" />
-              </a>
-            )}
-          </div>
-
-          {/* Code + Quick Setup + Audio/TTS Settings + Downloads */}
+        <div className="vc-pr-dialog-grid is-settings">
           <div className="vc-pr-dialog-col">
             <div className="vc-pr-dialog-box">
-              <h4>Clave fija de sala</h4>
+              <h4>Alta protegida de dispositivos</h4>
               <p>
-                Esta clave conecta todas tus impresoras (LETOP, Galaxy, PrintExp y más) y celulares sin reconfigurarlos.
+                Crea códigos temporales de un solo uso desde “Equipos y dispositivos” para vincular cada PC o celular a la sucursal y las impresoras correctas.
               </p>
-              <form className="vc-pr-code-form" onSubmit={handleApplyCode}>
-                <input
-                  type="text"
-                  className="vc-pr-code-input"
-                  value={codeDraft}
-                  onChange={(event) => {
-                    setCodeDraft(event.target.value);
-                    if (codeError) setCodeError('');
-                  }}
-                  placeholder="VC-XXXX-XXXX"
-                  aria-label="Clave de emparejamiento"
-                  maxLength={32}
-                />
-                <button type="submit" className="vc-pr-glass-btn is-active">
-                  Aplicar
-                </button>
-                <button
-                  type="button"
-                  className="vc-pr-glass-btn"
-                  onClick={() => setConfirmRotateCode(true)}
-                >
-                  <RefreshCw size={14} aria-hidden="true" />
-                  <span>Nueva clave</span>
-                </button>
-              </form>
-
-              {confirmRotateCode && (
-                <div className="vc-pr-rotate-confirm" role="alert">
-                  <p>
-                    <strong>Confirmar nueva clave</strong> (desconectará PCs y celulares actuales hasta que pegues la
-                    nueva clave).
-                  </p>
-                  <div className="vc-pr-rotate-actions">
-                    <button
-                      type="button"
-                      className="vc-pr-rotate-confirm-btn"
-                      onClick={handleConfirmGenerateNewCode}
-                    >
-                      Confirmar nueva clave
-                    </button>
-                    <button
-                      type="button"
-                      className="vc-pr-glass-btn"
-                      onClick={() => setConfirmRotateCode(false)}
-                    >
-                      Cancelar
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {codeError && <p className="vc-pr-error-text">{codeError}</p>}
-            </div>
-
-            <div className="vc-pr-dialog-box">
-              <h4>Clave rápida de configuración</h4>
-              <button
-                type="button"
-                className={`vc-pr-setup-btn ${copiedKey === 'setup' ? 'is-copied' : ''}`}
-                onClick={() => void handleCopyQuickSetup()}
-                disabled={!setupUriPreview}
-              >
-                {copiedKey === 'setup' ? <Check size={16} /> : <Copy size={16} />}
-                <span>
-                  {copiedKey === 'setup'
-                    ? 'Copiado'
-                    : 'Copiar clave rápida para App Windows / Android'}
-                </span>
-              </button>
-              {!setupUriPreview && (
-                <p className="vc-pr-error-text">
-                  Faltan variables de Supabase (`VITE_SUPABASE_URL` y clave pública).
-                </p>
-              )}
             </div>
 
             <div className="vc-pr-dialog-box">
@@ -4175,13 +4098,13 @@ export function PrinterRemoteControl({
                   <span>App Windows (.exe)</span>
                 </a>
                 <a
-                  href={ANDROID_APK_DOWNLOAD_URL}
+                  href={GITHUB_RELEASES_LATEST_URL}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="vc-pr-download-link"
                 >
                   <Smartphone size={15} aria-hidden="true" />
-                  <span>APK Android Volumen</span>
+                  <span>APK Android · GitHub Releases</span>
                 </a>
               </div>
               <a
