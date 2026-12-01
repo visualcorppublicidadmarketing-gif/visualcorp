@@ -52,7 +52,7 @@ before(async () => {
   `);
   await db.exec(migration('20261024165439_guard_inventory_movements_against_reserved_stock'));
   await db.exec(migration('20261107161523_fix_inventory_stock_movement_trigger'));
-  await db.exec(migration('20261130165838_inventory_express_idempotent_movements'));
+  await db.exec(migration('20261201140238_inventory_express_idempotent_movements'));
 });
 
 beforeEach(async () => {
