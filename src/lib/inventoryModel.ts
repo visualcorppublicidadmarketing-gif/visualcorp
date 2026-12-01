@@ -1,6 +1,7 @@
 export type InventoryEntry = {
   id: string;
   name: string;
+  description?: string;
   variantId?: string;
   variant?: string;
   sku?: string;
@@ -8,6 +9,8 @@ export type InventoryEntry = {
   category?: string;
   itemType?: string;
   tags?: string[];
+  referenceImageUrl?: string;
+  productImages?: Array<{ path?: string; url?: string; label?: string }>;
   branchId?: string | null;
   branch?: string;
   area?: string;
