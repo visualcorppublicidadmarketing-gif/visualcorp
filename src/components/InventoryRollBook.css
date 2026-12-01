@@ -10,6 +10,7 @@
   width: 100%;
   max-width: 100%;
   min-width: 0;
+  container-type: inline-size;
   color: var(--rb-ink);
   padding: clamp(16px, 2.2vw, 30px);
   border: 1px solid #e6ecea;
@@ -1190,4 +1191,147 @@
 
 @media (max-width: 360px) {
   .roll-book__metrics { grid-template-columns: minmax(0, 1fr); }
+}
+
+.roll-book > .inventory-live-action-bar,
+.roll-book > .roll-book__receive {
+  margin-bottom: 14px;
+}
+
+.roll-book__context-line,
+.roll-book__preset-options,
+.roll-book__receive-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.roll-book__context-line .roll-book__branch {
+  flex: 0 1 220px;
+}
+
+.roll-book__context-line .roll-book__branch select {
+  min-width: 0;
+  min-height: 44px;
+}
+
+.roll-book__receive-form,
+.roll-book__receive-form fieldset {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.roll-book__receive-form {
+  margin-top: 12px;
+}
+
+.roll-book__receive-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 205px), 1fr));
+  gap: 12px;
+}
+
+.roll-book__receive-fields label {
+  display: grid;
+  align-content: start;
+  gap: 5px;
+  color: var(--rb-ink);
+  font-size: 13px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.roll-book__receive-fields :is(input, select) {
+  width: 100%;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid var(--rb-line);
+  border-radius: 9px;
+  background: var(--rb-paper);
+  color: var(--rb-ink);
+  font-weight: 450;
+}
+
+.roll-book__receive-actions {
+  justify-content: flex-end;
+}
+
+.roll-book__receive-actions > button {
+  min-height: 44px;
+  max-width: 100%;
+}
+
+.roll-book__disclosure {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.roll-book__disclosure summary {
+  width: fit-content;
+  max-width: 100%;
+  padding-block: 10px;
+  min-height: 44px;
+  color: inherit;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.roll-book__filter-details .roll-book__filters {
+  justify-content: flex-start;
+  margin-bottom: 10px;
+}
+
+.roll-book__filter-details .roll-book__filters select {
+  flex: 1 1 166px;
+  min-width: 0;
+}
+
+.roll-book__card-actions-foot .roll-book__inspect-btn,
+.roll-book__preset-options .roll-book__inspect-btn {
+  min-height: 44px;
+  max-width: 100%;
+  white-space: normal;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.roll-book__card-actions-foot .roll-book__inspect-btn.is-primary {
+  background: var(--rb-green-dark);
+  color: #fff;
+}
+
+.roll-book__card-actions-foot .roll-book__inspect-btn svg {
+  flex: none;
+}
+
+.roll-book__card .roll-book__card-more {
+  margin-top: 2px;
+}
+
+@container (max-width: 1050px) {
+  .roll-book__metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .roll-book .roll-book__metrics {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .roll-book__filter-details .roll-book__filters select {
+    max-width: none;
+  }
+
+  .roll-book__receive-actions > button {
+    flex: 1 1 125px;
+  }
 }

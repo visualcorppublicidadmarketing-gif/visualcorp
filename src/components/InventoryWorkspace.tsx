@@ -145,7 +145,7 @@ export function InventoryWorkspace() {
     quantityLabel: string;
     balanceLabel: string;
   } | null>(null);
-  const [workshopDestination, setWorkshopDestination] = useState<'catalog' | 'movements' | 'counts' | null>(null);
+  const [workshopDestination, setWorkshopDestination] = useState<'catalog' | 'movements' | 'counts' | 'live-inks' | 'live-rolls' | null>(null);
   const [expressRetryLocked, setExpressRetryLocked] = useState(false);
   const [expressError, setExpressError] = useState('');
   const expressStorageKey = user?.id ? `visualcorp.inventory-express:${organizationId ?? ''}:${user.id}` : '';
@@ -499,7 +499,7 @@ export function InventoryWorkspace() {
     return () => cancelAnimationFrame(frame);
   }, [activeSection, workshopDestination]);
 
-  const openWorkshopSection = (section: 'catalog' | 'movements' | 'counts') => {
+  const openWorkshopSection = (section: 'catalog' | 'movements' | 'counts' | 'live-inks' | 'live-rolls') => {
     setActiveSection(section);
     setWorkshopDestination(section);
   };
@@ -1647,6 +1647,8 @@ export function InventoryWorkspace() {
         openWorkshopSection('catalog');
       }}
       onHistory={() => openWorkshopSection('movements')}
+      onLiveInks={() => openWorkshopSection('live-inks')}
+      onLiveRolls={() => openWorkshopSection('live-rolls')}
       onCount={canManageInventory ? () => openWorkshopSection('counts') : undefined}
       countProgress={countSession?.ids?.length ? { completed: countCompleted, total: countSession.ids.length } : undefined}
     />
@@ -1826,8 +1828,8 @@ export function InventoryWorkspace() {
         </div>
       </article>
     </div>
-      {activeSection==='live-rolls'&&<InventoryRollBook organizationId={organizationId} branches={data.branches||[]} canEdit={canManageInventory} onNotice={flash} operatorDefaultName={user?.email?.split('@')[0]||'Taller'} inventoryItems={items} rollGroupId={rollInventoryGroupId} onRefreshInventory={refreshRemote} />}
-      {activeSection==='live-inks'&&<InventoryLiveInkMonitor organizationId={organizationId} branches={data.branches||[]} canEdit={canManageInventory} onNotice={flash} operatorDefaultName={user?.email?.split('@')[0]||'Taller'} inventoryItems={items} onRefreshInventory={refreshRemote} categories={data.inventoryCategories||[]} areas={data.areas||[]} />}
+      {activeSection==='live-rolls'&&<div id="inventory-live-rolls" tabIndex={-1}><InventoryRollBook organizationId={organizationId} branches={data.branches||[]} canEdit={canManageInventory} onNotice={flash} operatorDefaultName={user?.email?.split('@')[0]||'Taller'} inventoryItems={items} rollGroupId={rollInventoryGroupId} onRefreshInventory={refreshRemote} /></div>}
+      {activeSection==='live-inks'&&<div id="inventory-live-inks" tabIndex={-1}><InventoryLiveInkMonitor organizationId={organizationId} branches={data.branches||[]} canEdit={canManageInventory} onNotice={flash} operatorDefaultName={user?.email?.split('@')[0]||'Taller'} inventoryItems={items} onRefreshInventory={refreshRemote} categories={data.inventoryCategories||[]} areas={data.areas||[]} /></div>}
     {activeSection==='catalog'&&catalogIntegrityStatus==='loading'&&<section className="inventory-catalog-integrity is-loading" role="status">Comprobando que cada ficha tenga al menos una variante activa…</section>}
     {activeSection==='catalog'&&catalogIntegrityStatus==='error'&&<section className="inventory-catalog-integrity is-error" role="status"><CircleAlert size={17}/><span>No se pudo comprobar si hay fichas incompletas. Actualiza la página para reintentar.</span></section>}
     {activeSection==='catalog'&&catalogIntegrityStatus==='ready'&&visibleCatalogIntegrityRows.length>0&&<section className="inventory-catalog-integrity" aria-labelledby="inventory-catalog-integrity-title"><div className="inventory-catalog-integrity-heading"><div><span className="eyebrow">CALIDAD DEL CATÁLOGO</span><h3 id="inventory-catalog-integrity-title">{visibleCatalogIntegrityRows.length} ficha{visibleCatalogIntegrityRows.length===1?'':'s'} sin variante activa</h3><p>No aparecen en existencias ni pueden incluirse en un conteo hasta completar la ficha.</p></div><span className="inventory-catalog-integrity-count">{visibleCatalogIntegrityRows.length}</span></div><div className="inventory-catalog-integrity-list">{visibleCatalogIntegrityRows.map(row=><article key={row.id}><span className="inventory-catalog-integrity-icon"><Boxes size={17}/></span><div className="inventory-catalog-integrity-copy"><b>{row.name}</b><small>{row.sku} · {row.base_unit||'unidad'} · {row.inventory_group_id?inventoryGroups.find(group=>group.id===row.inventory_group_id)?.name||'Colección':''}</small></div>{canManageInventory&&<button type="button" className="button button-outline" onClick={()=>openVariantRepair(row)}>Completar variante</button>}</article>)}</div><p className="inventory-catalog-integrity-note">Completar una ficha no crea existencias. El saldo solo cambia después de registrar un conteo físico.</p></section>}

@@ -1,4 +1,4 @@
-import { ArrowDownToLine, ArrowUpFromLine, ClipboardCheck, History, Search } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpFromLine, ClipboardCheck, Droplets, History, Scroll, Search } from 'lucide-react';
 import './InventoryWorkshopHome.css';
 
 type InventoryWorkshopHomeProps = {
@@ -9,11 +9,13 @@ type InventoryWorkshopHomeProps = {
   onSearch: () => void;
   onHistory: () => void;
   onCount?: () => void;
+  onLiveInks?: () => void;
+  onLiveRolls?: () => void;
   countProgress?: { completed: number; total: number };
 };
 
 export function InventoryWorkshopHome({
-  scopeLabel, canMove, onEntry, onExit, onSearch, onHistory, onCount, countProgress,
+  scopeLabel, canMove, onEntry, onExit, onSearch, onHistory, onCount, onLiveInks, onLiveRolls, countProgress,
 }: InventoryWorkshopHomeProps) {
   const hasProgress = countProgress && Number.isFinite(countProgress.completed)
     && Number.isFinite(countProgress.total) && countProgress.total > 0;
@@ -46,6 +48,16 @@ export function InventoryWorkshopHome({
           <span><strong>Últimos movimientos</strong><small>Comprobar lo registrado</small></span>
         </button>
       </div>
+      {(onLiveInks || onLiveRolls) && (
+        <div className="inventory-workshop-live-links">
+          {onLiveInks && <button type="button" className="button button-outline" onClick={onLiveInks}>
+            <Droplets size={17} aria-hidden="true" /> Tintas en uso
+          </button>}
+          {onLiveRolls && <button type="button" className="button button-outline" onClick={onLiveRolls}>
+            <Scroll size={17} aria-hidden="true" /> Rollos en uso
+          </button>}
+        </div>
+      )}
       {onCount && (
         <div className="inventory-workshop-count">
           <div className="inventory-workshop-count-copy">

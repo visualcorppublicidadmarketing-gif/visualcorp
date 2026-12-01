@@ -1,0 +1,63 @@
+.inventory-live-action-bar,
+.inventory-live-action-bar * {
+  box-sizing: border-box;
+  min-width: 0;
+}
+.inventory-live-action-bar {
+  width: 100%;
+  max-width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  gap: 12px;
+  padding: clamp(12px, 2vw, 20px);
+  border: 1px solid var(--admin-blur-border, var(--line, #ddd5e2));
+  border-radius: 16px;
+  background: var(--paper, #fff);
+  color: var(--ink, #292633);
+}
+@supports (backdrop-filter: blur(12px)) {
+  .inventory-live-action-bar {
+    background: var(--admin-blur-bg, var(--paper, #fff));
+    backdrop-filter: blur(12px) saturate(1.08);
+  }
+}
+.inventory-live-action-heading h2 {
+  margin: 0;
+  font-size: clamp(1.2rem, 2vw, 1.55rem);
+  letter-spacing: -.025em;
+  overflow-wrap: anywhere;
+}
+.inventory-live-action-heading p {
+  margin: 4px 0 0;
+  color: var(--muted, #675e70);
+  overflow-wrap: anywhere;
+}
+.inventory-live-action-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.inventory-live-action-buttons > .button {
+  min-height: 44px;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.inventory-live-action-buttons svg { flex: none; }
+.inventory-live-action-buttons > .button:focus-visible {
+  outline: 2px solid var(--accent, #a51091);
+  outline-offset: 3px;
+}
+@media (max-width: 520px) {
+  .inventory-live-action-buttons > .button {
+    flex: 1 1 135px;
+    justify-content: flex-start;
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .inventory-live-action-bar {
+    background: var(--paper, #fff);
+    backdrop-filter: none;
+  }
+}

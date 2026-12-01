@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -21,7 +21,7 @@ import {
   RefreshCw,
   Search,
   Settings,
-  ShieldAlert,
+  Archive,
   SlidersHorizontal,
   Sparkles,
   Trash2,
@@ -31,6 +31,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { supabase } from '../lib/supabaseClient';
+import { InventoryLiveActionBar } from './InventoryLiveActionBar';
 import { InventoryCmykBatchModal } from './InventoryCmykBatchModal';
 import './inventory-live-ink-monitor.css';
 
@@ -61,6 +62,7 @@ export type ActiveInk = {
   last_measured_at: string;
   created_at: string;
   updated_at: string;
+  archived_at?: string | null;
 };
 
 export type InventoryVariantOption = {
@@ -428,10 +430,42 @@ const INITIAL_DEMO_INKS: ActiveInk[] = [
   },
 ];
 
+function getInkLevelStatus(percent: number): ActiveInk['status'] {
+  if (percent === 0) return 'agotado';
+  if (percent <= 15) return 'critico';
+  if (percent <= 30) return 'bajo';
+  return 'en_uso';
+}
+
+function InkQuickLevels({ ink, busy, onSelect }: {
+  ink: ActiveInk;
+  busy: boolean;
+  onSelect: (ink: ActiveInk, percent: number) => void;
+}) {
+  return (
+    <div className="vc-cartridge-quick-touch">
+      <div className="vc-touch-btn-row" role="group" aria-label={`Medición de ${ink.color_name} en ${ink.machine_name}`}>
+        {[100, 75, 50, 25, 10, 0].map((percent) => (
+          <button
+            key={percent}
+            type="button"
+            className={Number(ink.remaining_percent) === percent ? 'is-selected' : ''}
+            aria-pressed={Number(ink.remaining_percent) === percent}
+            onClick={() => onSelect(ink, percent)}
+            disabled={busy}
+          >
+            {percent}%
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function InventoryLiveInkMonitor({
   organizationId,
   branches,
-  canEdit,
+  canEdit: canManageInventory,
   onNotice,
   operatorDefaultName = '',
   inventoryItems = [],
@@ -439,24 +473,20 @@ export function InventoryLiveInkMonitor({
   categories = [],
   areas = [],
 }: InventoryLiveInkMonitorProps) {
-  const [inks, setInks] = useState<ActiveInk[]>([]);
+  const [loadError, setLoadError] = useState('');
+  const [printerSaving, setPrinterSaving] = useState(false);
+  const [quickEntryRequestId, setQuickEntryRequestId] = useState('');
+  const loadRevision = useRef(0);
+  const [loadedOrganization, setLoadedOrganization] = useState('');
+  const [allInks, setInks] = useState<ActiveInk[]>([]);
+  const [branchSelection, setBranchSelection] = useState('');
   const [showBatchModal, setShowBatchModal] = useState(false);
   const [batchModalPrinter, setBatchModalPrinter] = useState<string>('');
-  const [machineStatusMap, setMachineStatusMap] = useState<Record<string, 'operativa' | 'standby' | 'mantenimiento' | 'parada'>>({
-    'Plotter Gran Formato 3.20m': 'operativa',
-    'Plotter Impresión y Corte': 'operativa',
-    'Plotter Roland 1.60m': 'standby',
-    'Plotter Sublimación / Calandra': 'operativa',
-  });
-  const [machineNozzleCheck, setMachineNozzleCheck] = useState<Record<string, { status: 'ok' | 'warning' | 'error'; time: string; operator: string }>>({
-    'Plotter Gran Formato 3.20m': { status: 'ok', time: '11:30 a. m.', operator: 'Taller' },
-    'Plotter Impresión y Corte': { status: 'ok', time: '10:15 a. m.', operator: 'Taller' },
-    'Plotter Roland 1.60m': { status: 'warning', time: 'Ayer', operator: 'Taller' },
-    'Plotter Sublimación / Calandra': { status: 'ok', time: '09:00 a. m.', operator: 'Taller' },
-  });
+  const [machineStatusMap, setMachineStatusMap] = useState<Record<string, 'operativa' | 'standby' | 'mantenimiento' | 'parada'>>({});
+  const [machineNozzleCheck, setMachineNozzleCheck] = useState<Record<string, { status: 'ok' | 'warning' | 'error'; time: string; operator: string }>>({});
   const [nozzleCheckModalMachine, setNozzleCheckModalMachine] = useState<string | null>(null);
   const [quickEntryInk, setQuickEntryInk] = useState<{ ink: ActiveInk; variant: InventoryVariantOption } | null>(null);
-  const [quickEntryQty, setQuickEntryQty] = useState<number>(4);
+  const [quickEntryQty, setQuickEntryQty] = useState<number>(1);
   const [quickEntryBusy, setQuickEntryBusy] = useState<boolean>(false);
   const [loading, setLoading] = useState(true);
   const [selectedMachine, setSelectedMachine] = useState<string>('todas');
@@ -467,7 +497,6 @@ export function InventoryLiveInkMonitor({
 
   // Modal de recarga individual
   const [refillTarget, setRefillTarget] = useState<ActiveInk | null>(null);
-  const [consumeStockOnRefill, setConsumeStockOnRefill] = useState(true);
 
   // Modal de ajuste por lote de máquina
   const [batchMachine, setBatchMachine] = useState<string | null>(null);
@@ -484,12 +513,11 @@ export function InventoryLiveInkMonitor({
   // Estado del formulario de creación de impresora
   const [createForm, setCreateForm] = useState({
     name: '',
-    manufacturer: 'Galaxy',
+    manufacturer: '',
     model: '',
     inkType: 'ecosolvente' as ActiveInk['ink_type'],
     preset: 'cmyk' as PrinterPreset,
     defaultCapacityMl: 1000,
-    branchId: branches[0]?.id || '',
     notes: '',
     channels: [] as ChannelDraft[],
   });
@@ -504,13 +532,24 @@ export function InventoryLiveInkMonitor({
     channels: [] as ChannelDraft[],
   });
 
+  const activeBranch = branches.find((branch) => branch.id === branchSelection) || branches[0];
+  const currentBranchId = activeBranch?.id || '';
+  const demo = !supabase || !organizationId;
+  const inks = useMemo(() => {
+    if (demo) return allInks;
+    return loadedOrganization === organizationId
+      ? allInks.filter((ink) => ink.branch_id === currentBranchId)
+      : [];
+  }, [allInks, currentBranchId, demo, loadedOrganization, organizationId]);
+  const canEdit = Boolean(!demo && loadedOrganization === organizationId && currentBranchId && canManageInventory && !loadError && !loading);
+
   // Extraer las opciones de tintas disponibles en el inventario físico de bodega
   const inkInventoryOptions = useMemo<InventoryVariantOption[]>(() => {
     if (!inventoryItems || !Array.isArray(inventoryItems)) return [];
 
     const map = new Map<string, InventoryVariantOption>();
     for (const item of inventoryItems) {
-      if (!item.variantId || item.archived) continue;
+      if (!item.variantId || item.archived || item.branchId !== currentBranchId) continue;
       const cat = String(item.category || '').toLowerCase();
       const name = String(item.name || '').toLowerCase();
       const type = String(item.itemType || '').toLowerCase();
@@ -542,7 +581,7 @@ export function InventoryLiveInkMonitor({
     // Incluir cualquier variante vinculada aunque no haya coincidido con la heurística
     const existingLinkedIds = new Set(inks.map((i) => i.variant_id).filter(Boolean));
     for (const item of inventoryItems) {
-      if (item.variantId && existingLinkedIds.has(item.variantId) && !map.has(item.variantId)) {
+      if (!item.archived && item.branchId === currentBranchId && item.variantId && existingLinkedIds.has(item.variantId) && !map.has(item.variantId)) {
         map.set(item.variantId, {
           variantId: item.variantId,
           name: item.name,
@@ -556,7 +595,7 @@ export function InventoryLiveInkMonitor({
     }
 
     return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name, 'es'));
-  }, [inventoryItems, inks]);
+  }, [inventoryItems, inks, currentBranchId]);
 
   // Función para obtener información del artículo de bodega vinculado
   const getLinkedVariantInfo = (variantId: string | null) => {
@@ -564,7 +603,7 @@ export function InventoryLiveInkMonitor({
     const foundInOptions = inkInventoryOptions.find((v) => v.variantId === variantId);
     if (foundInOptions) return foundInOptions;
 
-    const foundInAll = inventoryItems.find((it: any) => it.variantId === variantId);
+    const foundInAll = inventoryItems.find((item: any) => !item.archived && item.branchId === currentBranchId && item.variantId === variantId);
     if (foundInAll) {
       return {
         variantId,
@@ -652,188 +691,116 @@ export function InventoryLiveInkMonitor({
   };
 
   const loadInks = async () => {
+    const revision = ++loadRevision.current;
     setLoading(true);
-    let loadedFromDb = false;
     try {
-      if (supabase && organizationId) {
-        const { data, error } = await supabase
-          .from('inventory_active_inks')
-          .select('*')
-          .eq('organization_id', organizationId)
-          .order('machine_name', { ascending: true })
-          .order('color_code', { ascending: true });
+      if (!supabase || !organizationId) {
+        setInks(INITIAL_DEMO_INKS);
+        setLoadError('');
+        return;
+      }
 
-        if (error) {
-          console.warn('Tabla inventory_active_inks no disponible en Supabase, usando estado en memoria:', error.message);
-        } else if (data && data.length > 0) {
-          setInks(data as ActiveInk[]);
-          loadedFromDb = true;
-        }
-      }
-    } catch (err) {
-      console.warn('Error conectando con Supabase para tintas:', err);
+      const { data, error } = await supabase
+        .from('inventory_active_inks')
+        .select('*')
+        .eq('organization_id', organizationId)
+        .order('machine_name', { ascending: true })
+        .order('color_code', { ascending: true });
+
+      if (revision !== loadRevision.current) return;
+      if (error) throw error;
+
+      const active = (data as ActiveInk[]).filter((ink) => !ink.archived_at);
+      setInks(active);
+      setLoadedOrganization(organizationId);
+      setLoadError('');
+    } catch (error: any) {
+      if (revision !== loadRevision.current) return;
+      setInks([]);
+      setLoadError(`No se pudieron cargar las tintas. ${error.message}`);
     } finally {
-      if (!loadedFromDb) {
-        // Cargar desde localStorage o demo inicial
-        try {
-          const cached = localStorage.getItem(`vc_live_inks_${organizationId}`);
-          if (cached) {
-            setInks(JSON.parse(cached));
-          } else {
-            setInks(INITIAL_DEMO_INKS);
-          }
-        } catch {
-          setInks(INITIAL_DEMO_INKS);
-        }
-      }
-      setLoading(false);
+      if (revision === loadRevision.current) setLoading(false);
     }
   };
 
   useEffect(() => {
-    loadInks();
+    void loadInks();
+    return () => { loadRevision.current += 1; };
   }, [organizationId]);
 
-  // Persistir en cache local para resiliencia
   useEffect(() => {
-    if (inks.length > 0) {
-      try {
-        localStorage.setItem(`vc_live_inks_${organizationId}`, JSON.stringify(inks));
-      } catch (e) {
-        // Silently ignore storage quota
-      }
-    }
-  }, [inks, organizationId]);
-
-  // Actualizar porcentaje de un canal
-  const updatePercent = async (ink: ActiveInk, newPercent: number) => {
-    if (!canEdit) return;
-    setUpdatingId(ink.id);
-    const clamped = Math.max(0, Math.min(100, Math.round(newPercent)));
-    const nextStatus =
-      clamped === 0
-        ? 'agotado'
-        : clamped <= 15
-        ? 'critico'
-        : clamped <= 30
-        ? 'bajo'
-        : 'en_uso';
-
+    if (demo || loadedOrganization !== organizationId || loading || loadError) return;
     try {
-      if (supabase) {
-        const { error } = await supabase.rpc('record_ink_daily_percent', {
-          p_ink_id: ink.id,
-          p_percent: clamped,
-          p_operator: operatorDefaultName || ink.operator_name || 'Operario de taller',
-          p_notes: `Ajuste en vivo: ${clamped}%`,
-        });
+      localStorage.setItem(`vc_live_inks_${organizationId}`, JSON.stringify(allInks));
+    } catch {
+      // The current monitor does not rely on local storage.
+    }
+  }, [allInks, demo, loadedOrganization, organizationId, loading, loadError]);
 
-        if (error) {
-          // Fallback actualización directa si no existe el RPC
-          await supabase
-            .from('inventory_active_inks')
-            .update({
-              remaining_percent: clamped,
-              status: nextStatus,
-              last_measured_at: new Date().toISOString(),
-              operator_name: operatorDefaultName || ink.operator_name || 'Operario de taller',
-            })
-            .eq('id', ink.id);
-        }
-      }
+  const applyLevels = (levels: Record<string, number>) => {
+    const now = new Date().toISOString();
+    setInks((previous) => previous.map((ink) => {
+      const percent = levels[ink.id];
+      if (percent === undefined) return ink;
+      return {
+        ...ink,
+        remaining_percent: percent,
+        status: getInkLevelStatus(percent),
+        operator_name: operatorDefaultName || ink.operator_name || 'Operario de taller',
+        last_measured_at: now,
+      };
+    }));
+  };
 
-      setInks((prev) =>
-        prev.map((i) =>
-          i.id === ink.id
-            ? {
-                ...i,
-                remaining_percent: clamped,
-                status: nextStatus,
-                last_measured_at: new Date().toISOString(),
-              }
-            : i
-        )
-      );
-      onNotice?.(`Tinta ${ink.color_name} (${ink.machine_name}) actualizada al ${clamped}%.`);
-    } catch (err: any) {
-      // Actualizar localmente de todas formas
-      setInks((prev) =>
-        prev.map((i) =>
-          i.id === ink.id
-            ? {
-                ...i,
-                remaining_percent: clamped,
-                status: nextStatus,
-                last_measured_at: new Date().toISOString(),
-              }
-            : i
-        )
-      );
-      onNotice?.(`Nivel actualizado localmente al ${clamped}%.`);
+  const updatePercent = async (ink: ActiveInk, newPercent: number) => {
+    if (!canEdit || !supabase || updatingId || ink.remaining_percent === newPercent) return;
+    setUpdatingId(ink.id);
+    try {
+      const { error } = await supabase.rpc('record_ink_daily_percent', {
+        p_ink_id: ink.id,
+        p_percent: newPercent,
+        p_operator: operatorDefaultName || ink.operator_name || 'Operario de taller',
+        p_notes: `Medición de tinta: ${newPercent}%`,
+      });
+      if (error) throw error;
+
+      applyLevels({ [ink.id]: newPercent });
+      onNotice?.(`${ink.machine_name} · ${ink.color_name} al ${newPercent}%.`);
+    } catch (error: any) {
+      onNotice?.(`Error al guardar el nivel: ${error.message}`);
     } finally {
       setUpdatingId(null);
     }
   };
 
-  // Recarga al 100% (Rellenar)
-  const handleRefillInk = async () => {
-    if (!refillTarget) return;
-    setUpdatingId(refillTarget.id);
+  const refillInk = async (ink: ActiveInk, consumeWarehouse: boolean) => {
+    if (!canEdit || !supabase || updatingId || (consumeWarehouse && !ink.variant_id)) return;
+    setUpdatingId(ink.id);
 
     try {
-      let warehouseDeducted = false;
+      const { data, error } = await supabase.rpc('refill_active_ink', {
+        p_ink_id: ink.id,
+        p_consume_warehouse_bottle: consumeWarehouse,
+        p_operator: operatorDefaultName || ink.operator_name || 'Operario de taller',
+        p_notes: 'Tanque rellenado al 100%',
+      });
+      if (error) throw error;
 
-      if (supabase) {
-        const { error } = await supabase.rpc('refill_active_ink', {
-          p_ink_id: refillTarget.id,
-          p_consume_warehouse_bottle: consumeStockOnRefill,
-          p_operator: operatorDefaultName || 'Operario de taller',
-          p_notes: 'Tanque rellenado al 100%',
-        });
-
-        if (!error) {
-          warehouseDeducted = consumeStockOnRefill && Boolean(refillTarget.variant_id);
-        } else {
-          // Fallback actualización estándar
-          await supabase
-            .from('inventory_active_inks')
-            .update({
-              remaining_percent: 100,
-              status: 'en_uso',
-              last_measured_at: new Date().toISOString(),
-            })
-            .eq('id', refillTarget.id);
+      const deducted = data?.warehouse_after != null;
+      applyLevels({ [ink.id]: 100 });
+      setRefillTarget(null);
+      onNotice?.(deducted
+        ? `${ink.color_name} al 100%. Salida de 1 unidad registrada en bodega.`
+        : `${ink.color_name} al 100%. Recarga registrada.`);
+      if (deducted) {
+        try {
+          await onRefreshInventory?.();
+        } catch {
+          onNotice?.('Recarga y salida registradas. Actualiza el inventario para consultar el saldo.');
         }
       }
-
-      setInks((prev) =>
-        prev.map((i) =>
-          i.id === refillTarget.id
-            ? {
-                ...i,
-                remaining_percent: 100,
-                status: 'en_uso',
-                last_measured_at: new Date().toISOString(),
-              }
-            : i
-        )
-      );
-
-      // Refrescar inventario global para sincronizar existencias de bodega
-      if (onRefreshInventory && consumeStockOnRefill) {
-        void onRefreshInventory();
-      }
-
-      const linked = getLinkedVariantInfo(refillTarget.variant_id);
-      const msg =
-        consumeStockOnRefill && linked
-          ? `¡Tanque de ${refillTarget.color_name} al 100%! Se descontó 1 botella de ${linked.name} del inventario de bodega.`
-          : `¡Tanque de ${refillTarget.color_name} (${refillTarget.machine_name}) rellenado al 100%!`;
-
-      onNotice?.(msg);
-      setRefillTarget(null);
-    } catch (err: any) {
-      onNotice?.(`Error al recargar: ${err.message}`);
+    } catch (error: any) {
+      onNotice?.(`Error al recargar: ${error.message}`);
     } finally {
       setUpdatingId(null);
     }
@@ -844,162 +811,52 @@ export function InventoryLiveInkMonitor({
     const machineInks = inks.filter((i) => i.machine_name === machineName);
     const draft: Record<string, number> = {};
     machineInks.forEach((i) => {
-      draft[i.id] = Math.round(i.remaining_percent);
+      draft[i.id] = Number(i.remaining_percent);
     });
     setBatchDraft(draft);
     setBatchMachine(machineName);
   };
 
-  // Guardar ajuste por lote de máquina
   const handleSaveBatchMachine = async () => {
-    if (!batchMachine) return;
+    if (!canEdit || !supabase || !batchMachine || batchSaving || updatingId) return;
+    const changed = Object.entries(batchDraft).filter(([id, percent]) => {
+      const ink = inks.find((item) => item.id === id);
+      return ink && percent !== Number(ink.remaining_percent);
+    });
+    if (!changed.length) {
+      setBatchMachine(null);
+      return;
+    }
+
     setBatchSaving(true);
     try {
-      if (supabase) {
-        const updates = Object.entries(batchDraft).map(([id, percent]) => ({ id, percent }));
-        await supabase.rpc('batch_record_machine_inks', {
-          p_updates: updates,
-          p_operator: operatorDefaultName || 'Operario de taller',
-          p_notes: `Ajuste rápido de máquina: ${batchMachine}`,
-        });
-      }
+      const { error } = await supabase.rpc('batch_record_machine_inks', {
+        p_updates: changed.map(([id, percent]) => ({ id, percent })),
+        p_operator: operatorDefaultName || 'Operario de taller',
+        p_notes: `Medición por máquina: ${batchMachine}`,
+      });
+      if (error) throw error;
 
-      setInks((prev) =>
-        prev.map((i) => {
-          if (batchDraft[i.id] !== undefined) {
-            const val = batchDraft[i.id];
-            return {
-              ...i,
-              remaining_percent: val,
-              status:
-                val === 0
-                  ? 'agotado'
-                  : val <= 15
-                  ? 'critico'
-                  : val <= 30
-                  ? 'bajo'
-                  : 'en_uso',
-              last_measured_at: new Date().toISOString(),
-            };
-          }
-          return i;
-        })
-      );
-      onNotice?.(`¡Niveles de “${batchMachine}” actualizados correctamente!`);
+      applyLevels(Object.fromEntries(changed));
+      onNotice?.(`Niveles de ${batchMachine} guardados.`);
       setBatchMachine(null);
-    } catch (err: any) {
-      onNotice?.(`Error: ${err.message}`);
+    } catch (error: any) {
+      onNotice?.(`Error al guardar niveles: ${error.message}`);
     } finally {
       setBatchSaving(false);
     }
   };
 
-  // Recarga al 100% de todos los canales de una máquina en 1 clic
-  const handleRefillAllMachineInks = async (machineName: string) => {
-    if (!canEdit) return;
-    const machineInks = inks.filter((i) => i.machine_name === machineName);
-    if (!machineInks.length) return;
-
-    try {
-      if (supabase) {
-        const updates = machineInks.map((i) => ({ id: i.id, percent: 100 }));
-        const { error } = await supabase.rpc('batch_record_machine_inks', {
-          p_updates: updates,
-          p_operator: operatorDefaultName || 'Operario de taller',
-          p_notes: `Recarga completa al 100% en ${machineName}`,
-        });
-        if (error) {
-          await Promise.all(
-            machineInks.map((i) =>
-              supabase
-                .from('inventory_active_inks')
-                .update({
-                  remaining_percent: 100,
-                  status: 'en_uso',
-                  last_measured_at: new Date().toISOString(),
-                  operator_name: operatorDefaultName || 'Operario de taller',
-                })
-                .eq('id', i.id)
-            )
-          );
-        }
-      }
-
-      setInks((prev) =>
-        prev.map((i) =>
-          i.machine_name === machineName
-            ? {
-                ...i,
-                remaining_percent: 100,
-                status: 'en_uso',
-                last_measured_at: new Date().toISOString(),
-              }
-            : i
-        )
-      );
-      onNotice?.(`¡Todos los canales de “${machineName}” rellenados al 100%! ⚡`);
-    } catch (err: any) {
-      onNotice?.(`Niveles de “${machineName}” actualizados al 100% localmente.`);
-    }
-  };
-
-  // Recarga rápida al 100% consumiendo 1 botella de bodega con trazabilidad
-  const handleQuickWarehouseRefill = async (ink: ActiveInk) => {
-    if (!canEdit) return;
-    setUpdatingId(ink.id);
-    try {
-      if (supabase) {
-        const { error } = await supabase.rpc('refill_active_ink', {
-          p_ink_id: ink.id,
-          p_consume_warehouse_bottle: true,
-          p_operator: operatorDefaultName || 'Operario de taller',
-          p_notes: 'Recarga rápida de 1 botella desde bodega',
-        });
-        if (error) {
-          await supabase
-            .from('inventory_active_inks')
-            .update({
-              remaining_percent: 100,
-              status: 'en_uso',
-              last_measured_at: new Date().toISOString(),
-            })
-            .eq('id', ink.id);
-        }
-      }
-
-      setInks((prev) =>
-        prev.map((i) =>
-          i.id === ink.id
-            ? {
-                ...i,
-                remaining_percent: 100,
-                status: 'en_uso',
-                last_measured_at: new Date().toISOString(),
-              }
-            : i
-        )
-      );
-      await onRefreshInventory?.();
-      onNotice?.(`¡Tinta ${ink.color_name} (${ink.machine_name}) rellenada al 100% y descontada de bodega! 📦⚡`);
-    } catch (err: any) {
-      onNotice?.(`Tinta ${ink.color_name} rellenada al 100%.`);
-    } finally {
-      setUpdatingId(null);
-    }
-  };
-
   // --- ACCIONES DE CREAR NUEVA IMPRESORA ---
   const handleOpenCreatePrinter = () => {
-    const branchId = branches[0]?.id || 'f499caf7-6286-4c6e-abd7-d79fa58c27d0';
     const initialChannels = generateChannelsForPreset('cmyk', 1000, 'ecosolvente');
     setCreateForm({
       name: '',
-      manufacturer: 'Galaxy',
+      manufacturer: '',
       model: '',
       inkType: 'ecosolvente',
       preset: 'cmyk',
       defaultCapacityMl: 1000,
-      branchId,
       notes: '',
       channels: initialChannels,
     });
@@ -1008,6 +865,7 @@ export function InventoryLiveInkMonitor({
 
   const handleCreatePrinterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canEdit || !supabase || printerSaving) return;
     const machineName = createForm.name.trim();
     if (!machineName) {
       onNotice?.('Por favor ingresa el nombre de la impresora o plotter.');
@@ -1019,13 +877,21 @@ export function InventoryLiveInkMonitor({
       return;
     }
 
-    const branchId = createForm.branchId || branches[0]?.id || 'f499caf7-6286-4c6e-abd7-d79fa58c27d0';
+    const branchId = currentBranchId;
+
+    if (!branchId) {
+      onNotice?.('Selecciona una sucursal para la impresora.');
+      return;
+    }
+    if (inks.some((ink) => ink.machine_name.toLocaleLowerCase('es') === machineName.toLocaleLowerCase('es'))) {
+      onNotice?.('Ya existe una impresora activa con ese nombre.');
+      return;
+    }
 
     const rowsToInsert = createForm.channels.map((ch) => {
       const cfg = getColorConfig(ch.colorCode);
       return {
-        id: globalThis.crypto?.randomUUID?.() || `ink-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-        organization_id: organizationId,
+                organization_id: organizationId,
         branch_id: branchId,
         variant_id: ch.variantId || null,
         location_code: 'MAIN',
@@ -1035,64 +901,52 @@ export function InventoryLiveInkMonitor({
         color_hex: ch.colorHex || cfg.hex,
         ink_type: createForm.inkType,
         tank_capacity_ml: ch.capacityMl || createForm.defaultCapacityMl || 1000,
-        remaining_percent: ch.initialPercent || 100,
+        remaining_percent: ch.initialPercent,
         operator_name: operatorDefaultName || 'Taller',
         notes: createForm.notes.trim() || `Instalado en ${machineName}`,
-        status:
-          ch.initialPercent <= 15
-            ? 'critico'
-            : ch.initialPercent <= 30
-            ? 'bajo'
-            : 'en_uso',
+        status: getInkLevelStatus(ch.initialPercent),
         last_measured_at: new Date().toISOString(),
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       };
     });
 
+    setPrinterSaving(true);
     try {
-      if (supabase) {
-        const { error } = await supabase.from('inventory_active_inks').insert(rowsToInsert);
-        if (error) {
-          console.warn('Error al insertar en Supabase:', error.message);
-        }
-
-        // Registrar también en equipment_assets para coherencia integral si la tabla existe
-        try {
-          const assetCode = `PLT-${Date.now().toString(36).toUpperCase()}`;
-          await supabase.from('equipment_assets').insert({
-            organization_id: organizationId,
-            branch_id: branchId,
-            asset_code: assetCode,
-            name: machineName,
-            equipment_type: 'Impresora gran formato',
-            manufacturer: createForm.manufacturer || 'Visual Corp',
-            model: createForm.model || 'Gran formato',
-            status: 'Operativo',
-            condition: 'Bueno',
-            notes: `Tecnología: ${createForm.inkType}. Canales: ${rowsToInsert.map((r) => r.color_code).join(', ')}. ${createForm.notes}`,
-          });
-        } catch {
-          // Ignore secondary equipment asset error
-        }
-      }
-
-      setInks((prev) => [...prev, ...(rowsToInsert as ActiveInk[])]);
+      const { data, error } = await supabase.from('inventory_active_inks').insert(rowsToInsert).select();
+      if (error) throw error;
+      setInks((prev) => [...prev, ...(data as ActiveInk[])]);
       setShowCreatePrinterModal(false);
       setSelectedMachine(machineName);
-      onNotice?.(`¡Impresora “${machineName}” creada con éxito con ${rowsToInsert.length} canales conectados!`);
-    } catch (err: any) {
-      onNotice?.(`Error al crear impresora: ${err.message}`);
+      onNotice?.(`${machineName} registrada con ${rowsToInsert.length} canales de tinta.`);
+
+      const { error: assetError } = await supabase.from('equipment_assets').insert({
+        organization_id: organizationId,
+        branch_id: branchId,
+        asset_code: `PLT-${Date.now().toString(36).toUpperCase()}`,
+        name: machineName,
+        equipment_type: 'Impresora gran formato',
+        manufacturer: createForm.manufacturer,
+        model: createForm.model.trim(),
+        status: 'Operativo',
+        condition: 'Bueno',
+        notes: `Tecnología: ${createForm.inkType}. Canales: ${rowsToInsert.map((row) => row.color_code).join(', ')}. ${createForm.notes}`,
+      });
+      if (assetError) onNotice?.(`${machineName} registrada en tintas. Faltó guardarla en Equipos: ${assetError.message}`);
+    } catch (error: any) {
+      onNotice?.(`Error al registrar impresora: ${error.message}`);
+    } finally {
+      setPrinterSaving(false);
     }
   };
 
   // --- ACCIONES DE EDITAR IMPRESORA Y GESTIONAR CANALES ---
   const handleOpenEditPrinter = (machineName: string) => {
+    if (!canEdit) return;
     const machineInks = inks.filter((i) => i.machine_name === machineName);
     if (machineInks.length === 0) return;
 
     const currentInkType = machineInks[0]?.ink_type || 'ecosolvente';
-    const currentBranchId = machineInks[0]?.branch_id || branches[0]?.id || '';
 
     const channels: ChannelDraft[] = machineInks.map((i) => ({
       id: i.id,
@@ -1115,131 +969,99 @@ export function InventoryLiveInkMonitor({
     setEditPrinterTarget(machineName);
   };
 
-  const handleEditPrinterSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editPrinterTarget) return;
+  const handleEditPrinterSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!canEdit || !supabase || !editPrinterTarget || printerSaving) return;
 
-    const newMachineName = editForm.name.trim();
-    if (!newMachineName) {
-      onNotice?.('El nombre de la impresora no puede estar vacío.');
+    const name = editForm.name.trim();
+    if (!name || !editForm.channels.length) {
+      onNotice?.('Ingresa un nombre y conserva al menos un canal. Para dar de baja toda la impresora, usa Archivar.');
+      return;
+    }
+    if (inks.some((ink) => ink.machine_name !== editPrinterTarget
+      && ink.machine_name.toLocaleLowerCase('es') === name.toLocaleLowerCase('es'))) {
+      onNotice?.('Ya existe una impresora activa con ese nombre.');
       return;
     }
 
+    const keptIds = new Set(editForm.channels.map((channel) => channel.id));
+    const removedIds = inks.filter((ink) => ink.machine_name === editPrinterTarget && !keptIds.has(ink.id))
+      .map((ink) => ink.id);
+    setPrinterSaving(true);
     try {
-      const originalChannels = inks.filter((i) => i.machine_name === editPrinterTarget);
-      const originalIds = new Set(originalChannels.map((c) => c.id));
-      const keptIds = new Set(editForm.channels.map((c) => c.id).filter(Boolean));
-
-      // Canales a eliminar
-      const idsToDelete = [...originalIds].filter((id) => !keptIds.has(id));
-
-      if (supabase && idsToDelete.length > 0) {
-        await supabase.from('inventory_active_inks').delete().in('id', idsToDelete);
-      }
-
-      // Canales existentes a actualizar
-      for (const ch of editForm.channels) {
-        if (ch.id && originalIds.has(ch.id)) {
-          const cfg = getColorConfig(ch.colorCode);
-          const updateData = {
-            machine_name: newMachineName,
-            color_code: ch.colorCode,
-            color_name: ch.colorName || cfg.name,
-            color_hex: ch.colorHex || cfg.hex,
-            ink_type: editForm.inkType,
-            tank_capacity_ml: ch.capacityMl,
-            variant_id: ch.variantId || null,
-            updated_at: new Date().toISOString(),
-          };
-
-          if (supabase) {
-            await supabase.from('inventory_active_inks').update(updateData).eq('id', ch.id);
-          }
-        } else if (!ch.id) {
-          // Nuevos canales agregados en edición
-          const cfg = getColorConfig(ch.colorCode);
-          const newRow = {
-            id: globalThis.crypto?.randomUUID?.() || `ink-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-            organization_id: organizationId,
-            branch_id: editForm.branchId || branches[0]?.id || 'f499caf7-6286-4c6e-abd7-d79fa58c27d0',
-            variant_id: ch.variantId || null,
-            location_code: 'MAIN',
-            machine_name: newMachineName,
-            color_code: ch.colorCode,
-            color_name: ch.colorName || cfg.name,
-            color_hex: ch.colorHex || cfg.hex,
-            ink_type: editForm.inkType,
-            tank_capacity_ml: ch.capacityMl || 1000,
-            remaining_percent: ch.initialPercent || 100,
-            operator_name: operatorDefaultName || 'Taller',
-            notes: `Canal añadido a ${newMachineName}`,
-            status: 'en_uso',
-            last_measured_at: new Date().toISOString(),
-            created_at: new Date().toISOString(),
-            updated_at: new Date().toISOString(),
-          };
-
-          if (supabase) {
-            await supabase.from('inventory_active_inks').insert(newRow);
-          }
-        }
-      }
-
-      // Actualizar estado en memoria
-      await loadInks();
+      const { error } = await supabase.rpc('save_live_ink_printer', {
+        p_organization_id: organizationId,
+        p_original_name: editPrinterTarget,
+        p_name: name,
+        p_ink_type: editForm.inkType,
+        p_branch_id: editForm.branchId,
+        p_channels: editForm.channels.map((channel) => ({
+          id: channel.id || null,
+          color_code: channel.colorCode,
+          color_name: channel.colorName,
+          color_hex: channel.colorHex,
+          tank_capacity_ml: channel.capacityMl,
+          variant_id: channel.variantId || null,
+          remaining_percent: channel.initialPercent,
+          operator_name: operatorDefaultName || 'Taller',
+        })),
+        p_removed_ids: removedIds,
+      });
+      if (error) throw error;
       setEditPrinterTarget(null);
-      if (selectedMachine === editPrinterTarget) {
-        setSelectedMachine(newMachineName);
-      }
-      onNotice?.(`¡Impresora “${newMachineName}” y sus canales de tinta actualizados con éxito!`);
-    } catch (err: any) {
-      onNotice?.(`Error al actualizar impresora: ${err.message}`);
+      if (selectedMachine === editPrinterTarget) setSelectedMachine(name);
+      onNotice?.(`Cambios guardados en ${name}.`);
+      await loadInks();
+    } catch (error: any) {
+      onNotice?.(`Error al editar impresora: ${error.message}`);
+    } finally {
+      setPrinterSaving(false);
     }
   };
 
-  // --- ACCIÓN DE ELIMINAR IMPRESORA ---
-  const handleConfirmDeletePrinter = async () => {
-    if (!deletePrinterTarget) return;
-
+  const handleArchivePrinter = async () => {
+    if (!canEdit || !supabase || !deletePrinterTarget || printerSaving) return;
+    const channels = inks.filter((ink) => ink.machine_name === deletePrinterTarget);
+    setPrinterSaving(true);
     try {
-      if (supabase) {
-        const { error } = await supabase
-          .from('inventory_active_inks')
-          .delete()
-          .eq('organization_id', organizationId)
-          .eq('machine_name', deletePrinterTarget);
+      const { error } = await supabase.rpc('save_live_ink_printer', {
+        p_organization_id: organizationId,
+        p_original_name: deletePrinterTarget,
+        p_name: deletePrinterTarget,
+        p_ink_type: channels[0]?.ink_type || 'otro',
+        p_branch_id: currentBranchId,
+        p_channels: [],
+        p_removed_ids: channels.map((channel) => channel.id),
+      });
+      if (error) throw error;
 
-        if (error) {
-          console.warn('Error al eliminar en Supabase:', error.message);
-        }
-      }
-
-      setInks((prev) => prev.filter((i) => i.machine_name !== deletePrinterTarget));
-      if (selectedMachine === deletePrinterTarget) {
-        setSelectedMachine('todas');
-      }
-      onNotice?.(`La impresora “${deletePrinterTarget}” y sus canales de tinta han sido eliminados.`);
+      const archivedIds = new Set(channels.map((channel) => channel.id));
+      setInks((prev) => prev.filter((ink) => !archivedIds.has(ink.id)));
+      if (selectedMachine === deletePrinterTarget) setSelectedMachine('todas');
+      onNotice?.(`${deletePrinterTarget} archivada. Sus lecturas se conservan.`);
       setDeletePrinterTarget(null);
-    } catch (err: any) {
-      onNotice?.(`Error al eliminar impresora: ${err.message}`);
+    } catch (error: any) {
+      onNotice?.(`Error al archivar impresora: ${error.message}`);
+    } finally {
+      setPrinterSaving(false);
     }
   };
 
   // --- VINCULACIÓN RÁPIDA DE VARIANTE DESDE LA TARJETA ---
   const handleSaveQuickLink = async (variantId: string) => {
-    if (!quickLinkInk) return;
+    if (!canEdit || !supabase || !quickLinkInk || updatingId) return;
+    setUpdatingId(quickLinkInk.id);
 
     try {
       const nextVariantId = variantId || null;
-      if (supabase) {
-        await supabase
-          .from('inventory_active_inks')
-          .update({
-            variant_id: nextVariantId,
-            updated_at: new Date().toISOString(),
-          })
-          .eq('id', quickLinkInk.id);
-      }
+      const { error } = await supabase
+        .from('inventory_active_inks')
+        .update({ variant_id: nextVariantId, updated_at: new Date().toISOString() })
+        .eq('id', quickLinkInk.id)
+        .is('archived_at', null)
+        .select('id')
+        .single();
+      if (error) throw error;
 
       setInks((prev) =>
         prev.map((i) => (i.id === quickLinkInk.id ? { ...i, variant_id: nextVariantId } : i))
@@ -1254,6 +1076,8 @@ export function InventoryLiveInkMonitor({
       setQuickLinkInk(null);
     } catch (err: any) {
       onNotice?.(`Error al vincular: ${err.message}`);
+    } finally {
+      setUpdatingId(null);
     }
   };
 
@@ -1345,100 +1169,60 @@ export function InventoryLiveInkMonitor({
 
   return (
     <div className="vc-live-inks-container">
-      {/* Cabecera Principal */}
-      <div className="vc-live-inks-header">
-        <div className="vc-live-inks-title-block">
-          <div className="vc-live-badge-live">
-            <span className="vc-pulse-dot" /> EN VIVO EN MÁQUINA
-          </div>
-          <h2>Control Diario de Tintas e Impresoras CMYK</h2>
-          <p>
-            Monitorea en tiempo real los tanques de <b>Cian (C)</b>, <b>Magenta (M)</b>,{' '}
-            <b>Amarillo (Y)</b> y <b>Negro (K)</b> de cada plotter. Administra tu flota de
-            impresoras, configura qué tintas utilizan y sincronízalas directamente con el stock de
-            bodega.
-          </p>
-        </div>
-
-        <div className="vc-live-inks-actions">
-          {criticalCount > 0 && (
-            <button
-              type="button"
-              className="vc-live-alert-pill"
-              onClick={() => setColorFilter('peligro')}
-              title="Filtrar tintas críticas"
-            >
-              <AlertTriangle size={15} />
-              <span>
-                <b>{criticalCount}</b> {criticalCount === 1 ? 'tinta por agotarse' : 'tintas por agotarse'}
-              </span>
-            </button>
-          )}
-
+      <InventoryLiveActionBar
+        title="Tintas en máquina"
+        description="Consulta los niveles y registra las recargas del taller."
+        actions={[
+          ...(canEdit ? [
+            { label: 'Nueva impresora', icon: Plus, onClick: handleOpenCreatePrinter, primary: true },
+            { label: 'Lote CMYK', icon: Droplets, onClick: () => {
+              setBatchModalPrinter('');
+              setShowBatchModal(true);
+            } },
+          ] : []),
+          { label: 'Ver flota', icon: Printer, onClick: () => setShowFleetModal(true), disabled: loading || !machineList.length },
+          { label: 'Actualizar', icon: RefreshCw, onClick: () => void loadInks(), disabled: loading || Boolean(updatingId) || printerSaving },
+        ]}
+      >
+        <div className="vc-live-view-toggle" role="group" aria-label="Modo de vista">
           <button
             type="button"
-            className="button button-outline"
-            onClick={() => setShowFleetModal(true)}
-            title="Ver flota completa de impresoras y estado consolidado"
+            className={viewMode === 'machines' ? 'is-active' : ''}
+            aria-pressed={viewMode === 'machines'}
+            onClick={() => setViewMode('machines')}
           >
-            <Printer size={15} /> Flota ({machineList.length})
+            <Printer size={15} /> Estaciones
           </button>
-
-          <div className="vc-live-view-toggle" role="group" aria-label="Modo de vista">
-            <button
-              type="button"
-              className={viewMode === 'machines' ? 'is-active' : ''}
-              onClick={() => setViewMode('machines')}
-              title="Vista de Estaciones por Máquina"
-            >
-              <Printer size={15} /> Estaciones
-            </button>
-            <button
-              type="button"
-              className={viewMode === 'grid' ? 'is-active' : ''}
-              onClick={() => setViewMode('grid')}
-              title="Vista Cuadrícula Individual"
-            >
-              <LayoutGrid size={15} /> Cuadrícula
-            </button>
-          </div>
-
           <button
             type="button"
-            className="button button-outline"
-            onClick={loadInks}
-            disabled={loading}
-            title="Refrescar niveles en vivo"
+            className={viewMode === 'grid' ? 'is-active' : ''}
+            aria-pressed={viewMode === 'grid'}
+            onClick={() => setViewMode('grid')}
           >
-            <RefreshCw size={14} className={loading ? 'vc-spin' : ''} /> Refrescar
+            <LayoutGrid size={15} /> Cuadrícula
           </button>
-
-          {canEdit && (
-            <button
-              type="button"
-              className="button button-outline"
-              onClick={() => {
-                setBatchModalPrinter('');
-                setShowBatchModal(true);
-              }}
-              title="Crear lote de tintas CMYK en bodega y vincular a máquinas"
-            >
-              <Droplets size={15} /> + Lote Tintas CMYK
-            </button>
-          )}
-
-          {canEdit && (
-            <button
-              type="button"
-              className="button button-dark"
-              onClick={handleOpenCreatePrinter}
-              title="Crear una nueva impresora y configurar sus tanques"
-            >
-              <Plus size={15} /> Nueva Impresora / Plotter
-            </button>
-          )}
         </div>
-      </div>
+      </InventoryLiveActionBar>
+      {loadError && <p className="vc-live-load-note" role="alert">{loadError} Usa Actualizar para volver a intentar.</p>}
+      {(!supabase || !organizationId) && (
+        <p className="vc-live-load-note">Datos de demostración en modo de consulta.</p>
+      )}
+
+      {!demo && branches.length > 1 && (
+        <label className="vc-ink-branch-filter">
+          Sucursal
+          <select
+            value={currentBranchId}
+            disabled={loading || printerSaving || Boolean(updatingId)}
+            onChange={(event) => {
+              setBranchSelection(event.target.value);
+              setSelectedMachine('todas');
+            }}
+          >
+            {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+          </select>
+        </label>
+      )}
 
       {/* Barra de Filtros y Búsqueda */}
       <div className="vc-live-inks-filters">
@@ -1518,16 +1302,16 @@ export function InventoryLiveInkMonitor({
       </div>
 
       {/* Contenido Principal: Estaciones o Cuadrícula */}
-      {loading && inks.length === 0 ? (
+      {loadError ? null : loading && inks.length === 0 ? (
         <div className="vc-live-loading">
           <LoaderCircle size={28} className="vc-spin" />
-          <p>Conectando con plotters y sensores de tinta…</p>
+          <p>Cargando niveles de tinta…</p>
         </div>
       ) : filteredInks.length === 0 ? (
         <div className="vc-live-empty">
           <Droplet size={36} />
-          <h3>No se encontraron registros de tinta con este filtro</h3>
-          <p>Modifica los filtros seleccionados o añade canales de tinta a la máquina.</p>
+          <h3>{inks.length ? 'No hay tintas con estos filtros' : 'No hay impresoras activas en esta sucursal'}</h3>
+          {inks.length > 0 && <p>Prueba con otro filtro de máquina o color.</p>}
           {canEdit && (
             <button
               type="button"
@@ -1546,6 +1330,9 @@ export function InventoryLiveInkMonitor({
             const hasCritical = machineInks.some((i) => i.remaining_percent <= 15);
             const hasWarning = machineInks.some((i) => i.remaining_percent <= 30);
             const machineType = machineInks[0]?.ink_type || 'ecosolvente';
+            const sessionKey = `${currentBranchId}:${machineName}`;
+            const machineStatus = machineStatusMap[sessionKey];
+            const nozzleCheck = machineNozzleCheck[sessionKey];
 
             return (
               <section
@@ -1563,12 +1350,12 @@ export function InventoryLiveInkMonitor({
                       <div className="vc-station-name-row">
                         <h3>{machineName}</h3>
                         <select
-                          className={`vc-machine-status-select is-${machineStatusMap[machineName] || 'operativa'}`}
-                          value={machineStatusMap[machineName] || 'operativa'}
+                          className={`vc-machine-status-select is-${machineStatus || 'sin-registro'}`}
+                          value={machineStatus || ''}
                           disabled={!canEdit}
                           onChange={(e) => {
                             const val = e.target.value as any;
-                            setMachineStatusMap((prev) => ({ ...prev, [machineName]: val }));
+                            setMachineStatusMap((prev) => ({ ...prev, [sessionKey]: val }));
                             const labels = {
                               operativa: '🟢 Operativa',
                               standby: '🟡 Standby',
@@ -1577,8 +1364,10 @@ export function InventoryLiveInkMonitor({
                             };
                             onNotice?.(`Estado de “${machineName}”: ${labels[val as keyof typeof labels]}`);
                           }}
-                          title="Estado operativo de la máquina"
+                          title="Estado de la máquina en esta sesión"
+                          aria-label={`Estado de ${machineName} en esta sesión`}
                         >
+                          <option value="" disabled>Estado sin registrar</option>
                           <option value="operativa">🟢 Operativa</option>
                           <option value="standby">🟡 Standby</option>
                           <option value="mantenimiento">🟠 Mantenimiento</option>
@@ -1592,15 +1381,16 @@ export function InventoryLiveInkMonitor({
                         </span>
                         <button
                           type="button"
-                          className={`vc-station-nozzle-badge is-${machineNozzleCheck[machineName]?.status || 'ok'}`}
+                          className={`vc-station-nozzle-badge is-${nozzleCheck?.status || 'sin-registro'}`}
                           onClick={() => setNozzleCheckModalMachine(machineName)}
+                          disabled={!canEdit}
                           title="Registrar o consultar Test de Inyectores (Nozzle Check)"
                         >
                           <Sparkles size={11} />
                           <span>
-                            Inyectores: <b>{machineNozzleCheck[machineName]?.status === 'warning' ? 'Desvíos leves' : machineNozzleCheck[machineName]?.status === 'error' ? 'Tapados' : '100% OK'}</b>
+                            Inyectores: <b>{nozzleCheck?.status === 'warning' ? 'Desvíos leves' : nozzleCheck?.status === 'error' ? 'Tapados' : nozzleCheck?.status === 'ok' ? '100% OK' : 'Sin registro'}</b>
                           </span>
-                          <small>{machineNozzleCheck[machineName]?.time || 'Hoy'}</small>
+                          {nozzleCheck && <small>{nozzleCheck.time}</small>}
                         </button>
                       </div>
                     </div>
@@ -1615,7 +1405,7 @@ export function InventoryLiveInkMonitor({
                           onClick={() => openMachineBatchModal(machineName)}
                           title="Ajustar todos los canales CMYK juntos"
                         >
-                          <SlidersHorizontal size={13} /> Ajustar CMYK
+                          <SlidersHorizontal size={13} /> Medir niveles
                         </button>
                         <button
                           type="button"
@@ -1629,9 +1419,10 @@ export function InventoryLiveInkMonitor({
                           type="button"
                           className="button button-ghost button-small vc-btn-danger-ghost"
                           onClick={() => setDeletePrinterTarget(machineName)}
-                          title="Eliminar esta impresora y sus canales"
+                          aria-label={`Archivar ${machineName}`}
+                          title="Archivar impresora"
                         >
-                          <Trash2 size={13} />
+                          <Archive size={13} /> Archivar
                         </button>
                       </>
                     )}
@@ -1755,12 +1546,13 @@ export function InventoryLiveInkMonitor({
                                       type="button"
                                       className="vc-quick-entry-btn"
                                       onClick={() => {
-                                        setQuickEntryQty(4);
+                                        setQuickEntryQty(1);
+                                        setQuickEntryRequestId(globalThis.crypto.randomUUID());
                                         setQuickEntryInk({ ink, variant: linkedVariant });
                                       }}
                                       title="Registrar entrada rápida de botellas a bodega"
                                     >
-                                      <Plus size={10} /> + Entrada
+                                      <Plus size={12} /> Entrada
                                     </button>
                                   )}
                                 </div>
@@ -1783,37 +1575,8 @@ export function InventoryLiveInkMonitor({
                           )}
                         </div>
 
-                        {/* Botones rápidos de ajuste */}
                         {canEdit && (
-                          <div className="vc-cartridge-quick-touch">
-                            <div className="vc-touch-btn-row">
-                              {[100, 75, 50, 25, 10, 0].map((val) => (
-                                <button
-                                  key={val}
-                                  type="button"
-                                  className={
-                                    Math.round(ink.remaining_percent) === val ? 'is-selected' : ''
-                                  }
-                                  onClick={() => updatePercent(ink, val)}
-                                  disabled={isBusy}
-                                >
-                                  {val}%
-                                </button>
-                              ))}
-                            </div>
-
-                            {/* Slider suave */}
-                            <input
-                              type="range"
-                              min="0"
-                              max="100"
-                              step="5"
-                              value={ink.remaining_percent}
-                              disabled={isBusy}
-                              onChange={(e) => updatePercent(ink, Number(e.target.value))}
-                              aria-label={`Nivel de tinta ${ink.color_name} en ${ink.machine_name}`}
-                            />
-                          </div>
+                          <InkQuickLevels ink={ink} busy={Boolean(updatingId)} onSelect={updatePercent} />
                         )}
 
                         {/* Pie de Tanque: Rellenar */}
@@ -1943,53 +1706,8 @@ export function InventoryLiveInkMonitor({
                   )}
                 </div>
 
-                {/* Controles táctiles */}
                 {canEdit && (
-                  <div className="vc-cartridge-quick-touch">
-                    <div className="vc-touch-btn-row">
-                      {[100, 75, 50, 25, 10, 0].map((val) => (
-                        <button
-                          key={val}
-                          type="button"
-                          className={Math.round(ink.remaining_percent) === val ? 'is-selected' : ''}
-                          onClick={() => updatePercent(ink, val)}
-                          disabled={isBusy}
-                        >
-                          {val}%
-                        </button>
-                      ))}
-                    </div>
-
-                    <div className="vc-stepper-slider-row">
-                      <button
-                        type="button"
-                        className="vc-stepper-btn"
-                        onClick={() => updatePercent(ink, ink.remaining_percent - 5)}
-                        disabled={isBusy || ink.remaining_percent <= 0}
-                        title="Disminuir nivel en -5%"
-                      >
-                        −5%
-                      </button>
-                      <input
-                        type="range"
-                        min="0"
-                        max="100"
-                        step="5"
-                        value={ink.remaining_percent}
-                        disabled={isBusy}
-                        onChange={(e) => updatePercent(ink, Number(e.target.value))}
-                      />
-                      <button
-                        type="button"
-                        className="vc-stepper-btn"
-                        onClick={() => updatePercent(ink, ink.remaining_percent + 5)}
-                        disabled={isBusy || ink.remaining_percent >= 100}
-                        title="Aumentar nivel en +5%"
-                      >
-                        +5%
-                      </button>
-                    </div>
-                  </div>
+                  <InkQuickLevels ink={ink} busy={Boolean(updatingId)} onSelect={updatePercent} />
                 )}
 
                 <div className="vc-cartridge-footer">
@@ -2003,23 +1721,12 @@ export function InventoryLiveInkMonitor({
                   </small>
                   {canEdit && (
                     <div className="vc-cartridge-footer-btns">
-                      {linkedVariant && linkedVariant.quantity > 0 && (
-                        <button
-                          type="button"
-                          className="vc-btn-warehouse-refill"
-                          onClick={() => handleQuickWarehouseRefill(ink)}
-                          disabled={isBusy}
-                          title="Recargar al 100% y descontar 1 botella de bodega automáticamente"
-                        >
-                          <Boxes size={12} /> Bodega (−1)
-                        </button>
-                      )}
                       <button
                         type="button"
                         className="vc-btn-refill"
                         onClick={() => setRefillTarget(ink)}
                         disabled={isBusy}
-                        title="Opciones de recarga o ajuste detallado"
+                        title="Registrar recarga del tanque"
                       >
                         <Zap size={13} /> Rellenar 100%
                       </button>
@@ -2037,19 +1744,19 @@ export function InventoryLiveInkMonitor({
         <div
           className="vc-live-modal-backdrop"
           role="presentation"
-          onMouseDown={(event) => closeLiveModalOnBackdrop(event, () => setShowCreatePrinterModal(false))}
+          onMouseDown={(event) => closeLiveModalOnBackdrop(event, () => setShowCreatePrinterModal(false), printerSaving)}
         >
           <form className="vc-live-modal vc-printer-form-modal" onSubmit={handleCreatePrinterSubmit}>
             <header>
               <Printer size={22} className="vc-modal-icon-printer" />
               <div>
-                <h3>Registrar Nueva Impresora / Plotter</h3>
-                <p>Configura la máquina, su tecnología y los tanques de tinta conectados a bodega.</p>
+                <h3>Nueva impresora</h3>
               </div>
               <button
                 type="button"
                 className="vc-modal-close-btn"
                 onClick={() => setShowCreatePrinterModal(false)}
+                disabled={printerSaving}
                 aria-label="Cerrar modal"
               >
                 <X size={18} />
@@ -2058,31 +1765,14 @@ export function InventoryLiveInkMonitor({
 
             <div className="vc-live-modal-body vc-form-grid">
               <label className="vc-field-full">
-                Nombre de la Impresora o Plotter *
+                Nombre de la impresora
                 <input
                   required
                   type="text"
-                  placeholder="Ej. Plotter Mimaki UJV100-160 UV, Plotter Epson SureColor F570"
+                  placeholder="Ej. Plotter de gran formato"
                   value={createForm.name}
                   onChange={(e) => setCreateForm({ ...createForm, name: e.target.value })}
                 />
-              </label>
-
-              <label>
-                Marca / Fabricante
-                <select
-                  value={createForm.manufacturer}
-                  onChange={(e) => setCreateForm({ ...createForm, manufacturer: e.target.value })}
-                >
-                  <option value="Galaxy">Galaxy</option>
-                  <option value="Mimaki">Mimaki</option>
-                  <option value="Roland">Roland</option>
-                  <option value="Epson">Epson</option>
-                  <option value="Ricoh">Ricoh</option>
-                  <option value="HP">HP</option>
-                  <option value="Canon">Canon</option>
-                  <option value="Otro">Otro fabricante</option>
-                </select>
               </label>
 
               <label>
@@ -2128,6 +1818,11 @@ export function InventoryLiveInkMonitor({
                 </select>
               </label>
 
+              <details className="vc-field-full vc-ink-details" open={createForm.preset === 'custom' ? true : undefined}>
+                <summary>Configurar tanques ({createForm.channels.length})</summary>
+                <div className="vc-channels-config-section">
+
+                <div className="vc-channels-section-header">
               <label>
                 Capacidad estándar por tanque (ml)
                 <input
@@ -2146,13 +1841,6 @@ export function InventoryLiveInkMonitor({
                 />
               </label>
 
-              {/* SECCIÓN: Configuración de Canales y Vínculo con Bodega */}
-              <div className="vc-field-full vc-channels-config-section">
-                <div className="vc-channels-section-header">
-                  <div>
-                    <h4>Tanques y Tintas Conectadas ({createForm.channels.length})</h4>
-                    <p>Asigna qué tinta física de bodega abastece cada color de la máquina.</p>
-                  </div>
                   <button
                     type="button"
                     className="button button-outline button-small"
@@ -2292,15 +1980,39 @@ export function InventoryLiveInkMonitor({
                 </div>
               </div>
 
-              <label className="vc-field-full">
-                Notas y observaciones
-                <input
-                  type="text"
-                  placeholder="Ej. Cabezales i3200, mantenimiento quincenal, perfil ICC asignado"
-                  value={createForm.notes}
-                  onChange={(e) => setCreateForm({ ...createForm, notes: e.target.value })}
-                />
+              </details>
+
+              <details className="vc-field-full vc-ink-details">
+                <summary>Datos del equipo (opcional)</summary>
+                <div className="vc-form-grid vc-ink-optional-fields">
+              <label>
+                Fabricante
+                <select
+                  value={createForm.manufacturer}
+                  onChange={(e) => setCreateForm({ ...createForm, manufacturer: e.target.value })}
+                >
+                  <option value="">Seleccionar fabricante</option>
+                  <option value="Galaxy">Galaxy</option>
+                  <option value="Mimaki">Mimaki</option>
+                  <option value="Roland">Roland</option>
+                  <option value="Epson">Epson</option>
+                  <option value="Ricoh">Ricoh</option>
+                  <option value="HP">HP</option>
+                  <option value="Canon">Canon</option>
+                  <option value="Otro">Otro fabricante</option>
+                </select>
               </label>
+
+                  <label>
+                    Modelo
+                    <input value={createForm.model} onChange={(event) => setCreateForm({ ...createForm, model: event.target.value })} />
+                  </label>
+                  <label className="vc-field-full">
+                    Nota
+                    <input value={createForm.notes} onChange={(event) => setCreateForm({ ...createForm, notes: event.target.value })} />
+                  </label>
+                </div>
+              </details>
             </div>
 
             <footer>
@@ -2308,11 +2020,12 @@ export function InventoryLiveInkMonitor({
                 type="button"
                 className="button button-outline"
                 onClick={() => setShowCreatePrinterModal(false)}
+                disabled={printerSaving}
               >
                 Cancelar
               </button>
-              <button type="submit" className="button button-dark">
-                <Check size={15} /> Crear Impresora y Canales
+              <button type="submit" className="button button-dark" disabled={printerSaving || !createForm.channels.length}>
+                <Check size={15} /> {printerSaving ? 'Guardando…' : 'Agregar impresora'}
               </button>
             </footer>
           </form>
@@ -2324,7 +2037,7 @@ export function InventoryLiveInkMonitor({
         <div
           className="vc-live-modal-backdrop"
           role="presentation"
-          onMouseDown={(event) => closeLiveModalOnBackdrop(event, () => setEditPrinterTarget(null))}
+          onMouseDown={(event) => closeLiveModalOnBackdrop(event, () => setEditPrinterTarget(null), printerSaving)}
         >
           <form className="vc-live-modal vc-printer-form-modal" onSubmit={handleEditPrinterSubmit}>
             <header>
@@ -2337,6 +2050,7 @@ export function InventoryLiveInkMonitor({
                 type="button"
                 className="vc-modal-close-btn"
                 onClick={() => setEditPrinterTarget(null)}
+                disabled={printerSaving}
                 aria-label="Cerrar modal"
               >
                 <X size={18} />
@@ -2345,7 +2059,7 @@ export function InventoryLiveInkMonitor({
 
             <div className="vc-live-modal-body vc-form-grid">
               <label className="vc-field-full">
-                Nombre de la Impresora *
+                Nombre de la impresora
                 <input
                   required
                   type="text"
@@ -2384,7 +2098,7 @@ export function InventoryLiveInkMonitor({
                       type="button"
                       className="button button-outline button-small"
                       onClick={() => {
-                        setBatchModalPrinter(editForm.name || editForm.originalName);
+                        setBatchModalPrinter(editForm.originalName);
                         setShowBatchModal(true);
                       }}
                       title="Crear lote de tintas CMYK en bodega y vincular a esta máquina"
@@ -2542,7 +2256,7 @@ export function InventoryLiveInkMonitor({
                     setDeletePrinterTarget(editPrinterTarget);
                   }}
                 >
-                  <Trash2 size={14} /> Eliminar esta impresora
+                  <Archive size={14} /> Archivar impresora
                 </button>
               </div>
 
@@ -2551,11 +2265,12 @@ export function InventoryLiveInkMonitor({
                   type="button"
                   className="button button-outline"
                   onClick={() => setEditPrinterTarget(null)}
+                disabled={printerSaving}
                 >
                   Cancelar
                 </button>
-                <button type="submit" className="button button-dark">
-                  <Check size={15} /> Guardar Cambios de la Impresora
+                <button type="submit" className="button button-dark" disabled={printerSaving || !editForm.channels.length}>
+                  <Check size={15} /> {printerSaving ? 'Guardando…' : 'Guardar cambios'}
                 </button>
               </div>
             </footer>
@@ -2563,58 +2278,26 @@ export function InventoryLiveInkMonitor({
         </div>
       )}
 
-      {/* MODAL: Eliminar Impresora */}
       {deletePrinterTarget && (
         <div
           className="vc-live-modal-backdrop"
           role="presentation"
-          onMouseDown={(event) => closeLiveModalOnBackdrop(event, () => setDeletePrinterTarget(null))}
+          onMouseDown={(event) => closeLiveModalOnBackdrop(event, () => setDeletePrinterTarget(null), printerSaving)}
         >
-          <div className="vc-live-modal vc-delete-printer-modal">
-            <header className="vc-modal-danger-header">
-              <ShieldAlert size={24} className="vc-modal-icon-danger" />
+          <div className="vc-live-modal vc-delete-printer-modal" role="dialog" aria-modal="true" aria-labelledby="ink-archive-title">
+            <header>
+              <Archive size={22} />
               <div>
-                <h3>¿Eliminar impresora “{deletePrinterTarget}”?</h3>
-                <p>Confirmación de baja de equipo en el taller.</p>
+                <h3 id="ink-archive-title">Archivar {deletePrinterTarget}</h3>
+                <p>Retira sus canales del monitor y conserva las lecturas y el stock de bodega.</p>
               </div>
             </header>
-
-            <div className="vc-live-modal-body">
-              <div className="vc-delete-warning-card">
-                <p>
-                  Esta acción dará de baja los{' '}
-                  <b>
-                    {inks.filter((i) => i.machine_name === deletePrinterTarget).length} canales de
-                    tinta
-                  </b>{' '}
-                  registrados en esta máquina (
-                  {inks
-                    .filter((i) => i.machine_name === deletePrinterTarget)
-                    .map((i) => i.color_code)
-                    .join(', ')}
-                  ) del monitoreo en vivo.
-                </p>
-                <small>
-                  Nota: Los productos físicos y botellas registradas en el inventario de bodega NO se
-                  eliminarán.
-                </small>
-              </div>
-            </div>
-
             <footer>
-              <button
-                type="button"
-                className="button button-outline"
-                onClick={() => setDeletePrinterTarget(null)}
-              >
+              <button type="button" className="button button-outline" onClick={() => setDeletePrinterTarget(null)} disabled={printerSaving}>
                 Cancelar
               </button>
-              <button
-                type="button"
-                className="button button-dark vc-btn-confirm-delete"
-                onClick={handleConfirmDeletePrinter}
-              >
-                <Trash2 size={14} /> Sí, Eliminar Impresora
+              <button type="button" className="button button-dark" onClick={handleArchivePrinter} disabled={printerSaving}>
+                <Archive size={14} /> {printerSaving ? 'Archivando…' : 'Archivar impresora'}
               </button>
             </footer>
           </div>
@@ -2699,6 +2382,7 @@ export function InventoryLiveInkMonitor({
                     </div>
 
                     <div className="vc-fleet-card-footer">
+                      {canEdit && (
                       <button
                         type="button"
                         className="button button-outline button-small"
@@ -2709,6 +2393,7 @@ export function InventoryLiveInkMonitor({
                       >
                         <Settings size={13} /> Configurar Tintas
                       </button>
+                      )}
                       <button
                         type="button"
                         className="button button-dark button-small"
@@ -2816,104 +2501,53 @@ export function InventoryLiveInkMonitor({
         </div>
       )}
 
-      {/* MODAL: Rellenar Tanque Individual */}
       {refillTarget && (
         <div
           className="vc-live-modal-backdrop"
           role="presentation"
           onMouseDown={(event) => closeLiveModalOnBackdrop(event, () => setRefillTarget(null), Boolean(updatingId))}
         >
-          <div className="vc-live-modal">
+          <div className="vc-live-modal" role="dialog" aria-modal="true" aria-labelledby="ink-refill-title">
             <header>
               <Zap size={22} className="vc-modal-icon-zap" />
               <div>
-                <h3>Recargar Tanque de Tinta al 100%</h3>
-                <p>
-                  {refillTarget.machine_name} · Tinta {refillTarget.color_name} (
-                  {refillTarget.color_code})
-                </p>
+                <h3 id="ink-refill-title">Recargar {refillTarget.color_name} al 100%</h3>
+                <p>{refillTarget.machine_name} · Nivel registrado {Math.round(refillTarget.remaining_percent)}%</p>
               </div>
+              <button type="button" className="vc-modal-close-btn" onClick={() => setRefillTarget(null)} disabled={Boolean(updatingId)} aria-label="Cerrar recarga">
+                <X size={18} />
+              </button>
             </header>
-
-            <div className="vc-live-modal-body">
-              <div className="vc-refill-summary-box">
-                <div
-                  className="vc-cmyk-dot-large"
-                  style={{
-                    backgroundColor:
-                      CMYK_COLOR_CONFIG[refillTarget.color_code]?.hex || refillTarget.color_hex,
-                  }}
-                />
-                <div>
-                  <h4>
-                    Canal {refillTarget.color_name} ({refillTarget.color_code})
-                  </h4>
-                  <p>
-                    Nivel actual: <b>{Math.round(refillTarget.remaining_percent)}%</b> (~
-                    {getMlEstimate(refillTarget)} ml) ➔ Se reiniciará al <b>100%</b> (
-                    {refillTarget.tank_capacity_ml} ml).
-                  </p>
+            {refillTarget.variant_id && (
+              <div className="vc-live-modal-body">
+                <div className="vc-refill-warehouse-link-info">
+                  <Boxes size={16} />
+                  <div>
+                    <b>{getLinkedVariantInfo(refillTarget.variant_id)?.name || 'Tinta vinculada a bodega'}</b>
+                    <div>Si abriste una unidad de bodega, registra también su salida.</div>
+                  </div>
                 </div>
               </div>
-
-              {/* Información del artículo de bodega que se descontará */}
-              {(() => {
-                const linked = getLinkedVariantInfo(refillTarget.variant_id);
-                return linked ? (
-                  <div className="vc-refill-warehouse-link-info">
-                    <Boxes size={16} />
-                    <div>
-                      <b>Artículo vinculado en bodega:</b> {linked.name}{' '}
-                      {linked.variant ? `(${linked.variant})` : ''} · SKU: <code>{linked.sku}</code>
-                      <div>
-                        Stock actual disponible: <b>{linked.quantity}</b> {linked.unit}
-                      </div>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="vc-refill-warehouse-link-info unlinked">
-                    <Info size={16} />
-                    <span>
-                      Este canal no tiene un producto de inventario vinculado. Se recargará en el
-                      sistema sin descontar stock físico de bodega.
-                    </span>
-                  </div>
-                );
-              })()}
-
-              <label className="vc-live-checkbox-card">
-                <input
-                  type="checkbox"
-                  checked={consumeStockOnRefill}
-                  onChange={(e) => setConsumeStockOnRefill(e.target.checked)}
-                />
-                <div>
-                  <b>Descontar 1 botella cerrada (1 Litro) del inventario de bodega</b>
-                  <small>
-                    Registra automáticamente una salida de bodega por consumo y actualiza las
-                    existencias físicas.
-                  </small>
-                </div>
-              </label>
-            </div>
-
+            )}
             <footer>
               <button
                 type="button"
-                className="button button-outline"
-                onClick={() => setRefillTarget(null)}
+                className={refillTarget.variant_id ? 'button button-outline' : 'button button-dark'}
+                onClick={() => void refillInk(refillTarget, false)}
                 disabled={Boolean(updatingId)}
               >
-                Cancelar
+                {updatingId ? 'Guardando…' : 'Registrar solo recarga'}
               </button>
-              <button
-                type="button"
-                className="button button-dark"
-                onClick={handleRefillInk}
-                disabled={Boolean(updatingId)}
-              >
-                {updatingId ? 'Guardando…' : 'Confirmar recarga al 100%'}
-              </button>
+              {refillTarget.variant_id && (
+                <button
+                  type="button"
+                  className="button button-dark"
+                  onClick={() => void refillInk(refillTarget, true)}
+                  disabled={Boolean(updatingId)}
+                >
+                  {updatingId ? 'Guardando…' : 'Recargar y descontar 1 de bodega'}
+                </button>
+              )}
             </footer>
           </div>
         </div>
@@ -2930,16 +2564,12 @@ export function InventoryLiveInkMonitor({
             <header>
               <SlidersHorizontal size={22} className="vc-modal-icon-zap" />
               <div>
-                <h3>Ajustar Canales CMYK en Máquina</h3>
+                <h3>Medir niveles</h3>
                 <p>{batchMachine}</p>
               </div>
             </header>
 
             <div className="vc-live-modal-body vc-batch-modal-body">
-              <p className="vc-batch-intro">
-                Ajusta los niveles de todos los colores montados al finalizar la jornada o tirada:
-              </p>
-
               <div className="vc-batch-channels-list">
                 {inks
                   .filter((i) => i.machine_name === batchMachine)
@@ -2969,37 +2599,22 @@ export function InventoryLiveInkMonitor({
                         </div>
 
                         <div className="vc-batch-col-controls">
-                          <div className="vc-batch-pct-badge">
-                            <b>{currentVal}%</b>
-                          </div>
-                          <div className="vc-batch-preset-btns">
-                            {[100, 75, 50, 25, 10, 0].map((v) => (
-                              <button
-                                key={v}
-                                type="button"
-                                className={currentVal === v ? 'is-selected' : ''}
-                                onClick={() =>
-                                  setBatchDraft((prev) => ({ ...prev, [ink.id]: v }))
-                                }
-                              >
-                                {v}%
-                              </button>
-                            ))}
-                          </div>
-                          <input
-                            type="range"
-                            aria-label={`Nivel de ${colorCfg.name} en ${batchMachine}`}
-                            min="0"
-                            max="100"
-                            step="5"
-                            value={currentVal}
-                            onChange={(e) =>
-                              setBatchDraft((prev) => ({
-                                ...prev,
-                                [ink.id]: Number(e.target.value),
-                              }))
-                            }
-                          />
+                          <label className="vc-ink-level-input">
+                            <input
+                              type="number"
+                              inputMode="decimal"
+                              aria-label={`Porcentaje de ${colorCfg.name}`}
+                              min="0"
+                              max="100"
+                              step="0.01"
+                              value={currentVal}
+                              onChange={(event) => {
+                                const percent = Number(event.target.value);
+                                setBatchDraft((previous) => ({ ...previous, [ink.id]: Math.min(100, Math.max(0, percent)) }));
+                              }}
+                            />
+                            <span>%</span>
+                          </label>
                         </div>
                       </div>
                     );
@@ -3022,7 +2637,7 @@ export function InventoryLiveInkMonitor({
                 onClick={handleSaveBatchMachine}
                 disabled={batchSaving}
               >
-                {batchSaving ? 'Guardando cambios…' : 'Guardar todos los niveles'}
+                {batchSaving ? 'Guardando cambios…' : 'Guardar niveles'}
               </button>
             </footer>
           </div>
@@ -3034,7 +2649,7 @@ export function InventoryLiveInkMonitor({
           open={showBatchModal}
           onClose={() => setShowBatchModal(false)}
           organizationId={organizationId}
-          branches={branches}
+          branches={activeBranch ? [activeBranch] : []}
           categories={categories}
           areas={areas}
           printers={machineList}
@@ -3062,7 +2677,7 @@ export function InventoryLiveInkMonitor({
               <Sparkles size={22} className="vc-modal-icon-settings" />
               <div>
                 <h3>Test de Inyectores (Nozzle Check)</h3>
-                <p>{nozzleCheckModalMachine} · Registrar estado del cabezal</p>
+                <p>{nozzleCheckModalMachine} · Resultado de esta sesión</p>
               </div>
               <button
                 type="button"
@@ -3085,7 +2700,7 @@ export function InventoryLiveInkMonitor({
                     const time = new Date().toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit' });
                     setMachineNozzleCheck((prev) => ({
                       ...prev,
-                      [nozzleCheckModalMachine]: { status: 'ok', time, operator: operatorDefaultName || 'Taller' },
+                      [`${currentBranchId}:${nozzleCheckModalMachine}`]: { status: 'ok', time, operator: operatorDefaultName || 'Taller' },
                     }));
                     onNotice?.(`Test de inyectores para “${nozzleCheckModalMachine}”: 100% OK.`);
                     setNozzleCheckModalMachine(null);
@@ -3104,7 +2719,7 @@ export function InventoryLiveInkMonitor({
                     const time = new Date().toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit' });
                     setMachineNozzleCheck((prev) => ({
                       ...prev,
-                      [nozzleCheckModalMachine]: { status: 'warning', time, operator: operatorDefaultName || 'Taller' },
+                      [`${currentBranchId}:${nozzleCheckModalMachine}`]: { status: 'warning', time, operator: operatorDefaultName || 'Taller' },
                     }));
                     onNotice?.(
                       `Test de inyectores para “${nozzleCheckModalMachine}”: Desvíos leves (Limpieza cabezal recomendada).`
@@ -3125,7 +2740,7 @@ export function InventoryLiveInkMonitor({
                     const time = new Date().toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit' });
                     setMachineNozzleCheck((prev) => ({
                       ...prev,
-                      [nozzleCheckModalMachine]: { status: 'error', time, operator: operatorDefaultName || 'Taller' },
+                      [`${currentBranchId}:${nozzleCheckModalMachine}`]: { status: 'error', time, operator: operatorDefaultName || 'Taller' },
                     }));
                     onNotice?.(
                       `Test de inyectores para “${nozzleCheckModalMachine}”: Inyectores tapados (Limpieza profunda / Flush).`
@@ -3165,7 +2780,7 @@ export function InventoryLiveInkMonitor({
             <header>
               <Boxes size={22} className="vc-modal-icon-settings" />
               <div>
-                <h3>Entrada Rápida a Bodega</h3>
+                <h3>Entrada de bodega</h3>
                 <p>
                   {quickEntryInk.variant.name} ({quickEntryInk.variant.sku})
                 </p>
@@ -3174,52 +2789,28 @@ export function InventoryLiveInkMonitor({
                 type="button"
                 className="vc-modal-close-btn"
                 onClick={() => setQuickEntryInk(null)}
+                disabled={quickEntryBusy}
                 aria-label="Cerrar modal"
               >
                 <X size={18} />
               </button>
             </header>
             <div className="vc-live-modal-body">
-              <p style={{ fontSize: '13.5px', color: 'var(--text-muted, #67597a)' }}>
-                Registra de inmediato la recepción de botellas de esta tinta en bodega para recargar la máquina:
-              </p>
               <div style={{ display: 'grid', gap: '14px', margin: '14px 0' }}>
                 <label style={{ fontSize: '13px', display: 'grid', gap: '4px' }}>
-                  Cantidad de botellas a ingresar:
+                  Cantidad a recibir ({quickEntryInk.variant.unit})
                   <input
                     type="number"
                     min="1"
                     step="1"
                     value={quickEntryQty}
-                    onChange={(e) => setQuickEntryQty(Math.max(1, Number(e.target.value)))}
+                    onChange={(event) => {
+                      setQuickEntryQty(Number(event.target.value));
+                      setQuickEntryRequestId(globalThis.crypto.randomUUID());
+                    }}
                     style={{ padding: '8px 12px', fontSize: '15px', borderRadius: '8px' }}
                   />
                 </label>
-                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                  {[1, 2, 4, 6, 12].map((n) => (
-                    <button
-                      key={n}
-                      type="button"
-                      className="button button-outline button-small"
-                      onClick={() => setQuickEntryQty(n)}
-                      style={{ fontWeight: quickEntryQty === n ? 700 : 400 }}
-                    >
-                      +{n} botellas
-                    </button>
-                  ))}
-                </div>
-                <div
-                  style={{
-                    padding: '10px 14px',
-                    borderRadius: '8px',
-                    background: 'var(--surface-muted, #f8f6fc)',
-                    border: '1px solid var(--border-soft, #e2d9eb)',
-                    fontSize: '13px',
-                  }}
-                >
-                  Stock actual en bodega: <b>{quickEntryInk.variant.quantity}</b> botellas → Nuevo saldo:{' '}
-                  <b style={{ color: '#059669' }}>{quickEntryInk.variant.quantity + quickEntryQty}</b> botellas.
-                </div>
               </div>
             </div>
             <footer>
@@ -3234,38 +2825,37 @@ export function InventoryLiveInkMonitor({
               <button
                 type="button"
                 className="button button-dark"
-                disabled={quickEntryBusy}
+                disabled={quickEntryBusy || !Number.isInteger(quickEntryQty) || quickEntryQty < 1}
                 onClick={async () => {
+                  if (!canEdit || !supabase || quickEntryBusy || !Number.isInteger(quickEntryQty) || quickEntryQty < 1) return;
                   setQuickEntryBusy(true);
                   try {
                     const { ink, variant } = quickEntryInk;
-                    const targetBranchId = ink.branch_id || branches[0]?.id;
-                    const newTotal = (variant.quantity || 0) + quickEntryQty;
-
-                    if (supabase) {
-                      await supabase.rpc('set_inventory_count', {
-                        p_variant_id: variant.variantId,
-                        p_branch_id: targetBranchId,
-                        p_counted_quantity: newTotal,
-                        p_location_code: ink.location_code || 'MAIN',
-                        p_note: `Entrada rápida de ${quickEntryQty} botellas para recarga de ${ink.machine_name}`,
-                      });
-                    }
-
-                    if (onRefreshInventory) {
-                      await onRefreshInventory();
-                    }
-
-                    onNotice?.(`¡Entrada registrada! Bodega ahora tiene ${newTotal} botellas de ${variant.name}.`);
+                    const { data, error } = await supabase.rpc('record_inventory_express_movement', {
+                      p_request_id: quickEntryRequestId,
+                      p_variant_id: variant.variantId,
+                      p_branch_id: ink.branch_id,
+                      p_movement_type: 'receipt',
+                      p_quantity: quickEntryQty,
+                      p_location_code: ink.location_code || 'MAIN',
+                      p_reason: `Recepción de tinta para ${ink.machine_name}`,
+                    });
+                    if (error) throw error;
                     setQuickEntryInk(null);
-                  } catch (err: any) {
-                    onNotice?.(`Error al registrar entrada: ${err.message}`);
+                    onNotice?.(`Entrada registrada. Saldo en esta ubicación: ${data.quantity_after} ${variant.unit}.`);
+                    try {
+                      await onRefreshInventory?.();
+                    } catch {
+                      onNotice?.('Entrada registrada. Actualiza el inventario para consultar el saldo.');
+                    }
+                  } catch (error: any) {
+                    onNotice?.(`Error al registrar entrada: ${error.message}`);
                   } finally {
                     setQuickEntryBusy(false);
                   }
                 }}
               >
-                {quickEntryBusy ? 'Guardando…' : `Confirmar +${quickEntryQty} botellas en Bodega`}
+                {quickEntryBusy ? 'Guardando…' : 'Registrar entrada'}
               </button>
             </footer>
           </div>

@@ -42,3 +42,15 @@
 }
 @media (prefers-reduced-motion: reduce) { .inventory-workshop-action { transition: none; } .inventory-workshop-action:hover:not(:disabled) { transform: none; } }
 @media (prefers-reduced-transparency: reduce) { .inventory-workshop-action, .inventory-workshop-count { backdrop-filter: none; } }
+
+.inventory-workshop-live-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.inventory-workshop-live-links > .button {
+  flex: 0 1 auto;
+  min-height: 44px;
+  max-width: 100%;
+  white-space: normal;
+}
