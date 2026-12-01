@@ -1,5 +1,5 @@
 /* ============================================================================
-   Visual Corp — Control Remoto LETOP (Galaxy)
+   Visual Corp — Control de Impresoras (Multi-Impresora v2)
    Glassmorphism + Duolingo 3D Tactile Controls (Operations & Mobile Direct)
    ============================================================================ */
 
@@ -8,7 +8,9 @@
 .vc-pr-root,
 .vc-pr-root *,
 .vc-pr-dialog,
-.vc-pr-dialog * {
+.vc-pr-dialog *,
+.vc-pr-tv-overlay,
+.vc-pr-tv-overlay * {
   box-sizing: border-box;
 }
 
@@ -1068,6 +1070,1743 @@
 }
 
 /* ----------------------------------------------------------------------------
+   Multi-Printer Selector, UIPI Warning, Macros, Telemetry & REA Diagnostics
+   ---------------------------------------------------------------------------- */
+.vc-pr-printers-section {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 14px 16px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 19px;
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.065), rgba(255, 255, 255, 0.025));
+  box-shadow:
+    0 12px 30px rgba(0, 0, 0, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+
+.vc-pr-printers-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 12px;
+  min-width: 0;
+}
+
+.vc-pr-pause-all-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 0 14px;
+  border: 1px solid rgba(255, 120, 120, 0.45);
+  border-bottom: 3px solid #b91c1c;
+  border-radius: 12px;
+  background: linear-gradient(180deg, #ff5f5f 0%, #dc2626 100%);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition: transform 0.1s ease, filter 0.14s ease, border-bottom-width 0.1s ease;
+}
+
+.vc-pr-pause-all-btn:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.vc-pr-pause-all-btn:active:not(:disabled) {
+  transform: translateY(2px);
+  border-bottom-width: 1px;
+}
+
+.vc-pr-pause-all-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.vc-pr-printers-empty {
+  padding: 12px 14px;
+  border: 1px dashed rgba(255, 255, 255, 0.16);
+  border-radius: 13px;
+  background: rgba(7, 10, 20, 0.35);
+  font-size: 12px;
+  line-height: 1.5;
+  color: #b8c2d8;
+  overflow-wrap: anywhere;
+}
+
+.vc-pr-printers-empty code {
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(14, 165, 233, 0.16);
+  color: #bae6fd;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11.5px;
+}
+
+.vc-pr-printers-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.vc-pr-printer-card {
+  display: grid;
+  gap: 9px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 11px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 15px;
+  background: rgba(8, 11, 22, 0.55);
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.vc-pr-printer-card.is-selected {
+  border-color: rgba(56, 189, 248, 0.65);
+  background: linear-gradient(145deg, rgba(14, 165, 233, 0.16), rgba(8, 12, 24, 0.72));
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.25), 0 10px 22px rgba(2, 132, 199, 0.18);
+}
+
+.vc-pr-printer-card.has-uipi {
+  border-color: rgba(251, 191, 36, 0.5);
+}
+
+.vc-pr-printer-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.vc-pr-printer-select-btn {
+  display: grid;
+  gap: 3px;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.vc-pr-printer-name-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.vc-pr-printer-name-row strong {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #ffffff;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vc-pr-printer-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.vc-pr-printer-dot.is-running {
+  background: #58cc02;
+  box-shadow: 0 0 8px rgba(88, 204, 2, 0.75);
+}
+
+.vc-pr-printer-dot.is-idle {
+  background: #f59e0b;
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.55);
+}
+
+.vc-pr-printer-sub {
+  font-size: 11px;
+  color: #94a3b8;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vc-pr-printer-card-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+}
+
+.vc-pr-icon-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 30px;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #cbd5e1;
+  font-size: 10.5px;
+  font-weight: 750;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.vc-pr-icon-pill:hover {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.28);
+  color: #ffffff;
+}
+
+.vc-pr-icon-pill.is-starred {
+  border-color: rgba(250, 204, 21, 0.5);
+  background: rgba(250, 204, 21, 0.15);
+  color: #fde047;
+}
+
+.vc-pr-printer-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.vc-pr-mini-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05);
+  color: #cbd5e1;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.vc-pr-mini-tag.is-ok {
+  border-color: rgba(88, 204, 2, 0.35);
+  background: rgba(88, 204, 2, 0.12);
+  color: #bef264;
+}
+
+.vc-pr-mini-tag.is-warn {
+  border-color: rgba(251, 191, 36, 0.35);
+  background: rgba(245, 158, 11, 0.12);
+  color: #fde68a;
+}
+
+.vc-pr-mini-tag.is-danger {
+  border-color: rgba(255, 75, 75, 0.45);
+  background: rgba(255, 75, 75, 0.16);
+  color: #fecaca;
+}
+
+.vc-pr-rename-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.vc-pr-rename-input {
+  flex: 1 1 130px;
+  min-width: 0;
+  height: 32px;
+  padding: 0 9px;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  border-radius: 9px;
+  background: rgba(5, 8, 18, 0.86);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.vc-pr-rename-input:focus {
+  outline: 2px solid #38bdf8;
+  outline-offset: 1px;
+}
+
+.vc-pr-rename-save,
+.vc-pr-rename-cancel {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 32px;
+  padding: 0 9px;
+  border-radius: 9px;
+  font-size: 11.5px;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.vc-pr-rename-save {
+  border: 1px solid rgba(88, 204, 2, 0.45);
+  background: rgba(88, 204, 2, 0.2);
+  color: #d9f99d;
+}
+
+.vc-pr-rename-cancel {
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.08);
+  color: #cbd5e1;
+}
+
+/* UIPI elevation warning banner */
+.vc-pr-uipi-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 12px 14px;
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  border-radius: 15px;
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.2), rgba(217, 119, 6, 0.12));
+  color: #fef3c7;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.vc-pr-uipi-banner svg {
+  flex: none;
+  margin-top: 1px;
+  color: #fbbf24;
+}
+
+.vc-pr-uipi-banner span {
+  overflow-wrap: anywhere;
+}
+
+/* Custom Macros */
+.vc-pr-macros-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 175px), 1fr));
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.vc-pr-macro-btn {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  width: 100%;
+  min-width: 0;
+  min-height: 46px;
+  padding: 10px 13px;
+  border: 1px solid rgba(125, 211, 252, 0.28);
+  border-bottom: 3px solid rgba(14, 165, 233, 0.55);
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(14, 165, 233, 0.18), rgba(14, 165, 233, 0.09));
+  color: #f0f9ff;
+  font-size: 12.5px;
+  font-weight: 750;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.1s ease, filter 0.14s ease, border-bottom-width 0.1s ease;
+}
+
+.vc-pr-macro-btn.is-uncalibrated {
+  border-color: rgba(251, 191, 36, 0.32);
+  border-bottom-color: rgba(245, 158, 11, 0.48);
+  background: rgba(245, 158, 11, 0.1);
+  color: #fef3c7;
+}
+
+.vc-pr-macro-btn:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.vc-pr-macro-btn:active:not(:disabled) {
+  transform: translateY(2px);
+  border-bottom-width: 1px;
+}
+
+.vc-pr-macro-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.vc-pr-macro-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.vc-pr-macro-state {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.24);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+/* Telemetry & Live Operations */
+.vc-pr-telemetry-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.vc-pr-telemetry-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 9px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.vc-pr-readings-wrap {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.vc-pr-readings-group {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.vc-pr-readings-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #94a3b8;
+}
+
+.vc-pr-readings-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  min-width: 0;
+}
+
+.vc-pr-reading-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  max-width: 100%;
+  padding: 5px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 10px;
+  background: rgba(7, 10, 20, 0.5);
+  font-size: 11.5px;
+}
+
+.vc-pr-reading-chip small {
+  color: #94a3b8;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.vc-pr-reading-chip b {
+  color: #f8fafc;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+
+.vc-pr-log-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 8px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+  background: rgba(5, 8, 16, 0.65);
+  color: #94a3b8;
+}
+
+.vc-pr-log-line svg {
+  flex: none;
+  color: #38bdf8;
+}
+
+.vc-pr-log-line code {
+  min-width: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  color: #cbd5e1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vc-pr-inspection-box {
+  display: grid;
+  gap: 9px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 11px 12px;
+  border: 1px solid rgba(56, 189, 248, 0.34);
+  border-radius: 13px;
+  background: rgba(6, 10, 22, 0.72);
+}
+
+.vc-pr-inspection-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.vc-pr-inspection-head strong {
+  display: block;
+  font-size: 12.5px;
+  color: #bae6fd;
+}
+
+.vc-pr-inspection-head small {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.vc-pr-inspection-pre {
+  margin: 0;
+  max-height: 190px;
+  max-width: 100%;
+  overflow: auto;
+  padding: 9px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 9px;
+  background: rgba(3, 5, 12, 0.85);
+  color: #cbd5e1;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* Rotate Pair Code Inline Confirmation */
+.vc-pr-rotate-confirm {
+  display: grid;
+  gap: 9px;
+  padding: 10px 12px;
+  border: 1px solid rgba(251, 191, 36, 0.48);
+  border-radius: 12px;
+  background: rgba(245, 158, 11, 0.13);
+}
+
+.vc-pr-rotate-confirm p {
+  margin: 0;
+  font-size: 12px;
+  color: #fef3c7;
+}
+
+.vc-pr-rotate-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.vc-pr-rotate-confirm-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 38px;
+  padding: 0 13px;
+  border: 1px solid rgba(255, 120, 120, 0.5);
+  border-radius: 11px;
+  background: #dc2626;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.vc-pr-rotate-confirm-btn:hover {
+  background: #ef4444;
+}
+
+/* ----------------------------------------------------------------------------
+   v2.1.0 — Operator Pill, Glassmorphism Tabs, Watchdog, Progress, Vista,
+   Costs Calculator, Maintenance Health Cards & TV Workshop Kiosk Mode
+   ---------------------------------------------------------------------------- */
+.vc-pr-operator-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  max-width: 100%;
+  padding: 5px 11px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #e2e8f0;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.vc-pr-operator-pill:hover {
+  background: rgba(255, 255, 255, 0.13);
+  border-color: rgba(255, 255, 255, 0.3);
+}
+
+.vc-pr-operator-pill span {
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vc-pr-operator-form {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+}
+
+.vc-pr-operator-input {
+  width: 132px;
+  max-width: 100%;
+  height: 32px;
+  padding: 0 9px;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  border-radius: 9px;
+  background: rgba(5, 8, 18, 0.86);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* 4-Tab Glassmorphism Navigation */
+.vc-pr-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  border-radius: 17px;
+  background: rgba(7, 10, 22, 0.52);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+.vc-pr-tab-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  flex: 1 1 auto;
+  min-height: 40px;
+  padding: 8px 13px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: transparent;
+  color: #a9b5cc;
+  font-size: 12.5px;
+  font-weight: 750;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.vc-pr-tab-btn:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: #f8fafc;
+}
+
+.vc-pr-tab-btn.is-active {
+  border-color: rgba(56, 189, 248, 0.42);
+  background: linear-gradient(145deg, rgba(14, 165, 233, 0.22), rgba(229, 0, 126, 0.14));
+  color: #ffffff;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 6px 18px rgba(2, 132, 199, 0.2);
+}
+
+.vc-pr-tab-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.vc-pr-tab-dot.is-danger {
+  background: #ff4b4b;
+  box-shadow: 0 0 8px rgba(255, 75, 75, 0.85);
+}
+
+.vc-pr-tab-dot.is-warn {
+  background: #fbbf24;
+  box-shadow: 0 0 8px rgba(251, 191, 36, 0.8);
+}
+
+.vc-pr-tab-panel {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.vc-pr-printer-dot.is-alert {
+  background: #ff4b4b;
+  box-shadow: 0 0 10px rgba(255, 75, 75, 0.9);
+  animation: vc-pr-pulse 1.4s ease-in-out infinite;
+}
+
+/* Watchdog Alert Banner */
+.vc-pr-watchdog-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 13px 15px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 75, 75, 0.55);
+  background: linear-gradient(135deg, rgba(239, 68, 68, 0.24), rgba(185, 28, 28, 0.14));
+  color: #fee2e2;
+  box-shadow: 0 12px 28px rgba(220, 38, 38, 0.22);
+}
+
+.vc-pr-watchdog-banner.is-warning {
+  border-color: rgba(251, 191, 36, 0.55);
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.22), rgba(180, 83, 9, 0.14));
+  color: #fef3c7;
+  box-shadow: 0 12px 28px rgba(217, 119, 6, 0.18);
+}
+
+.vc-pr-watchdog-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  min-width: 0;
+  flex: 1 1 240px;
+}
+
+.vc-pr-watchdog-main svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.vc-pr-watchdog-copy {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.vc-pr-watchdog-copy strong {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.vc-pr-watchdog-copy span {
+  font-size: 12.5px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.vc-pr-watchdog-copy small {
+  font-size: 11px;
+  opacity: 0.82;
+}
+
+.vc-pr-dismiss-alert-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 11px;
+  background: rgba(0, 0, 0, 0.28);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.vc-pr-dismiss-alert-btn:hover:not(:disabled) {
+  background: rgba(0, 0, 0, 0.44);
+}
+
+/* Compact Job Progress Card */
+.vc-pr-job-compact {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 13px 15px;
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  border-radius: 17px;
+  background: linear-gradient(145deg, rgba(14, 165, 233, 0.12), rgba(255, 255, 255, 0.03));
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+.vc-pr-job-compact-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  min-width: 0;
+}
+
+.vc-pr-job-compact-info {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 200px;
+}
+
+.vc-pr-job-kicker {
+  font-size: 10.5px;
+  font-weight: 750;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #7dd3fc;
+}
+
+.vc-pr-job-compact-info strong {
+  font-size: 14px;
+  font-weight: 800;
+  color: #ffffff;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vc-pr-job-compact-meta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+
+.vc-pr-job-pct {
+  font-size: 15px;
+  font-weight: 850;
+  color: #7dd3fc;
+  font-variant-numeric: tabular-nums;
+}
+
+.vc-pr-progress-track {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.vc-pr-progress-track.is-large {
+  height: 14px;
+}
+
+.vc-pr-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #0ea5e9 0%, #38bdf8 55%, #58cc02 100%);
+  transition: width 0.35s ease;
+}
+
+.vc-pr-progress-fill.is-yellow {
+  background: linear-gradient(90deg, #f59e0b 0%, #fbbf24 100%);
+}
+
+.vc-pr-progress-fill.is-red {
+  background: linear-gradient(90deg, #ef4444 0%, #f97316 100%);
+}
+
+/* Quick Workshop Bar (Mando footer) */
+.vc-pr-quick-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* Tab 2: Vista y Macros */
+.vc-pr-vista-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.vc-pr-screen-frame {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 14px;
+  background: rgba(4, 7, 16, 0.72);
+}
+
+.vc-pr-screen-frame img {
+  display: block;
+  width: 100%;
+  max-height: 320px;
+  object-fit: contain;
+  border-radius: 10px;
+  background: #05070f;
+}
+
+.vc-pr-screen-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+  color: #94a3b8;
+  overflow-wrap: anywhere;
+}
+
+.vc-pr-empty-media {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 26px 14px;
+  border: 1px dashed rgba(255, 255, 255, 0.15);
+  border-radius: 14px;
+  background: rgba(6, 9, 20, 0.4);
+  color: #94a3b8;
+  text-align: center;
+}
+
+.vc-pr-empty-media p {
+  margin: 0;
+  max-width: 360px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.vc-pr-webcam-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.vc-pr-macro-btn.is-sequence {
+  border-color: rgba(229, 0, 126, 0.35);
+  border-bottom-color: rgba(190, 24, 93, 0.65);
+  background: linear-gradient(180deg, rgba(229, 0, 126, 0.2), rgba(155, 47, 174, 0.12));
+  color: #fdf2f8;
+}
+
+/* Tab 3: Ink Breakdown & Costs Calculator */
+.vc-pr-ink-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 118px), 1fr));
+  gap: 9px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.vc-pr-ink-card {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  padding: 10px 11px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 13px;
+  background: rgba(6, 10, 22, 0.58);
+}
+
+.vc-pr-ink-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.vc-pr-ink-head span {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #cbd5e1;
+}
+
+.vc-pr-ink-head b {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.vc-pr-ink-bar {
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.vc-pr-ink-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: #38bdf8;
+}
+
+.vc-pr-ink-card.is-cyan .vc-pr-ink-bar-fill {
+  background: linear-gradient(90deg, #0284c7, #38bdf8);
+}
+
+.vc-pr-ink-card.is-magenta .vc-pr-ink-bar-fill {
+  background: linear-gradient(90deg, #be185d, #ec4899);
+}
+
+.vc-pr-ink-card.is-yellow .vc-pr-ink-bar-fill {
+  background: linear-gradient(90deg, #ca8a04, #facc15);
+}
+
+.vc-pr-ink-card.is-black .vc-pr-ink-bar-fill {
+  background: linear-gradient(90deg, #475569, #94a3b8);
+}
+
+.vc-pr-ink-card.is-white .vc-pr-ink-bar-fill {
+  background: linear-gradient(90deg, #cbd5e1, #ffffff);
+}
+
+.vc-pr-prices-editor {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 9px;
+  padding: 11px 12px;
+  border: 1px solid rgba(56, 189, 248, 0.24);
+  border-radius: 14px;
+  background: rgba(6, 10, 22, 0.56);
+}
+
+.vc-pr-calc-form {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.vc-pr-calc-inputs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  min-width: 0;
+}
+
+.vc-pr-field {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.vc-pr-field span {
+  font-size: 11px;
+  font-weight: 700;
+  color: #94a3b8;
+}
+
+.vc-pr-field input,
+.vc-pr-field select,
+.vc-pr-filter-select {
+  width: 100%;
+  min-width: 0;
+  height: 38px;
+  padding: 0 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 10px;
+  background: rgba(6, 9, 20, 0.78);
+  color: #f8fafc;
+  font-size: 12.5px;
+  font-weight: 650;
+}
+
+.vc-pr-filter-select {
+  width: auto;
+  max-width: 100%;
+}
+
+.vc-pr-field input:focus,
+.vc-pr-field select:focus,
+.vc-pr-filter-select:focus {
+  outline: 2px solid #38bdf8;
+  border-color: #38bdf8;
+}
+
+.vc-pr-field-inline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.vc-pr-calc-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 9px;
+  min-width: 0;
+}
+
+.vc-pr-meta-item.is-profit-pos {
+  border-color: rgba(88, 204, 2, 0.38);
+  background: rgba(88, 204, 2, 0.1);
+}
+
+.vc-pr-meta-item.is-profit-pos b {
+  color: #bef264;
+}
+
+.vc-pr-meta-item.is-profit-neg {
+  border-color: rgba(255, 75, 75, 0.42);
+  background: rgba(255, 75, 75, 0.12);
+}
+
+.vc-pr-meta-item.is-profit-neg b {
+  color: #fecaca;
+}
+
+.vc-pr-calc-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.vc-pr-table-wrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 13px;
+  background: rgba(5, 8, 18, 0.56);
+}
+
+.vc-pr-table {
+  width: 100%;
+  min-width: 560px;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.vc-pr-table th,
+.vc-pr-table td {
+  padding: 9px 11px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.vc-pr-table th {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #94a3b8;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.vc-pr-table td strong {
+  display: block;
+  color: #f8fafc;
+}
+
+.vc-pr-table td small {
+  display: block;
+  font-size: 10.5px;
+  color: #94a3b8;
+}
+
+.vc-pr-table td.is-pos {
+  color: #bef264;
+  font-weight: 800;
+}
+
+.vc-pr-table td.is-neg {
+  color: #fecaca;
+  font-weight: 800;
+}
+
+/* Tab 4: Maintenance Health Cards & Multi-Operator Log */
+.vc-pr-health-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.vc-pr-health-card {
+  display: grid;
+  gap: 11px;
+  min-width: 0;
+  padding: 13px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 16px;
+  background: rgba(6, 10, 22, 0.55);
+}
+
+.vc-pr-health-card.needs-maint {
+  border-color: rgba(251, 191, 36, 0.5);
+  background: linear-gradient(145deg, rgba(245, 158, 11, 0.14), rgba(6, 10, 22, 0.65));
+}
+
+.vc-pr-health-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.vc-pr-health-head h4 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.vc-pr-health-head small {
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.vc-pr-health-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.vc-pr-history-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.vc-pr-operator-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  color: #bae6fd;
+  font-size: 10.5px;
+  font-weight: 800;
+}
+
+.vc-pr-modal-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* ----------------------------------------------------------------------------
+   Modo TV / Pantalla de Taller (Kiosco)
+   ---------------------------------------------------------------------------- */
+.vc-pr-tv-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  gap: 18px;
+  padding: clamp(16px, 2.5vw, 28px);
+  overflow-y: auto;
+  background:
+    radial-gradient(ellipse 75% 45% at 10% 0%, rgba(14, 165, 233, 0.22), transparent 60%),
+    radial-gradient(ellipse 75% 45% at 90% 10%, rgba(229, 0, 126, 0.2), transparent 60%),
+    linear-gradient(180deg, #050711 0%, #090d1b 100%);
+  color: #f8fafc;
+}
+
+.vc-pr-tv-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 18px;
+  background: rgba(15, 20, 38, 0.72);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+}
+
+.vc-pr-tv-brand,
+.vc-pr-tv-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.vc-pr-tv-room {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 13px;
+  font-weight: 700;
+  color: #bae6fd;
+}
+
+.vc-pr-tv-clock {
+  font-size: clamp(18px, 2.2vw, 26px);
+  font-weight: 850;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  color: #ffffff;
+}
+
+.vc-pr-tv-exit-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 40px;
+  padding: 0 15px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.vc-pr-tv-exit-btn:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.vc-pr-tv-empty {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 10px;
+  color: #94a3b8;
+  text-align: center;
+}
+
+.vc-pr-tv-empty h2 {
+  margin: 0;
+  color: #f8fafc;
+}
+
+.vc-pr-tv-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 18px;
+  align-content: start;
+  min-width: 0;
+}
+
+.vc-pr-tv-card {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  padding: 20px 22px;
+  border-radius: 22px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.08), rgba(10, 14, 28, 0.78));
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.35);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+}
+
+.vc-pr-tv-card.is-green {
+  border-color: rgba(88, 204, 2, 0.48);
+}
+
+.vc-pr-tv-card.is-yellow {
+  border-color: rgba(251, 191, 36, 0.5);
+}
+
+.vc-pr-tv-card.is-red {
+  border-color: rgba(255, 75, 75, 0.65);
+  box-shadow: 0 0 0 2px rgba(255, 75, 75, 0.22), 0 18px 42px rgba(220, 38, 38, 0.25);
+}
+
+.vc-pr-tv-card-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.vc-pr-tv-light-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.vc-pr-tv-light-row h3 {
+  margin: 0;
+  font-size: clamp(18px, 2vw, 24px);
+  font-weight: 850;
+  color: #ffffff;
+}
+
+.vc-pr-tv-light-row small {
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.vc-pr-tv-semaphore {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.vc-pr-tv-semaphore.is-green {
+  background: #58cc02;
+  box-shadow: 0 0 16px rgba(88, 204, 2, 0.85);
+}
+
+.vc-pr-tv-semaphore.is-yellow {
+  background: #fbbf24;
+  box-shadow: 0 0 16px rgba(251, 191, 36, 0.85);
+}
+
+.vc-pr-tv-semaphore.is-red {
+  background: #ff4b4b;
+  box-shadow: 0 0 18px rgba(255, 75, 75, 0.95);
+  animation: vc-pr-pulse 1.2s ease-in-out infinite;
+}
+
+.vc-pr-tv-badge {
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.vc-pr-tv-badge.is-green {
+  background: rgba(88, 204, 2, 0.18);
+  color: #bef264;
+}
+
+.vc-pr-tv-badge.is-yellow {
+  background: rgba(245, 158, 11, 0.2);
+  color: #fde68a;
+}
+
+.vc-pr-tv-badge.is-red {
+  background: rgba(255, 75, 75, 0.22);
+  color: #fecaca;
+}
+
+.vc-pr-tv-alert {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(239, 68, 68, 0.22);
+  border: 1px solid rgba(255, 75, 75, 0.45);
+  color: #fee2e2;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.vc-pr-tv-job {
+  display: grid;
+  gap: 4px;
+}
+
+.vc-pr-tv-job span {
+  font-size: 11px;
+  font-weight: 750;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #94a3b8;
+}
+
+.vc-pr-tv-job strong {
+  font-size: clamp(15px, 1.8vw, 19px);
+  font-weight: 800;
+  color: #ffffff;
+  overflow-wrap: anywhere;
+}
+
+.vc-pr-tv-progress-block {
+  display: grid;
+  gap: 8px;
+}
+
+.vc-pr-tv-progress-labels {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  font-size: 13px;
+  color: #cbd5e1;
+}
+
+.vc-pr-tv-progress-labels strong {
+  font-size: 16px;
+  color: #ffffff;
+}
+
+.vc-pr-tv-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+/* ----------------------------------------------------------------------------
+   v2.2.0 — Latency Badges, Quick Printer Search, Ping All, Shortcuts & A11y
+   ---------------------------------------------------------------------------- */
+.vc-pr-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.vc-pr-latency-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 34px;
+  max-width: 100%;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(11, 15, 28, 0.6);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.vc-pr-latency-pill.is-fast,
+.vc-pr-latency-tag.is-fast {
+  border-color: rgba(88, 204, 2, 0.4);
+  background: rgba(88, 204, 2, 0.13);
+  color: #bef264;
+}
+
+.vc-pr-latency-pill.is-medium,
+.vc-pr-latency-tag.is-medium {
+  border-color: rgba(251, 191, 36, 0.4);
+  background: rgba(245, 158, 11, 0.14);
+  color: #fde68a;
+}
+
+.vc-pr-latency-pill.is-slow,
+.vc-pr-latency-tag.is-slow {
+  border-color: rgba(255, 75, 75, 0.42);
+  background: rgba(255, 75, 75, 0.14);
+  color: #fecaca;
+}
+
+.vc-pr-latency-pill:hover:not(:disabled) {
+  filter: brightness(1.1);
+}
+
+.vc-pr-latency-pill:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.vc-pr-latency-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.vc-pr-printers-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.vc-pr-ping-all-btn {
+  min-height: 38px;
+  padding: 0 12px;
+  font-size: 12px;
+}
+
+.vc-pr-printer-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  padding: 4px 8px 4px 11px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 12px;
+  background: rgba(6, 9, 20, 0.62);
+}
+
+.vc-pr-printer-search:focus-within {
+  border-color: rgba(56, 189, 248, 0.55);
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.18);
+}
+
+.vc-pr-printer-search-icon {
+  flex: none;
+  color: #94a3b8;
+}
+
+.vc-pr-printer-search-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+  height: 32px;
+  border: 0;
+  background: transparent;
+  color: #f8fafc;
+  font-size: 12.5px;
+  font-weight: 600;
+  outline: none;
+}
+
+.vc-pr-printer-search-input::placeholder {
+  color: #7e8ba6;
+}
+
+.vc-pr-shortcuts-hint {
+  margin-left: auto;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: #8a97b2;
+}
+
+.vc-pr-shortcuts-hint kbd {
+  padding: 2px 6px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #cbd5e1;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.vc-pr-tv-summary-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* Focus-visible accessibility & overflow hardening */
+.vc-pr-tab-btn,
+.vc-pr-glass-btn,
+.vc-pr-icon-pill,
+.vc-pr-latency-pill,
+.vc-pr-code-chip,
+.vc-pr-operator-pill,
+.vc-pr-printer-select-btn {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.vc-pr-tab-btn:focus-visible,
+.vc-pr-glass-btn:focus-visible,
+.vc-pr-icon-pill:focus-visible,
+.vc-pr-latency-pill:focus-visible,
+.vc-pr-code-chip:focus-visible,
+.vc-pr-operator-pill:focus-visible,
+.vc-pr-printer-select-btn:focus-visible,
+.vc-pr-connect-btn:focus-visible,
+.vc-pr-pause-all-btn:focus-visible,
+.vc-pr-tv-exit-btn:focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: 2px;
+}
+
+.vc-pr-operator-form {
+  flex-wrap: wrap;
+}
+
+.vc-pr-qr-frame {
+  max-width: 100%;
+}
+
+.vc-pr-qr-frame img,
+.vc-pr-qr-placeholder {
+  width: min(184px, 100%);
+  height: auto;
+  aspect-ratio: 1;
+}
+
+.vc-pr-tv-overlay {
+  overflow-x: clip;
+  max-width: 100%;
+}
+
+.vc-pr-tv-header,
+.vc-pr-tv-card {
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* ----------------------------------------------------------------------------
    Animations & Responsive Breakpoints
    ---------------------------------------------------------------------------- */
 @keyframes vc-pr-pulse {
@@ -1090,10 +2829,30 @@
   }
 }
 
+@media (max-width: 1260px) {
+  .vc-pr-telemetry-grid,
+  .vc-pr-calc-inputs,
+  .vc-pr-calc-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .vc-pr-prices-editor {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 900px) {
   .vc-pr-bottom-grid,
-  .vc-pr-utils-grid {
+  .vc-pr-utils-grid,
+  .vc-pr-vista-grid,
+  .vc-pr-health-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 768px) {
+  .vc-pr-shortcuts-hint {
+    display: none;
   }
 }
 
@@ -1108,6 +2867,15 @@
 
   .vc-pr-secondary-row,
   .vc-pr-downloads-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 600px) {
+  .vc-pr-telemetry-grid,
+  .vc-pr-calc-inputs,
+  .vc-pr-calc-summary,
+  .vc-pr-prices-editor {
     grid-template-columns: 1fr;
   }
 }
@@ -1145,12 +2913,28 @@
   .vc-pr-connect-btn {
     width: 100%;
   }
+
+  .vc-pr-tab-btn {
+    padding: 7px 10px;
+    font-size: 12px;
+  }
+}
+
+@media (max-width: 420px) {
+  .vc-pr-duo-btn {
+    flex-wrap: wrap;
+  }
+
+  .vc-pr-history-right {
+    flex-wrap: wrap;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .vc-pr-root *,
   .vc-pr-public *,
-  .vc-pr-dialog * {
+  .vc-pr-dialog *,
+  .vc-pr-tv-overlay * {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;

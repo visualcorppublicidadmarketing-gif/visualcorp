@@ -1,47 +1,84 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { FormEvent, MutableRefObject } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { ChangeEvent, FormEvent, MutableRefObject } from 'react';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import QRCode from 'qrcode';
 import {
   Activity,
+  AlertTriangle,
+  AppWindow,
+  Camera,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Clock,
   Copy,
+  Cpu,
+  DollarSign,
   Download,
+  Droplets,
+  Edit3,
   ExternalLink,
+  Eye,
+  Gamepad2,
   Headphones,
   History,
-  Laptop,
+  ListOrdered,
+  Monitor,
   Pause,
   Play,
+  Printer,
   QrCode,
   Radio,
   RefreshCw,
+  Ruler,
+  Search,
   Send,
+  ShieldAlert,
   Smartphone,
+  Sparkles,
+  Star,
   Sun,
+  Terminal,
+  Trash2,
+  Tv,
+  Upload,
+  User,
+  Video,
   Volume2,
   VolumeX,
   Wifi,
   WifiOff,
+  Wrench,
+  X,
   XCircle,
   XOctagon,
+  Zap,
 } from 'lucide-react';
 import { Dialog } from '../../../components/ui/DialogSystem';
 import { supabase, supabaseConfigured } from '../../../lib/supabaseClient';
 import {
   ANDROID_APK_DOWNLOAD_URL,
+  DEFAULT_PRINTER_STORAGE_KEY,
   GITHUB_RELEASES_LATEST_URL,
   LETOP_CHANNEL_PREFIX,
+  OPERATOR_NAME_STORAGE_KEY,
   PAIR_CODE_STORAGE_KEY,
+  PRINTER_ALIASES_STORAGE_KEY,
+  ROLL_PRICES_STORAGE_KEY,
+  VOICE_TTS_STORAGE_KEY,
   WINDOWS_INSTALLER_DOWNLOAD_URL,
   encodeSetupPayload,
   generatePairCode,
+  normalizeBridgePresence,
   normalizePairCode,
+  normalizeWatchdogAlert,
   type BridgePresence,
+  type OperatorLogEntry,
   type PrinterAck,
   type PrinterAction,
   type PrinterCommand,
+  type WatchdogAlert,
 } from './protocol';
 import './printer-remote.css';
 
@@ -51,32 +88,123 @@ export interface PrinterRemoteControlProps {
 }
 
 type ConnectionState = 'unconfigured' | 'connecting' | 'subscribed' | 'error';
-type ToneKind = 'tap' | 'arm' | 'cancel' | 'ack-ok' | 'ack-err';
-
-interface CommandHistoryEntry {
-  id: string;
-  action: PrinterAction;
-  source: 'web' | 'android-volume';
-  sentAt: string;
-  executedAt?: string;
-  status: 'pending' | 'ok' | 'error' | 'timeout';
-  message: string;
-}
+type ToneKind = 'tap' | 'arm' | 'cancel' | 'ack-ok' | 'ack-err' | 'alert';
+type ActiveTab = 'mando' | 'vista' | 'telemetria' | 'mantenimiento';
+type MaterialKey = 'lona' | 'vinil' | 'microperforado' | 'dtf';
 
 interface FeedbackBanner {
   tone: 'ok' | 'error' | 'info';
   text: string;
 }
 
+interface InspectionReport {
+  receivedAt: string;
+  message: string;
+  printerName?: string;
+  data: unknown;
+}
+
+interface ScreenshotSnapshot {
+  dataUrl: string;
+  width?: number;
+  height?: number;
+  capturedAt: string;
+  printerName?: string;
+}
+
+interface RollPricesConfig {
+  lona: number;
+  vinil: number;
+  microperforado: number;
+  dtf: number;
+  inkPerM2: number;
+}
+
+interface RollConsumptionEntry {
+  id: string;
+  createdAt: string;
+  operatorName: string;
+  printerName: string;
+  orderRef: string;
+  material: MaterialKey;
+  areaM2: number;
+  materialCost: number;
+  inkCost: number;
+  totalCost: number;
+  quotedPrice: number;
+  profit: number;
+}
+
+interface SendActionOptions {
+  source?: 'web' | 'android-volume';
+  targetPrinterId?: string;
+  macroId?: string;
+  macroLabel?: string;
+  sequenceId?: string;
+  sequenceLabel?: string;
+  printerName?: string;
+  silent?: boolean;
+}
+
+interface LatencySnapshot {
+  rttMs: number;
+  processingMs?: number;
+  printerName?: string;
+  measuredAt: string;
+}
+
+interface WorkshopConfigBackup {
+  schema: 'visualcorp-printer-remote-config-v1';
+  exportedAt: string;
+  aliases: Record<string, string>;
+  defaultPrinterId: string | null;
+  operatorName: string;
+  rollPrices: RollPricesConfig;
+  webcamOverrides: Record<string, string>;
+  soundEnabled: boolean;
+  voiceTtsEnabled: boolean;
+  history: OperatorLogEntry[];
+  rollLog: RollConsumptionEntry[];
+}
+
 const SOUND_STORAGE_KEY = 'vc_letop_sound_enabled';
-const MAX_HISTORY_ITEMS = 6;
+const OPERATOR_LOG_STORAGE_KEY = 'vc_printers_operator_log_v1';
+const ROLL_LOG_STORAGE_KEY = 'vc_printers_roll_log_v1';
+const WEBCAM_URLS_STORAGE_KEY = 'vc_printers_webcam_urls_v1';
+const MAX_HISTORY_ITEMS = 50;
+const MAX_ROLL_LOG_ITEMS = 40;
 const CANCEL_ARM_SECONDS = 4;
+const VISIBILITY_PING_STALE_MS = 25000;
+const CONFIG_BACKUP_SCHEMA = 'visualcorp-printer-remote-config-v1';
+
+const DEFAULT_ROLL_PRICES: RollPricesConfig = {
+  lona: 2.8,
+  vinil: 3.6,
+  microperforado: 4.5,
+  dtf: 8.5,
+  inkPerM2: 1.2,
+};
+
+const MATERIAL_LABELS: Record<MaterialKey, string> = {
+  lona: 'Lona',
+  vinil: 'Vinil',
+  microperforado: 'Microperforado',
+  dtf: 'DTF',
+};
 
 const ACTION_LABELS: Record<PrinterAction, string> = {
   pause_resume: 'Pausar / Continuar',
   play: 'Iniciar impresión (Play)',
   cancel: 'Cancelar impresión',
   ping: 'Prueba de conexión (Ping)',
+  custom_macro: 'Macro personalizada',
+  rename_printer: 'Renombrar impresora',
+  focus_app: 'Traer ventana al frente',
+  inspect_app: 'Diagnóstico REA',
+  capture_screenshot: 'Captura de pantalla',
+  run_sequence: 'Secuencia multi-paso',
+  run_maintenance: 'Limpieza preventiva',
+  dismiss_alert: 'Descartar alerta',
 };
 
 const BRIDGE_STATUS_LABELS: Record<BridgePresence['status'], string> = {
@@ -120,12 +248,121 @@ function persistPairCode(code: string): void {
   }
 }
 
-function readSoundPreference(): boolean {
+function readStringMap(key: string): Record<string, string> {
   try {
-    const raw = window.localStorage.getItem(SOUND_STORAGE_KEY);
-    return raw === null ? true : raw !== 'false';
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const safe: Record<string, string> = {};
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof k === 'string' && typeof v === 'string' && v.trim()) {
+        safe[k] = v.trim();
+      }
+    }
+    return safe;
   } catch {
-    return true;
+    return {};
+  }
+}
+
+function persistJson(key: string, value: unknown): void {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Ignore storage failures.
+  }
+}
+
+function readDefaultPrinterId(): string | null {
+  try {
+    const raw = window.localStorage.getItem(DEFAULT_PRINTER_STORAGE_KEY);
+    return raw && raw.trim() ? raw.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+function persistDefaultPrinterId(printerId: string | null): void {
+  try {
+    if (printerId) {
+      window.localStorage.setItem(DEFAULT_PRINTER_STORAGE_KEY, printerId);
+    } else {
+      window.localStorage.removeItem(DEFAULT_PRINTER_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage failures.
+  }
+}
+
+function readOperatorName(): string {
+  try {
+    const raw = window.localStorage.getItem(OPERATOR_NAME_STORAGE_KEY);
+    if (raw && raw.trim()) return raw.trim().slice(0, 36);
+  } catch {
+    // Ignore storage failures.
+  }
+  return 'Operador';
+}
+
+function persistOperatorName(name: string): void {
+  try {
+    window.localStorage.setItem(OPERATOR_NAME_STORAGE_KEY, name);
+  } catch {
+    // Ignore storage failures.
+  }
+}
+
+function readBooleanPref(key: string, fallback: boolean): boolean {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (raw === null) return fallback;
+    return raw === 'true';
+  } catch {
+    return fallback;
+  }
+}
+
+function readRollPrices(): RollPricesConfig {
+  try {
+    const raw = window.localStorage.getItem(ROLL_PRICES_STORAGE_KEY);
+    if (!raw) return DEFAULT_ROLL_PRICES;
+    const parsed = JSON.parse(raw) as Partial<RollPricesConfig>;
+    const pick = (val: unknown, def: number) =>
+      typeof val === 'number' && Number.isFinite(val) && val >= 0 ? val : def;
+    return {
+      lona: pick(parsed.lona, DEFAULT_ROLL_PRICES.lona),
+      vinil: pick(parsed.vinil, DEFAULT_ROLL_PRICES.vinil),
+      microperforado: pick(parsed.microperforado, DEFAULT_ROLL_PRICES.microperforado),
+      dtf: pick(parsed.dtf, DEFAULT_ROLL_PRICES.dtf),
+      inkPerM2: pick(parsed.inkPerM2, DEFAULT_ROLL_PRICES.inkPerM2),
+    };
+  } catch {
+    return DEFAULT_ROLL_PRICES;
+  }
+}
+
+function readOperatorLog(): OperatorLogEntry[] {
+  try {
+    const raw = window.localStorage.getItem(OPERATOR_LOG_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.slice(0, MAX_HISTORY_ITEMS) as OperatorLogEntry[];
+  } catch {
+    return [];
+  }
+}
+
+function readRollLog(): RollConsumptionEntry[] {
+  try {
+    const raw = window.localStorage.getItem(ROLL_LOG_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.slice(0, 40) as RollConsumptionEntry[];
+  } catch {
+    return [];
   }
 }
 
@@ -152,6 +389,20 @@ async function copyTextToClipboard(text: string): Promise<boolean> {
     return ok;
   } catch {
     return false;
+  }
+}
+
+function speakSpanish(text: string): void {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  try {
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = 'es-EC';
+    utterance.rate = 1.05;
+    utterance.pitch = 1;
+    window.speechSynthesis.speak(utterance);
+  } catch {
+    // Speech synthesis failures should never interrupt printer control.
   }
 }
 
@@ -197,6 +448,10 @@ function playFeedbackTone(kind: ToneKind, ctxRef: MutableRefObject<AudioContext 
     } else if (kind === 'ack-ok') {
       playStep(784, now, 0.08, 'sine', 0.08);
       playStep(1046, now + 0.07, 0.12, 'sine', 0.08);
+    } else if (kind === 'alert') {
+      playStep(880, now, 0.12, 'sawtooth', 0.08);
+      playStep(660, now + 0.14, 0.14, 'sawtooth', 0.08);
+      playStep(880, now + 0.3, 0.16, 'sawtooth', 0.09);
     } else {
       playStep(240, now, 0.16, 'sawtooth', 0.06);
     }
@@ -206,7 +461,6 @@ function playFeedbackTone(kind: ToneKind, ctxRef: MutableRefObject<AudioContext 
 }
 
 function createSilentWavDataUrl(): string {
-  // 1 second of 8kHz mono 8-bit PCM silence (value 128 = zero amplitude)
   const sampleRate = 8000;
   const numSamples = sampleRate;
   const buffer = new ArrayBuffer(44 + numSamples);
@@ -244,11 +498,11 @@ function createSilentWavDataUrl(): string {
   return `data:audio/wav;base64,${btoa(binary)}`;
 }
 
-function extractBridgePresence(state: Record<string, unknown[]>): {
-  bridge: BridgePresence | null;
+function extractBridgePresences(state: Record<string, unknown[]>): {
+  bridges: BridgePresence[];
   remoteCount: number;
 } {
-  let bridge: BridgePresence | null = null;
+  const byId = new Map<string, BridgePresence>();
   let remoteCount = 0;
 
   for (const [presenceKey, entries] of Object.entries(state)) {
@@ -258,32 +512,24 @@ function extractBridgePresence(state: Record<string, unknown[]>): {
     }
 
     for (const rawEntry of entries) {
-      if (!rawEntry || typeof rawEntry !== 'object') continue;
-      const candidate = rawEntry as Partial<BridgePresence>;
-      if (candidate.role === 'bridge') {
-        bridge = {
-          role: 'bridge',
-          machineName: candidate.machineName || 'PC de taller',
-          appVersion: candidate.appVersion || '—',
-          letopRunning: Boolean(candidate.letopRunning),
-          letopWindowTitle: candidate.letopWindowTitle ?? null,
-          calibrated: {
-            play: Boolean(candidate.calibrated?.play),
-            pause_resume: Boolean(candidate.calibrated?.pause_resume),
-            cancel: Boolean(candidate.calibrated?.cancel),
-          },
-          lastAction: candidate.lastAction ?? null,
-          lastActionAt: candidate.lastActionAt ?? null,
-          status:
-            candidate.status === 'busy' || candidate.status === 'needs_calibration'
-              ? candidate.status
-              : 'ready',
-        };
+      const normalized = normalizeBridgePresence(rawEntry, presenceKey);
+      if (!normalized) continue;
+
+      const existing = byId.get(normalized.printerId);
+      if (!existing) {
+        byId.set(normalized.printerId, normalized);
+      } else {
+        const existingTime = existing.updatedAt ? Date.parse(existing.updatedAt) : 0;
+        const candidateTime = normalized.updatedAt ? Date.parse(normalized.updatedAt) : 0;
+        if (candidateTime >= existingTime) {
+          byId.set(normalized.printerId, normalized);
+        }
       }
     }
   }
 
-  return { bridge, remoteCount };
+  const bridges = Array.from(byId.values()).sort((a, b) => a.printerId.localeCompare(b.printerId));
+  return { bridges, remoteCount };
 }
 
 function formatClock(iso?: string | null): string {
@@ -297,6 +543,254 @@ function formatClock(iso?: string | null): string {
   });
 }
 
+function formatShortDate(iso?: string | null): string {
+  if (!iso) return 'Sin registro';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return 'Sin registro';
+  return date.toLocaleString('es-EC', {
+    day: '2-digit',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function formatMoney(value: number): string {
+  return `$${value.toFixed(2)}`;
+}
+
+function parseInkPercent(raw: string): number | null {
+  const match = raw.match(/(\d+(?:[.,]\d+)?)\s*%/);
+  if (!match) return null;
+  const num = Number(match[1].replace(',', '.'));
+  if (!Number.isFinite(num)) return null;
+  return Math.max(0, Math.min(100, num));
+}
+
+function getInkAccentClass(channel: string): string {
+  const key = channel.trim().toLowerCase();
+  if (key === 'c' || key.includes('cyan') || key.includes('cian') || key === 'lc') return 'is-cyan';
+  if (key === 'm' || key.includes('mag') || key === 'lm') return 'is-magenta';
+  if (key === 'y' || key.includes('yel') || key.includes('amar')) return 'is-yellow';
+  if (key === 'k' || key.includes('black') || key.includes('neg')) return 'is-black';
+  if (key === 'w' || key.includes('white') || key.includes('blan')) return 'is-white';
+  return 'is-neutral';
+}
+
+function getTrafficLight(bridge: BridgePresence, alert: WatchdogAlert | null): {
+  tone: 'green' | 'yellow' | 'red';
+  label: string;
+} {
+  if (bridge.uipiBlocked || alert) {
+    return {
+      tone: 'red',
+      label: alert ? alert.title : 'Bloqueo UIPI Admin',
+    };
+  }
+  const statusText = (bridge.telemetry?.detectedStatusText || '').toLowerCase();
+  const isPaused = statusText.includes('paus') || statusText.includes('deten') || statusText.includes('espera');
+  if (!bridge.appRunning || bridge.status === 'needs_calibration' || isPaused) {
+    return {
+      tone: 'yellow',
+      label: !bridge.appRunning
+        ? 'App cerrada'
+        : bridge.status === 'needs_calibration'
+          ? 'Requiere calibración'
+          : bridge.telemetry?.detectedStatusText || 'Pausada',
+    };
+  }
+  return {
+    tone: 'green',
+    label: bridge.telemetry?.detectedStatusText || (bridge.status === 'busy' ? 'Imprimiendo' : 'Lista'),
+  };
+}
+
+function summarizeInspection(data: unknown): { highlights: Array<{ label: string; value: string }>; rawText: string } {
+  const highlights: Array<{ label: string; value: string }> = [];
+
+  if (data && typeof data === 'object' && !Array.isArray(data)) {
+    const obj = data as Record<string, unknown>;
+    const pick = (key: string, label: string) => {
+      const v = obj[key];
+      if (typeof v === 'string' && v.trim()) {
+        highlights.push({ label, value: v.trim() });
+      } else if (typeof v === 'number' || typeof v === 'boolean') {
+        highlights.push({ label, value: String(v) });
+      }
+    };
+
+    pick('processName', 'Proceso');
+    pick('windowTitle', 'Ventana');
+    pick('pid', 'PID');
+    pick('elevated', 'Elevado (Admin)');
+    pick('uiAutomationAvailable', 'UI Automation');
+    if (Array.isArray(obj.controls)) {
+      highlights.push({ label: 'Controles detectados', value: String(obj.controls.length) });
+    }
+    if (Array.isArray(obj.buttons)) {
+      highlights.push({ label: 'Botones detectados', value: String(obj.buttons.length) });
+    }
+    if (Array.isArray(obj.windows)) {
+      highlights.push({ label: 'Ventanas', value: String(obj.windows.length) });
+    }
+  }
+
+  let rawText = '';
+  try {
+    rawText = typeof data === 'string' ? data : JSON.stringify(data, null, 2);
+  } catch {
+    rawText = String(data);
+  }
+
+  return { highlights, rawText };
+}
+
+function buildVoiceAckSummary(ack: PrinterAck): string {
+  const name = ack.printerName || 'Impresora';
+  if (!ack.ok) {
+    return `Error en ${name}: ${ack.message}`;
+  }
+  if (ack.action === 'pause_resume') return `${name} pausada o reanudada`;
+  if (ack.action === 'play') return `${name} iniciando impresión`;
+  if (ack.action === 'cancel') return `Impresión cancelada en ${name}`;
+  if (ack.action === 'run_maintenance') return `Limpieza preventiva iniciada en ${name}`;
+  if (ack.action === 'run_sequence') return `Secuencia ejecutada en ${name}`;
+  if (ack.action === 'capture_screenshot') return `Pantalla capturada de ${name}`;
+  return `${name}: ${ACTION_LABELS[ack.action]} confirmado`;
+}
+
+function isEditableElement(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  if (target.isContentEditable) return true;
+  return Boolean(target.closest('input, textarea, select, [contenteditable="true"]'));
+}
+
+function formatLatencyLabel(rttMs: number, processingMs?: number): string {
+  if (typeof processingMs === 'number' && Number.isFinite(processingMs)) {
+    return `${rttMs} ms · PC ${processingMs} ms`;
+  }
+  return `${rttMs} ms`;
+}
+
+function getLatencyTone(rttMs: number): 'is-fast' | 'is-medium' | 'is-slow' {
+  if (rttMs < 250) return 'is-fast';
+  if (rttMs < 700) return 'is-medium';
+  return 'is-slow';
+}
+
+function sanitizeStringMap(value: unknown): Record<string, string> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  const safe: Record<string, string> = {};
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof k === 'string' && k.trim() && typeof v === 'string' && v.trim()) {
+      safe[k.trim()] = v.trim();
+    }
+  }
+  return safe;
+}
+
+function sanitizeRollPrices(value: unknown): RollPricesConfig {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return DEFAULT_ROLL_PRICES;
+  const parsed = value as Partial<RollPricesConfig>;
+  const pick = (val: unknown, def: number) =>
+    typeof val === 'number' && Number.isFinite(val) && val >= 0 ? val : def;
+  return {
+    lona: pick(parsed.lona, DEFAULT_ROLL_PRICES.lona),
+    vinil: pick(parsed.vinil, DEFAULT_ROLL_PRICES.vinil),
+    microperforado: pick(parsed.microperforado, DEFAULT_ROLL_PRICES.microperforado),
+    dtf: pick(parsed.dtf, DEFAULT_ROLL_PRICES.dtf),
+    inkPerM2: pick(parsed.inkPerM2, DEFAULT_ROLL_PRICES.inkPerM2),
+  };
+}
+
+function sanitizeOperatorLog(value: unknown): OperatorLogEntry[] {
+  if (!Array.isArray(value)) return [];
+  const valid: OperatorLogEntry[] = [];
+  for (const raw of value) {
+    if (!raw || typeof raw !== 'object') continue;
+    const item = raw as Partial<OperatorLogEntry>;
+    if (typeof item.id !== 'string' || typeof item.action !== 'string' || !(item.action in ACTION_LABELS)) {
+      continue;
+    }
+    valid.push({
+      id: item.id,
+      operatorName: typeof item.operatorName === 'string' && item.operatorName.trim() ? item.operatorName.trim().slice(0, 36) : 'Operador',
+      printerId: typeof item.printerId === 'string' ? item.printerId : undefined,
+      printerLabel: typeof item.printerLabel === 'string' ? item.printerLabel : undefined,
+      action: item.action as PrinterAction,
+      actionLabel: typeof item.actionLabel === 'string' ? item.actionLabel : undefined,
+      source: item.source === 'android-volume' ? 'android-volume' : 'web',
+      sentAt: typeof item.sentAt === 'string' ? item.sentAt : new Date().toISOString(),
+      executedAt: typeof item.executedAt === 'string' ? item.executedAt : undefined,
+      status:
+        item.status === 'ok' || item.status === 'error' || item.status === 'timeout' || item.status === 'pending'
+          ? item.status
+          : 'ok',
+      message: typeof item.message === 'string' ? item.message : '',
+      macroLabel: typeof item.macroLabel === 'string' ? item.macroLabel : undefined,
+      latencyMs: typeof item.latencyMs === 'number' && Number.isFinite(item.latencyMs) ? item.latencyMs : undefined,
+      processingMs: typeof item.processingMs === 'number' && Number.isFinite(item.processingMs) ? item.processingMs : undefined,
+    });
+    if (valid.length >= MAX_HISTORY_ITEMS) break;
+  }
+  return valid;
+}
+
+function sanitizeRollLog(value: unknown): RollConsumptionEntry[] {
+  if (!Array.isArray(value)) return [];
+  const valid: RollConsumptionEntry[] = [];
+  for (const raw of value) {
+    if (!raw || typeof raw !== 'object') continue;
+    const item = raw as Partial<RollConsumptionEntry>;
+    const material =
+      item.material === 'lona' || item.material === 'vinil' || item.material === 'microperforado' || item.material === 'dtf'
+        ? item.material
+        : null;
+    if (!material || typeof item.id !== 'string' || typeof item.areaM2 !== 'number' || !Number.isFinite(item.areaM2)) {
+      continue;
+    }
+    valid.push({
+      id: item.id,
+      createdAt: typeof item.createdAt === 'string' ? item.createdAt : new Date().toISOString(),
+      operatorName: typeof item.operatorName === 'string' ? item.operatorName : 'Operador',
+      printerName: typeof item.printerName === 'string' ? item.printerName : 'Taller',
+      orderRef: typeof item.orderRef === 'string' ? item.orderRef : 'OP',
+      material,
+      areaM2: Math.max(0, item.areaM2),
+      materialCost: typeof item.materialCost === 'number' && Number.isFinite(item.materialCost) ? item.materialCost : 0,
+      inkCost: typeof item.inkCost === 'number' && Number.isFinite(item.inkCost) ? item.inkCost : 0,
+      totalCost: typeof item.totalCost === 'number' && Number.isFinite(item.totalCost) ? item.totalCost : 0,
+      quotedPrice: typeof item.quotedPrice === 'number' && Number.isFinite(item.quotedPrice) ? item.quotedPrice : 0,
+      profit: typeof item.profit === 'number' && Number.isFinite(item.profit) ? item.profit : 0,
+    });
+    if (valid.length >= MAX_ROLL_LOG_ITEMS) break;
+  }
+  return valid;
+}
+
+/**
+ * Isolated TV-mode live clock so the 1-second tick never re-renders PrinterRemoteControl.
+ */
+const LiveClock = memo(function LiveClock({ className }: { className?: string }) {
+  const [clock, setClock] = useState<string>(() => formatClock(new Date().toISOString()));
+
+  useEffect(() => {
+    setClock(formatClock(new Date().toISOString()));
+    const interval = window.setInterval(() => {
+      setClock(formatClock(new Date().toISOString()));
+    }, 1000);
+    return () => window.clearInterval(interval);
+  }, []);
+
+  return (
+    <span className={className} aria-live="off">
+      {clock}
+    </span>
+  );
+});
+
 export function PrinterRemoteControl({
   mode = 'operations',
   initialCode,
@@ -304,27 +798,68 @@ export function PrinterRemoteControl({
   const [pairCode, setPairCode] = useState<string>(() => readInitialPairCode(initialCode));
   const [codeDraft, setCodeDraft] = useState<string>(pairCode);
   const [codeError, setCodeError] = useState<string>('');
+  const [confirmRotateCode, setConfirmRotateCode] = useState<boolean>(false);
   const [clientId] = useState<string>(() => createUniqueId().slice(0, 12));
+
+  const [activeTab, setActiveTab] = useState<ActiveTab>('mando');
+  const [tvModeOpen, setTvModeOpen] = useState<boolean>(false);
+  const [printerSearchQuery, setPrinterSearchQuery] = useState<string>('');
+  const [lastLatency, setLastLatency] = useState<LatencySnapshot | null>(null);
+  const [reconnectNonce, setReconnectNonce] = useState<number>(0);
+
+  const [operatorName, setOperatorName] = useState<string>(readOperatorName);
+  const [editingOperator, setEditingOperator] = useState<boolean>(false);
+  const [operatorDraft, setOperatorDraft] = useState<string>(operatorName);
 
   const [connectionState, setConnectionState] = useState<ConnectionState>(
     supabaseConfigured && supabase ? 'connecting' : 'unconfigured',
   );
-  const [bridgePresence, setBridgePresence] = useState<BridgePresence | null>(null);
+  const [bridges, setBridges] = useState<BridgePresence[]>([]);
   const [remoteCount, setRemoteCount] = useState<number>(0);
 
-  const [history, setHistory] = useState<CommandHistoryEntry[]>([]);
+  const [aliases, setAliases] = useState<Record<string, string>>(() => readStringMap(PRINTER_ALIASES_STORAGE_KEY));
+  const [defaultPrinterId, setDefaultPrinterId] = useState<string | null>(readDefaultPrinterId);
+  const [selectedPrinterId, setSelectedPrinterId] = useState<string | null>(null);
+
+  const [editingPrinterId, setEditingPrinterId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState<string>('');
+
+  const [history, setHistory] = useState<OperatorLogEntry[]>(readOperatorLog);
+  const [logPrinterFilter, setLogPrinterFilter] = useState<string>('ALL');
   const [feedback, setFeedback] = useState<FeedbackBanner | null>(null);
   const [cancelCountdown, setCancelCountdown] = useState<number | null>(null);
-  const [sendingAction, setSendingAction] = useState<PrinterAction | null>(null);
+  const [sendingKey, setSendingKey] = useState<string | null>(null);
 
-  const [soundEnabled, setSoundEnabled] = useState<boolean>(readSoundPreference);
+  const [liveAlertsByPrinter, setLiveAlertsByPrinter] = useState<Record<string, WatchdogAlert>>({});
+  const [dismissedAlertIds, setDismissedAlertIds] = useState<Record<string, boolean>>({});
+  const [screenshotsByPrinter, setScreenshotsByPrinter] = useState<Record<string, ScreenshotSnapshot>>({});
+  const [webcamOverrides, setWebcamOverrides] = useState<Record<string, string>>(() =>
+    readStringMap(WEBCAM_URLS_STORAGE_KEY),
+  );
+  const [webcamDraft, setWebcamDraft] = useState<string>('');
+  const [webcamErrorByPrinter, setWebcamErrorByPrinter] = useState<Record<string, boolean>>({});
+
+  const [inspectionsByPrinter, setInspectionsByPrinter] = useState<Record<string, InspectionReport>>({});
+  const [reaExpanded, setReaExpanded] = useState<boolean>(false);
+
+  // Cost calculator & roll log state
+  const [rollPrices, setRollPrices] = useState<RollPricesConfig>(readRollPrices);
+  const [editingPrices, setEditingPrices] = useState<boolean>(false);
+  const [calcMaterial, setCalcMaterial] = useState<MaterialKey>('lona');
+  const [calcAreaM2, setCalcAreaM2] = useState<string>('1.00');
+  const [calcQuotedPrice, setCalcQuotedPrice] = useState<string>('12.00');
+  const [calcOrderRef, setCalcOrderRef] = useState<string>('');
+  const [rollLog, setRollLog] = useState<RollConsumptionEntry[]>(readRollLog);
+
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(() => readBooleanPref(SOUND_STORAGE_KEY, true));
+  const [voiceTtsEnabled, setVoiceTtsEnabled] = useState<boolean>(() => readBooleanPref(VOICE_TTS_STORAGE_KEY, false));
   const [wakeLockActive, setWakeLockActive] = useState<boolean>(false);
   const [wakeLockDesired, setWakeLockDesired] = useState<boolean>(false);
   const [mediaSessionEnabled, setMediaSessionEnabled] = useState<boolean>(false);
 
   const [connectModalOpen, setConnectModalOpen] = useState<boolean>(false);
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
-  const [copiedKey, setCopiedKey] = useState<'setup' | 'link' | null>(null);
+  const [copiedKey, setCopiedKey] = useState<'setup' | 'link' | 'log' | 'roll' | null>(null);
 
   const channelRef = useRef<RealtimeChannel | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
@@ -332,8 +867,254 @@ export function PrinterRemoteControl({
   const silentAudioUrlRef = useRef<string | null>(null);
   const wakeLockRef = useRef<WakeLockSentinel | null>(null);
   const pendingTimeoutsRef = useRef<Map<string, number>>(new Map());
+  const sentAtMsRef = useRef<Map<string, { sentAtMs: number; isBroadcastAll: boolean }>>(new Map());
+  const copiedTimerRef = useRef<number | null>(null);
+  const importFileInputRef = useRef<HTMLInputElement | null>(null);
+  const isMountedRef = useRef<boolean>(true);
+  const lastRealtimeActivityRef = useRef<number>(Date.now());
   const soundEnabledRef = useRef<boolean>(soundEnabled);
   soundEnabledRef.current = soundEnabled;
+  const voiceTtsEnabledRef = useRef<boolean>(voiceTtsEnabled);
+  voiceTtsEnabledRef.current = voiceTtsEnabled;
+  const operatorNameRef = useRef<string>(operatorName);
+  operatorNameRef.current = operatorName;
+  const connectionStateRef = useRef<ConnectionState>(connectionState);
+  connectionStateRef.current = connectionState;
+  const wakeLockDesiredRef = useRef<boolean>(wakeLockDesired);
+  wakeLockDesiredRef.current = wakeLockDesired;
+  const bridgesLengthRef = useRef<number>(bridges.length);
+  bridgesLengthRef.current = bridges.length;
+
+  const lastSavedHistoryJsonRef = useRef<string>(JSON.stringify(history.slice(0, MAX_HISTORY_ITEMS)));
+  const lastSavedRollLogJsonRef = useRef<string>(JSON.stringify(rollLog.slice(0, MAX_ROLL_LOG_ITEMS)));
+
+  const flashCopied = useCallback((key: 'setup' | 'link' | 'log' | 'roll', ms = 2400) => {
+    if (copiedTimerRef.current !== null) {
+      window.clearTimeout(copiedTimerRef.current);
+    }
+    setCopiedKey(key);
+    copiedTimerRef.current = window.setTimeout(() => {
+      copiedTimerRef.current = null;
+      if (isMountedRef.current) {
+        setCopiedKey((current) => (current === key ? null : current));
+      }
+    }, ms);
+  }, []);
+
+  // Persist operator log & roll log only when serialized data actually changes
+  useEffect(() => {
+    const serialized = JSON.stringify(history.slice(0, MAX_HISTORY_ITEMS));
+    if (serialized === lastSavedHistoryJsonRef.current) return;
+    lastSavedHistoryJsonRef.current = serialized;
+    try {
+      window.localStorage.setItem(OPERATOR_LOG_STORAGE_KEY, serialized);
+    } catch {
+      // Ignore storage quota or privacy-mode failures.
+    }
+  }, [history]);
+
+  useEffect(() => {
+    const serialized = JSON.stringify(rollLog.slice(0, MAX_ROLL_LOG_ITEMS));
+    if (serialized === lastSavedRollLogJsonRef.current) return;
+    lastSavedRollLogJsonRef.current = serialized;
+    try {
+      window.localStorage.setItem(ROLL_LOG_STORAGE_KEY, serialized);
+    } catch {
+      // Ignore storage quota or privacy-mode failures.
+    }
+  }, [rollLog]);
+
+  // Clear pending ACK timers & latency map when switching pairCode
+  useEffect(() => {
+    pendingTimeoutsRef.current.forEach((timerId) => window.clearTimeout(timerId));
+    pendingTimeoutsRef.current.clear();
+    sentAtMsRef.current.clear();
+    setLastLatency(null);
+    setPrinterSearchQuery('');
+  }, [pairCode]);
+
+  // Absolute unmount cleanup (timers, AudioContext, speechSynthesis, WakeLock, silent audio)
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      pendingTimeoutsRef.current.forEach((timerId) => window.clearTimeout(timerId));
+      pendingTimeoutsRef.current.clear();
+      sentAtMsRef.current.clear();
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+        copiedTimerRef.current = null;
+      }
+      if (audioCtxRef.current && audioCtxRef.current.state !== 'closed') {
+        void audioCtxRef.current.close().catch(() => {});
+        audioCtxRef.current = null;
+      }
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        try {
+          window.speechSynthesis.cancel();
+        } catch {
+          // Ignore synthesis cancel errors.
+        }
+      }
+      if (wakeLockRef.current) {
+        try {
+          void wakeLockRef.current.release();
+        } catch {
+          // Ignore cleanup release error.
+        }
+        wakeLockRef.current = null;
+      }
+      if (silentAudioRef.current) {
+        silentAudioRef.current.pause();
+        silentAudioRef.current.src = '';
+        silentAudioRef.current = null;
+      }
+    };
+  }, []);
+
+  // Keep selected printer synced with available bridges and defaultPrinterId
+  useEffect(() => {
+    if (bridges.length === 0) {
+      setSelectedPrinterId(null);
+      return;
+    }
+
+    setSelectedPrinterId((current) => {
+      if (current && bridges.some((b) => b.printerId === current)) {
+        return current;
+      }
+      if (defaultPrinterId && bridges.some((b) => b.printerId === defaultPrinterId)) {
+        return defaultPrinterId;
+      }
+      return bridges[0].printerId;
+    });
+  }, [bridges, defaultPrinterId]);
+
+  const activeBridge = useMemo<BridgePresence | null>(() => {
+    if (bridges.length === 0) return null;
+    if (selectedPrinterId) {
+      const found = bridges.find((b) => b.printerId === selectedPrinterId);
+      if (found) return found;
+    }
+    return bridges[0];
+  }, [bridges, selectedPrinterId]);
+
+  // Sync webcam draft when switching active printer
+  useEffect(() => {
+    if (!activeBridge) {
+      setWebcamDraft('');
+      return;
+    }
+    setWebcamDraft(webcamOverrides[activeBridge.printerId] ?? activeBridge.webcamUrl ?? '');
+  }, [activeBridge, webcamOverrides]);
+
+  const getPrinterDisplayName = useCallback(
+    (bridge: BridgePresence | null): string => {
+      if (!bridge) return 'Impresora';
+      const custom = aliases[bridge.printerId]?.trim();
+      if (custom) return custom;
+      return bridge.printerName || bridge.machineName || 'PC de taller';
+    },
+    [aliases],
+  );
+
+  const sortedBridges = useMemo<BridgePresence[]>(() => {
+    if (bridges.length <= 1) return bridges;
+    return [...bridges].sort((a, b) => {
+      if (defaultPrinterId) {
+        if (a.printerId === defaultPrinterId) return -1;
+        if (b.printerId === defaultPrinterId) return 1;
+      }
+      return getPrinterDisplayName(a).localeCompare(getPrinterDisplayName(b), 'es');
+    });
+  }, [bridges, defaultPrinterId, getPrinterDisplayName]);
+
+  const filteredBridges = useMemo<BridgePresence[]>(() => {
+    if (sortedBridges.length < 4) return sortedBridges;
+    const q = printerSearchQuery.trim().toLowerCase();
+    if (!q) return sortedBridges;
+    return sortedBridges.filter((bridge) => {
+      const display = getPrinterDisplayName(bridge).toLowerCase();
+      const machine = bridge.machineName.toLowerCase();
+      const proc = (bridge.targetProcessName || '').toLowerCase();
+      return display.includes(q) || machine.includes(q) || proc.includes(q);
+    });
+  }, [sortedBridges, printerSearchQuery, getPrinterDisplayName]);
+
+  const activePrinterName = useMemo(
+    () => (activeBridge ? getPrinterDisplayName(activeBridge) : ''),
+    [activeBridge, getPrinterDisplayName],
+  );
+
+  const getEffectiveAlert = useCallback(
+    (bridge: BridgePresence | null): WatchdogAlert | null => {
+      if (!bridge) return null;
+      const candidate = liveAlertsByPrinter[bridge.printerId] ?? bridge.activeAlert ?? null;
+      if (!candidate) return null;
+      if (dismissedAlertIds[candidate.id]) return null;
+      return candidate;
+    },
+    [dismissedAlertIds, liveAlertsByPrinter],
+  );
+
+  const tvStats = useMemo(() => {
+    let green = 0;
+    let yellow = 0;
+    let red = 0;
+    let totalMetersToday = 0;
+    let alertsCount = 0;
+    for (const bridge of sortedBridges) {
+      const alert = getEffectiveAlert(bridge);
+      if (alert) alertsCount += 1;
+      const light = getTrafficLight(bridge, alert);
+      if (light.tone === 'green') green += 1;
+      else if (light.tone === 'yellow') yellow += 1;
+      else red += 1;
+      if (typeof bridge.telemetry?.metersToday === 'number') {
+        totalMetersToday += bridge.telemetry.metersToday;
+      }
+    }
+    return {
+      total: sortedBridges.length,
+      green,
+      yellow,
+      red,
+      totalMetersToday,
+      alertsCount,
+    };
+  }, [sortedBridges, getEffectiveAlert]);
+
+  const activeAlert = useMemo(
+    () => getEffectiveAlert(activeBridge),
+    [activeBridge, getEffectiveAlert],
+  );
+
+  const anyMaintenanceNeeded = useMemo(
+    () => bridges.some((b) => Boolean(b.telemetry?.needsMaintenance)),
+    [bridges],
+  );
+
+  const anyActiveAlert = useMemo(
+    () => bridges.some((b) => Boolean(b.uipiBlocked || getEffectiveAlert(b))),
+    [bridges, getEffectiveAlert],
+  );
+
+  const activeInspection = useMemo<InspectionReport | null>(() => {
+    if (!activeBridge) return null;
+    return inspectionsByPrinter[activeBridge.printerId] ?? null;
+  }, [activeBridge, inspectionsByPrinter]);
+
+  const activeScreenshot = useMemo<ScreenshotSnapshot | null>(() => {
+    if (!activeBridge) return null;
+    return screenshotsByPrinter[activeBridge.printerId] ?? null;
+  }, [activeBridge, screenshotsByPrinter]);
+
+  const activeWebcamUrl = useMemo<string | null>(() => {
+    if (!activeBridge) return null;
+    const override = webcamOverrides[activeBridge.printerId]?.trim();
+    if (override) return override;
+    return activeBridge.webcamUrl?.trim() || null;
+  }, [activeBridge, webcamOverrides]);
 
   // Sync incoming URL pair code if route changes
   useEffect(() => {
@@ -345,15 +1126,7 @@ export function PrinterRemoteControl({
     persistPairCode(normalized);
   }, [initialCode]);
 
-  // Clear pending ACK timers on unmount
-  useEffect(() => {
-    return () => {
-      pendingTimeoutsRef.current.forEach((timerId) => window.clearTimeout(timerId));
-      pendingTimeoutsRef.current.clear();
-    };
-  }, []);
-
-  // Generate QR code whenever modal opens or pairCode changes
+  // Generate QR code whenever pairCode changes
   const pairUrl = useMemo(() => {
     if (typeof window === 'undefined') return `/control-impresora/${pairCode}`;
     return `${window.location.origin}/control-impresora/${pairCode}`;
@@ -380,7 +1153,7 @@ export function PrinterRemoteControl({
 
   // Subscribe to Supabase Realtime channel for pairCode
   useEffect(() => {
-    setBridgePresence(null);
+    setBridges([]);
     setRemoteCount(0);
 
     if (!supabaseConfigured || !supabase || !pairCode) {
@@ -397,14 +1170,14 @@ export function PrinterRemoteControl({
 
     const syncPresence = () => {
       if (!channel || cancelled) return;
+      lastRealtimeActivityRef.current = Date.now();
       const state = channel.presenceState() as Record<string, unknown[]>;
-      const parsed = extractBridgePresence(state);
-      setBridgePresence(parsed.bridge);
+      const parsed = extractBridgePresences(state);
+      setBridges(parsed.bridges);
       setRemoteCount(parsed.remoteCount);
     };
 
     const connect = async () => {
-      // Remove any stale channel with the same topic (e.g. StrictMode double-mount) before rejoining.
       const existing = client.getChannels().find((c) => c.topic === `realtime:${topic}`);
       if (existing) {
         try {
@@ -427,8 +1200,38 @@ export function PrinterRemoteControl({
         .on('presence', { event: 'sync' }, () => {
           syncPresence();
         })
+        .on('broadcast', { event: 'alert' }, (envelope: { payload?: unknown } & Record<string, unknown>) => {
+          if (cancelled) return;
+          lastRealtimeActivityRef.current = Date.now();
+          const parsed = normalizeWatchdogAlert(envelope?.payload ?? envelope);
+          if (!parsed) return;
+
+          const key = parsed.printerId || 'default';
+          setLiveAlertsByPrinter((prev) => ({ ...prev, [key]: parsed }));
+          setDismissedAlertIds((prev) => {
+            if (!prev[parsed.id]) return prev;
+            const next = { ...prev };
+            delete next[parsed.id];
+            return next;
+          });
+
+          if (soundEnabledRef.current) {
+            playFeedbackTone('alert', audioCtxRef);
+          }
+          if (voiceTtsEnabledRef.current) {
+            speakSpanish(
+              `Atención, alerta en impresora ${parsed.printerName || ''}: ${parsed.title}`,
+            );
+          }
+
+          setFeedback({
+            tone: 'error',
+            text: `Alerta Watchdog${parsed.printerName ? ` (${parsed.printerName})` : ''}: ${parsed.title} — ${parsed.message}`,
+          });
+        })
         .on('broadcast', { event: 'ack' }, (envelope: { payload?: PrinterAck } & Partial<PrinterAck>) => {
           if (cancelled) return;
+          lastRealtimeActivityRef.current = Date.now();
           const ack = (envelope?.payload ?? envelope) as Partial<PrinterAck> | undefined;
           if (!ack || typeof ack.commandId !== 'string' || typeof ack.action !== 'string') return;
 
@@ -438,22 +1241,98 @@ export function PrinterRemoteControl({
             pendingTimeoutsRef.current.delete(ack.commandId);
           }
 
+          const sentRecord = sentAtMsRef.current.get(ack.commandId);
+          const latencyMs = sentRecord
+            ? Math.max(1, Math.round(performance.now() - sentRecord.sentAtMs))
+            : undefined;
+          if (sentRecord && !sentRecord.isBroadcastAll) {
+            sentAtMsRef.current.delete(ack.commandId);
+          }
+
+          const processingMs =
+            typeof ack.processingMs === 'number' && Number.isFinite(ack.processingMs) && ack.processingMs >= 0
+              ? Math.round(ack.processingMs)
+              : undefined;
+
+          const action = (ack.action in ACTION_LABELS ? ack.action : 'ping') as PrinterAction;
           const resolvedAck: PrinterAck = {
             commandId: ack.commandId,
             ok: Boolean(ack.ok),
-            action: ack.action as PrinterAction,
-            message: ack.message || (ack.ok ? 'Ejecutado en LETOP' : 'No se pudo ejecutar'),
-            letopWindowTitle: ack.letopWindowTitle ?? null,
+            action,
+            message: ack.message || (ack.ok ? 'Ejecutado en la impresora' : 'No se pudo ejecutar'),
+            targetWindowTitle: ack.targetWindowTitle ?? ack.letopWindowTitle ?? null,
+            letopWindowTitle: ack.letopWindowTitle ?? ack.targetWindowTitle ?? null,
             executedAt: ack.executedAt || new Date().toISOString(),
+            printerId: typeof ack.printerId === 'string' ? ack.printerId : undefined,
+            printerName: typeof ack.printerName === 'string' ? ack.printerName : undefined,
+            inspection: ack.inspection,
+            screenshotDataUrl: typeof ack.screenshotDataUrl === 'string' ? ack.screenshotDataUrl : undefined,
+            width: typeof ack.width === 'number' ? ack.width : undefined,
+            height: typeof ack.height === 'number' ? ack.height : undefined,
+            capturedAt: typeof ack.capturedAt === 'string' ? ack.capturedAt : undefined,
+            processingMs,
           };
+
+          if (latencyMs !== undefined) {
+            setLastLatency({
+              rttMs: latencyMs,
+              processingMs,
+              printerName: resolvedAck.printerName,
+              measuredAt: resolvedAck.executedAt,
+            });
+          }
 
           if (soundEnabledRef.current) {
             playFeedbackTone(resolvedAck.ok ? 'ack-ok' : 'ack-err', audioCtxRef);
           }
 
+          if (voiceTtsEnabledRef.current && resolvedAck.action !== 'ping') {
+            speakSpanish(buildVoiceAckSummary(resolvedAck));
+          }
+
+          if (resolvedAck.action === 'inspect_app' && resolvedAck.inspection !== undefined) {
+            const reportKey = resolvedAck.printerId || 'default';
+            setInspectionsByPrinter((prev) => ({
+              ...prev,
+              [reportKey]: {
+                receivedAt: resolvedAck.executedAt,
+                message: resolvedAck.message,
+                printerName: resolvedAck.printerName,
+                data: resolvedAck.inspection,
+              },
+            }));
+            setReaExpanded(true);
+          }
+
+          if (resolvedAck.action === 'capture_screenshot' && resolvedAck.screenshotDataUrl) {
+            const shotKey = resolvedAck.printerId || 'default';
+            setScreenshotsByPrinter((prev) => ({
+              ...prev,
+              [shotKey]: {
+                dataUrl: resolvedAck.screenshotDataUrl as string,
+                width: resolvedAck.width,
+                height: resolvedAck.height,
+                capturedAt: resolvedAck.capturedAt || resolvedAck.executedAt,
+                printerName: resolvedAck.printerName,
+              },
+            }));
+          }
+
+          if (resolvedAck.action === 'dismiss_alert' && resolvedAck.ok && resolvedAck.printerId) {
+            const targetId = resolvedAck.printerId;
+            setLiveAlertsByPrinter((prev) => {
+              const next = { ...prev };
+              delete next[targetId];
+              return next;
+            });
+          }
+
+          const printerPrefix = resolvedAck.printerName ? `[${resolvedAck.printerName}] ` : '';
+          const latencySuffix =
+            latencyMs !== undefined ? ` (${formatLatencyLabel(latencyMs, processingMs)})` : '';
           setFeedback({
             tone: resolvedAck.ok ? 'ok' : 'error',
-            text: `${ACTION_LABELS[resolvedAck.action]}: ${resolvedAck.message}`,
+            text: `${printerPrefix}${ACTION_LABELS[resolvedAck.action]}: ${resolvedAck.message}${latencySuffix}`,
           });
 
           setHistory((prev) => {
@@ -466,18 +1345,28 @@ export function PrinterRemoteControl({
                       status: resolvedAck.ok ? 'ok' : 'error',
                       message: resolvedAck.message,
                       executedAt: resolvedAck.executedAt,
+                      printerId: item.printerId || resolvedAck.printerId,
+                      printerLabel: item.printerLabel || resolvedAck.printerName,
+                      ...(latencyMs !== undefined ? { latencyMs } : {}),
+                      ...(processingMs !== undefined ? { processingMs } : {}),
                     }
                   : item,
               );
             }
-            const added: CommandHistoryEntry = {
+            const added: OperatorLogEntry = {
               id: resolvedAck.commandId,
+              operatorName: operatorNameRef.current || 'Operador',
+              printerId: resolvedAck.printerId,
+              printerLabel: resolvedAck.printerName,
               action: resolvedAck.action,
+              actionLabel: ACTION_LABELS[resolvedAck.action],
               source: 'web',
               sentAt: resolvedAck.executedAt,
               executedAt: resolvedAck.executedAt,
               status: resolvedAck.ok ? 'ok' : 'error',
               message: resolvedAck.message,
+              ...(latencyMs !== undefined ? { latencyMs } : {}),
+              ...(processingMs !== undefined ? { processingMs } : {}),
             };
             return [added, ...prev].slice(0, MAX_HISTORY_ITEMS);
           });
@@ -485,12 +1374,14 @@ export function PrinterRemoteControl({
         .subscribe(async (status) => {
           if (cancelled) return;
           if (status === 'SUBSCRIBED') {
+            lastRealtimeActivityRef.current = Date.now();
             setConnectionState('subscribed');
             try {
               await channel?.track({
                 role: 'remote',
                 clientId,
                 mode,
+                operatorName: operatorNameRef.current,
                 connectedAt: new Date().toISOString(),
               });
             } catch {
@@ -514,7 +1405,7 @@ export function PrinterRemoteControl({
         void client.removeChannel(channel);
       }
     };
-  }, [pairCode, clientId, mode]);
+  }, [pairCode, clientId, mode, reconnectNonce]);
 
   // Cancel 2-step countdown
   useEffect(() => {
@@ -528,52 +1419,123 @@ export function PrinterRemoteControl({
     return () => window.clearTimeout(timer);
   }, [cancelCountdown]);
 
+  // Reset cancel countdown when switching active printer
+  useEffect(() => {
+    setCancelCountdown(null);
+  }, [selectedPrinterId]);
+
   // Send command helper
   const sendAction = useCallback(
-    async (action: PrinterAction, source: 'web' | 'android-volume' = 'web') => {
-      if (soundEnabledRef.current) {
-        playFeedbackTone(action === 'cancel' ? 'cancel' : 'tap', audioCtxRef);
+    async (action: PrinterAction, options: SendActionOptions = {}) => {
+      const source = options.source ?? 'web';
+      const silent = Boolean(options.silent);
+      if (!silent) {
+        if (soundEnabledRef.current) {
+          playFeedbackTone(action === 'cancel' ? 'cancel' : 'tap', audioCtxRef);
+        }
+        navigator.vibrate?.(action === 'cancel' ? [30, 40, 30] : 25);
       }
-      navigator.vibrate?.(action === 'cancel' ? [30, 40, 30] : 25);
 
       if (!supabaseConfigured || !supabase) {
-        setFeedback({
-          tone: 'error',
-          text: 'Supabase no está configurado en este entorno; no se puede enviar el comando.',
-        });
+        if (!silent) {
+          setFeedback({
+            tone: 'error',
+            text: 'Supabase no está configurado en este entorno; no se puede enviar el comando.',
+          });
+        }
         return;
       }
 
       const activeChannel = channelRef.current;
       if (!activeChannel || connectionState !== 'subscribed') {
-        setFeedback({
-          tone: 'error',
-          text: 'El canal todavía se está conectando. Espera un segundo e intenta de nuevo.',
-        });
+        if (!silent) {
+          setFeedback({
+            tone: 'error',
+            text: 'El canal todavía se está conectando. Espera un segundo e intenta de nuevo.',
+          });
+        }
         return;
       }
 
+      const targetPrinterId = options.targetPrinterId ?? activeBridge?.printerId;
+      const targetBridge =
+        targetPrinterId && targetPrinterId !== 'ALL'
+          ? bridges.find((b) => b.printerId === targetPrinterId) ?? activeBridge
+          : null;
+      const printerLabel =
+        targetPrinterId === 'ALL'
+          ? 'TODAS las impresoras'
+          : targetBridge
+            ? getPrinterDisplayName(targetBridge)
+            : undefined;
+
       const id = createUniqueId();
       const sentAt = new Date().toISOString();
-      const command: PrinterCommand = { id, action, source, sentAt };
+      const currentOperator = operatorNameRef.current || 'Operador';
 
-      setSendingAction(action);
+      const command: PrinterCommand = {
+        id,
+        action,
+        source,
+        sentAt,
+        operatorName: currentOperator,
+        ...(targetPrinterId ? { targetPrinterId } : {}),
+        ...(options.macroId ? { macroId: options.macroId } : {}),
+        ...(options.sequenceId ? { sequenceId: options.sequenceId } : {}),
+        ...(options.printerName ? { printerName: options.printerName } : {}),
+      };
+
+      const busyKey =
+        targetPrinterId === 'ALL'
+          ? `ALL:${action}`
+          : options.macroId
+            ? `macro:${options.macroId}`
+            : options.sequenceId
+              ? `seq:${options.sequenceId}`
+              : action;
+
+      const actionLabel = options.macroLabel
+        ? `Macro: ${options.macroLabel}`
+        : options.sequenceLabel
+          ? `Secuencia: ${options.sequenceLabel}`
+          : ACTION_LABELS[action];
+
+      if (!silent) {
+        setSendingKey(busyKey);
+      }
+
+      sentAtMsRef.current.set(id, {
+        sentAtMs: performance.now(),
+        isBroadcastAll: targetPrinterId === 'ALL',
+      });
+
       setHistory((prev) =>
         [
           {
             id,
+            operatorName: currentOperator,
+            printerId: targetPrinterId,
+            printerLabel,
             action,
+            actionLabel,
             source,
             sentAt,
             status: 'pending' as const,
-            message: bridgePresence ? 'Esperando confirmación de LETOP…' : 'Enviado al canal (PC puente no detectada)',
+            macroLabel: options.macroLabel || options.sequenceLabel,
+            message:
+              bridges.length > 0
+                ? `Esperando confirmación de ${printerLabel || 'la impresora'}…`
+                : 'Enviado al canal (PC puente no detectada)',
           },
           ...prev,
         ].slice(0, MAX_HISTORY_ITEMS),
       );
 
+      const timeoutMs = action === 'capture_screenshot' ? 12000 : 6500;
       const timeoutId = window.setTimeout(() => {
         pendingTimeoutsRef.current.delete(id);
+        sentAtMsRef.current.delete(id);
+        if (!isMountedRef.current) return;
         setHistory((prev) =>
           prev.map((item) =>
             item.id === id && item.status === 'pending'
@@ -585,7 +1547,7 @@ export function PrinterRemoteControl({
               : item,
           ),
         );
-      }, 6000);
+      }, timeoutMs);
       pendingTimeoutsRef.current.set(id, timeoutId);
 
       try {
@@ -598,10 +1560,13 @@ export function PrinterRemoteControl({
         if (sendStatus !== 'ok') {
           window.clearTimeout(timeoutId);
           pendingTimeoutsRef.current.delete(id);
-          setFeedback({
-            tone: 'error',
-            text: `No se pudo enviar (${sendStatus}). Verifica tu conexión.`,
-          });
+          sentAtMsRef.current.delete(id);
+          if (!silent) {
+            setFeedback({
+              tone: 'error',
+              text: `No se pudo enviar (${sendStatus}). Verifica tu conexión.`,
+            });
+          }
           setHistory((prev) =>
             prev.map((item) =>
               item.id === id
@@ -609,24 +1574,30 @@ export function PrinterRemoteControl({
                 : item,
             ),
           );
-        } else {
+        } else if (!silent) {
+          const targetSuffix = printerLabel ? ` → ${printerLabel}` : '';
           setFeedback({
             tone: 'info',
-            text: `${ACTION_LABELS[action]} enviado.`,
+            text: `${actionLabel} enviado${targetSuffix}.`,
           });
         }
       } catch {
         window.clearTimeout(timeoutId);
         pendingTimeoutsRef.current.delete(id);
-        setFeedback({
-          tone: 'error',
-          text: 'Error al transmitir el comando al canal Realtime.',
-        });
+        sentAtMsRef.current.delete(id);
+        if (!silent) {
+          setFeedback({
+            tone: 'error',
+            text: 'Error al transmitir el comando al canal Realtime.',
+          });
+        }
       } finally {
-        setSendingAction(null);
+        if (!silent && isMountedRef.current) {
+          setSendingKey(null);
+        }
       }
     },
-    [bridgePresence, connectionState],
+    [activeBridge, bridges, connectionState, getPrinterDisplayName],
   );
 
   // Keep a stable reference for MediaSession callbacks
@@ -642,7 +1613,7 @@ export function PrinterRemoteControl({
       }
       setFeedback({
         tone: 'info',
-        text: 'Toca Cancelar impresión otra vez dentro de 4 segundos para confirmar.',
+        text: `Toca Cancelar impresión otra vez dentro de ${CANCEL_ARM_SECONDS} segundos para confirmar.`,
       });
       return;
     }
@@ -651,7 +1622,91 @@ export function PrinterRemoteControl({
     void sendAction('cancel');
   };
 
-  // Toggle sound preference
+  const handleDismissAlert = (bridge: BridgePresence, alert: WatchdogAlert) => {
+    setDismissedAlertIds((prev) => ({ ...prev, [alert.id]: true }));
+    setLiveAlertsByPrinter((prev) => {
+      const next = { ...prev };
+      delete next[bridge.printerId];
+      return next;
+    });
+    void sendAction('dismiss_alert', { targetPrinterId: bridge.printerId });
+  };
+
+  // Operator inline rename
+  const handleSaveOperator = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const cleaned = operatorDraft.trim().slice(0, 36) || 'Operador';
+    setOperatorName(cleaned);
+    setOperatorDraft(cleaned);
+    persistOperatorName(cleaned);
+    setEditingOperator(false);
+    setFeedback({ tone: 'ok', text: `Operador activo: ${cleaned}.` });
+  };
+
+  // Printer selection, default & custom naming
+  const handleSelectPrinter = (printerId: string) => {
+    setSelectedPrinterId(printerId);
+    if (editingPrinterId && editingPrinterId !== printerId) {
+      setEditingPrinterId(null);
+    }
+  };
+
+  const handleSetDefaultPrinter = (printerId: string) => {
+    setDefaultPrinterId(printerId);
+    persistDefaultPrinterId(printerId);
+    setSelectedPrinterId(printerId);
+    const target = bridges.find((b) => b.printerId === printerId) ?? null;
+    setFeedback({
+      tone: 'ok',
+      text: `${getPrinterDisplayName(target)} fijada como impresora principal.`,
+    });
+  };
+
+  const startRenamePrinter = (bridge: BridgePresence) => {
+    setEditingPrinterId(bridge.printerId);
+    setRenameDraft(getPrinterDisplayName(bridge));
+  };
+
+  const handleSaveRename = (event: FormEvent<HTMLFormElement>, bridge: BridgePresence) => {
+    event.preventDefault();
+    const cleaned = renameDraft.trim().slice(0, 48);
+    if (!cleaned) {
+      setEditingPrinterId(null);
+      return;
+    }
+
+    const nextAliases = { ...aliases, [bridge.printerId]: cleaned };
+    setAliases(nextAliases);
+    persistJson(PRINTER_ALIASES_STORAGE_KEY, nextAliases);
+    setEditingPrinterId(null);
+
+    void sendAction('rename_printer', {
+      targetPrinterId: bridge.printerId,
+      printerName: cleaned,
+    });
+  };
+
+  // Webcam URL override per printer
+  const handleSaveWebcamUrl = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!activeBridge) return;
+    const cleaned = webcamDraft.trim();
+    const next = { ...webcamOverrides };
+    if (cleaned) {
+      next[activeBridge.printerId] = cleaned;
+    } else {
+      delete next[activeBridge.printerId];
+    }
+    setWebcamOverrides(next);
+    persistJson(WEBCAM_URLS_STORAGE_KEY, next);
+    setWebcamErrorByPrinter((prev) => ({ ...prev, [activeBridge.printerId]: false }));
+    setFeedback({
+      tone: 'ok',
+      text: cleaned ? 'URL de cámara guardada para esta impresora.' : 'URL local de cámara eliminada.',
+    });
+  };
+
+  // Toggle sound & TTS preferences
   const toggleSound = () => {
     const next = !soundEnabled;
     setSoundEnabled(next);
@@ -665,7 +1720,22 @@ export function PrinterRemoteControl({
     }
   };
 
-  // Wake Lock management
+  const toggleVoiceTts = () => {
+    const next = !voiceTtsEnabled;
+    setVoiceTtsEnabled(next);
+    try {
+      window.localStorage.setItem(VOICE_TTS_STORAGE_KEY, String(next));
+    } catch {
+      // Ignore storage failures.
+    }
+    if (next) {
+      speakSpanish('Confirmación por voz activada');
+    } else if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+  };
+
+  // Wake Lock management (guarded against unmount race conditions)
   const acquireWakeLock = useCallback(async () => {
     if (!('wakeLock' in navigator) || !navigator.wakeLock?.request) {
       setFeedback({
@@ -678,15 +1748,26 @@ export function PrinterRemoteControl({
 
     try {
       const sentinel = await navigator.wakeLock.request('screen');
+      if (!isMountedRef.current) {
+        try {
+          await sentinel.release();
+        } catch {
+          // Already released.
+        }
+        return;
+      }
       wakeLockRef.current = sentinel;
       setWakeLockActive(true);
       sentinel.addEventListener('release', () => {
         if (wakeLockRef.current === sentinel) {
           wakeLockRef.current = null;
-          setWakeLockActive(false);
+          if (isMountedRef.current) {
+            setWakeLockActive(false);
+          }
         }
       });
     } catch {
+      if (!isMountedRef.current) return;
       setWakeLockActive(false);
       setWakeLockDesired(false);
       setFeedback({
@@ -696,7 +1777,7 @@ export function PrinterRemoteControl({
     }
   }, []);
 
-  const toggleWakeLock = async () => {
+  const toggleWakeLock = useCallback(async () => {
     if (wakeLockDesired || wakeLockActive) {
       setWakeLockDesired(false);
       try {
@@ -711,29 +1792,112 @@ export function PrinterRemoteControl({
 
     setWakeLockDesired(true);
     await acquireWakeLock();
-  };
+  }, [acquireWakeLock, wakeLockActive, wakeLockDesired]);
 
+  // Tab visibility: re-acquire Wake Lock, verify Realtime channel & send lightweight freshness ping
   useEffect(() => {
     const handleVisibility = () => {
-      if (document.visibilityState === 'visible' && wakeLockDesired && !wakeLockRef.current) {
+      if (document.visibilityState !== 'visible') return;
+
+      if (wakeLockDesiredRef.current && !wakeLockRef.current) {
         void acquireWakeLock();
       }
+
+      if (!supabaseConfigured || !supabase || !pairCode) return;
+
+      const ch = channelRef.current;
+      const isJoined = Boolean(ch && ch.state === 'joined' && connectionStateRef.current === 'subscribed');
+      if (!isJoined) {
+        setReconnectNonce((n) => n + 1);
+        return;
+      }
+
+      const staleMs = Date.now() - lastRealtimeActivityRef.current;
+      if (bridgesLengthRef.current > 0 && staleMs >= VISIBILITY_PING_STALE_MS) {
+        void sendActionRef.current('ping', { silent: true });
+      }
     };
+
     document.addEventListener('visibilitychange', handleVisibility);
     return () => {
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [acquireWakeLock, wakeLockDesired]);
+  }, [acquireWakeLock, pairCode]);
 
+  // Desktop keyboard shortcuts (auto-disabled inside inputs/textareas/selects)
   useEffect(() => {
-    return () => {
-      try {
-        void wakeLockRef.current?.release();
-      } catch {
-        // Ignore cleanup release error.
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        if (tvModeOpen) {
+          event.preventDefault();
+          setTvModeOpen(false);
+          return;
+        }
+        if (cancelCountdown !== null) {
+          event.preventDefault();
+          setCancelCountdown(null);
+          return;
+        }
+        if (editingPrinterId !== null) {
+          setEditingPrinterId(null);
+          return;
+        }
+        if (editingOperator) {
+          setEditingOperator(false);
+          return;
+        }
+        return;
+      }
+
+      if (connectModalOpen || isEditableElement(event.target)) return;
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+
+      const lowerKey = event.key.toLowerCase();
+      if (lowerKey === 't') {
+        event.preventDefault();
+        setTvModeOpen((prev) => !prev);
+        return;
+      }
+
+      if (tvModeOpen) return;
+
+      if (event.key === '1') {
+        setActiveTab('mando');
+        return;
+      }
+      if (event.key === '2') {
+        setActiveTab('vista');
+        return;
+      }
+      if (event.key === '3') {
+        setActiveTab('telemetria');
+        return;
+      }
+      if (event.key === '4') {
+        setActiveTab('mantenimiento');
+        return;
+      }
+
+      if (event.code === 'Space' || event.key === ' ') {
+        if (
+          event.target instanceof HTMLElement &&
+          event.target.closest('button, a, [role="tab"], [role="button"]')
+        ) {
+          return;
+        }
+        if (supabaseConfigured && connectionStateRef.current === 'subscribed') {
+          event.preventDefault();
+          setCancelCountdown(null);
+          void sendActionRef.current('pause_resume');
+        }
       }
     };
-  }, []);
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [cancelCountdown, connectModalOpen, editingOperator, editingPrinterId, tvModeOpen]);
 
   // MediaSession lock-screen controls
   const stopMediaSession = useCallback(() => {
@@ -750,10 +1914,12 @@ export function PrinterRemoteControl({
         // Some browsers reject nulling handlers; safe to ignore.
       }
     }
-    setMediaSessionEnabled(false);
+    if (isMountedRef.current) {
+      setMediaSessionEnabled(false);
+    }
   }, []);
 
-  const toggleMediaSession = async () => {
+  const toggleMediaSession = useCallback(async () => {
     if (mediaSessionEnabled) {
       stopMediaSession();
       return;
@@ -782,7 +1948,7 @@ export function PrinterRemoteControl({
 
       if (typeof window.MediaMetadata === 'function') {
         navigator.mediaSession.metadata = new window.MediaMetadata({
-          title: 'LETOP · Galaxy Control',
+          title: activePrinterName ? `Impresoras · ${activePrinterName}` : 'Control de Impresoras',
           artist: 'Visual Corp Taller',
           album: `Sala ${pairCode}`,
         });
@@ -814,18 +1980,18 @@ export function PrinterRemoteControl({
         text: 'No se pudo activar el audio silencioso para la pantalla de bloqueo.',
       });
     }
-  };
+  }, [activePrinterName, mediaSessionEnabled, pairCode, stopMediaSession]);
 
   useEffect(() => {
     if (!mediaSessionEnabled || !('mediaSession' in navigator) || typeof window.MediaMetadata !== 'function') {
       return;
     }
     navigator.mediaSession.metadata = new window.MediaMetadata({
-      title: 'LETOP · Galaxy Control',
+      title: activePrinterName ? `Impresoras · ${activePrinterName}` : 'Control de Impresoras',
       artist: 'Visual Corp Taller',
       album: `Sala ${pairCode}`,
     });
-  }, [mediaSessionEnabled, pairCode]);
+  }, [mediaSessionEnabled, pairCode, activePrinterName]);
 
   useEffect(() => {
     return () => {
@@ -842,28 +2008,30 @@ export function PrinterRemoteControl({
       return;
     }
     setCodeError('');
+    setConfirmRotateCode(false);
     setPairCode(normalized);
     setCodeDraft(normalized);
     persistPairCode(normalized);
     setFeedback({
       tone: 'info',
-      text: `Código actualizado a ${normalized}.`,
+      text: `Clave de sala actualizada a ${normalized}.`,
     });
   };
 
-  const handleGenerateNewCode = () => {
+  const handleConfirmGenerateNewCode = () => {
     const nextCode = generatePairCode();
     setCodeError('');
+    setConfirmRotateCode(false);
     setPairCode(nextCode);
     setCodeDraft(nextCode);
     persistPairCode(nextCode);
     setFeedback({
       tone: 'info',
-      text: `Nuevo código generado: ${nextCode}.`,
+      text: `Nueva clave generada: ${nextCode}. Actualiza tus PCs y celulares con esta clave.`,
     });
   };
 
-  const handleCopyQuickSetup = async () => {
+  const handleCopyQuickSetup = useCallback(async () => {
     const supabaseUrl = String(import.meta.env.VITE_SUPABASE_URL || '').trim();
     const supabaseKey = String(
       import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || import.meta.env.VITE_SUPABASE_ANON_KEY || '',
@@ -885,27 +2053,254 @@ export function PrinterRemoteControl({
 
     const ok = await copyTextToClipboard(setupUri);
     if (ok) {
-      setCopiedKey('setup');
-      window.setTimeout(() => setCopiedKey((current) => (current === 'setup' ? null : current)), 2600);
+      flashCopied('setup', 2600);
     } else {
       setFeedback({
         tone: 'error',
         text: 'No se pudo copiar automáticamente al portapapeles.',
       });
     }
-  };
+  }, [flashCopied, pairCode]);
 
-  const handleCopyPairUrl = async () => {
+  const handleCopyPairUrl = useCallback(async () => {
     const ok = await copyTextToClipboard(pairUrl);
     if (ok) {
-      setCopiedKey('link');
-      window.setTimeout(() => setCopiedKey((current) => (current === 'link' ? null : current)), 2400);
+      flashCopied('link', 2400);
+    }
+  }, [flashCopied, pairUrl]);
+
+  // Export / Import Workshop Configuration (JSON, strictly excluding sensitive Supabase keys)
+  const handleExportWorkshopConfig = useCallback(() => {
+    const backup: WorkshopConfigBackup = {
+      schema: CONFIG_BACKUP_SCHEMA,
+      exportedAt: new Date().toISOString(),
+      aliases,
+      defaultPrinterId,
+      operatorName,
+      rollPrices,
+      webcamOverrides,
+      soundEnabled,
+      voiceTtsEnabled,
+      history: history.slice(0, MAX_HISTORY_ITEMS),
+      rollLog: rollLog.slice(0, MAX_ROLL_LOG_ITEMS),
+    };
+
+    const blob = new Blob([JSON.stringify(backup, null, 2)], {
+      type: 'application/json;charset=utf-8;',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `visualcorp-impresoras-config-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+
+    setFeedback({
+      tone: 'ok',
+      text: 'Respaldo JSON del taller descargado (aliases, precios, bitácora y consumos).',
+    });
+  }, [
+    aliases,
+    defaultPrinterId,
+    history,
+    operatorName,
+    rollLog,
+    rollPrices,
+    soundEnabled,
+    voiceTtsEnabled,
+    webcamOverrides,
+  ]);
+
+  const handleImportWorkshopConfig = useCallback(async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text) as Partial<WorkshopConfigBackup> | null;
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new Error('Formato JSON inválido');
+      }
+
+      if (parsed.aliases !== undefined) {
+        const safeAliases = sanitizeStringMap(parsed.aliases);
+        setAliases(safeAliases);
+        persistJson(PRINTER_ALIASES_STORAGE_KEY, safeAliases);
+      }
+      if (parsed.defaultPrinterId === null || typeof parsed.defaultPrinterId === 'string') {
+        const cleanDefault = parsed.defaultPrinterId ? parsed.defaultPrinterId.trim() || null : null;
+        setDefaultPrinterId(cleanDefault);
+        persistDefaultPrinterId(cleanDefault);
+      }
+      if (typeof parsed.operatorName === 'string' && parsed.operatorName.trim()) {
+        const cleanOp = parsed.operatorName.trim().slice(0, 36);
+        setOperatorName(cleanOp);
+        setOperatorDraft(cleanOp);
+        persistOperatorName(cleanOp);
+      }
+      if (parsed.rollPrices !== undefined) {
+        const safePrices = sanitizeRollPrices(parsed.rollPrices);
+        setRollPrices(safePrices);
+        persistJson(ROLL_PRICES_STORAGE_KEY, safePrices);
+      }
+      if (parsed.webcamOverrides !== undefined) {
+        const safeWebcams = sanitizeStringMap(parsed.webcamOverrides);
+        setWebcamOverrides(safeWebcams);
+        persistJson(WEBCAM_URLS_STORAGE_KEY, safeWebcams);
+      }
+      if (typeof parsed.soundEnabled === 'boolean') {
+        setSoundEnabled(parsed.soundEnabled);
+        try {
+          window.localStorage.setItem(SOUND_STORAGE_KEY, String(parsed.soundEnabled));
+        } catch {
+          // Ignore storage failures.
+        }
+      }
+      if (typeof parsed.voiceTtsEnabled === 'boolean') {
+        setVoiceTtsEnabled(parsed.voiceTtsEnabled);
+        try {
+          window.localStorage.setItem(VOICE_TTS_STORAGE_KEY, String(parsed.voiceTtsEnabled));
+        } catch {
+          // Ignore storage failures.
+        }
+      }
+      if (Array.isArray(parsed.history)) {
+        setHistory(sanitizeOperatorLog(parsed.history));
+      }
+      if (Array.isArray(parsed.rollLog)) {
+        setRollLog(sanitizeRollLog(parsed.rollLog));
+      }
+
+      setFeedback({
+        tone: 'ok',
+        text: `Configuración del taller importada correctamente desde ${file.name}.`,
+      });
+    } catch {
+      setFeedback({
+        tone: 'error',
+        text: 'No se pudo importar el archivo JSON. Verifica que sea un respaldo válido del panel.',
+      });
+    }
+  }, []);
+
+  // Cost calculator calculations (memoized) & roll log actions
+  const costSummary = useMemo(() => {
+    const parsedArea = Math.max(0, Number.parseFloat(calcAreaM2.replace(',', '.')) || 0);
+    const parsedQuoted = Math.max(0, Number.parseFloat(calcQuotedPrice.replace(',', '.')) || 0);
+    const unitMaterialCost = rollPrices[calcMaterial];
+    const materialCost = parsedArea * unitMaterialCost;
+    const inkCost = parsedArea * rollPrices.inkPerM2;
+    const totalRealCost = materialCost + inkCost;
+    const realProfit = parsedQuoted - totalRealCost;
+    const realMarginPct = parsedQuoted > 0 ? (realProfit / parsedQuoted) * 100 : 0;
+    return {
+      parsedArea,
+      parsedQuoted,
+      unitMaterialCost,
+      materialCost,
+      inkCost,
+      totalRealCost,
+      realProfit,
+      realMarginPct,
+    };
+  }, [calcAreaM2, calcMaterial, calcQuotedPrice, rollPrices]);
+
+  const { parsedArea, parsedQuoted, materialCost, inkCost, totalRealCost, realProfit, realMarginPct } =
+    costSummary;
+
+  const updateRollPrice = useCallback((key: keyof RollPricesConfig, raw: string) => {
+    const num = Number.parseFloat(raw.replace(',', '.'));
+    if (!Number.isFinite(num) || num < 0) return;
+    setRollPrices((prev) => {
+      if (prev[key] === num) return prev;
+      const next = { ...prev, [key]: num };
+      persistJson(ROLL_PRICES_STORAGE_KEY, next);
+      return next;
+    });
+  }, []);
+
+  const handleRegisterRollConsumption = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (parsedArea <= 0) {
+      setFeedback({ tone: 'error', text: 'Ingresa una cantidad válida de m² para registrar el consumo.' });
+      return;
+    }
+    const entry: RollConsumptionEntry = {
+      id: createUniqueId(),
+      createdAt: new Date().toISOString(),
+      operatorName: operatorName || 'Operador',
+      printerName: activePrinterName || 'Taller',
+      orderRef: calcOrderRef.trim() || `OP-${new Date().getHours()}${String(new Date().getMinutes()).padStart(2, '0')}`,
+      material: calcMaterial,
+      areaM2: parsedArea,
+      materialCost,
+      inkCost,
+      totalCost: totalRealCost,
+      quotedPrice: parsedQuoted,
+      profit: realProfit,
+    };
+    setRollLog((prev) => [entry, ...prev].slice(0, MAX_ROLL_LOG_ITEMS));
+    setCalcOrderRef('');
+    setFeedback({
+      tone: 'ok',
+      text: `Consumo registrado: ${entry.areaM2.toFixed(2)} m² de ${MATERIAL_LABELS[entry.material]} (${entry.orderRef}).`,
+    });
+  };
+
+  const handleExportRollCsv = useCallback(() => {
+    if (rollLog.length === 0) return;
+    const headers = ['Fecha', 'Operador', 'Impresora', 'Orden', 'Material', 'm2', 'CostoMat', 'CostoTinta', 'CostoTotal', 'Cotizado', 'Margen'];
+    const rows = rollLog.map((r) => [
+      new Date(r.createdAt).toLocaleString('es-EC').replace(/,/g, ''),
+      r.operatorName,
+      r.printerName,
+      r.orderRef,
+      MATERIAL_LABELS[r.material],
+      r.areaM2.toFixed(2),
+      r.materialCost.toFixed(2),
+      r.inkCost.toFixed(2),
+      r.totalCost.toFixed(2),
+      r.quotedPrice.toFixed(2),
+      r.profit.toFixed(2),
+    ]);
+    const csv = [headers.join(','), ...rows.map((cols) => cols.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(','))].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `consumo-rollos-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }, [rollLog]);
+
+  const handleCopyRollSummary = useCallback(async () => {
+    if (rollLog.length === 0) return;
+    const lines = rollLog.map(
+      (r) =>
+        `${formatClock(r.createdAt)} | ${r.orderRef} | ${r.printerName} | ${MATERIAL_LABELS[r.material]} ${r.areaM2.toFixed(2)}m² | Costo ${formatMoney(r.totalCost)} | Cotiz. ${formatMoney(r.quotedPrice)} | Margen ${formatMoney(r.profit)} (${r.operatorName})`,
+    );
+    const ok = await copyTextToClipboard(lines.join('\n'));
+    if (ok) {
+      flashCopied('roll', 2200);
+    }
+  }, [flashCopied, rollLog]);
+
+  const handleCopyOperatorLog = async () => {
+    if (filteredHistory.length === 0) return;
+    const lines = filteredHistory.map(
+      (item) =>
+        `${formatClock(item.executedAt || item.sentAt)} | ${item.operatorName} | ${item.printerLabel || '—'} | ${item.actionLabel || ACTION_LABELS[item.action]} | ${item.status.toUpperCase()}${item.latencyMs !== undefined ? ` | ${formatLatencyLabel(item.latencyMs, item.processingMs)}` : ''} | ${item.message}`,
+    );
+    const ok = await copyTextToClipboard(lines.join('\n'));
+    if (ok) {
+      flashCopied('log', 2200);
     }
   };
 
   const statusTone = !supabaseConfigured
     ? 'is-offline'
-    : bridgePresence
+    : bridges.length > 0
       ? 'is-online'
       : connectionState === 'error'
         ? 'is-offline'
@@ -913,8 +2308,10 @@ export function PrinterRemoteControl({
 
   const statusText = !supabaseConfigured
     ? 'Sin Supabase'
-    : bridgePresence
-      ? 'En línea'
+    : bridges.length > 0
+      ? bridges.length === 1
+        ? '1 impresora en línea'
+        : `${bridges.length} impresoras en línea`
       : connectionState === 'error'
         ? 'Error de canal'
         : connectionState === 'subscribed'
@@ -931,55 +2328,143 @@ export function PrinterRemoteControl({
   }, [pairCode]);
 
   const controlsDisabled = !supabaseConfigured || connectionState !== 'subscribed';
+  const customMacros = activeBridge?.customMacros ?? [];
+  const macroSequences = activeBridge?.macroSequences ?? [];
+  const telemetry = activeBridge?.telemetry;
+  const inspectionSummary = useMemo(
+    () => (activeInspection ? summarizeInspection(activeInspection.data) : null),
+    [activeInspection],
+  );
+
+  const inkBreakdownEntries = useMemo(
+    () => (telemetry?.inkBreakdown ? Object.entries(telemetry.inkBreakdown) : []),
+    [telemetry?.inkBreakdown],
+  );
+
+  const hasJobCardData = Boolean(
+    activeBridge &&
+      (telemetry?.activeJobTitle ||
+        telemetry?.detectedStatusText ||
+        typeof telemetry?.progressPercent === 'number' ||
+        typeof telemetry?.etaMinutes === 'number'),
+  );
+
+  const knownPrinterNamesForLog = useMemo(() => {
+    const names = new Set<string>();
+    bridges.forEach((b) => names.add(getPrinterDisplayName(b)));
+    history.forEach((h) => {
+      if (h.printerLabel) names.add(h.printerLabel);
+    });
+    return Array.from(names).sort((a, b) => a.localeCompare(b));
+  }, [bridges, getPrinterDisplayName, history]);
+
+  const filteredHistory = useMemo(() => {
+    if (logPrinterFilter === 'ALL') return history;
+    return history.filter((item) => item.printerLabel === logPrinterFilter);
+  }, [history, logPrinterFilter]);
 
   return (
     <div className={`vc-pr-root ${mode === 'mobile-direct' ? 'is-mobile-direct' : 'is-operations'}`}>
       <div className="vc-pr-deck">
-        {/* Top bar */}
-        <div className="vc-pr-topbar">
+        {/* Clean Glassmorphism Header */}
+        <header className="vc-pr-topbar">
           <div className="vc-pr-topbar-status">
             <span className={`vc-pr-status-pill ${statusTone}`} role="status" aria-live="polite">
               <span className="vc-pr-status-dot" aria-hidden="true" />
               <span>{statusText}</span>
             </span>
+
+            {lastLatency && (
+              <button
+                type="button"
+                className={`vc-pr-latency-pill ${getLatencyTone(lastLatency.rttMs)}`}
+                disabled={controlsDisabled || sendingKey === 'ping'}
+                onClick={() => void sendAction('ping')}
+                title={`Latencia real ida y vuelta${lastLatency.printerName ? ` (${lastLatency.printerName})` : ''}${
+                  lastLatency.processingMs !== undefined ? ` · Proceso PC: ${lastLatency.processingMs} ms` : ''
+                } · Clic para medir de nuevo`}
+              >
+                <Activity size={12} aria-hidden="true" />
+                <span>{formatLatencyLabel(lastLatency.rttMs, lastLatency.processingMs)}</span>
+              </button>
+            )}
+
             <button
               type="button"
               className="vc-pr-code-chip"
               onClick={() => {
                 setCodeDraft(pairCode);
                 setCodeError('');
+                setConfirmRotateCode(false);
                 setConnectModalOpen(true);
               }}
-              title="Cambiar o compartir código de emparejamiento"
+              title="Clave fija de sala: ver QR o compartir"
             >
               <Radio size={14} aria-hidden="true" />
               <span>{pairCode}</span>
             </button>
+
+            {editingOperator ? (
+              <form className="vc-pr-operator-form" onSubmit={handleSaveOperator}>
+                <input
+                  type="text"
+                  className="vc-pr-operator-input"
+                  value={operatorDraft}
+                  onChange={(e) => setOperatorDraft(e.target.value)}
+                  maxLength={36}
+                  placeholder="Tu nombre"
+                  aria-label="Nombre del operador actual"
+                  autoFocus
+                />
+                <button type="submit" className="vc-pr-rename-save" aria-label="Guardar operador">
+                  <Check size={13} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  className="vc-pr-rename-cancel"
+                  onClick={() => setEditingOperator(false)}
+                  aria-label="Cancelar edición de operador"
+                >
+                  <X size={13} aria-hidden="true" />
+                </button>
+              </form>
+            ) : (
+              <button
+                type="button"
+                className="vc-pr-operator-pill"
+                onClick={() => {
+                  setOperatorDraft(operatorName);
+                  setEditingOperator(true);
+                }}
+                title="Cambiar operador activo para la bitácora"
+              >
+                <User size={13} aria-hidden="true" />
+                <span>{operatorName}</span>
+                <Edit3 size={11} aria-hidden="true" />
+              </button>
+            )}
           </div>
 
           <div className="vc-pr-topbar-actions">
             <button
               type="button"
-              className={`vc-pr-glass-btn ${soundEnabled ? 'is-active' : ''}`}
-              onClick={toggleSound}
-              aria-pressed={soundEnabled}
-              title={soundEnabled ? 'Silenciar tono táctil' : 'Activar tono táctil'}
+              className={`vc-pr-glass-btn ${voiceTtsEnabled ? 'is-active' : ''}`}
+              onClick={toggleVoiceTts}
+              aria-pressed={voiceTtsEnabled}
+              title={voiceTtsEnabled ? 'Desactivar confirmación por voz (TTS)' : 'Activar confirmación por voz en español'}
             >
-              {soundEnabled ? <Volume2 size={15} aria-hidden="true" /> : <VolumeX size={15} aria-hidden="true" />}
-              <span>{soundEnabled ? 'Sonido' : 'Silencio'}</span>
+              {voiceTtsEnabled ? <Volume2 size={15} aria-hidden="true" /> : <VolumeX size={15} aria-hidden="true" />}
+              <span>{voiceTtsEnabled ? 'Voz ON' : 'Voz'}</span>
             </button>
 
             <button
               type="button"
-              className={`vc-pr-glass-btn ${wakeLockActive ? 'is-active' : ''}`}
-              onClick={() => {
-                void toggleWakeLock();
-              }}
-              aria-pressed={wakeLockActive}
-              title="Evitar que se apague la pantalla del celular"
+              className="vc-pr-glass-btn"
+              onClick={() => setTvModeOpen(true)}
+              title="Abrir Modo TV / Pantalla de Taller (Atajo: T)"
             >
-              <Sun size={15} aria-hidden="true" />
-              <span>{wakeLockActive ? 'Pantalla activa' : 'Mantener pantalla'}</span>
+              <Tv size={15} aria-hidden="true" />
+              <span>Modo TV</span>
             </button>
 
             <button
@@ -988,332 +2473,1524 @@ export function PrinterRemoteControl({
               onClick={() => {
                 setCodeDraft(pairCode);
                 setCodeError('');
+                setConfirmRotateCode(false);
                 setConnectModalOpen(true);
               }}
             >
               <QrCode size={16} aria-hidden="true" />
-              <span>Conectar celular</span>
+              <span>Conectar</span>
             </button>
           </div>
-        </div>
+        </header>
 
-        {/* Live Feedback Banner */}
-        {feedback && (
-          <div className={`vc-pr-feedback-banner is-${feedback.tone}`} role="status" aria-live="polite">
-            <div className="vc-pr-feedback-main">
-              {feedback.tone === 'ok' ? (
-                <CheckCircle2 size={16} aria-hidden="true" />
-              ) : feedback.tone === 'error' ? (
-                <XCircle size={16} aria-hidden="true" />
-              ) : (
-                <Activity size={16} aria-hidden="true" />
+        {/* 4 Glassmorphism Tabs */}
+        <nav className="vc-pr-tabs" role="tablist" aria-label="Secciones de control de impresoras">
+          <button
+            id="vc-pr-tab-mando"
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'mando'}
+            aria-controls="vc-pr-panel-mando"
+            className={`vc-pr-tab-btn ${activeTab === 'mando' ? 'is-active' : ''}`}
+            onClick={() => setActiveTab('mando')}
+          >
+            <Gamepad2 size={15} aria-hidden="true" />
+            <span>Mando</span>
+            {anyActiveAlert && <span className="vc-pr-tab-dot is-danger" aria-label="Alerta activa" />}
+          </button>
+
+          <button
+            id="vc-pr-tab-vista"
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'vista'}
+            aria-controls="vc-pr-panel-vista"
+            className={`vc-pr-tab-btn ${activeTab === 'vista' ? 'is-active' : ''}`}
+            onClick={() => setActiveTab('vista')}
+          >
+            <Eye size={15} aria-hidden="true" />
+            <span>Vista y Macros</span>
+          </button>
+
+          <button
+            id="vc-pr-tab-telemetria"
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'telemetria'}
+            aria-controls="vc-pr-panel-telemetria"
+            className={`vc-pr-tab-btn ${activeTab === 'telemetria' ? 'is-active' : ''}`}
+            onClick={() => setActiveTab('telemetria')}
+          >
+            <Cpu size={15} aria-hidden="true" />
+            <span>Telemetría y Costos</span>
+          </button>
+
+          <button
+            id="vc-pr-tab-mantenimiento"
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'mantenimiento'}
+            aria-controls="vc-pr-panel-mantenimiento"
+            className={`vc-pr-tab-btn ${activeTab === 'mantenimiento' ? 'is-active' : ''}`}
+            onClick={() => setActiveTab('mantenimiento')}
+          >
+            <Wrench size={15} aria-hidden="true" />
+            <span>Mantenimiento y Bitácora</span>
+            {anyMaintenanceNeeded && <span className="vc-pr-tab-dot is-warn" aria-label="Mantenimiento sugerido" />}
+          </button>
+        </nav>
+
+        {/* ====================================================================
+            TAB 1: MANDO (Principal — ultra limpia y enfocada)
+           ==================================================================== */}
+        {activeTab === 'mando' && (
+          <div
+            id="vc-pr-panel-mando"
+            className="vc-pr-tab-panel"
+            role="tabpanel"
+            aria-labelledby="vc-pr-tab-mando"
+          >
+            {/* Compact Printer Selector */}
+            <section className="vc-pr-printers-section" aria-label="Impresoras conectadas en esta sala">
+              <div className="vc-pr-printers-head">
+                <div className="vc-pr-card-title-row">
+                  <span className="vc-pr-card-icon" aria-hidden="true">
+                    <Printer size={17} />
+                  </span>
+                  <div>
+                    <h3>Impresoras conectadas</h3>
+                    <small>
+                      {bridges.length === 0
+                        ? 'Compatible con LETOP, Galaxy, PrintExp y software Windows'
+                        : `Controlando: ${activePrinterName}`}
+                    </small>
+                  </div>
+                </div>
+
+                {bridges.length >= 1 && (
+                  <div className="vc-pr-printers-head-actions">
+                    <button
+                      type="button"
+                      className="vc-pr-glass-btn vc-pr-ping-all-btn"
+                      disabled={controlsDisabled || sendingKey === 'ALL:ping' || sendingKey === 'ping'}
+                      onClick={() => {
+                        void sendAction('ping', {
+                          targetPrinterId: bridges.length >= 2 ? 'ALL' : activeBridge?.printerId,
+                        });
+                      }}
+                      title={
+                        bridges.length >= 2
+                          ? 'Verificar conexión y latencia de todas las impresoras del taller'
+                          : 'Verificar conexión y latencia de la impresora activa'
+                      }
+                    >
+                      <Send size={14} aria-hidden="true" />
+                      <span>
+                        {sendingKey === 'ALL:ping' || sendingKey === 'ping'
+                          ? 'Verificando…'
+                          : bridges.length >= 2
+                            ? 'Ping TODAS'
+                            : 'Ping'}
+                      </span>
+                    </button>
+
+                    {bridges.length >= 2 && (
+                      <button
+                        type="button"
+                        className="vc-pr-pause-all-btn"
+                        disabled={controlsDisabled || sendingKey === 'ALL:pause_resume'}
+                        onClick={() => {
+                          setCancelCountdown(null);
+                          void sendAction('pause_resume', { targetPrinterId: 'ALL' });
+                        }}
+                      >
+                        <AlertTriangle size={15} aria-hidden="true" />
+                        <span>{sendingKey === 'ALL:pause_resume' ? 'Pausando…' : 'Pausar TODAS'}</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {bridges.length >= 4 && (
+                <div className="vc-pr-printer-search">
+                  <Search size={14} className="vc-pr-printer-search-icon" aria-hidden="true" />
+                  <input
+                    type="search"
+                    className="vc-pr-printer-search-input"
+                    value={printerSearchQuery}
+                    onChange={(event) => setPrinterSearchQuery(event.target.value)}
+                    placeholder="Buscar impresora por nombre, PC o proceso…"
+                    aria-label="Buscar impresora conectada"
+                  />
+                  {printerSearchQuery && (
+                    <button
+                      type="button"
+                      className="vc-pr-icon-pill"
+                      onClick={() => setPrinterSearchQuery('')}
+                      aria-label="Limpiar búsqueda de impresoras"
+                    >
+                      <X size={12} aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
               )}
-              <span>{feedback.text}</span>
+
+              {bridges.length === 0 ? (
+                <div className="vc-pr-printers-empty">
+                  <span>
+                    Ninguna PC puente conectada en la sala <code>{pairCode}</code>. Abre la app{' '}
+                    <strong>Impresoras (Windows)</strong> y pega la clave rápida.
+                  </span>
+                </div>
+              ) : filteredBridges.length === 0 ? (
+                <div className="vc-pr-printers-empty">
+                  <span>
+                    Ninguna impresora coincide con «<strong>{printerSearchQuery}</strong>».
+                  </span>
+                </div>
+              ) : (
+                <div className="vc-pr-printers-grid" role="list">
+                  {filteredBridges.map((bridge) => {
+                    const isSelected = activeBridge?.printerId === bridge.printerId;
+                    const isDefault = defaultPrinterId === bridge.printerId;
+                    const isEditing = editingPrinterId === bridge.printerId;
+                    const displayName = getPrinterDisplayName(bridge);
+                    const bridgeAlert = getEffectiveAlert(bridge);
+
+                    return (
+                      <div
+                        key={bridge.printerId}
+                        role="listitem"
+                        className={`vc-pr-printer-card ${isSelected ? 'is-selected' : ''} ${
+                          bridge.uipiBlocked || bridgeAlert ? 'has-uipi' : ''
+                        }`}
+                      >
+                        <div className="vc-pr-printer-card-top">
+                          <button
+                            type="button"
+                            className="vc-pr-printer-select-btn"
+                            onClick={() => handleSelectPrinter(bridge.printerId)}
+                            aria-pressed={isSelected}
+                          >
+                            <span className="vc-pr-printer-name-row">
+                              <span
+                                className={`vc-pr-printer-dot ${
+                                  bridgeAlert
+                                    ? 'is-alert'
+                                    : bridge.appRunning
+                                      ? 'is-running'
+                                      : 'is-idle'
+                                }`}
+                                aria-hidden="true"
+                              />
+                              <strong title={displayName}>{displayName}</strong>
+                            </span>
+                            <span className="vc-pr-printer-sub">
+                              {bridge.machineName}
+                              {bridge.targetProcessName ? ` · ${bridge.targetProcessName}` : ''}
+                            </span>
+                          </button>
+
+                          <div className="vc-pr-printer-card-actions">
+                            <button
+                              type="button"
+                              className={`vc-pr-icon-pill ${isDefault ? 'is-starred' : ''}`}
+                              onClick={() => handleSetDefaultPrinter(bridge.printerId)}
+                              title={isDefault ? 'Impresora principal' : 'Marcar como impresora principal'}
+                              aria-label={isDefault ? `${displayName} es principal` : `Marcar ${displayName} como principal`}
+                            >
+                              <Star size={13} fill={isDefault ? 'currentColor' : 'none'} aria-hidden="true" />
+                              {isDefault && <span>Principal</span>}
+                            </button>
+                            <button
+                              type="button"
+                              className="vc-pr-icon-pill"
+                              onClick={() => startRenamePrinter(bridge)}
+                              title="Cambiar nombre de esta impresora"
+                              aria-label={`Renombrar ${displayName}`}
+                            >
+                              <Edit3 size={13} aria-hidden="true" />
+                            </button>
+                          </div>
+                        </div>
+
+                        {isEditing ? (
+                          <form
+                            className="vc-pr-rename-form"
+                            onSubmit={(event) => handleSaveRename(event, bridge)}
+                          >
+                            <input
+                              type="text"
+                              className="vc-pr-rename-input"
+                              value={renameDraft}
+                              onChange={(event) => setRenameDraft(event.target.value)}
+                              placeholder="Ej. Galaxy 1.80m · UV Plana"
+                              maxLength={48}
+                              aria-label="Nuevo nombre de la impresora"
+                              autoFocus
+                            />
+                            <button type="submit" className="vc-pr-rename-save">
+                              <Check size={14} aria-hidden="true" />
+                              <span>Guardar</span>
+                            </button>
+                            <button
+                              type="button"
+                              className="vc-pr-rename-cancel"
+                              onClick={() => setEditingPrinterId(null)}
+                              aria-label="Cancelar renombrado"
+                            >
+                              <X size={14} aria-hidden="true" />
+                            </button>
+                          </form>
+                        ) : (
+                          <div className="vc-pr-printer-tags">
+                            <span className={`vc-pr-mini-tag ${bridge.appRunning ? 'is-ok' : 'is-warn'}`}>
+                              {bridge.appRunning ? 'App activa' : 'App cerrada'}
+                            </span>
+                            <span className="vc-pr-mini-tag">{BRIDGE_STATUS_LABELS[bridge.status]}</span>
+                            {bridge.uipiBlocked && <span className="vc-pr-mini-tag is-danger">UIPI Admin</span>}
+                            {bridgeAlert && <span className="vc-pr-mini-tag is-danger">Alerta</span>}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+
+            {/* Watchdog Alert Banner (ONLY when activeAlert exists) */}
+            {activeBridge && activeAlert && (
+              <div
+                className={`vc-pr-watchdog-banner is-${activeAlert.severity}`}
+                role="alert"
+                aria-live="polite"
+              >
+                <div className="vc-pr-watchdog-main">
+                  <AlertTriangle size={20} aria-hidden="true" />
+                  <div className="vc-pr-watchdog-copy">
+                    <strong>
+                      {activeAlert.title} · {activePrinterName}
+                    </strong>
+                    <span>{activeAlert.message}</span>
+                    <small>Detectado a las {formatClock(activeAlert.detectedAt)}</small>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="vc-pr-dismiss-alert-btn"
+                  disabled={controlsDisabled || sendingKey === 'dismiss_alert'}
+                  onClick={() => handleDismissAlert(activeBridge, activeAlert)}
+                >
+                  <X size={14} aria-hidden="true" />
+                  <span>Descartar alerta</span>
+                </button>
+              </div>
+            )}
+
+            {/* UIPI Elevation Warning Banner (ONLY when uipiBlocked) */}
+            {activeBridge?.uipiBlocked && (
+              <div className="vc-pr-uipi-banner" role="alert">
+                <ShieldAlert size={18} aria-hidden="true" />
+                <span>
+                  <strong>Permisos de Windows requeridos ({activePrinterName}):</strong> El programa de impresión corre
+                  como Administrador — reinicia la app Impresoras en esa PC como Administrador.
+                </span>
+              </div>
+            )}
+
+            {/* Compact Current Job & Progress Card (only if data exists) */}
+            {hasJobCardData && activeBridge && (
+              <section className="vc-pr-job-compact" aria-label="Estado del trabajo actual">
+                <div className="vc-pr-job-compact-top">
+                  <div className="vc-pr-job-compact-info">
+                    <span className="vc-pr-job-kicker">Trabajo en curso · {activePrinterName}</span>
+                    <strong title={telemetry?.activeJobTitle || undefined}>
+                      {telemetry?.activeJobTitle || telemetry?.detectedStatusText || BRIDGE_STATUS_LABELS[activeBridge.status]}
+                    </strong>
+                  </div>
+                  <div className="vc-pr-job-compact-meta">
+                    {typeof telemetry?.progressPercent === 'number' && (
+                      <span className="vc-pr-job-pct">{Math.round(telemetry.progressPercent)}%</span>
+                    )}
+                    {typeof telemetry?.etaMinutes === 'number' && (
+                      <span className="vc-pr-mini-tag">
+                        <Clock size={11} aria-hidden="true" /> ~{Math.round(telemetry.etaMinutes)} min
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      className="vc-pr-icon-pill"
+                      disabled={controlsDisabled || sendingKey === 'focus_app'}
+                      onClick={() => void sendAction('focus_app', { targetPrinterId: activeBridge.printerId })}
+                      title="Traer ventana de impresión al frente"
+                    >
+                      <AppWindow size={13} aria-hidden="true" />
+                      <span>Enfocar</span>
+                    </button>
+                  </div>
+                </div>
+
+                {typeof telemetry?.progressPercent === 'number' && (
+                  <div className="vc-pr-progress-track" aria-label={`Progreso ${Math.round(telemetry.progressPercent)}%`}>
+                    <div
+                      className="vc-pr-progress-fill"
+                      style={{ width: `${Math.max(2, Math.min(100, telemetry.progressPercent))}%` }}
+                    />
+                  </div>
+                )}
+              </section>
+            )}
+
+            {/* Live Feedback Banner */}
+            {feedback && (
+              <div className={`vc-pr-feedback-banner is-${feedback.tone}`} role="status" aria-live="polite">
+                <div className="vc-pr-feedback-main">
+                  {feedback.tone === 'ok' ? (
+                    <CheckCircle2 size={16} aria-hidden="true" />
+                  ) : feedback.tone === 'error' ? (
+                    <XCircle size={16} aria-hidden="true" />
+                  ) : (
+                    <Activity size={16} aria-hidden="true" />
+                  )}
+                  <span>{feedback.text}</span>
+                </div>
+                <button
+                  type="button"
+                  className="vc-pr-icon-pill"
+                  onClick={() => setFeedback(null)}
+                  aria-label="Cerrar notificación"
+                >
+                  <X size={12} aria-hidden="true" />
+                </button>
+              </div>
+            )}
+
+            {/* 3D Tactile Glassmorphism Control Buttons */}
+            <div
+              className="vc-pr-controls"
+              role="group"
+              aria-label={`Controles de impresora ${activePrinterName || 'seleccionada'}`}
+            >
+              <button
+                type="button"
+                className="vc-pr-duo-btn is-pause-resume"
+                disabled={controlsDisabled || sendingKey === 'pause_resume'}
+                onClick={() => {
+                  setCancelCountdown(null);
+                  void sendAction('pause_resume');
+                }}
+              >
+                <span className="vc-pr-duo-btn-left">
+                  <span className="vc-pr-duo-icon" aria-hidden="true">
+                    <Pause size={22} strokeWidth={2.5} />
+                    <Play size={22} fill="currentColor" strokeWidth={2.2} />
+                  </span>
+                  <span className="vc-pr-duo-copy">
+                    <span className="vc-pr-duo-kicker">
+                      {activeBridge ? `ACCIÓN PRINCIPAL · ${activePrinterName}` : 'ACCIÓN PRINCIPAL'}
+                    </span>
+                    <span className="vc-pr-duo-title">Pausar / Continuar</span>
+                    <span className="vc-pr-duo-sub">
+                      Pausa o reanuda el trabajo activo al instante
+                    </span>
+                  </span>
+                </span>
+                <span className="vc-pr-duo-badge">
+                  {sendingKey === 'pause_resume' ? 'Enviando…' : 'Tocar'}
+                </span>
+              </button>
+
+              <div className="vc-pr-secondary-row">
+                <button
+                  type="button"
+                  className="vc-pr-duo-btn is-play"
+                  disabled={controlsDisabled || sendingKey === 'play'}
+                  onClick={() => {
+                    setCancelCountdown(null);
+                    void sendAction('play');
+                  }}
+                >
+                  <span className="vc-pr-duo-btn-left">
+                    <span className="vc-pr-duo-icon" aria-hidden="true">
+                      <Play size={24} fill="currentColor" strokeWidth={2.2} />
+                    </span>
+                    <span className="vc-pr-duo-copy">
+                      <span className="vc-pr-duo-title">Play / Imprimir</span>
+                      <span className="vc-pr-duo-sub">Inicia la cola de impresión</span>
+                    </span>
+                  </span>
+                </button>
+
+                <div className="vc-pr-cancel-wrap">
+                  <button
+                    type="button"
+                    className={`vc-pr-duo-btn is-cancel ${cancelCountdown !== null ? 'is-armed' : ''}`}
+                    disabled={controlsDisabled || sendingKey === 'cancel'}
+                    onClick={handleCancelClick}
+                  >
+                    <span className="vc-pr-duo-btn-left">
+                      <span className="vc-pr-duo-icon" aria-hidden="true">
+                        <XOctagon size={24} strokeWidth={2.4} />
+                      </span>
+                      <span className="vc-pr-duo-copy">
+                        <span className="vc-pr-duo-title">
+                          {cancelCountdown !== null
+                            ? `Confirmar (${cancelCountdown}s)`
+                            : 'Cancelar'}
+                        </span>
+                        <span className="vc-pr-duo-sub">
+                          {cancelCountdown !== null
+                            ? `Toca otra vez para cancelar en ${activePrinterName || 'la impresora'}`
+                            : 'Confirmación segura en 2 pasos'}
+                        </span>
+                      </span>
+                    </span>
+                  </button>
+                  {cancelCountdown !== null && (
+                    <button
+                      type="button"
+                      className="vc-pr-cancel-disarm"
+                      onClick={() => setCancelCountdown(null)}
+                    >
+                      Desarmar cancelación
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Minimal Quick Utility Bar (Wake Lock + MediaSession + Sound) */}
+            <div className="vc-pr-quick-bar">
+              <button
+                type="button"
+                className={`vc-pr-glass-btn ${wakeLockActive ? 'is-active' : ''}`}
+                onClick={() => void toggleWakeLock()}
+                aria-pressed={wakeLockActive}
+              >
+                <Sun size={14} aria-hidden="true" />
+                <span>{wakeLockActive ? 'Pantalla activa' : 'Mantener pantalla'}</span>
+              </button>
+              <button
+                type="button"
+                className={`vc-pr-glass-btn ${mediaSessionEnabled ? 'is-active' : ''}`}
+                onClick={() => void toggleMediaSession()}
+                aria-pressed={mediaSessionEnabled}
+              >
+                <Headphones size={14} aria-hidden="true" />
+                <span>{mediaSessionEnabled ? 'Bloqueo activo' : 'Control en bloqueo'}</span>
+              </button>
+              <button
+                type="button"
+                className={`vc-pr-glass-btn ${soundEnabled ? 'is-active' : ''}`}
+                onClick={toggleSound}
+                aria-pressed={soundEnabled}
+              >
+                {soundEnabled ? <Volume2 size={14} aria-hidden="true" /> : <VolumeX size={14} aria-hidden="true" />}
+                <span>{soundEnabled ? 'Tonos ON' : 'Silencio'}</span>
+              </button>
+              <span className="vc-pr-shortcuts-hint" aria-hidden="true">
+                Atajos: <kbd>Espacio</kbd> Pausa · <kbd>1-4</kbd> Pestañas · <kbd>T</kbd> TV · <kbd>Esc</kbd> Salir
+              </span>
             </div>
           </div>
         )}
 
-        {/* Duolingo 3D Tactile Control Buttons */}
-        <div className="vc-pr-controls" role="group" aria-label="Controles de impresora LETOP">
-          {/* Protagonist: Pause / Resume */}
-          <button
-            type="button"
-            className="vc-pr-duo-btn is-pause-resume"
-            disabled={controlsDisabled || sendingAction === 'pause_resume'}
-            onClick={() => {
-              setCancelCountdown(null);
-              void sendAction('pause_resume');
-            }}
+        {/* ====================================================================
+            TAB 2: VISTA Y MACROS
+           ==================================================================== */}
+        {activeTab === 'vista' && (
+          <div
+            id="vc-pr-panel-vista"
+            className="vc-pr-tab-panel"
+            role="tabpanel"
+            aria-labelledby="vc-pr-tab-vista"
           >
-            <span className="vc-pr-duo-btn-left">
-              <span className="vc-pr-duo-icon" aria-hidden="true">
-                <Pause size={22} strokeWidth={2.5} />
-                <Play size={22} fill="currentColor" strokeWidth={2.2} />
-              </span>
-              <span className="vc-pr-duo-copy">
-                <span className="vc-pr-duo-kicker">ACCIÓN PRINCIPAL</span>
-                <span className="vc-pr-duo-title">Pausar / Continuar</span>
-                <span className="vc-pr-duo-sub">
-                  Mismo botón en LETOP: pausa o reanuda la impresión
-                </span>
-              </span>
-            </span>
-            <span className="vc-pr-duo-badge">
-              {sendingAction === 'pause_resume' ? 'Enviando…' : 'Tocar'}
-            </span>
-          </button>
-
-          {/* Secondary actions: Play + Cancel */}
-          <div className="vc-pr-secondary-row">
-            <button
-              type="button"
-              className="vc-pr-duo-btn is-play"
-              disabled={controlsDisabled || sendingAction === 'play'}
-              onClick={() => {
-                setCancelCountdown(null);
-                void sendAction('play');
-              }}
-            >
-              <span className="vc-pr-duo-btn-left">
-                <span className="vc-pr-duo-icon" aria-hidden="true">
-                  <Play size={24} fill="currentColor" strokeWidth={2.2} />
-                </span>
-                <span className="vc-pr-duo-copy">
-                  <span className="vc-pr-duo-title">Iniciar impresión (Play)</span>
-                  <span className="vc-pr-duo-sub">Envía Print si la lista está lista</span>
-                </span>
-              </span>
-            </button>
-
-            <div className="vc-pr-cancel-wrap">
-              <button
-                type="button"
-                className={`vc-pr-duo-btn is-cancel ${cancelCountdown !== null ? 'is-armed' : ''}`}
-                disabled={controlsDisabled || sendingAction === 'cancel'}
-                onClick={handleCancelClick}
-              >
-                <span className="vc-pr-duo-btn-left">
-                  <span className="vc-pr-duo-icon" aria-hidden="true">
-                    <XOctagon size={24} strokeWidth={2.4} />
-                  </span>
-                  <span className="vc-pr-duo-copy">
-                    <span className="vc-pr-duo-title">
-                      {cancelCountdown !== null
-                        ? `Confirmar cancelación (${cancelCountdown}s)`
-                        : 'Cancelar impresión'}
+            <div className="vc-pr-vista-grid">
+              {/* On-demand PC Screenshot */}
+              <section className="vc-pr-glass-card" aria-label="Captura de pantalla de PC">
+                <div className="vc-pr-card-head">
+                  <div className="vc-pr-card-title-row">
+                    <span className="vc-pr-card-icon" aria-hidden="true">
+                      <Monitor size={18} />
                     </span>
-                    <span className="vc-pr-duo-sub">
-                      {cancelCountdown !== null
-                        ? 'Toca otra vez para cancelar en LETOP'
-                        : 'Confirmación en 2 pasos para evitar toques accidentales'}
+                    <div>
+                      <h3>Pantalla de PC en vivo</h3>
+                      <small>
+                        {activeBridge
+                          ? `${activePrinterName}${activeScreenshot ? ` · ${formatClock(activeScreenshot.capturedAt)}` : ''}`
+                          : 'Conecta una impresora para solicitar capturas'}
+                      </small>
+                    </div>
+                  </div>
+                  <div className="vc-pr-telemetry-actions">
+                    <button
+                      type="button"
+                      className="vc-pr-glass-btn is-active"
+                      disabled={controlsDisabled || !activeBridge || sendingKey === 'capture_screenshot'}
+                      onClick={() => {
+                        if (!activeBridge) return;
+                        void sendAction('capture_screenshot', { targetPrinterId: activeBridge.printerId });
+                      }}
+                    >
+                      <Camera size={14} aria-hidden="true" />
+                      <span>{sendingKey === 'capture_screenshot' ? 'Capturando…' : 'Ver pantalla de PC'}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {activeScreenshot ? (
+                  <div className="vc-pr-screen-frame">
+                    <img
+                      src={activeScreenshot.dataUrl}
+                      alt={`Captura de pantalla de ${activePrinterName}`}
+                    />
+                    <div className="vc-pr-screen-meta">
+                      <span>Capturada: {formatClock(activeScreenshot.capturedAt)}</span>
+                      {activeScreenshot.width && activeScreenshot.height && (
+                        <span>
+                          {activeScreenshot.width} × {activeScreenshot.height} px
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="vc-pr-empty-media">
+                    <Monitor size={24} aria-hidden="true" />
+                    <p>
+                      Pulsa <strong>Ver pantalla de PC</strong> para recibir una captura JPEG instantánea del programa
+                      de impresión sin salir del navegador.
+                    </p>
+                  </div>
+                )}
+              </section>
+
+              {/* Optional Head Webcam */}
+              <section className="vc-pr-glass-card" aria-label="Cámara del cabezal">
+                <div className="vc-pr-card-head">
+                  <div className="vc-pr-card-title-row">
+                    <span className="vc-pr-card-icon" aria-hidden="true">
+                      <Video size={18} />
                     </span>
+                    <div>
+                      <h3>Cámara del cabezal</h3>
+                      <small>
+                        {activeWebcamUrl ? 'Stream configurado' : 'Opcional · URL MJPEG o IP Cam local'}
+                      </small>
+                    </div>
+                  </div>
+                </div>
+
+                {activeWebcamUrl && activeBridge && !webcamErrorByPrinter[activeBridge.printerId] ? (
+                  <div className="vc-pr-screen-frame">
+                    <img
+                      src={activeWebcamUrl}
+                      alt={`Cámara del cabezal de ${activePrinterName}`}
+                      onError={() => {
+                        setWebcamErrorByPrinter((prev) => ({
+                          ...prev,
+                          [activeBridge.printerId]: true,
+                        }));
+                      }}
+                    />
+                    <div className="vc-pr-screen-meta">
+                      <span>Fuente: {activeWebcamUrl}</span>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="vc-pr-empty-media">
+                    <Video size={24} aria-hidden="true" />
+                    <p>
+                      {activeBridge && webcamErrorByPrinter[activeBridge.printerId]
+                        ? 'No se pudo cargar la transmisión de cámara. Verifica que el dispositivo esté en la misma red local.'
+                        : 'Si la PC reporta webcamUrl o tienes una cámara IP apuntando al cabezal, ingresa su URL abajo.'}
+                    </p>
+                  </div>
+                )}
+
+                {activeBridge && (
+                  <form className="vc-pr-webcam-form" onSubmit={handleSaveWebcamUrl}>
+                    <input
+                      type="url"
+                      className="vc-pr-rename-input"
+                      value={webcamDraft}
+                      onChange={(e) => setWebcamDraft(e.target.value)}
+                      placeholder="http://192.168.1.50:8080/video"
+                      aria-label="URL de cámara del cabezal"
+                    />
+                    <button type="submit" className="vc-pr-glass-btn">
+                      Guardar URL
+                    </button>
+                  </form>
+                )}
+              </section>
+            </div>
+
+            {/* Custom Macros */}
+            <section className="vc-pr-glass-card" aria-label="Macros personalizadas">
+              <div className="vc-pr-card-head">
+                <div className="vc-pr-card-title-row">
+                  <span className="vc-pr-card-icon" aria-hidden="true">
+                    <Zap size={18} />
                   </span>
-                </span>
-              </button>
-              {cancelCountdown !== null && (
+                  <div>
+                    <h3>Macros personalizadas</h3>
+                    <small>
+                      {activeBridge
+                        ? `Atajos rápidos de ${activePrinterName}`
+                        : 'Selecciona una impresora conectada'}
+                    </small>
+                  </div>
+                </div>
+              </div>
+
+              {customMacros.length === 0 || !activeBridge ? (
+                <p className="vc-pr-empty-history">
+                  No hay macros personalizadas configuradas en {activePrinterName || 'esta impresora'}. Agrégalas desde
+                  la app Windows Impresoras.
+                </p>
+              ) : (
+                <div className="vc-pr-macros-grid">
+                  {customMacros.map((macro) => {
+                    const macroBusy = sendingKey === `macro:${macro.id}`;
+                    return (
+                      <button
+                        key={macro.id}
+                        type="button"
+                        className={`vc-pr-macro-btn ${macro.calibrated ? 'is-ready' : 'is-uncalibrated'}`}
+                        disabled={controlsDisabled || macroBusy}
+                        onClick={() => {
+                          void sendAction('custom_macro', {
+                            targetPrinterId: activeBridge.printerId,
+                            macroId: macro.id,
+                            macroLabel: macro.label,
+                          });
+                        }}
+                      >
+                        <span className="vc-pr-macro-label">
+                          <Zap size={14} aria-hidden="true" />
+                          <span>{macroBusy ? 'Ejecutando…' : macro.label}</span>
+                        </span>
+                        <span className="vc-pr-macro-state">
+                          {macro.calibrated ? 'Lista' : 'Sin calibrar'}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+
+            {/* Multi-Step Macro Sequences */}
+            <section className="vc-pr-glass-card" aria-label="Secuencias multi-paso">
+              <div className="vc-pr-card-head">
+                <div className="vc-pr-card-title-row">
+                  <span className="vc-pr-card-icon" aria-hidden="true">
+                    <ListOrdered size={18} />
+                  </span>
+                  <div>
+                    <h3>Secuencias multi-paso</h3>
+                    <small>Rutinas encadenadas (ej. Limpieza + Test de inyectores)</small>
+                  </div>
+                </div>
+              </div>
+
+              {macroSequences.length === 0 || !activeBridge ? (
+                <p className="vc-pr-empty-history">
+                  Esta impresora aún no publica secuencias multi-paso (v2.1+).
+                </p>
+              ) : (
+                <div className="vc-pr-macros-grid">
+                  {macroSequences.map((seq) => {
+                    const seqBusy = sendingKey === `seq:${seq.id}`;
+                    return (
+                      <button
+                        key={seq.id}
+                        type="button"
+                        className="vc-pr-macro-btn is-sequence"
+                        disabled={controlsDisabled || seqBusy}
+                        onClick={() => {
+                          void sendAction('run_sequence', {
+                            targetPrinterId: activeBridge.printerId,
+                            sequenceId: seq.id,
+                            sequenceLabel: seq.label,
+                          });
+                        }}
+                      >
+                        <span className="vc-pr-macro-label">
+                          <Sparkles size={14} aria-hidden="true" />
+                          <span>{seqBusy ? 'Ejecutando…' : seq.label}</span>
+                        </span>
+                        {typeof seq.stepsCount === 'number' && (
+                          <span className="vc-pr-macro-state">{seq.stepsCount} pasos</span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+
+        {/* ====================================================================
+            TAB 3: TELEMETRÍA Y COSTOS
+           ==================================================================== */}
+        {activeTab === 'telemetria' && (
+          <div
+            id="vc-pr-panel-telemetria"
+            className="vc-pr-tab-panel"
+            role="tabpanel"
+            aria-labelledby="vc-pr-tab-telemetria"
+          >
+            {/* Ink + Progress + Production Metrics */}
+            <section className="vc-pr-glass-card" aria-label="Telemetría de tinta y producción">
+              <div className="vc-pr-card-head">
+                <div className="vc-pr-card-title-row">
+                  <span className="vc-pr-card-icon" aria-hidden="true">
+                    <Droplets size={18} />
+                  </span>
+                  <div>
+                    <h3>Tinta, progreso y metros</h3>
+                    <small>
+                      {activeBridge
+                        ? `${activePrinterName}${telemetry?.updatedAt ? ` · act. ${formatClock(telemetry.updatedAt)}` : ''}`
+                        : 'Conecta una PC puente para ver telemetría en vivo'}
+                    </small>
+                  </div>
+                </div>
+              </div>
+
+              {/* 4-column adaptive metric grid */}
+              <div className="vc-pr-telemetry-grid">
+                <div className="vc-pr-meta-item">
+                  <span>Progreso / ETA</span>
+                  <b>
+                    {typeof telemetry?.progressPercent === 'number'
+                      ? `${Math.round(telemetry.progressPercent)}%${
+                          typeof telemetry.etaMinutes === 'number' ? ` · ~${Math.round(telemetry.etaMinutes)}m` : ''
+                        }`
+                      : '—'}
+                  </b>
+                </div>
+                <div className="vc-pr-meta-item">
+                  <span>Metros hoy</span>
+                  <b>
+                    {typeof telemetry?.metersToday === 'number'
+                      ? `${telemetry.metersToday.toFixed(2)} m²`
+                      : '—'}
+                  </b>
+                </div>
+                <div className="vc-pr-meta-item">
+                  <span>Metros acumulados</span>
+                  <b>
+                    {typeof telemetry?.metersTotal === 'number'
+                      ? `${telemetry.metersTotal.toFixed(1)} m²`
+                      : '—'}
+                  </b>
+                </div>
+                <div className="vc-pr-meta-item">
+                  <span>Trabajo activo</span>
+                  <b title={telemetry?.activeJobTitle || undefined}>
+                    {telemetry?.activeJobTitle || (activeBridge ? 'Sin trabajo' : '—')}
+                  </b>
+                </div>
+              </div>
+
+              {typeof telemetry?.progressPercent === 'number' && (
+                <div className="vc-pr-progress-track">
+                  <div
+                    className="vc-pr-progress-fill"
+                    style={{ width: `${Math.max(2, Math.min(100, telemetry.progressPercent))}%` }}
+                  />
+                </div>
+              )}
+
+              {/* Ink Breakdown (C/M/Y/K/W) */}
+              {inkBreakdownEntries.length > 0 && (
+                <div className="vc-pr-ink-grid">
+                  {inkBreakdownEntries.map(([channel, rawVal]) => {
+                    const pct = parseInkPercent(rawVal);
+                    const accent = getInkAccentClass(channel);
+                    return (
+                      <div key={channel} className={`vc-pr-ink-card ${accent}`}>
+                        <div className="vc-pr-ink-head">
+                          <span>{channel}</span>
+                          <b>{rawVal}</b>
+                        </div>
+                        {pct !== null && (
+                          <div className="vc-pr-ink-bar">
+                            <div className="vc-pr-ink-bar-fill" style={{ width: `${pct}%` }} />
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Fallback / Additional readings chips */}
+              {((telemetry?.inkReadings && telemetry.inkReadings.length > 0) ||
+                (telemetry?.metersReadings && telemetry.metersReadings.length > 0)) && (
+                <div className="vc-pr-readings-wrap">
+                  {telemetry?.inkReadings && telemetry.inkReadings.length > 0 && (
+                    <div className="vc-pr-readings-group">
+                      <span className="vc-pr-readings-title">
+                        <Droplets size={13} aria-hidden="true" />
+                        <span>Lecturas de tinta</span>
+                      </span>
+                      <div className="vc-pr-readings-chips">
+                        {telemetry.inkReadings.map((reading, index) => (
+                          <span key={`${reading.label}-${index}`} className="vc-pr-reading-chip">
+                            <small>{reading.label}</small>
+                            <b>{reading.value}</b>
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {telemetry?.metersReadings && telemetry.metersReadings.length > 0 && (
+                    <div className="vc-pr-readings-group">
+                      <span className="vc-pr-readings-title">
+                        <Ruler size={13} aria-hidden="true" />
+                        <span>Metros / Producción</span>
+                      </span>
+                      <div className="vc-pr-readings-chips">
+                        {telemetry.metersReadings.map((reading, index) => (
+                          <span key={`${reading.label}-${index}`} className="vc-pr-reading-chip">
+                            <small>{reading.label}</small>
+                            <b>{reading.value}</b>
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {telemetry?.lastLogLine && (
+                <div className="vc-pr-log-line" title={telemetry.lastLogLine}>
+                  <Terminal size={13} aria-hidden="true" />
+                  <code>{telemetry.lastLogLine}</code>
+                </div>
+              )}
+            </section>
+
+            {/* Real Cost vs Quoted Calculator & Quick Roll Deduction */}
+            <section className="vc-pr-glass-card" aria-label="Calculadora de costos y descuento de rollo">
+              <div className="vc-pr-card-head">
+                <div className="vc-pr-card-title-row">
+                  <span className="vc-pr-card-icon" aria-hidden="true">
+                    <DollarSign size={18} />
+                  </span>
+                  <div>
+                    <h3>Costos reales y descuento de rollo</h3>
+                    <small>Compara costo real (material + tinta) vs. cotizado por orden</small>
+                  </div>
+                </div>
                 <button
                   type="button"
-                  className="vc-pr-cancel-disarm"
-                  onClick={() => setCancelCountdown(null)}
+                  className={`vc-pr-glass-btn ${editingPrices ? 'is-active' : ''}`}
+                  onClick={() => setEditingPrices((v) => !v)}
                 >
-                  Desarmar cancelación
+                  <Edit3 size={14} aria-hidden="true" />
+                  <span>{editingPrices ? 'Ocultar tarifas' : 'Editar $/m²'}</span>
                 </button>
+              </div>
+
+              {editingPrices && (
+                <div className="vc-pr-prices-editor">
+                  {(['lona', 'vinil', 'microperforado', 'dtf'] as MaterialKey[]).map((mat) => (
+                    <label key={mat} className="vc-pr-field">
+                      <span>{MATERIAL_LABELS[mat]} ($/m²)</span>
+                      <input
+                        type="number"
+                        step="0.1"
+                        min="0"
+                        value={rollPrices[mat]}
+                        onChange={(e) => updateRollPrice(mat, e.target.value)}
+                      />
+                    </label>
+                  ))}
+                  <label className="vc-pr-field">
+                    <span>Tinta est. ($/m²)</span>
+                    <input
+                      type="number"
+                      step="0.1"
+                      min="0"
+                      value={rollPrices.inkPerM2}
+                      onChange={(e) => updateRollPrice('inkPerM2', e.target.value)}
+                    />
+                  </label>
+                </div>
               )}
-            </div>
+
+              <form className="vc-pr-calc-form" onSubmit={handleRegisterRollConsumption}>
+                <div className="vc-pr-calc-inputs">
+                  <label className="vc-pr-field">
+                    <span>Material</span>
+                    <select
+                      value={calcMaterial}
+                      onChange={(e) => setCalcMaterial(e.target.value as MaterialKey)}
+                    >
+                      {(['lona', 'vinil', 'microperforado', 'dtf'] as MaterialKey[]).map((mat) => (
+                        <option key={mat} value={mat}>
+                          {MATERIAL_LABELS[mat]} ({formatMoney(rollPrices[mat])}/m²)
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="vc-pr-field">
+                    <span>Área impresa (m²)</span>
+                    <div className="vc-pr-field-inline">
+                      <input
+                        type="number"
+                        step="0.05"
+                        min="0"
+                        value={calcAreaM2}
+                        onChange={(e) => setCalcAreaM2(e.target.value)}
+                      />
+                      {typeof telemetry?.metersToday === 'number' && telemetry.metersToday > 0 && (
+                        <button
+                          type="button"
+                          className="vc-pr-icon-pill"
+                          onClick={() => setCalcAreaM2(telemetry.metersToday!.toFixed(2))}
+                          title="Usar metros reportados hoy por la impresora"
+                        >
+                          Hoy
+                        </button>
+                      )}
+                    </div>
+                  </label>
+
+                  <label className="vc-pr-field">
+                    <span>Precio cotizado ($)</span>
+                    <input
+                      type="number"
+                      step="0.5"
+                      min="0"
+                      value={calcQuotedPrice}
+                      onChange={(e) => setCalcQuotedPrice(e.target.value)}
+                    />
+                  </label>
+
+                  <label className="vc-pr-field">
+                    <span>Orden / Cliente</span>
+                    <input
+                      type="text"
+                      value={calcOrderRef}
+                      onChange={(e) => setCalcOrderRef(e.target.value)}
+                      placeholder="Ej. OP-1042 · Banner"
+                      maxLength={48}
+                    />
+                  </label>
+                </div>
+
+                <div className="vc-pr-calc-summary">
+                  <div className="vc-pr-meta-item">
+                    <span>Material</span>
+                    <b>{formatMoney(materialCost)}</b>
+                  </div>
+                  <div className="vc-pr-meta-item">
+                    <span>Tinta est.</span>
+                    <b>{formatMoney(inkCost)}</b>
+                  </div>
+                  <div className="vc-pr-meta-item">
+                    <span>Costo real</span>
+                    <b>{formatMoney(totalRealCost)}</b>
+                  </div>
+                  <div className={`vc-pr-meta-item ${realProfit >= 0 ? 'is-profit-pos' : 'is-profit-neg'}`}>
+                    <span>Rentabilidad real</span>
+                    <b>
+                      {formatMoney(realProfit)} ({realMarginPct.toFixed(0)}%)
+                    </b>
+                  </div>
+                </div>
+
+                <div className="vc-pr-calc-actions">
+                  <button type="submit" className="vc-pr-glass-btn is-active">
+                    <Check size={14} aria-hidden="true" />
+                    <span>Registrar descuento de rollo</span>
+                  </button>
+                  {rollLog.length > 0 && (
+                    <>
+                      <button type="button" className="vc-pr-glass-btn" onClick={handleExportRollCsv}>
+                        <Download size={14} aria-hidden="true" />
+                        <span>Exportar CSV</span>
+                      </button>
+                      <button type="button" className="vc-pr-glass-btn" onClick={() => void handleCopyRollSummary()}>
+                        {copiedKey === 'roll' ? <Check size={14} /> : <Copy size={14} />}
+                        <span>{copiedKey === 'roll' ? 'Copiado' : 'Copiar resumen'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="vc-pr-glass-btn"
+                        onClick={() => setRollLog([])}
+                        title="Limpiar registro de consumos"
+                      >
+                        <Trash2 size={14} aria-hidden="true" />
+                      </button>
+                    </>
+                  )}
+                </div>
+              </form>
+
+              {rollLog.length > 0 && (
+                <div className="vc-pr-table-wrap">
+                  <table className="vc-pr-table">
+                    <thead>
+                      <tr>
+                        <th>Hora</th>
+                        <th>Orden</th>
+                        <th>Material</th>
+                        <th>m²</th>
+                        <th>Costo real</th>
+                        <th>Cotizado</th>
+                        <th>Margen</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {rollLog.map((row) => (
+                        <tr key={row.id}>
+                          <td>{formatClock(row.createdAt)}</td>
+                          <td>
+                            <strong>{row.orderRef}</strong>
+                            <small>{row.printerName} · {row.operatorName}</small>
+                          </td>
+                          <td>{MATERIAL_LABELS[row.material]}</td>
+                          <td>{row.areaM2.toFixed(2)}</td>
+                          <td>{formatMoney(row.totalCost)}</td>
+                          <td>{formatMoney(row.quotedPrice)}</td>
+                          <td className={row.profit >= 0 ? 'is-pos' : 'is-neg'}>
+                            {formatMoney(row.profit)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+
+            {/* Collapsible REA Inspector */}
+            <section className="vc-pr-glass-card" aria-label="Inspector REA">
+              <div className="vc-pr-card-head">
+                <div className="vc-pr-card-title-row">
+                  <span className="vc-pr-card-icon" aria-hidden="true">
+                    <Terminal size={18} />
+                  </span>
+                  <div>
+                    <h3>Inspector REA</h3>
+                    <small>Diagnóstico de ventana, proceso y controles UI Automation</small>
+                  </div>
+                </div>
+                <div className="vc-pr-telemetry-actions">
+                  <button
+                    type="button"
+                    className="vc-pr-glass-btn"
+                    disabled={controlsDisabled || !activeBridge || sendingKey === 'inspect_app'}
+                    onClick={() => {
+                      if (!activeBridge) return;
+                      void sendAction('inspect_app', { targetPrinterId: activeBridge.printerId });
+                    }}
+                  >
+                    <Terminal size={14} aria-hidden="true" />
+                    <span>{sendingKey === 'inspect_app' ? 'Inspeccionando…' : 'Solicitar diagnóstico REA'}</span>
+                  </button>
+                  {activeInspection && (
+                    <button
+                      type="button"
+                      className="vc-pr-glass-btn"
+                      onClick={() => setReaExpanded((v) => !v)}
+                      aria-expanded={reaExpanded}
+                    >
+                      {reaExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                      <span>{reaExpanded ? 'Ocultar' : 'Mostrar'}</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {activeInspection && inspectionSummary && reaExpanded && (
+                <div className="vc-pr-inspection-box">
+                  <div className="vc-pr-inspection-head">
+                    <div>
+                      <strong>Diagnóstico REA · {formatClock(activeInspection.receivedAt)}</strong>
+                      <small>{activeInspection.message}</small>
+                    </div>
+                  </div>
+                  {inspectionSummary.highlights.length > 0 && (
+                    <div className="vc-pr-readings-chips">
+                      {inspectionSummary.highlights.map((item) => (
+                        <span key={item.label} className="vc-pr-reading-chip">
+                          <small>{item.label}</small>
+                          <b>{item.value}</b>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  <pre className="vc-pr-inspection-pre">{inspectionSummary.rawText}</pre>
+                </div>
+              )}
+            </section>
           </div>
-        </div>
+        )}
 
-        {/* Workshop Utilities: Wake Lock & Lock-screen MediaSession */}
-        <div className="vc-pr-utils-grid">
-          <section className="vc-pr-glass-card" aria-label="Pantalla activa en taller">
-            <div className="vc-pr-card-head">
-              <div className="vc-pr-card-title-row">
-                <span className="vc-pr-card-icon" aria-hidden="true">
-                  <Sun size={18} />
-                </span>
-                <div>
-                  <h3>Pantalla activa (Wake Lock)</h3>
-                  <small>{wakeLockActive ? 'Activada mientras esta vista esté abierta' : 'Inactiva'}</small>
+        {/* ====================================================================
+            TAB 4: MANTENIMIENTO Y BITÁCORA
+           ==================================================================== */}
+        {activeTab === 'mantenimiento' && (
+          <div
+            id="vc-pr-panel-mantenimiento"
+            className="vc-pr-tab-panel"
+            role="tabpanel"
+            aria-labelledby="vc-pr-tab-mantenimiento"
+          >
+            {/* Machine Health Cards */}
+            <section className="vc-pr-glass-card" aria-label="Salud y mantenimiento por impresora">
+              <div className="vc-pr-card-head">
+                <div className="vc-pr-card-title-row">
+                  <span className="vc-pr-card-icon" aria-hidden="true">
+                    <Wrench size={18} />
+                  </span>
+                  <div>
+                    <h3>Salud de máquinas y mantenimiento preventivo</h3>
+                    <small>Horas activas, metros acumulados y limpieza de cabezales</small>
+                  </div>
                 </div>
               </div>
-              <button
-                type="button"
-                className={`vc-pr-glass-btn ${wakeLockActive ? 'is-active' : ''}`}
-                onClick={() => {
-                  void toggleWakeLock();
-                }}
-                aria-pressed={wakeLockActive}
-              >
-                <span>{wakeLockActive ? 'Desactivar' : 'Activar'}</span>
-              </button>
-            </div>
-            <p className="vc-pr-card-note">
-              Mantiene la pantalla del celular encendida junto a la impresora Galaxy para pausar al instante sin desbloquear.
-            </p>
-          </section>
 
-          <section className="vc-pr-glass-card" aria-label="Controles multimedia en pantalla de bloqueo">
-            <div className="vc-pr-card-head">
-              <div className="vc-pr-card-title-row">
-                <span className="vc-pr-card-icon" aria-hidden="true">
-                  <Headphones size={18} />
-                </span>
-                <div>
-                  <h3>Pantalla de bloqueo (MediaSession)</h3>
-                  <small>{mediaSessionEnabled ? 'Controles Play/Pausa registrados' : 'Desactivado'}</small>
+              {sortedBridges.length === 0 ? (
+                <p className="vc-pr-empty-history">
+                  No hay impresoras conectadas en la sala <code>{pairCode}</code>.
+                </p>
+              ) : (
+                <div className="vc-pr-health-grid">
+                  {sortedBridges.map((bridge) => {
+                    const name = getPrinterDisplayName(bridge);
+                    const tel = bridge.telemetry;
+                    const needsMaint = Boolean(tel?.needsMaintenance);
+                    return (
+                      <article
+                        key={bridge.printerId}
+                        className={`vc-pr-health-card ${needsMaint ? 'needs-maint' : ''}`}
+                      >
+                        <div className="vc-pr-health-head">
+                          <div>
+                            <h4>{name}</h4>
+                            <small>
+                              {bridge.machineName} · v{bridge.appVersion}
+                            </small>
+                          </div>
+                          {needsMaint ? (
+                            <span className="vc-pr-mini-tag is-warn">Limpieza recomendada</span>
+                          ) : (
+                            <span className="vc-pr-mini-tag is-ok">Saludable</span>
+                          )}
+                        </div>
+
+                        <div className="vc-pr-bridge-meta">
+                          <div className="vc-pr-meta-item">
+                            <span>Horas hoy</span>
+                            <b>
+                              {typeof tel?.hoursActiveToday === 'number'
+                                ? `${tel.hoursActiveToday.toFixed(1)} h`
+                                : '—'}
+                            </b>
+                          </div>
+                          <div className="vc-pr-meta-item">
+                            <span>Metros acum.</span>
+                            <b>
+                              {typeof tel?.metersTotal === 'number'
+                                ? `${tel.metersTotal.toFixed(1)} m²`
+                                : '—'}
+                            </b>
+                          </div>
+                          <div className="vc-pr-meta-item">
+                            <span>Última limpieza</span>
+                            <b>{formatShortDate(tel?.lastCleaningAt)}</b>
+                          </div>
+                          <div className="vc-pr-meta-item">
+                            <span>Inactividad</span>
+                            <b>
+                              {typeof tel?.idleMinutesSincePrint === 'number'
+                                ? `${Math.round(tel.idleMinutesSincePrint)} min`
+                                : '—'}
+                            </b>
+                          </div>
+                        </div>
+
+                        <div className="vc-pr-calibration-row">
+                          <span className={`vc-pr-cal-chip ${bridge.calibrated.pause_resume ? 'is-ready' : 'is-missing'}`}>
+                            {bridge.calibrated.pause_resume ? '✓' : '•'} Pausa
+                          </span>
+                          <span className={`vc-pr-cal-chip ${bridge.calibrated.play ? 'is-ready' : 'is-missing'}`}>
+                            {bridge.calibrated.play ? '✓' : '•'} Play
+                          </span>
+                          <span className={`vc-pr-cal-chip ${bridge.calibrated.cancel ? 'is-ready' : 'is-missing'}`}>
+                            {bridge.calibrated.cancel ? '✓' : '•'} Cancelar
+                          </span>
+                        </div>
+
+                        <div className="vc-pr-health-actions">
+                          <button
+                            type="button"
+                            className={`vc-pr-glass-btn ${needsMaint ? 'is-active' : ''}`}
+                            disabled={controlsDisabled || sendingKey === 'run_maintenance'}
+                            onClick={() =>
+                              void sendAction('run_maintenance', { targetPrinterId: bridge.printerId })
+                            }
+                          >
+                            <Sparkles size={14} aria-hidden="true" />
+                            <span>Ejecutar limpieza preventiva</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="vc-pr-glass-btn"
+                            disabled={controlsDisabled || sendingKey === 'ping'}
+                            onClick={() => void sendAction('ping', { targetPrinterId: bridge.printerId })}
+                          >
+                            <Send size={14} aria-hidden="true" />
+                            <span>Ping</span>
+                          </button>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+
+            {/* Multi-Operator Log */}
+            <section className="vc-pr-glass-card" aria-label="Bitácora multi-operador">
+              <div className="vc-pr-card-head">
+                <div className="vc-pr-card-title-row">
+                  <span className="vc-pr-card-icon" aria-hidden="true">
+                    {connectionState === 'subscribed' ? <Wifi size={18} /> : <WifiOff size={18} />}
+                  </span>
+                  <div>
+                    <h3>Bitácora multi-operador</h3>
+                    <small>
+                      {filteredHistory.length} eventos registrados · {remoteCount > 0 ? `${remoteCount} controles activos` : 'Sesión local'}
+                    </small>
+                  </div>
+                </div>
+
+                <div className="vc-pr-telemetry-actions">
+                  <select
+                    className="vc-pr-filter-select"
+                    value={logPrinterFilter}
+                    onChange={(e) => setLogPrinterFilter(e.target.value)}
+                    aria-label="Filtrar bitácora por impresora"
+                  >
+                    <option value="ALL">Todas las impresoras</option>
+                    {knownPrinterNamesForLog.map((name) => (
+                      <option key={name} value={name}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+
+                  <button
+                    type="button"
+                    className="vc-pr-glass-btn"
+                    disabled={filteredHistory.length === 0}
+                    onClick={() => void handleCopyOperatorLog()}
+                  >
+                    {copiedKey === 'log' ? <Check size={14} /> : <Copy size={14} />}
+                    <span>{copiedKey === 'log' ? 'Copiado' : 'Copiar'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className="vc-pr-glass-btn"
+                    disabled={history.length === 0}
+                    onClick={() => setHistory([])}
+                    title="Limpiar bitácora"
+                  >
+                    <Trash2 size={14} aria-hidden="true" />
+                    <span>Limpiar</span>
+                  </button>
                 </div>
               </div>
-              <button
-                type="button"
-                className={`vc-pr-glass-btn ${mediaSessionEnabled ? 'is-active' : ''}`}
-                onClick={() => {
-                  void toggleMediaSession();
-                }}
-                aria-pressed={mediaSessionEnabled}
-              >
-                <span>{mediaSessionEnabled ? 'Desactivar' : 'Activar'}</span>
-              </button>
-            </div>
-            <p className="vc-pr-card-note">
-              Usa un audio silencioso para mostrar controles multimedia en la pantalla de bloqueo y enviar{' '}
-              <strong>Pausar / Continuar</strong> con Play o Pausa.
-            </p>
-            <div className="vc-pr-apk-callout">
-              <span>
-                Para usar el <strong>botón físico de volumen con pantalla apagada</strong>, instala el APK Android ligero incluido.
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  setCodeDraft(pairCode);
-                  setConnectModalOpen(true);
-                }}
-              >
-                Ver APK y descarga
-              </button>
-            </div>
-          </section>
-        </div>
 
-        {/* Lower Status + Command History */}
-        <div className="vc-pr-bottom-grid">
-          <section className="vc-pr-glass-card" aria-label="Estado de PC puente LETOP">
-            <div className="vc-pr-card-head">
-              <div className="vc-pr-card-title-row">
-                <span className="vc-pr-card-icon" aria-hidden="true">
-                  <Laptop size={18} />
-                </span>
-                <div>
-                  <h3>Estado de la PC puente</h3>
-                  <small>
-                    {bridgePresence
-                      ? `${bridgePresence.machineName} · v${bridgePresence.appVersion}`
-                      : 'Esperando conexión desde la app Windows'}
-                  </small>
-                </div>
-              </div>
-              <button
-                type="button"
-                className="vc-pr-glass-btn"
-                disabled={controlsDisabled || sendingAction === 'ping'}
-                onClick={() => {
-                  void sendAction('ping');
-                }}
-              >
-                <Send size={14} aria-hidden="true" />
-                <span>Probar conexión (Ping)</span>
-              </button>
-            </div>
-
-            <div className="vc-pr-bridge-meta">
-              <div className="vc-pr-meta-item">
-                <span>LETOP</span>
-                <b>{bridgePresence ? (bridgePresence.letopRunning ? 'Abierto' : 'No detectado') : 'Sin señal'}</b>
-              </div>
-              <div className="vc-pr-meta-item">
-                <span>Estado puente</span>
-                <b>
-                  {bridgePresence
-                    ? BRIDGE_STATUS_LABELS[bridgePresence.status]
-                    : remoteCount > 1
-                      ? `${remoteCount} controles web`
-                      : 'Esperando PC'}
-                </b>
-              </div>
-              <div className="vc-pr-meta-item">
-                <span>Ventana</span>
-                <b title={bridgePresence?.letopWindowTitle || undefined}>
-                  {bridgePresence?.letopWindowTitle || '—'}
-                </b>
-              </div>
-              <div className="vc-pr-meta-item">
-                <span>Última acción</span>
-                <b>
-                  {bridgePresence?.lastAction
-                    ? `${bridgePresence.lastAction} (${formatClock(bridgePresence.lastActionAt)})`
-                    : '—'}
-                </b>
-              </div>
-            </div>
-
-            <div className="vc-pr-calibration-row" aria-label="Estado de calibración de botones">
-              <span
-                className={`vc-pr-cal-chip ${
-                  bridgePresence ? (bridgePresence.calibrated.pause_resume ? 'is-ready' : 'is-missing') : ''
-                }`}
-              >
-                {bridgePresence?.calibrated.pause_resume ? '✓' : '•'} Calibrado Pausa/Cont.
-              </span>
-              <span
-                className={`vc-pr-cal-chip ${
-                  bridgePresence ? (bridgePresence.calibrated.play ? 'is-ready' : 'is-missing') : ''
-                }`}
-              >
-                {bridgePresence?.calibrated.play ? '✓' : '•'} Calibrado Play
-              </span>
-              <span
-                className={`vc-pr-cal-chip ${
-                  bridgePresence ? (bridgePresence.calibrated.cancel ? 'is-ready' : 'is-missing') : ''
-                }`}
-              >
-                {bridgePresence?.calibrated.cancel ? '✓' : '•'} Calibrado Cancelar
-              </span>
-            </div>
-          </section>
-
-          <section className="vc-pr-glass-card" aria-label="Historial reciente de comandos">
-            <div className="vc-pr-card-head">
-              <div className="vc-pr-card-title-row">
-                <span className="vc-pr-card-icon" aria-hidden="true">
-                  {connectionState === 'subscribed' ? <Wifi size={18} /> : <WifiOff size={18} />}
-                </span>
-                <div>
-                  <h3>Historial reciente</h3>
-                  <small>Últimos {MAX_HISTORY_ITEMS} comandos y confirmaciones</small>
-                </div>
-              </div>
-              <History size={16} color="#94a3b8" aria-hidden="true" />
-            </div>
-
-            {history.length === 0 ? (
-              <p className="vc-pr-empty-history">
-                Todavía no se han enviado comandos en esta sesión. Usa Ping o los botones táctiles de arriba.
-              </p>
-            ) : (
-              <ul className="vc-pr-history-list">
-                {history.map((item) => (
-                  <li key={item.id} className="vc-pr-history-item">
-                    <div className="vc-pr-history-left">
-                      <strong>{ACTION_LABELS[item.action]}</strong>
-                      <small>{item.message}</small>
-                    </div>
-                    <div className="vc-pr-history-right">
-                      <span className="vc-pr-history-time">{formatClock(item.executedAt || item.sentAt)}</span>
-                      <span className={`vc-pr-history-badge is-${item.status}`}>
-                        {item.status === 'ok'
-                          ? 'OK'
-                          : item.status === 'error'
-                            ? 'Error'
-                            : item.status === 'timeout'
-                              ? 'Sin resp.'
-                              : 'Enviando'}
-                      </span>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-        </div>
+              {filteredHistory.length === 0 ? (
+                <p className="vc-pr-empty-history">
+                  <History size={14} aria-hidden="true" /> Sin eventos en la bitácora todavía.
+                </p>
+              ) : (
+                <ul className="vc-pr-history-list">
+                  {filteredHistory.map((item) => (
+                    <li key={item.id} className="vc-pr-history-item">
+                      <div className="vc-pr-history-left">
+                        <div className="vc-pr-history-title-row">
+                          <span className="vc-pr-operator-tag">{item.operatorName || 'Operador'}</span>
+                          <strong>
+                            {item.actionLabel || (item.macroLabel ? `Macro: ${item.macroLabel}` : ACTION_LABELS[item.action])}
+                            {item.printerLabel ? ` · ${item.printerLabel}` : ''}
+                          </strong>
+                        </div>
+                        <small>{item.message}</small>
+                      </div>
+                      <div className="vc-pr-history-right">
+                        {typeof item.latencyMs === 'number' && (
+                          <span
+                            className={`vc-pr-latency-tag ${getLatencyTone(item.latencyMs)}`}
+                            title={
+                              item.processingMs !== undefined
+                                ? `Ida y vuelta: ${item.latencyMs} ms · Proceso Windows: ${item.processingMs} ms`
+                                : `Ida y vuelta: ${item.latencyMs} ms`
+                            }
+                          >
+                            {formatLatencyLabel(item.latencyMs, item.processingMs)}
+                          </span>
+                        )}
+                        <span className="vc-pr-history-time">{formatClock(item.executedAt || item.sentAt)}</span>
+                        <span className={`vc-pr-history-badge is-${item.status}`}>
+                          {item.status === 'ok'
+                            ? 'OK'
+                            : item.status === 'error'
+                              ? 'Error'
+                              : item.status === 'timeout'
+                                ? 'Sin resp.'
+                                : 'Enviando'}
+                        </span>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          </div>
+        )}
       </div>
 
-      {/* Pairing & Downloads Modal */}
+      {/* ====================================================================
+          MODO TV / PANTALLA DE TALLER (KIOSCO)
+         ==================================================================== */}
+      {tvModeOpen && (
+        <div className="vc-pr-tv-overlay" role="dialog" aria-modal="true" aria-label="Modo TV Pantalla de Taller">
+          <header className="vc-pr-tv-header">
+            <div className="vc-pr-tv-brand">
+              <span className="vc-pr-status-pill is-online">
+                <span className="vc-pr-status-dot" aria-hidden="true" />
+                <span>TALLER EN VIVO · {tvStats.total} {tvStats.total === 1 ? 'IMPRESORA' : 'IMPRESORAS'}</span>
+              </span>
+              <span className="vc-pr-tv-room">Sala {pairCode}</span>
+              {tvStats.total > 0 && (
+                <div className="vc-pr-tv-summary-chips" aria-label="Resumen global del taller">
+                  <span className="vc-pr-mini-tag is-ok">{tvStats.green} OK</span>
+                  {tvStats.yellow > 0 && <span className="vc-pr-mini-tag is-warn">{tvStats.yellow} Espera</span>}
+                  {tvStats.red > 0 && <span className="vc-pr-mini-tag is-danger">{tvStats.red} Alerta</span>}
+                  {tvStats.totalMetersToday > 0 && (
+                    <span className="vc-pr-mini-tag">{tvStats.totalMetersToday.toFixed(1)} m² hoy</span>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="vc-pr-tv-right">
+              <LiveClock className="vc-pr-tv-clock" />
+              <button
+                type="button"
+                className="vc-pr-tv-exit-btn"
+                onClick={() => setTvModeOpen(false)}
+              >
+                <X size={16} aria-hidden="true" />
+                <span>Salir de Modo TV</span>
+              </button>
+            </div>
+          </header>
+
+          {sortedBridges.length === 0 ? (
+            <div className="vc-pr-tv-empty">
+              <Tv size={42} aria-hidden="true" />
+              <h2>Esperando impresoras conectadas…</h2>
+              <p>Sala activa: <code>{pairCode}</code></p>
+            </div>
+          ) : (
+            <div className="vc-pr-tv-grid">
+              {sortedBridges.map((bridge) => {
+                const displayName = getPrinterDisplayName(bridge);
+                const alert = getEffectiveAlert(bridge);
+                const light = getTrafficLight(bridge, alert);
+                const tel = bridge.telemetry;
+                const progress = typeof tel?.progressPercent === 'number' ? Math.round(tel.progressPercent) : null;
+
+                return (
+                  <article key={bridge.printerId} className={`vc-pr-tv-card is-${light.tone}`}>
+                    <div className="vc-pr-tv-card-top">
+                      <div className="vc-pr-tv-light-row">
+                        <span className={`vc-pr-tv-semaphore is-${light.tone}`} aria-hidden="true" />
+                        <div>
+                          <h3>{displayName}</h3>
+                          <small>{bridge.machineName}{bridge.targetProcessName ? ` · ${bridge.targetProcessName}` : ''}</small>
+                        </div>
+                      </div>
+                      <span className={`vc-pr-tv-badge is-${light.tone}`}>{light.label}</span>
+                    </div>
+
+                    {alert && (
+                      <div className="vc-pr-tv-alert">
+                        <AlertTriangle size={16} aria-hidden="true" />
+                        <span>{alert.title}: {alert.message}</span>
+                      </div>
+                    )}
+
+                    <div className="vc-pr-tv-job">
+                      <span>Trabajo actual</span>
+                      <strong>{tel?.activeJobTitle || 'Sin trabajo activo'}</strong>
+                    </div>
+
+                    <div className="vc-pr-tv-progress-block">
+                      <div className="vc-pr-tv-progress-labels">
+                        <span>Progreso</span>
+                        <strong>
+                          {progress !== null ? `${progress}%` : '—'}
+                          {typeof tel?.etaMinutes === 'number' ? ` · ~${Math.round(tel.etaMinutes)} min` : ''}
+                        </strong>
+                      </div>
+                      <div className="vc-pr-progress-track is-large">
+                        <div
+                          className={`vc-pr-progress-fill is-${light.tone}`}
+                          style={{ width: `${progress !== null ? Math.max(3, progress) : 0}%` }}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="vc-pr-tv-stats">
+                      <div className="vc-pr-meta-item">
+                        <span>Metros hoy</span>
+                        <b>{typeof tel?.metersToday === 'number' ? `${tel.metersToday.toFixed(2)} m²` : '—'}</b>
+                      </div>
+                      <div className="vc-pr-meta-item">
+                        <span>Horas hoy</span>
+                        <b>{typeof tel?.hoursActiveToday === 'number' ? `${tel.hoursActiveToday.toFixed(1)} h` : '—'}</b>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ====================================================================
+          PAIRING, SETTINGS & DOWNLOADS MODAL
+         ==================================================================== */}
       <Dialog
         open={connectModalOpen}
-        onOpenChange={setConnectModalOpen}
-        title="Conectar celular y apps de puente"
-        description="Escanea el QR desde el teléfono o copia la clave rápida hacia la app de Windows y Android."
-        eyebrow="EMPAREJAMIENTO · LETOP"
+        onOpenChange={(open) => {
+          setConnectModalOpen(open);
+          if (!open) setConfirmRotateCode(false);
+        }}
+        title="Conectar dispositivos y ajustes"
+        description="Escanea el QR desde el teléfono, copia la clave rápida o configura audio y voz."
+        eyebrow="EMPAREJAMIENTO · IMPRESORAS v2.1"
         icon={<Smartphone size={18} />}
         size="lg"
         tone="brand"
@@ -1326,7 +4003,7 @@ export function PrinterRemoteControl({
           <div className="vc-pr-qr-card">
             <div className="vc-pr-qr-frame">
               {qrDataUrl ? (
-                <img src={qrDataUrl} alt={`Código QR para abrir control remoto ${pairCode}`} />
+                <img src={qrDataUrl} alt={`Código QR para abrir control de impresoras ${pairCode}`} />
               ) : (
                 <div className="vc-pr-qr-placeholder">Generando QR…</div>
               )}
@@ -1348,12 +4025,12 @@ export function PrinterRemoteControl({
             )}
           </div>
 
-          {/* Code + Quick Setup + Downloads */}
+          {/* Code + Quick Setup + Audio/TTS Settings + Downloads */}
           <div className="vc-pr-dialog-col">
             <div className="vc-pr-dialog-box">
-              <h4>Código de emparejamiento</h4>
+              <h4>Clave fija de sala</h4>
               <p>
-                Debe coincidir en el navegador del celular, la PC con LETOP y la app Android de botón de volumen.
+                Esta clave conecta todas tus impresoras (LETOP, Galaxy, PrintExp y más) y celulares sin reconfigurarlos.
               </p>
               <form className="vc-pr-code-form" onSubmit={handleApplyCode}>
                 <input
@@ -1365,26 +4042,52 @@ export function PrinterRemoteControl({
                     if (codeError) setCodeError('');
                   }}
                   placeholder="VC-XXXX-XXXX"
-                  aria-label="Código de emparejamiento"
+                  aria-label="Clave de emparejamiento"
                   maxLength={32}
                 />
                 <button type="submit" className="vc-pr-glass-btn is-active">
                   Aplicar
                 </button>
-                <button type="button" className="vc-pr-glass-btn" onClick={handleGenerateNewCode}>
+                <button
+                  type="button"
+                  className="vc-pr-glass-btn"
+                  onClick={() => setConfirmRotateCode(true)}
+                >
                   <RefreshCw size={14} aria-hidden="true" />
-                  <span>Nuevo código</span>
+                  <span>Nueva clave</span>
                 </button>
               </form>
+
+              {confirmRotateCode && (
+                <div className="vc-pr-rotate-confirm" role="alert">
+                  <p>
+                    <strong>Confirmar nueva clave</strong> (desconectará PCs y celulares actuales hasta que pegues la
+                    nueva clave).
+                  </p>
+                  <div className="vc-pr-rotate-actions">
+                    <button
+                      type="button"
+                      className="vc-pr-rotate-confirm-btn"
+                      onClick={handleConfirmGenerateNewCode}
+                    >
+                      Confirmar nueva clave
+                    </button>
+                    <button
+                      type="button"
+                      className="vc-pr-glass-btn"
+                      onClick={() => setConfirmRotateCode(false)}
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {codeError && <p className="vc-pr-error-text">{codeError}</p>}
             </div>
 
             <div className="vc-pr-dialog-box">
               <h4>Clave rápida de configuración</h4>
-              <p>
-                Pega esta clave en <strong>Visual Corp LETOP Bridge (Windows)</strong> o en el{' '}
-                <strong>APK Android</strong> para configurar código y Supabase en un solo paso.
-              </p>
               <button
                 type="button"
                 className={`vc-pr-setup-btn ${copiedKey === 'setup' ? 'is-copied' : ''}`}
@@ -1400,9 +4103,63 @@ export function PrinterRemoteControl({
               </button>
               {!setupUriPreview && (
                 <p className="vc-pr-error-text">
-                  Este entorno no tiene configuradas las variables de Supabase (`VITE_SUPABASE_URL` y clave pública).
+                  Faltan variables de Supabase (`VITE_SUPABASE_URL` y clave pública).
                 </p>
               )}
+            </div>
+
+            <div className="vc-pr-dialog-box">
+              <h4>Ajustes de taller (Voz, Tonos y Pantalla)</h4>
+              <div className="vc-pr-modal-toggles">
+                <button
+                  type="button"
+                  className={`vc-pr-glass-btn ${voiceTtsEnabled ? 'is-active' : ''}`}
+                  onClick={toggleVoiceTts}
+                  aria-pressed={voiceTtsEnabled}
+                >
+                  <Volume2 size={14} aria-hidden="true" />
+                  <span>{voiceTtsEnabled ? 'Confirmación por voz: ON' : 'Confirmación por voz: OFF'}</span>
+                </button>
+                <button
+                  type="button"
+                  className={`vc-pr-glass-btn ${soundEnabled ? 'is-active' : ''}`}
+                  onClick={toggleSound}
+                  aria-pressed={soundEnabled}
+                >
+                  {soundEnabled ? <Volume2 size={14} /> : <VolumeX size={14} />}
+                  <span>{soundEnabled ? 'Tonos táctiles: ON' : 'Tonos táctiles: OFF'}</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="vc-pr-dialog-box">
+              <h4>Respaldo y migración del taller (JSON)</h4>
+              <p>
+                Guarda o restaura aliases de impresoras, impresora principal, tarifas $/m², bitácora y consumos en otra
+                PC (sin incluir claves sensibles de Supabase).
+              </p>
+              <div className="vc-pr-modal-toggles">
+                <button type="button" className="vc-pr-glass-btn is-active" onClick={handleExportWorkshopConfig}>
+                  <Download size={14} aria-hidden="true" />
+                  <span>Exportar configuración (.json)</span>
+                </button>
+                <button
+                  type="button"
+                  className="vc-pr-glass-btn"
+                  onClick={() => importFileInputRef.current?.click()}
+                >
+                  <Upload size={14} aria-hidden="true" />
+                  <span>Importar configuración</span>
+                </button>
+                <input
+                  ref={importFileInputRef}
+                  type="file"
+                  accept="application/json,.json"
+                  className="vc-pr-sr-only"
+                  onChange={(event) => void handleImportWorkshopConfig(event)}
+                  aria-label="Seleccionar archivo JSON de respaldo del taller"
+                />
+              </div>
             </div>
 
             <div className="vc-pr-dialog-box">
@@ -1415,7 +4172,7 @@ export function PrinterRemoteControl({
                   className="vc-pr-download-link"
                 >
                   <Download size={15} aria-hidden="true" />
-                  <span>Descargar App Windows (.exe)</span>
+                  <span>App Windows (.exe)</span>
                 </a>
                 <a
                   href={ANDROID_APK_DOWNLOAD_URL}
@@ -1424,7 +4181,7 @@ export function PrinterRemoteControl({
                   className="vc-pr-download-link"
                 >
                   <Smartphone size={15} aria-hidden="true" />
-                  <span>Descargar App Android Botón Volumen (.apk)</span>
+                  <span>APK Android Volumen</span>
                 </a>
               </div>
               <a
