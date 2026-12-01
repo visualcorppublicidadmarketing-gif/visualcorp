@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
-import { AlertTriangle, Copy, Link2, Monitor, Plus, RefreshCw, Smartphone, Trash2 } from 'lucide-react';
+import { AlertTriangle, Archive, Copy, Link2, Monitor, Pencil, Plus, RefreshCw, RotateCcw, Smartphone, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { AlertDialog } from '../../components/ui/DialogSystem';
 import { useAuth } from '../../auth/AuthProvider';
-import { supabase } from '../../lib/supabaseClient';
+import { supabase, supabasePublicConfig } from '../../lib/supabaseClient';
 import { PrinterRemoteControl } from '../../features/tools/printer-remote/PrinterRemoteControl';
+import { encodeSetupPayload } from '../../features/tools/printer-remote/protocol';
 import './printer-fleet-workspace.css';
 
 type Branch = { id: string; name: string; code: string };
@@ -74,6 +75,7 @@ export function PrinterFleetWorkspace() {
   const [error, setError] = useState('');
   const [confirm, setConfirm] = useState<{ title: string; description: string; action: () => Promise<void> } | null>(null);
   const [assetForm, setAssetForm] = useState({ assetCode: '', name: '', manufacturer: '', model: '', location: '' });
+  const [editingAssetId, setEditingAssetId] = useState('');
   const [profileForm, setProfileForm] = useState({ name: '', programKey: '', processName: '', windowTitle: '', executablePath: '' });
   const [triggerForm, setTriggerForm] = useState({ profileId: '', key: '', action: 'play', payload: '{}', requiresConfirmation: false });
 
@@ -90,8 +92,10 @@ export function PrinterFleetWorkspace() {
     return elevated || scoped || hasPermission('printer_remote', 'edit', branchId);
   }, [branchId, branchScopes, hasPermission, roles]);
 
-  const selectedAsset = useMemo(() => assets.find((asset) => asset.id === selectedPrinterId) ?? null, [assets, selectedPrinterId]);
+  const activeAssets = useMemo(() => assets.filter((asset) => asset.status !== 'Retirado'), [assets]);
+  const selectedAsset = useMemo(() => activeAssets.find((asset) => asset.id === selectedPrinterId) ?? null, [activeAssets, selectedPrinterId]);
   const selectedTarget = useMemo(() => targets.find((target) => target.printer_asset_id === selectedPrinterId && target.active) ?? null, [targets, selectedPrinterId]);
+  const pairingTarget = useMemo(() => targets.find((target) => target.printer_asset_id === pairingPrinterId && target.active) ?? null, [pairingPrinterId, targets]);
   const activeBridges = useMemo(() => devices.filter((device) => device.device_type === 'windows_bridge' && device.status === 'active'), [devices]);
   const profilesForSelectedTarget = useMemo(
     () => profiles.filter((profile) => profile.target_id === selectedTarget?.id),
@@ -122,7 +126,7 @@ export function PrinterFleetWorkspace() {
     try {
       const [assetResult, targetResult, deviceResult, pairingResult, profileResult, triggerResult, commandResult] = await Promise.all([
         supabase.from('equipment_assets').select('id,asset_code,name,equipment_type,branch_id,manufacturer,model,status,location').eq('organization_id', organizationId).eq('branch_id', branchId).or('equipment_type.ilike.%impresor%,equipment_type.ilike.%plotter%').order('name'),
-        supabase.from('printer_control_targets').select('id,branch_id,printer_asset_id,bridge_device_id,active').eq('organization_id', organizationId).eq('branch_id', branchId).eq('active', true).order('created_at'),
+        supabase.from('printer_control_targets').select('id,branch_id,printer_asset_id,bridge_device_id,active').eq('organization_id', organizationId).eq('branch_id', branchId).order('created_at', { ascending: false }),
         supabase.from('printer_controller_devices').select('id,branch_id,device_type,display_name,status,created_at,last_seen_at,revoked_at').eq('organization_id', organizationId).eq('branch_id', branchId).order('created_at', { ascending: false }),
         supabase.from('printer_pairing_codes').select('id,device_type,printer_asset_id,created_at,expires_at,attempt_count,consumed_at,revoked_at').eq('organization_id', organizationId).eq('branch_id', branchId).order('created_at', { ascending: false }).limit(20),
         supabase.from('printer_program_profiles').select('id,target_id,profile_key,display_name,program_key,target_process_name,target_window_title,target_executable_path,settings,active').eq('organization_id', organizationId).eq('branch_id', branchId).eq('active', true).order('display_name'),
@@ -141,7 +145,8 @@ export function PrinterFleetWorkspace() {
       setProfiles(nextProfiles);
       setTriggers((triggerResult.data ?? []) as TriggerBinding[]);
       setCommands((commandResult.data ?? []) as CommandRow[]);
-      setSelectedPrinterId((current) => nextAssets.some((asset) => asset.id === current) ? current : nextAssets[0]?.id ?? '');
+      const nextActiveAssets = nextAssets.filter((asset) => asset.status !== 'Retirado');
+      setSelectedPrinterId((current) => nextActiveAssets.some((asset) => asset.id === current) ? current : nextActiveAssets[0]?.id ?? '');
       setSelectedProfileId((current) => nextProfiles.some((profile) => profile.id === current) ? current : nextProfiles[0]?.id ?? '');
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'No se pudo cargar el registro de control.');
@@ -166,13 +171,24 @@ export function PrinterFleetWorkspace() {
   }, [currentProfile?.id, selectedProfileId]);
 
   useEffect(() => {
-    if (pairingPrinterId && !assets.some((asset) => asset.id === pairingPrinterId)) setPairingPrinterId('');
+    if (pairingPrinterId && !assets.some((asset) => asset.id === pairingPrinterId && asset.status !== 'Retirado')) setPairingPrinterId('');
   }, [assets, pairingPrinterId]);
 
   const ensureTarget = useCallback(async (printerId: string) => {
     if (!supabase || !organizationId || !branchId || !user?.id) throw new Error('Falta la sesión de usuario o la sucursal.');
     const existing = targets.find((target) => target.printer_asset_id === printerId && target.active);
     if (existing) return existing;
+    const historical = targets.find((target) => target.printer_asset_id === printerId && !target.active);
+    if (historical) {
+      const { data, error: restoreError } = await supabase.from('printer_control_targets')
+        .update({ bridge_device_id: null, active: true })
+        .eq('id', historical.id)
+        .select('id,branch_id,printer_asset_id,bridge_device_id,active')
+        .single();
+      if (restoreError) throw restoreError;
+      await refreshWorkspace();
+      return data as Target;
+    }
     const { data, error: insertError } = await supabase.from('printer_control_targets').insert({
       organization_id: organizationId,
       branch_id: branchId,
@@ -186,31 +202,95 @@ export function PrinterFleetWorkspace() {
     return data as Target;
   }, [branchId, organizationId, refreshWorkspace, targets, user?.id]);
 
-  const createAsset = async (event: FormEvent<HTMLFormElement>) => {
+  const saveAsset = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!supabase || !organizationId || !branchId || !user?.id || !assetForm.assetCode.trim() || !assetForm.name.trim()) return;
+    if (editingAssetId && !assets.some((asset) => asset.id === editingAssetId && asset.branch_id === branchId)) {
+      setError('La impresora que editabas ya no pertenece a la sucursal activa. Vuelve a seleccionarla antes de guardar.');
+      cancelAssetEdit();
+      return;
+    }
     setBusy(true);
     setError('');
-    const { data, error: insertError } = await supabase.from('equipment_assets').insert({
-      organization_id: organizationId,
-      branch_id: branchId,
+    const assetDetails = {
       asset_code: assetForm.assetCode.trim().toUpperCase(),
       name: assetForm.name.trim(),
-      equipment_type: 'Impresora',
       manufacturer: assetForm.manufacturer.trim(),
       model: assetForm.model.trim(),
-      status: 'Por verificar',
-      condition: 'Sin revisar',
       location: assetForm.location.trim(),
-      notes: 'Activo agregado desde Control de impresoras. Confirmar ficha técnica e instalación.',
-      created_by: user.id,
-    }).select('id').single();
+    };
+    let saveError: { message: string } | null = null;
+    let savedId = editingAssetId;
+    if (editingAssetId) {
+      const { error: updateError } = await supabase.rpc('update_printer_control_asset_metadata', {
+        p_asset_id: editingAssetId,
+        p_asset_code: assetDetails.asset_code,
+        p_name: assetDetails.name,
+        p_manufacturer: assetDetails.manufacturer,
+        p_model: assetDetails.model,
+        p_location: assetDetails.location,
+      });
+      saveError = updateError;
+    } else {
+      const { data, error: insertError } = await supabase.from('equipment_assets').insert({
+        organization_id: organizationId,
+        branch_id: branchId,
+        ...assetDetails,
+        equipment_type: 'Impresora',
+        status: 'Por verificar',
+        condition: 'Sin revisar',
+        notes: 'Activo agregado desde Control de impresoras. Confirmar ficha técnica e instalación.',
+        created_by: user.id,
+      }).select('id').single();
+      saveError = insertError;
+      savedId = data?.id || '';
+    }
     setBusy(false);
-    if (insertError) { setError(insertError.message); return; }
+    if (saveError) { setError(saveError.message); return; }
+    const wasEditing = Boolean(editingAssetId);
+    setEditingAssetId('');
     setAssetForm({ assetCode: '', name: '', manufacturer: '', model: '', location: '' });
     await refreshWorkspace();
-    if (data?.id) setSelectedPrinterId(data.id);
-    toast.success('Impresora agregada al registro de activos.');
+    if (savedId) setSelectedPrinterId(savedId);
+    toast.success(wasEditing ? 'Ficha de impresora actualizada.' : 'Impresora agregada al registro de activos.');
+  };
+
+  const editAsset = (asset: Asset) => {
+    setEditingAssetId(asset.id);
+    setAssetForm({
+      assetCode: asset.asset_code,
+      name: asset.name,
+      manufacturer: asset.manufacturer || '',
+      model: asset.model || '',
+      location: asset.location || '',
+    });
+  };
+
+  const cancelAssetEdit = () => {
+    setEditingAssetId('');
+    setAssetForm({ assetCode: '', name: '', manufacturer: '', model: '', location: '' });
+  };
+
+  const retireAsset = async (asset: Asset) => {
+    if (!supabase || !canManage) return;
+    const { error: retireError } = await supabase.rpc('retire_printer_control_asset', { p_asset_id: asset.id });
+    if (retireError) { setError(retireError.message); return; }
+    setConfirm(null);
+    if (selectedPrinterId === asset.id) setSelectedPrinterId('');
+    if (editingAssetId === asset.id) cancelAssetEdit();
+    if (pairingPrinterId === asset.id) setActivePairingCode('');
+    await refreshWorkspace();
+    toast.success('Impresora retirada; su ficha y su historial se conservaron.');
+  };
+
+  const restoreAsset = async (asset: Asset) => {
+    if (!supabase || !canManage) return;
+    setBusy(true);
+    const { error: restoreError } = await supabase.rpc('restore_printer_control_asset', { p_asset_id: asset.id });
+    setBusy(false);
+    if (restoreError) { setError(restoreError.message); return; }
+    await refreshWorkspace();
+    toast.success('Impresora reactivada como «Por verificar». Asigna su puente cuando confirmes el equipo.');
   };
 
   const createPairing = async (event: FormEvent<HTMLFormElement>) => {
@@ -221,8 +301,13 @@ export function PrinterFleetWorkspace() {
     setError('');
     try {
       if (printerId) {
+        if (assets.some((asset) => asset.id === printerId && asset.status === 'Retirado')) {
+          throw new Error('Esta impresora está retirada. Reactívala antes de vincular un puente.');
+        }
         const linked = targets.find((target) => target.printer_asset_id === printerId && target.active && target.bridge_device_id);
-        if (linked) throw new Error('Esta impresora ya tiene una PC puente vinculada. Revoca y libera ese puente antes de reemplazarlo.');
+        if (linked && !devices.some((device) => device.id === linked.bridge_device_id && device.device_type === 'windows_bridge')) {
+          throw new Error('Esta impresora conserva un vínculo sin registro de dispositivo. Libéralo antes de emparejar otra PC.');
+        }
         await ensureTarget(printerId);
       }
       const code = createPairingCode();
@@ -404,8 +489,23 @@ export function PrinterFleetWorkspace() {
 
   const copyActiveCode = async () => {
     const ok = await copyText(activePairingCode);
-    if (ok) toast.success('Código copiado. Solo se muestra durante esta sesión.');
+    if (ok) toast.success('Código copiado. Vence en 24 horas y se puede usar una sola vez.');
     else toast.error('No se pudo copiar el código.');
+  };
+
+  const copyActiveSetupKey = async () => {
+    if (!supabasePublicConfig.url || !supabasePublicConfig.key) {
+      toast.error('No está disponible la configuración pública de conexión.');
+      return;
+    }
+    const setupKey = encodeSetupPayload({
+      code: activePairingCode,
+      url: supabasePublicConfig.url,
+      key: supabasePublicConfig.key,
+    });
+    const ok = await copyText(setupKey);
+    if (ok) toast.success('Clave completa copiada para Windows o Android.');
+    else toast.error('No se pudo copiar la clave completa.');
   };
 
   const activeCodePrinter = assets.find((asset) => asset.id === pairingPrinterId)?.name;
@@ -420,7 +520,7 @@ export function PrinterFleetWorkspace() {
         </div>
         <label className="vc-pr-fleet-branch">
           <span>Sucursal activa</span>
-          <select value={branchId} onChange={(event) => { setBranchId(event.target.value); setActivePairingCode(''); setSelectedProfileId(''); setPairingPrinterId(''); }} disabled={!branches.length}>
+          <select value={branchId} onChange={(event) => { setBranchId(event.target.value); setActivePairingCode(''); setSelectedProfileId(''); setPairingPrinterId(''); cancelAssetEdit(); }} disabled={!branches.length}>
             {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name} · {branch.code}</option>)}
           </select>
         </label>
@@ -444,8 +544,8 @@ export function PrinterFleetWorkspace() {
       {tab === 'control' && (
         <>
           <div className="vc-pr-fleet-controlbar">
-            <label><span>Impresora</span><select value={selectedPrinterId} onChange={(event) => setSelectedPrinterId(event.target.value)} disabled={!assets.length}>
-              {assets.map((asset) => <option key={asset.id} value={asset.id}>{asset.name} · {asset.asset_code}</option>)}
+            <label><span>Impresora</span><select value={selectedPrinterId} onChange={(event) => setSelectedPrinterId(event.target.value)} disabled={!activeAssets.length}>
+              {activeAssets.map((asset) => <option key={asset.id} value={asset.id}>{asset.name} · {asset.asset_code}</option>)}
             </select></label>
             <label><span>Programa</span><select value={currentProfile?.id ?? ''} onChange={(event) => setSelectedProfileId(event.target.value)} disabled={!profilesForSelectedTarget.length}>
               {profilesForSelectedTarget.map((profile) => <option key={profile.id} value={profile.id}>{profile.display_name}</option>)}
@@ -457,7 +557,7 @@ export function PrinterFleetWorkspace() {
           </div>
           {profileTriggers.length > 0 && <div className="vc-pr-fleet-trigger-preview"><strong>Triggers configurados</strong>{profileTriggers.map((trigger) => <span key={trigger.id}>{trigger.trigger_key} · {trigger.action_type}{trigger.requires_confirmation ? ' · confirma' : ''}</span>)}</div>}
           <PrinterRemoteControl organizationId={organizationId ?? undefined} branchId={branchId || undefined} branchName={branches.find((branch) => branch.id === branchId)?.name} targetId={selectedTarget?.id} programProfileId={currentProfile?.id} printerAssetId={selectedPrinterId || undefined} />
-          {!assets.length && <div className="vc-pr-fleet-empty">Aún no hay activos de impresora en esta sucursal. Registra los equipos reales en “Equipos y dispositivos”.</div>}
+          {!activeAssets.length && <div className="vc-pr-fleet-empty">{assets.length ? 'Todas las impresoras están retiradas. Reactiva una ficha desde “Equipos y dispositivos” para volver a controlarla.' : 'Aún no hay activos de impresora en esta sucursal. Registra los equipos reales en “Equipos y dispositivos”.'}</div>}
         </>
       )}
 
@@ -465,30 +565,37 @@ export function PrinterFleetWorkspace() {
         <div className="vc-pr-fleet-grid">
           <section className="vc-pr-fleet-card">
             <div className="vc-pr-fleet-card-title"><PrinterIcon /><div><h3>Activos de impresión</h3><p>El registro usa equipos existentes; los datos técnicos se completan con el inventario real.</p></div></div>
-            <div className="vc-pr-fleet-table-wrap"><table><thead><tr><th>Activo</th><th>Modelo</th><th>Ubicación</th><th>Puente</th><th></th></tr></thead><tbody>
+            <div className="vc-pr-fleet-table-wrap"><table><thead><tr><th>Activo</th><th>Modelo</th><th>Ubicación</th><th>Puente</th><th>Acciones</th></tr></thead><tbody>
               {assets.map((asset) => {
-                const target = targets.find((row) => row.printer_asset_id === asset.id);
+                const target = targets.find((row) => row.printer_asset_id === asset.id && row.active)
+                  ?? targets.find((row) => row.printer_asset_id === asset.id);
                 const bridge = devices.find((device) => device.id === target?.bridge_device_id);
                 return <tr key={asset.id}>
                   <td><strong>{asset.name}</strong><small>{asset.asset_code} · {asset.manufacturer || 'Fabricante pendiente'} {asset.model || ''}</small></td>
                   <td>{asset.equipment_type}{asset.status ? ` · ${asset.status}` : ''}</td>
                   <td>{asset.location || 'Pendiente'}</td>
                   <td>
-                    <span className={`vc-pr-fleet-pill ${bridge?.status === 'active' ? 'is-online' : 'is-muted'}`}>{bridge?.status === 'active' ? bridge.display_name : target?.bridge_device_id ? 'Puente revocado' : 'Sin vincular'}</span>
+                    <span className={`vc-pr-fleet-pill ${bridge?.status === 'active' && asset.status !== 'Retirado' ? 'is-online' : 'is-muted'}`}>{asset.status === 'Retirado' ? 'Retirada' : bridge?.status === 'active' ? bridge.display_name : target?.bridge_device_id ? 'Puente revocado' : 'Sin vincular'}</span>
                     <label className="vc-pr-fleet-bridge-select"><span className="sr-only">Puente Windows para {asset.name}</span><select
                       aria-label={`Puente Windows para ${asset.name}`}
-                      value={activeBridges.some((device) => device.id === target?.bridge_device_id) ? target?.bridge_device_id ?? '' : ''}
+                      value={asset.status !== 'Retirado' && target?.active && activeBridges.some((device) => device.id === target?.bridge_device_id) ? target.bridge_device_id ?? '' : ''}
                       onChange={(event) => void assignBridge(asset.id, event.target.value)}
-                      disabled={!canManage || busy}
+                      disabled={!canManage || busy || asset.status === 'Retirado'}
                     ><option value="">Sin puente asignado</option>{activeBridges.map((device) => <option key={device.id} value={device.id}>{device.display_name}</option>)}</select></label>
                   </td>
-                  <td><button type="button" className="vc-pr-fleet-small" onClick={() => { setSelectedPrinterId(asset.id); setPairingPrinterId(asset.id); setDeviceType('windows_bridge'); }}>Configurar</button></td>
+                  <td><div className="vc-pr-fleet-asset-actions">
+                    <button type="button" className="vc-pr-fleet-small" onClick={() => editAsset(asset)} disabled={!canManage || busy} aria-label={`Editar ${asset.name}`}><Pencil size={14} /> Editar</button>
+                    {asset.status === 'Retirado'
+                      ? <button type="button" className="vc-pr-fleet-small" onClick={() => void restoreAsset(asset)} disabled={!canManage || busy}><RotateCcw size={14} /> Reactivar</button>
+                      : <button type="button" className="vc-pr-fleet-small is-danger" onClick={() => setConfirm({ title: `Retirar ${asset.name}`, description: 'Se quitará del control activo y se conservarán la ficha, las asignaciones históricas y las órdenes registradas.', action: () => retireAsset(asset) })} disabled={!canManage || busy}><Archive size={14} /> Retirar</button>}
+                    <button type="button" className="vc-pr-fleet-small" onClick={() => { setSelectedPrinterId(asset.id); setPairingPrinterId(asset.id); setDeviceType('windows_bridge'); }} disabled={asset.status === 'Retirado'}>Configurar</button>
+                  </div></td>
                 </tr>;
               })}
               {!assets.length && <tr><td colSpan={5} className="vc-pr-fleet-empty-cell">No hay impresoras registradas. Agrega solo equipos existentes y confirma sus datos.</td></tr>}
             </tbody></table></div>
-            <form className="vc-pr-fleet-form" onSubmit={createAsset}>
-              <h4>Agregar impresora al registro</h4>
+            <form className="vc-pr-fleet-form" onSubmit={saveAsset}>
+              <h4>{editingAssetId ? 'Editar ficha de impresora' : 'Agregar impresora al registro'}</h4>
               <div className="vc-pr-fleet-form-grid">
                 <label><span>Código de activo *</span><input required maxLength={80} value={assetForm.assetCode} onChange={(event) => setAssetForm({ ...assetForm, assetCode: event.target.value })} placeholder="Código interno confirmado" /></label>
                 <label><span>Nombre *</span><input required maxLength={120} value={assetForm.name} onChange={(event) => setAssetForm({ ...assetForm, name: event.target.value })} placeholder="Nombre usado en el taller" /></label>
@@ -496,25 +603,26 @@ export function PrinterFleetWorkspace() {
                 <label><span>Modelo</span><input maxLength={120} value={assetForm.model} onChange={(event) => setAssetForm({ ...assetForm, model: event.target.value })} /></label>
                 <label className="is-wide"><span>Ubicación</span><input maxLength={200} value={assetForm.location} onChange={(event) => setAssetForm({ ...assetForm, location: event.target.value })} placeholder="Área física confirmada" /></label>
               </div>
-              <button className="vc-pr-fleet-primary" type="submit" disabled={busy || !canManage}><Plus size={15} /> Guardar activo</button>
+              <div className="vc-pr-fleet-form-actions"><button className="vc-pr-fleet-primary" type="submit" disabled={busy || !canManage}>{editingAssetId ? <Pencil size={15} /> : <Plus size={15} />} {editingAssetId ? 'Guardar cambios' : 'Guardar activo'}</button>{editingAssetId && <button className="vc-pr-fleet-small" type="button" onClick={cancelAssetEdit} disabled={busy}>Cancelar edición</button>}</div>
             </form>
           </section>
 
           <section className="vc-pr-fleet-card">
             <div className="vc-pr-fleet-card-title"><Link2 size={19} /><div><h3>Emparejar un dispositivo</h3><p>Código aleatorio de un solo uso, válido por 24 horas y guardado como hash.</p></div></div>
             <form className="vc-pr-fleet-form vc-pr-fleet-enroll" onSubmit={createPairing}>
-              <label><span>Tipo de dispositivo</span><select value={deviceType} onChange={(event) => { setDeviceType(event.target.value as 'windows_bridge' | 'android_controller'); setActivePairingCode(''); }}>
+              <label><span>Tipo de dispositivo</span><select value={deviceType} onChange={(event) => { setDeviceType(event.target.value as 'windows_bridge' | 'android_controller'); setActivePairingCode(''); setPairingPrinterId(''); }}>
                 <option value="windows_bridge">PC con puente Windows</option><option value="android_controller">Celular Android de control</option>
               </select></label>
               {deviceType === 'windows_bridge' && <label><span>Impresora inicial (opcional)</span><select value={pairingPrinterId} onChange={(event) => { setPairingPrinterId(event.target.value); setActivePairingCode(''); }}>
-                <option value="">Emparejar el puente con la sucursal</option>{assets.map((asset) => <option key={asset.id} value={asset.id}>{asset.name} · {asset.asset_code}</option>)}
+                <option value="">Emparejar el puente con la sucursal</option>{activeAssets.map((asset) => <option key={asset.id} value={asset.id}>{asset.name} · {asset.asset_code}</option>)}
               </select></label>}
-              <p className="vc-pr-fleet-help">Empareja la PC o el celular una vez con la sucursal. La app conserva y renueva su sesión; para quitarle el acceso, revoca el dispositivo. Luego puedes asignar la PC a una o varias impresoras desde la tabla, o vincular una impresora inicial.</p>
+              <p className="vc-pr-fleet-help">Empareja la PC o el celular una vez con la sucursal. La app conserva y renueva su sesión; para quitarle el acceso, revoca el dispositivo. Usa la clave completa en la primera conexión y siempre en Android. Windows 2.2.1 o posterior también acepta el código corto cuando ya tiene guardada la URL y la llave pública.</p>
+              {deviceType === 'windows_bridge' && pairingTarget?.bridge_device_id && <div className="vc-pr-fleet-alert is-info">Esta impresora ya tiene una PC vinculada. Para recuperar esa misma PC, genera una clave y úsala allí. Para cambiar a otra PC, revoca la anterior y libera primero el vínculo.</div>}
               <button className="vc-pr-fleet-primary" type="submit" disabled={busy || !canManage || !branchId}><Plus size={15} /> Generar código de emparejamiento (24 h)</button>
             </form>
-            {activePairingCode && <div className="vc-pr-fleet-code" role="status"><div><small>{DEVICE_TYPE_LABELS[deviceType]} · {activeCodePrinter || branches.find((branch) => branch.id === branchId)?.name || 'Sucursal'}</small><code>{activePairingCode}</code><small>Ingresa el código en el dispositivo. No se puede volver a consultar.</small></div><button type="button" onClick={() => void copyActiveCode()}><Copy size={15} /> Copiar</button></div>}
+            {activePairingCode && <div className="vc-pr-fleet-code" role="status"><div><small>{DEVICE_TYPE_LABELS[deviceType]} · {activeCodePrinter || branches.find((branch) => branch.id === branchId)?.name || 'Sucursal'}</small><code>{activePairingCode}</code><small>Código de un solo uso; vence en 24 horas. Al conectarse, el dispositivo queda recordado hasta que lo revoques.</small></div><div className="vc-pr-fleet-code-actions"><button type="button" onClick={() => void copyActiveCode()}><Copy size={15} /> Código corto</button><button type="button" className="is-primary" onClick={() => void copyActiveSetupKey()}><Copy size={15} /> Copiar clave completa</button></div></div>}
             <div className="vc-pr-fleet-instructions">
-              {deviceType === 'windows_bridge' ? <><Monitor size={16} /><span>En el puente Windows: Ajustes → Identidad y emparejamiento → ingresar código.</span></> : <><Smartphone size={16} /><span>En Android: Configuración → Emparejar dispositivo → ingresar código.</span></>}
+              {deviceType === 'windows_bridge' ? <><Monitor size={16} /><span>En Windows: Ajustes → Identidad y emparejamiento → pega la clave completa. En Windows 2.2.1+, si ya guardaste la URL y la llave pública, también puedes ingresar el código corto.</span></> : <><Smartphone size={16} /><span>En Android: Configuración → Emparejar dispositivo → pega la clave completa.</span></>}
             </div>
             <h4 className="vc-pr-fleet-subtitle">Dispositivos de {branches.find((branch) => branch.id === branchId)?.name || 'la sucursal'}</h4>
             <div className="vc-pr-fleet-device-list">
