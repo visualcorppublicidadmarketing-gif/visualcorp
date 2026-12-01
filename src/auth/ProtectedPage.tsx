@@ -2,7 +2,7 @@ import { useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { ArrowUpRight, Gauge, Layers3, LogIn, LogOut, Moon, RotateCcw, ShieldCheck, Sparkles, Sun, UsersRound } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
-import { useAuth, type WorkExceptionEntry, type WorkHourEntry } from './AuthProvider';
+import { useAuth } from './AuthProvider';
 import { type PermissionModuleKey } from './accessCatalog';
 import { canViewNavigationItem, legacyPanelPaths, permissionByPath, workspaceNavigation } from '../app/navigation';
 import { useTheme } from '../app/ThemeProvider';
@@ -15,8 +15,6 @@ type ProtectedPageProps = {
 };
 
 const wordmark = '/brand/visualcorp-wordmark.png';
-const WEEKDAY_NAMES = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
-
 const AREA_MODULE_MAP: Record<string, string> = {
   website: 'website',
   catalog: 'catalog_admin',
@@ -28,47 +26,6 @@ const AREA_MODULE_MAP: Record<string, string> = {
 
 function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : 'No pudimos iniciar sesión.';
-}
-
-function formatWorkScheduleSummary(workHours: WorkHourEntry[], workException: WorkExceptionEntry): string {
-  const ordered = [...workHours].sort((a, b) => a.weekday - b.weekday);
-  const openWindows: Array<{ from: number; to: number; opensAt: string; closesAt: string }> = [];
-
-  for (const entry of ordered) {
-    if (!entry.is_open || !entry.opens_at || !entry.closes_at) continue;
-    const prev = openWindows[openWindows.length - 1];
-    if (prev && prev.to === entry.weekday - 1 && prev.opensAt === entry.opens_at && prev.closesAt === entry.closes_at) {
-      prev.to = entry.weekday;
-    } else {
-      openWindows.push({
-        from: entry.weekday,
-        to: entry.weekday,
-        opensAt: entry.opens_at.slice(0, 5),
-        closesAt: entry.closes_at.slice(0, 5),
-      });
-    }
-  }
-
-  const baseSummary = openWindows.length
-    ? `Horario vigente: ${openWindows
-        .map((win) => {
-          const dayLabel = win.from === win.to
-            ? WEEKDAY_NAMES[win.from]
-            : `${WEEKDAY_NAMES[win.from]} a ${WEEKDAY_NAMES[win.to]}`;
-          return `${dayLabel} de ${win.opensAt} a ${win.closesAt}`;
-        })
-        .join(' · ')} (hora de Ecuador).`
-    : 'El horario laboral vigente se encuentra cerrado en este momento (hora de Ecuador).';
-
-  if (!workException) {
-    return `${baseSummary} Si necesitas ingresar fuera de jornada, un administrador puede registrar una excepción.`;
-  }
-
-  const exceptionText = workException.kind === 'closed'
-    ? `Hoy (${workException.work_date}) hay cierre especial registrado`
-    : `Hoy (${workException.work_date}) rige un horario especial de ${(workException.opens_at || '').slice(0, 5)} a ${(workException.closes_at || '').slice(0, 5)}`;
-
-  return `${baseSummary} ${exceptionText}${workException.note ? `: ${workException.note}` : '.'}`;
 }
 
 export function ProtectedPage({ area, children }: ProtectedPageProps) {
@@ -241,28 +198,6 @@ export function ProtectedPage({ area, children }: ProtectedPageProps) {
           <div className="access-card-actions">
             <button className="site-primary-button" type="button" onClick={() => void auth.refreshAccess()}>
               <RotateCcw size={16} aria-hidden="true" /> Reintentar
-            </button>
-            <button className="site-secondary-button" type="button" onClick={() => void auth.signOut()}>
-              Cerrar sesión <LogOut size={16} aria-hidden="true" />
-            </button>
-          </div>
-        </section>
-      </main>
-    );
-  }
-
-  if (!auth.workAccessOpen && auth.user) {
-    return (
-      <main className="access-screen">
-        {themeToggle}
-        <section className="access-card access-card--status" role="status">
-          <img src={wordmark} alt="Visual Corp" />
-          <span className="access-card-eyebrow"><i /> FUERA DEL HORARIO DE TRABAJO</span>
-          <h1>El panel se abrirá en el próximo horario laboral.</h1>
-          <p>{formatWorkScheduleSummary(auth.workHours, auth.workException)}</p>
-          <div className="access-card-actions">
-            <button className="site-primary-button" type="button" onClick={() => void auth.refreshAccess()}>
-              <RotateCcw size={16} aria-hidden="true" /> Comprobar horario
             </button>
             <button className="site-secondary-button" type="button" onClick={() => void auth.signOut()}>
               Cerrar sesión <LogOut size={16} aria-hidden="true" />

@@ -32,6 +32,7 @@ import type {
   GoogleAccount,
   PersonnelRecord,
   TeamAreaRotation,
+  PersonnelShiftPattern,
   TeamWorkException,
   TeamWorkHour,
 } from './personnelTypes';
@@ -45,8 +46,14 @@ interface PersonnelDailyRollCallProps {
   workHours: TeamWorkHour[];
   workExceptions: TeamWorkException[];
   areaRotations: TeamAreaRotation[];
+  personnelShifts: PersonnelShiftPattern[];
+  attendanceSyncState: 'loading' | 'synced' | 'local';
+  attendanceSyncError: string;
+  legacyImportCount: number;
+  importingLegacy: boolean;
   canViewSchedule: boolean;
   canEdit: boolean;
+  onImportLegacy: () => void;
   onQuickMark: (params: {
     personnelId: string;
     date: string;
@@ -67,8 +74,14 @@ export function PersonnelDailyRollCall({
   workHours,
   workExceptions,
   areaRotations,
+  personnelShifts,
+  attendanceSyncState,
+  attendanceSyncError,
+  legacyImportCount,
+  importingLegacy,
   canViewSchedule,
   canEdit,
+  onImportLegacy,
   onQuickMark,
   onOpenPersonnel,
 }: PersonnelDailyRollCallProps) {
@@ -89,6 +102,7 @@ export function PersonnelDailyRollCall({
     const map = new Map<string, AttendanceEntry>();
     for (const entry of attendanceEntries) {
       if (entry.date !== dateIso) continue;
+      if (entry.voidedAt) continue;
       if (!map.has(entry.personnelId)) {
         map.set(entry.personnelId, entry);
       }
@@ -114,6 +128,8 @@ export function PersonnelDailyRollCall({
           workHours,
           workExceptions,
           areaRotations,
+          person.id,
+          personnelShifts,
         );
         const todayEntry = dayEntryByPersonnelId.get(person.id);
         return { person, account, schedule, todayEntry };
@@ -127,6 +143,7 @@ export function PersonnelDailyRollCall({
     workHours,
     workExceptions,
     areaRotations,
+    personnelShifts,
     dayEntryByPersonnelId,
   ]);
 
@@ -187,17 +204,25 @@ export function PersonnelDailyRollCall({
 
   return (
     <section className="personnel-rollcall-panel" aria-label="Pase de lista diario">
-      <div className="personnel-rollcall-banner">
+      <div className={`personnel-rollcall-banner${attendanceSyncState === 'synced' ? ' is-synced' : ''}`}>
         <div className="personnel-banner-copy">
-          <Info size={16} aria-hidden="true" />
+          {attendanceSyncState === 'synced' ? <CheckCircle2 size={16} aria-hidden="true" /> : <Info size={16} aria-hidden="true" />}
           <div>
-            <b>Asistencia en sesión local (pendiente de sincronización en Supabase)</b>
+            <b>{attendanceSyncState === 'loading' ? 'Comprobando asistencia compartida…' : attendanceSyncState === 'synced' ? 'Asistencia sincronizada con el equipo' : 'Asistencia guardada en este navegador'}</b>
             <p>
-              Las marcaciones de pase de lista se guardan en este navegador (<code className="personnel-inline-code">localStorage</code>) hasta crear la tabla compartida de asistencia. Exporta el respaldo CSV al cierre del turno.
+              {attendanceSyncState === 'synced'
+                ? 'Las marcaciones nuevas se comparten con los usuarios autorizados. Las anulaciones conservan el historial.'
+                : attendanceSyncState === 'loading'
+                  ? 'Estamos consultando los registros compartidos antes de habilitar cambios.'
+                  : 'La base compartida no está disponible. Puedes seguir trabajando aquí y conservar un respaldo CSV.'}
+              {attendanceSyncState === 'local' && attendanceSyncError ? ' El respaldo de este navegador se conserva.' : ''}
             </p>
           </div>
         </div>
         <div className="personnel-banner-actions">
+          {attendanceSyncState === 'synced' && canEdit && legacyImportCount > 0 && <button type="button" className="site-secondary-button" onClick={onImportLegacy} disabled={importingLegacy}>
+            <Download size={14} /> {importingLegacy ? 'Importando…' : `Importar ${legacyImportCount} registros locales`}
+          </button>}
           {canViewSchedule && (
             <Link className="site-secondary-button" to="/operaciones/equipo/horarios">
               <CalendarClock size={14} /> Configurar turnos y rotaciones
@@ -208,6 +233,7 @@ export function PersonnelDailyRollCall({
           </button>
         </div>
       </div>
+      {attendanceSyncState === 'synced' && legacyImportCount > 0 && canEdit && <p className="personnel-inline-sync-note" role="status">Encontramos {legacyImportCount} fechas en este navegador que aún no están en la base compartida. Al importar, las fechas ya registradas no se reemplazan y el respaldo local se conserva.</p>}
 
       <div className="personnel-rollcall-toolbar">
         <div className="personnel-rollcall-filters">
@@ -346,6 +372,7 @@ export function PersonnelDailyRollCall({
                           <button
                             type="button"
                             className={`personnel-chip-btn ${todayEntry?.status === 'presente' ? 'is-selected' : ''}`}
+                            disabled={attendanceSyncState === 'loading'}
                             onClick={() =>
                               onQuickMark({
                                 personnelId: person.id,
@@ -361,6 +388,7 @@ export function PersonnelDailyRollCall({
                           <button
                             type="button"
                             className={`personnel-chip-btn ${todayEntry?.status === 'en_campo' ? 'is-selected' : ''}`}
+                            disabled={attendanceSyncState === 'loading'}
                             onClick={() =>
                               onQuickMark({
                                 personnelId: person.id,
@@ -376,6 +404,7 @@ export function PersonnelDailyRollCall({
                           <button
                             type="button"
                             className={`personnel-chip-btn ${todayEntry?.status === 'remoto' ? 'is-selected' : ''}`}
+                            disabled={attendanceSyncState === 'loading'}
                             onClick={() =>
                               onQuickMark({
                                 personnelId: person.id,
@@ -391,6 +420,7 @@ export function PersonnelDailyRollCall({
                           <button
                             type="button"
                             className={`personnel-chip-btn ${todayEntry?.status === 'tardanza' ? 'is-selected' : ''}`}
+                            disabled={attendanceSyncState === 'loading'}
                             onClick={() =>
                               onQuickMark({
                                 personnelId: person.id,
@@ -407,6 +437,7 @@ export function PersonnelDailyRollCall({
                           <button
                             type="button"
                             className={`personnel-chip-btn ${todayEntry?.status === 'permiso' ? 'is-selected' : ''}`}
+                            disabled={attendanceSyncState === 'loading'}
                             onClick={() =>
                               onQuickMark({
                                 personnelId: person.id,
@@ -421,6 +452,7 @@ export function PersonnelDailyRollCall({
                           <button
                             type="button"
                             className={`personnel-chip-btn is-danger ${todayEntry?.status === 'falta' ? 'is-selected' : ''}`}
+                            disabled={attendanceSyncState === 'loading'}
                             onClick={() =>
                               onQuickMark({
                                 personnelId: person.id,

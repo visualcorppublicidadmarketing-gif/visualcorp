@@ -428,6 +428,19 @@
   justify-content: flex-start;
 }
 
+.personnel-rollcall-banner.is-synced {
+  border-color: var(--pers-pos-bd);
+  background: color-mix(in srgb, var(--pers-pos-bg) 42%, var(--pers-surface));
+}
+
+.personnel-inline-sync-note {
+  margin: -6px 0 0;
+  padding: 0 2px;
+  color: var(--pers-muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
 .personnel-banner-copy {
   display: flex;
   align-items: flex-start;
@@ -1390,6 +1403,19 @@
   color: var(--pers-muted);
 }
 
+.personnel-att-void-note {
+  display: block;
+  margin-top: 5px;
+  color: var(--pers-muted);
+}
+
+.personnel-att-audit {
+  display: grid;
+  gap: 3px;
+  margin-top: 5px;
+  color: var(--pers-muted);
+}
+
 /* Roll Call & Pre-Payroll Tables */
 .personnel-rollcall-toolbar,
 .personnel-payroll-header {
@@ -1596,6 +1622,27 @@
   display: grid;
   gap: 14px;
   min-width: 0;
+}
+
+.personnel-dialog-form .personnel-location-details {
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--pers-line);
+  border-radius: 12px;
+  background: var(--pers-surface-soft);
+}
+
+.personnel-location-details > summary {
+  min-height: 32px;
+  color: var(--pers-muted);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.personnel-location-details[open] > summary {
+  margin-bottom: 12px;
+  color: var(--pers-ink);
 }
 
 .personnel-form-grid {

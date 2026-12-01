@@ -9,6 +9,7 @@ import type {
   GoogleAccount,
   PayrollDeduction,
   PersonnelRecord,
+  PersonnelShiftPattern,
   ProfileReadinessBreakdown,
   RoleFamily,
   TeamAreaRotation,
@@ -308,14 +309,10 @@ export function calculateEcuadorLaborEntitlements(
 export function evaluatePersonnelReadiness(
   person: PersonnelRecord,
   linkedAccount: GoogleAccount | undefined,
-  latestComp: CompensationEntry | undefined,
 ): ProfileReadinessBreakdown {
-  const checksLegal: Array<[boolean, string]> = [
-    [Boolean(person.full_name.trim() && (person.job_title.trim() || person.department.trim())), 'Cargo o área operativa'],
-    [Boolean(person.start_date), 'Fecha de ingreso laboral'],
-    [Boolean(person.document_reference.trim()), 'Cédula / documento de identidad'],
-    [Boolean(person.home_address.trim()), 'Domicilio del colaborador'],
-    [Boolean(latestComp), 'Salario base / compensación'],
+  const checksProfile: Array<[boolean, string]> = [
+    [Boolean(person.job_title.trim() || person.department.trim()), 'Cargo o área'],
+    [Boolean(person.start_date), 'Fecha de ingreso'],
     [Boolean(person.email.trim() || person.phone.trim()), 'Correo o teléfono de contacto'],
   ];
   const checksOps: Array<[boolean, string]> = [
@@ -323,15 +320,15 @@ export function evaluatePersonnelReadiness(
     [Boolean(linkedAccount && linkedAccount.access_profiles.length > 0 && linkedAccount.access_active), 'Perfil de acceso activo'],
   ];
 
-  const legalPayrollComplete = checksLegal.filter(([ok]) => ok).length;
+  const profileFieldsComplete = checksProfile.filter(([ok]) => ok).length;
   const operationalComplete = checksOps.filter(([ok]) => ok).length;
-  const score = legalPayrollComplete + operationalComplete;
-  const maxScore = checksLegal.length + checksOps.length;
+  const score = profileFieldsComplete + operationalComplete;
+  const maxScore = checksProfile.length + checksOps.length;
   const percent = Math.round((score / maxScore) * 100);
-  const missingItems = [...checksLegal, ...checksOps].filter(([ok]) => !ok).map(([, label]) => label);
+  const missingItems = [...checksProfile, ...checksOps].filter(([ok]) => !ok).map(([, label]) => label);
 
   let tier: ProfileReadinessBreakdown['tier'] = 'complete';
-  if (legalPayrollComplete < checksLegal.length) {
+  if (profileFieldsComplete < checksProfile.length) {
     tier = 'incomplete';
   } else if (operationalComplete < checksOps.length) {
     tier = 'attention';
@@ -342,8 +339,8 @@ export function evaluatePersonnelReadiness(
     maxScore,
     percent,
     tier,
-    legalPayrollComplete,
-    legalPayrollTotal: checksLegal.length,
+    profileFieldsComplete,
+    profileFieldsTotal: checksProfile.length,
     operationalComplete,
     operationalTotal: checksOps.length,
     missingItems,
@@ -372,6 +369,8 @@ export function resolveDayScheduleForMember(
   workHours: TeamWorkHour[],
   exceptions: TeamWorkException[],
   rotations: TeamAreaRotation[],
+  personnelId?: string | null,
+  personnelShifts: PersonnelShiftPattern[] = [],
 ): DayScheduleResolution {
   const weekday = ecuadorWeekday(dateIso);
   const dayRotations = rotations
@@ -416,6 +415,20 @@ export function resolveDayScheduleForMember(
     };
   }
 
+  const personalShift = personnelId
+    ? personnelShifts.find((shift) => shift.personnel_id === personnelId && shift.weekday === weekday)
+    : undefined;
+  if (personalShift) {
+    return {
+      isWorkingDay: personalShift.is_working_day,
+      source: 'personnel_weekly',
+      opensAt: trimTimeToHm(personalShift.starts_at),
+      closesAt: trimTimeToHm(personalShift.ends_at),
+      note: personalShift.note || (personalShift.is_working_day ? 'Turno semanal asignado' : 'Descanso semanal asignado'),
+      rotations: dayRotations,
+    };
+  }
+
   const dayHour = workHours.find((item) => item.weekday === weekday);
   if (dayHour) {
     return {
@@ -423,7 +436,7 @@ export function resolveDayScheduleForMember(
       source: 'weekly_hours',
       opensAt: trimTimeToHm(dayHour.opens_at),
       closesAt: trimTimeToHm(dayHour.closes_at),
-      note: dayHour.is_open ? 'Horario regular de atención/taller' : 'Descanso semanal regular',
+      note: dayHour.is_open ? 'Horario base del negocio (sin turno personal)' : 'Negocio cerrado ese día',
       rotations: dayRotations,
     };
   }
@@ -433,7 +446,7 @@ export function resolveDayScheduleForMember(
     source: 'unavailable',
     opensAt: null,
     closesAt: null,
-    note: 'Sin permiso para consultar horarios o sin configuración semanal',
+    note: 'Sin horario base configurado',
     rotations: dayRotations,
   };
 }
@@ -564,7 +577,7 @@ export function buildAttendanceSummaryByMonth(
   leaveCount: number;
   absentCount: number;
 } {
-  const monthEntries = entries.filter((entry) => entry.date.startsWith(monthIso));
+  const monthEntries = entries.filter((entry) => entry.date.startsWith(monthIso) && !entry.voidedAt);
   let presentCount = 0;
   let fieldCount = 0;
   let remoteCount = 0;

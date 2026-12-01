@@ -138,21 +138,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       const access = data || {};
-      const scheduleAllowsAccess = access.work_access_open !== false;
+      const withinBusinessSchedule = access.work_access_open !== false;
       const nextWorkHours: WorkHourEntry[] = Array.isArray(access.work_hours) ? access.work_hours : [];
       const nextWorkException: WorkExceptionEntry = access.work_exception || null;
-      setWorkAccessOpen(scheduleAllowsAccess);
+      setWorkAccessOpen(withinBusinessSchedule);
       setWorkHours((previous) => JSON.stringify(previous) === JSON.stringify(nextWorkHours) ? previous : nextWorkHours);
       setWorkException((previous) => JSON.stringify(previous) === JSON.stringify(nextWorkException) ? previous : nextWorkException);
 
       const assigned: AccessProfile[] = Array.isArray(access.roles) ? access.roles : [];
-      const nextRoles = scheduleAllowsAccess ? [...new Set<string>(assigned.map((profile) => profile.role).filter(Boolean))] : [];
-      if (!scheduleAllowsAccess) {
-        syncManualAccessCookie(null, []);
-        resetAccessState(access.organization_id || null, false);
-        setAccessError('');
-        return;
-      }
+      const nextRoles = [...new Set<string>(assigned.map((profile) => profile.role).filter(Boolean))];
       if (assigned.length) {
         recordedAccessRequestRef.current = false;
         setAccessRequestStatus('idle');

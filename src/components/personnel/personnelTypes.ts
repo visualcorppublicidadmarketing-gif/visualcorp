@@ -164,6 +164,23 @@ export interface AttendanceEntry {
   note: string;
   origin?: AttendanceOrigin;
   recordedAt: string;
+  sourceRecordedAt?: string | null;
+  updatedAt?: string | null;
+  recordedBy?: string | null;
+  updatedBy?: string | null;
+  voidedAt?: string | null;
+  voidedBy?: string | null;
+  voidReason?: string | null;
+}
+
+export interface PersonnelShiftPattern {
+  organization_id: string;
+  personnel_id: string;
+  weekday: number;
+  is_working_day: boolean;
+  starts_at: string | null;
+  ends_at: string | null;
+  note: string;
 }
 
 export interface TeamWorkHour {
@@ -260,8 +277,8 @@ export interface ProfileReadinessBreakdown {
   maxScore: number;
   percent: number;
   tier: ReadinessTier;
-  legalPayrollComplete: number;
-  legalPayrollTotal: number;
+  profileFieldsComplete: number;
+  profileFieldsTotal: number;
   operationalComplete: number;
   operationalTotal: number;
   missingItems: string[];
@@ -269,7 +286,7 @@ export interface ProfileReadinessBreakdown {
 
 export interface DayScheduleResolution {
   isWorkingDay: boolean;
-  source: 'member_exception' | 'org_exception' | 'weekly_hours' | 'unavailable';
+  source: 'member_exception' | 'org_exception' | 'personnel_weekly' | 'weekly_hours' | 'unavailable';
   opensAt: string | null;
   closesAt: string | null;
   note: string;
