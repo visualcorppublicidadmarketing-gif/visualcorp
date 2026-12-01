@@ -16,10 +16,7 @@ import {
   Zap,
 } from 'lucide-react';
 import {
-  ANDROID_APK_DOWNLOAD_URL,
   GITHUB_RELEASES_LATEST_URL,
-  PAIR_CODE_STORAGE_KEY,
-  normalizePairCode,
 } from './protocol';
 import './apps-download-center.css';
 
@@ -27,9 +24,6 @@ const GITHUB_RELEASE_API_URL =
   'https://api.github.com/repos/visualcorppublicidadmarketing-gif/visualcorp-letop-bridge/releases/latest';
 const GITHUB_REPO_URL =
   'https://github.com/visualcorppublicidadmarketing-gif/visualcorp-letop-bridge';
-const WINDOWS_V1_FALLBACK_URL =
-  'https://github.com/visualcorppublicidadmarketing-gif/visualcorp-letop-bridge/releases/download/v1.0.0/Visual-Corp-LETOP-Bridge-Setup-1.0.0.exe';
-
 interface GithubAsset {
   name: string;
   browser_download_url: string;
@@ -67,29 +61,19 @@ function formatReleaseDate(iso?: string): string {
 
 export function AppsDownloadCenter() {
   const [releaseLoading, setReleaseLoading] = useState(true);
-  const [releaseVersion, setReleaseVersion] = useState('v1.0.0');
+  const [releaseVersion, setReleaseVersion] = useState('Consultando…');
   const [releaseDate, setReleaseDate] = useState<string | undefined>(undefined);
   const [releaseHtmlUrl, setReleaseHtmlUrl] = useState(GITHUB_RELEASES_LATEST_URL);
-  const [windowsAsset, setWindowsAsset] = useState<GithubAsset | null>({
-    name: 'Visual-Corp-LETOP-Bridge-Setup-1.0.0.exe',
-    browser_download_url: WINDOWS_V1_FALLBACK_URL,
-    size: 83469080,
-  });
+  const [windowsAsset, setWindowsAsset] = useState<GithubAsset | null>(null);
   const [androidAsset, setAndroidAsset] = useState<GithubAsset | null>(null);
   const [releaseSourceNote, setReleaseSourceNote] = useState('Consultando último release...');
+  const [releaseFetchFailed, setReleaseFetchFailed] = useState(false);
 
-  const [pairCode, setPairCode] = useState<string>(() => {
-    try {
-      return normalizePairCode(window.localStorage.getItem(PAIR_CODE_STORAGE_KEY) || '');
-    } catch {
-      return '';
-    }
-  });
   const [mobileQrUrl, setMobileQrUrl] = useState<string>('');
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [pwaMessage, setPwaMessage] = useState<string>('');
 
-  const mobileTargetPath = pairCode ? `/control-impresora/${pairCode}` : '/control-impresora';
+  const mobileTargetPath = '/operaciones/herramientas/control-impresora';
   const mobileAbsoluteUrl =
     typeof window !== 'undefined'
       ? `${window.location.origin}${mobileTargetPath}`
@@ -117,11 +101,14 @@ export function AppsDownloadCenter() {
       if (data.tag_name) setReleaseVersion(data.tag_name);
       setReleaseDate(data.published_at);
       if (data.html_url) setReleaseHtmlUrl(data.html_url);
-      if (exe) setWindowsAsset(exe);
+      setWindowsAsset(exe);
       setAndroidAsset(apk);
+      setReleaseFetchFailed(false);
       setReleaseSourceNote('Sincronizado en vivo con GitHub Releases');
     } catch {
-      setReleaseSourceNote('Mostrando enlace verificado v1.0.0 (sin respuesta en vivo de GitHub API)');
+      setReleaseFetchFailed(true);
+      setReleaseVersion('No verificada');
+      setReleaseSourceNote('No se pudo consultar GitHub Releases.');
     } finally {
       setReleaseLoading(false);
     }
@@ -129,15 +116,6 @@ export function AppsDownloadCenter() {
 
   useEffect(() => {
     void loadLatestRelease();
-  }, []);
-
-  useEffect(() => {
-    try {
-      const stored = normalizePairCode(window.localStorage.getItem(PAIR_CODE_STORAGE_KEY) || '');
-      if (stored) setPairCode(stored);
-    } catch {
-      // ignore storage read errors
-    }
   }, []);
 
   useEffect(() => {
@@ -171,7 +149,7 @@ export function AppsDownloadCenter() {
   const handleInstallPwa = async () => {
     if (!deferredPrompt) {
       setPwaMessage(
-        'Abre "/control-impresora" en Chrome o Safari del celular y elige "Añadir a pantalla de inicio" para instalarla como app.',
+        'Abre Control de impresión en Chrome o Safari del celular, inicia sesión y elige "Añadir a pantalla de inicio" para instalar el acceso.',
       );
       return;
     }
@@ -207,24 +185,22 @@ export function AppsDownloadCenter() {
           </div>
 
           <h2 id="vc-apps-hero-title">
-            Instala el control de tu impresora Galaxy en PC y celular
+            Controla las impresoras de tus sucursales desde web y celular
           </h2>
           <p>
-            Conecta el programa <strong>LETOP</strong> de la computadora de impresión con el
-            teléfono del impresor en tiempo real: <strong>Play</strong>,{' '}
-            <strong>Pausar / Continuar</strong> con el botón físico de volumen y{' '}
-            <strong>Cancelar</strong> con confirmación segura.
+            Administra impresoras, puentes Windows, celulares, programas y botones desde una sola
+            consola. El control remoto requiere iniciar sesión y seleccionar la sucursal y el equipo.
           </p>
 
           <div className="vc-apps-hero-actions">
             <a
               className="vc-apps-btn vc-apps-btn--green"
-              href={windowsAsset?.browser_download_url || WINDOWS_V1_FALLBACK_URL}
+              href={windowsAsset?.browser_download_url || releaseHtmlUrl}
               target="_blank"
               rel="noreferrer"
             >
               <Download size={18} aria-hidden="true" />
-              <span>Descargar para Windows (.exe)</span>
+              <span>{windowsAsset ? 'Descargar para Windows (.exe)' : 'Ver descargas para Windows'}</span>
             </a>
 
             <Link className="vc-apps-btn vc-apps-btn--sky" to={mobileTargetPath}>
@@ -253,20 +229,16 @@ export function AppsDownloadCenter() {
         <aside className="vc-apps-hero-qr" aria-label="Acceso rápido con QR para celular">
           <div className="vc-apps-qr-box">
             {mobileQrUrl ? (
-              <img src={mobileQrUrl} alt="QR para abrir el mando remoto LETOP en el celular" />
+              <img src={mobileQrUrl} alt="QR para abrir el control de impresión en el celular" />
             ) : (
               <QrCode size={84} aria-hidden="true" />
             )}
           </div>
           <div className="vc-apps-qr-meta">
             <strong>Escanea desde el celular</strong>
-            <span>
-              {pairCode
-                ? `Emparejado al código ${pairCode}`
-                : 'Abre el mando móvil sin iniciar sesión'}
-            </span>
+            <span>Acceso protegido: inicia sesión y selecciona la sucursal y la impresora.</span>
             <Link to="/operaciones/herramientas/control-impresora" className="vc-apps-inline-link">
-              Configurar código y QR <ArrowUpRight size={14} aria-hidden="true" />
+              Administrar sucursales y dispositivos <ArrowUpRight size={14} aria-hidden="true" />
             </Link>
           </div>
         </aside>
@@ -282,8 +254,8 @@ export function AppsDownloadCenter() {
             </span>
             <div className="vc-apps-card-titles">
               <span className="vc-apps-tag vc-apps-tag--ready">Windows 10 / 11 · x64</span>
-              <h3>Visual Corp LETOP Bridge</h3>
-              <p>App residente en bandeja del sistema para la PC conectada a la impresora Galaxy.</p>
+              <h3>Visual Corp Impresoras (Windows)</h3>
+              <p>App residente en la PC que ejecuta los programas de impresión de cada equipo.</p>
             </div>
           </header>
 
@@ -291,28 +263,28 @@ export function AppsDownloadCenter() {
             <li>
               <Zap size={16} aria-hidden="true" />
               <span>
-                <strong>Auto-actualización automática:</strong> revisa GitHub Releases al iniciar y
-                descarga mejoras sola.
+                <strong>Actualizaciones:</strong> en la versión empaquetada busca y descarga releases
+                automáticamente; instala la actualización al cerrar la app.
               </span>
             </li>
             <li>
               <CheckCircle2 size={16} aria-hidden="true" />
               <span>
-                <strong>Abre y enfoca LETOP:</strong> si el software está cerrado o minimizado, lo
-                abre automáticamente antes del clic.
+                <strong>Perfiles por programa:</strong> configura el proceso, la ventana y los botones
+                que corresponden a cada impresora.
               </span>
             </li>
             <li>
               <ShieldCheck size={16} aria-hidden="true" />
               <span>
-                <strong>Calibración relativa en 3 s:</strong> apunta Play, Pausa/Continuar y Cancelar
-                sin depender de la posición de la ventana.
+                <strong>Acciones configurables:</strong> Play, pausa, cancelar y triggers adicionales
+                se dirigen al puente y programa seleccionados.
               </span>
             </li>
           </ul>
 
           <div className="vc-apps-card-meta">
-            <span>Archivo: {windowsAsset?.name || 'Visual-Corp-LETOP-Bridge-Setup-1.0.0.exe'}</span>
+            <span>Archivo: {windowsAsset?.name || 'Consulta los archivos en GitHub Releases'}</span>
             <span>
               {windowsAsset?.size ? `Peso: ${formatMegabytes(windowsAsset.size)}` : 'Instalador NSIS'}
             </span>
@@ -321,12 +293,12 @@ export function AppsDownloadCenter() {
           <div className="vc-apps-card-actions">
             <a
               className="vc-apps-btn vc-apps-btn--green vc-apps-btn--full"
-              href={windowsAsset?.browser_download_url || WINDOWS_V1_FALLBACK_URL}
+              href={windowsAsset?.browser_download_url || releaseHtmlUrl}
               target="_blank"
               rel="noreferrer"
             >
               <Download size={18} aria-hidden="true" />
-              <span>Descargar Instalador Windows ({releaseVersion})</span>
+              <span>{windowsAsset ? `Descargar Instalador Windows (${releaseVersion})` : 'Ver archivos de Windows'}</span>
             </a>
 
             <a
@@ -355,10 +327,14 @@ export function AppsDownloadCenter() {
               >
                 {androidAsset
                   ? `Android APK (${releaseVersion}) + App Web`
-                  : 'App Web lista · APK vía GitHub Actions'}
+                  : releaseLoading
+                    ? 'Comprobando APK · App Web lista'
+                    : releaseFetchFailed
+                      ? 'APK sin verificar · App Web lista'
+                      : 'APK no disponible · App Web lista'}
               </span>
               <h3>Mando Móvil + Botón Volumen</h3>
-              <p>Para el celular del impresor: interfaz Duolingo táctil y disparo con pantalla bloqueada.</p>
+              <p>Conecta los celulares autorizados a una sucursal y controla una impresora seleccionada.</p>
             </div>
           </header>
 
@@ -366,22 +342,22 @@ export function AppsDownloadCenter() {
             <li>
               <Volume2 size={16} aria-hidden="true" />
               <span>
-                <strong>Botón físico de volumen (APK Android):</strong> pausa o reanuda la impresión
-                incluso con el celular bloqueado en el bolsillo.
+                <strong>Botones Android:</strong> los disparadores de volumen se pueden asignar a acciones
+                configuradas para el equipo seleccionado.
               </span>
             </li>
             <li>
               <Zap size={16} aria-hidden="true" />
               <span>
-                <strong>Actualización en 1 toque:</strong> el APK revisa GitHub Releases y abre el
-                instalador cuando publiques una mejora.
+                <strong>Alta por sucursal:</strong> cada instalación se vincula mediante un código
+                temporal de un solo uso.
               </span>
             </li>
             <li>
               <Smartphone size={16} aria-hidden="true" />
               <span>
-                <strong>App Web instalable:</strong> abre <code>/control-impresora</code> sin
-                instalar nada y añádela a la pantalla de inicio.
+                <strong>Control web:</strong> inicia sesión, elige sucursal e impresora y usa los
+                controles autorizados para tu cuenta.
               </span>
             </li>
           </ul>
@@ -390,7 +366,11 @@ export function AppsDownloadCenter() {
             <span>
               {androidAsset
                 ? `APK: ${androidAsset.name} (${formatMegabytes(androidAsset.size)})`
-                : 'APK: visualcorp-letop-remote.apk (se publica al activar Actions)'}
+                : releaseLoading
+                  ? 'APK: comprobando disponibilidad'
+                  : releaseFetchFailed
+                    ? 'APK: no se pudo verificar el último release'
+                    : 'APK: no incluido en el último release'}
             </span>
             <span>iOS / Android: Web instalable disponible ahora</span>
           </div>
@@ -407,15 +387,13 @@ export function AppsDownloadCenter() {
                 <span>Descargar APK Android ({releaseVersion})</span>
               </a>
             ) : (
-              <a
-                className="vc-apps-btn vc-apps-btn--amber vc-apps-btn--full"
-                href={ANDROID_APK_DOWNLOAD_URL}
-                target="_blank"
-                rel="noreferrer"
-              >
-                <Download size={18} aria-hidden="true" />
-                <span>Enlace directo APK (disponible tras activar CI)</span>
-              </a>
+              <p className="vc-apps-pwa-note" role="status">
+                {releaseLoading
+                  ? 'Comprobando si el último release incluye el APK…'
+                  : releaseFetchFailed
+                    ? 'No pudimos confirmar la descarga del APK. La App Web está disponible mientras se verifica GitHub Releases.'
+                    : 'El último release no contiene un APK Android. Puedes instalar la App Web desde el celular.'}
+              </p>
             )}
 
             <div className="vc-apps-card-split">
@@ -444,11 +422,13 @@ export function AppsDownloadCenter() {
         <div className="vc-apps-step">
           <span className="vc-apps-step-num">1</span>
           <div>
-            <h4>Instala en la PC de la impresora</h4>
+            <h4>Empareja las PCs y asigna sus impresoras</h4>
             <p>
-              Descarga el instalador Windows, pega la clave rápida desde{' '}
-              <Link to="/operaciones/herramientas/control-impresora">Control impresora</Link> y
-              calibra Play, Pausa/Continuar y Cancelar sobre LETOP.
+              Instala el puente en cada PC que ejecuta programas de impresión y empareja cada PC
+              una vez con su sucursal. En{' '}
+              <Link to="/operaciones/herramientas/control-impresora">Control de impresión</Link>,
+              genera un código de alta temporal e ingrésalo en el puente. Luego asigna una o varias
+              impresoras a esa PC y configura programas y botones por impresora.
             </p>
           </div>
         </div>
@@ -458,8 +438,8 @@ export function AppsDownloadCenter() {
           <div>
             <h4>Conecta el celular del impresor</h4>
             <p>
-              Escanea el QR para usar la App Web o instala el APK Android y pega la misma clave
-              rápida para habilitar el botón físico de volumen.
+              Inicia sesión en la App Web o instala el APK Android. En la consola genera un código de
+              un solo uso para cada celular; no compartas ni reutilices códigos de alta.
             </p>
           </div>
         </div>
@@ -467,13 +447,14 @@ export function AppsDownloadCenter() {
         <div className="vc-apps-step">
           <span className="vc-apps-step-num">3</span>
           <div>
-            <h4>Actualizaciones sin reinstalar</h4>
+            <h4>Revisa las versiones publicadas</h4>
             <p>
-              Cada nuevo release en{' '}
+              Consulta los releases publicados en{' '}
               <a href={GITHUB_REPO_URL} target="_blank" rel="noreferrer">
                 visualcorp-letop-bridge
               </a>{' '}
-              actualiza automáticamente la app de Windows y avisa dentro del APK Android.
+              antes de actualizar las apps. La disponibilidad de funciones nuevas depende de instalar
+              versiones compatibles del puente y del APK.
             </p>
           </div>
         </div>

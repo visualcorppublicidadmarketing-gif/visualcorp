@@ -2,6 +2,7 @@ export type PrinterAction =
   | 'play'
   | 'pause_resume'
   | 'cancel'
+  | 'trigger'
   | 'ping'
   | 'custom_macro'
   | 'rename_printer'
@@ -80,6 +81,8 @@ export interface BridgeTelemetry {
 
 export interface BridgePresence {
   role: 'bridge';
+  deviceId?: string;
+  branchId?: string;
   printerId: string;
   printerName: string;
   machineName: string;
@@ -118,7 +121,16 @@ export interface PrinterCommand {
   action: PrinterAction;
   source: 'web' | 'android-volume';
   sentAt: string;
+  organizationId?: string;
+  branchId?: string;
+  deviceId?: string;
+  controllerDeviceId?: string;
   targetPrinterId?: string;
+  targetId?: string;
+  programProfileId?: string;
+  triggerId?: string;
+  triggerKey?: string;
+  confirmed?: boolean;
   macroId?: string;
   printerName?: string;
   // v2.1.0 command fields
@@ -371,6 +383,8 @@ export function normalizeBridgePresence(rawEntry: unknown, presenceKey?: string)
 
   return {
     role: 'bridge',
+    deviceId: typeof candidate.deviceId === 'string' ? candidate.deviceId : undefined,
+    branchId: typeof candidate.branchId === 'string' ? candidate.branchId : undefined,
     printerId: rawPrinterId,
     printerName,
     machineName,
