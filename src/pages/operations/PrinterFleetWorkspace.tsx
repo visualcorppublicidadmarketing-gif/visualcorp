@@ -1,6 +1,24 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
-import { AlertTriangle, Copy, Link2, Monitor, Plus, RefreshCw, Smartphone, Trash2 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import {
+  AlertTriangle,
+  Bot,
+  CheckCircle2,
+  Clock,
+  Copy,
+  Cpu,
+  History,
+  Link2,
+  Monitor,
+  Plus,
+  RefreshCw,
+  Save,
+  ShoppingCart,
+  Smartphone,
+  Sparkles,
+  Trash2,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import { AlertDialog } from '../../components/ui/DialogSystem';
 import { useAuth } from '../../auth/AuthProvider';
@@ -9,17 +27,241 @@ import { PrinterRemoteControl } from '../../features/tools/printer-remote/Printe
 import './printer-fleet-workspace.css';
 
 type Branch = { id: string; name: string; code: string };
-type Asset = { id: string; asset_code: string; name: string; equipment_type: string; branch_id: string; manufacturer?: string; model?: string; status?: string; location?: string };
-type Target = { id: string; branch_id: string; printer_asset_id: string; bridge_device_id: string | null; active: boolean };
-type Device = { id: string; branch_id: string; device_type: 'windows_bridge' | 'android_controller'; display_name: string; status: 'pending' | 'active' | 'revoked'; created_at: string; last_seen_at: string | null; revoked_at: string | null };
-type PairingCode = { id: string; device_type: 'windows_bridge' | 'android_controller'; printer_asset_id: string | null; created_at: string; expires_at: string; attempt_count: number; consumed_at: string | null; revoked_at: string | null };
-type ProgramProfile = { id: string; target_id: string; profile_key: string; display_name: string; program_key: string; target_process_name: string; target_window_title: string; target_executable_path: string; settings: Record<string, unknown>; active: boolean };
-type TriggerBinding = { id: string; target_id: string; program_profile_id: string; trigger_key: string; action_type: string; action_payload: Record<string, unknown>; enabled: boolean; requires_confirmation: boolean };
-type CommandRow = { id: string; printer_asset_id: string; device_id: string; action_key: string; source: string; status: string; created_at: string; acknowledged_at: string | null; error_message: string | null };
-type PageTab = 'control' | 'equipos' | 'programas' | 'historial';
+type Asset = {
+  id: string;
+  asset_code: string;
+  name: string;
+  equipment_type: string;
+  branch_id: string;
+  manufacturer?: string;
+  model?: string;
+  status?: string;
+  location?: string;
+};
+type Target = {
+  id: string;
+  branch_id: string;
+  printer_asset_id: string;
+  bridge_device_id: string | null;
+  active: boolean;
+};
+type Device = {
+  id: string;
+  branch_id: string;
+  device_type: 'windows_bridge' | 'android_controller';
+  display_name: string;
+  status: 'pending' | 'active' | 'revoked';
+  created_at: string;
+  last_seen_at: string | null;
+  revoked_at: string | null;
+};
+type PairingCode = {
+  id: string;
+  device_type: 'windows_bridge' | 'android_controller';
+  printer_asset_id: string | null;
+  created_at: string;
+  expires_at: string;
+  attempt_count: number;
+  consumed_at: string | null;
+  revoked_at: string | null;
+};
+type ProgramProfile = {
+  id: string;
+  target_id: string;
+  profile_key: string;
+  display_name: string;
+  program_key: string;
+  target_process_name: string;
+  target_window_title: string;
+  target_executable_path: string;
+  settings: Record<string, unknown>;
+  active: boolean;
+};
+type TriggerBinding = {
+  id: string;
+  target_id: string;
+  program_profile_id: string;
+  trigger_key: string;
+  action_type: string;
+  action_payload: Record<string, unknown>;
+  enabled: boolean;
+  requires_confirmation: boolean;
+};
+type CommandRow = {
+  id: string;
+  printer_asset_id: string;
+  device_id: string;
+  action_key: string;
+  source: string;
+  status: string;
+  created_at: string;
+  acknowledged_at: string | null;
+  error_message: string | null;
+};
 
-const DEVICE_TYPE_LABELS = { windows_bridge: 'Puente Windows', android_controller: 'Controlador Android' } as const;
+type HealthGrade = 'optimo' | 'bueno' | 'requiere_mejora' | 'obsoleto';
+type ComponentGradeLevel = 'optimo' | 'aceptable' | 'atencion' | 'critico';
+type HardwareFilter = 'all' | 'needs_action' | 'healthy';
+type PageTab = 'control' | 'equipos' | 'hardware' | 'programas' | 'historial';
+type UsageRole =
+  | 'diseno_grafico'
+  | 'diseno_3d_video'
+  | 'impresion_rip'
+  | 'corte_cnc_laser'
+  | 'ventas_atencion'
+  | 'administracion'
+  | 'taller_produccion'
+  | 'general';
+
+interface AiIssueItem {
+  component: string;
+  status: 'bien' | 'atencion' | 'critico';
+  detail: string;
+}
+
+interface AiShoppingItem {
+  priority: 'alta' | 'media' | 'baja';
+  component: string;
+  item: string;
+  reason: string;
+}
+
+interface HardwareDiagnosticRow {
+  id: string;
+  organization_id: string;
+  branch_id: string;
+  device_id: string;
+  hostname: string;
+  usage_role: UsageRole;
+  usage_notes: string;
+  hardware_fingerprint: string;
+  previous_hardware_fingerprint: string | null;
+  hardware_changed_at: string | null;
+  hardware_change_summary: unknown[];
+  overall_score: number;
+  health_grade: HealthGrade;
+  needs_upgrade: boolean;
+  summary: string;
+  component_grades: Record<string, unknown>;
+  recommendations: unknown[];
+  hardware_snapshot: Record<string, unknown>;
+  ai_review_pending: boolean;
+  ai_verdict: HealthGrade | null;
+  ai_score: number | null;
+  ai_summary: string | null;
+  ai_issues: unknown[];
+  ai_shopping_list: unknown[];
+  ai_model: string | null;
+  ai_analyzed_at: string | null;
+  collected_at: string;
+  updated_at: string;
+}
+
+interface HardwareAuditHistoryRow {
+  id: string;
+  device_id: string;
+  usage_role: string;
+  hardware_fingerprint: string;
+  change_summary: unknown[];
+  overall_score: number;
+  health_grade: HealthGrade;
+  recorded_at: string;
+}
+
+interface ComponentBreakdown {
+  key: 'cpu' | 'ram' | 'gpu' | 'motherboard' | 'disks' | 'network';
+  label: string;
+  grade: ComponentGradeLevel;
+  spec: string;
+}
+
+interface HardwareRecommendation {
+  severity: 'alta' | 'media' | 'baja';
+  component: string;
+  reason: string;
+  suggestedPurchase: string;
+}
+
+interface HostHealthEntry {
+  deviceId: string;
+  device: Device | null;
+  diagnostic: HardwareDiagnosticRow | null;
+  displayName: string;
+  assignedAssets: Asset[];
+  primaryTarget: Target | null;
+  signal: { tone: 'online' | 'recent' | 'offline' | 'idle'; label: string };
+  components: ComponentBreakdown[];
+  recommendations: HardwareRecommendation[];
+  changeSummary: string[];
+  aiIssues: AiIssueItem[];
+  aiShoppingList: AiShoppingItem[];
+  history: HardwareAuditHistoryRow[];
+}
+
+const DEVICE_TYPE_LABELS = {
+  windows_bridge: 'Puente Windows',
+  android_controller: 'Controlador Android',
+} as const;
+
+const USAGE_ROLES: Array<{ value: UsageRole; label: string }> = [
+  { value: 'diseno_grafico', label: 'Diseño Gráfico y Vectorial' },
+  { value: 'diseno_3d_video', label: 'Diseño 3D / Video / Render' },
+  { value: 'impresion_rip', label: 'Impresión Gran Formato / RIP' },
+  { value: 'corte_cnc_laser', label: 'Corte Láser / CNC / Plotter' },
+  { value: 'ventas_atencion', label: 'Ventas / Atención al Cliente' },
+  { value: 'administracion', label: 'Administración / Contabilidad' },
+  { value: 'taller_produccion', label: 'Producción / Taller' },
+  { value: 'general', label: 'Oficina / Uso General' },
+];
+
+const USAGE_ROLE_LABELS: Record<UsageRole, string> = Object.fromEntries(
+  USAGE_ROLES.map((item) => [item.value, item.label]),
+) as Record<UsageRole, string>;
+
 const TRIGGER_ACTIONS = ['play', 'pause_resume', 'cancel', 'macro', 'sequence'] as const;
+
+const HEALTH_GRADE_META: Record<HealthGrade, { label: string; toneClass: string }> = {
+  optimo: { label: 'Óptimo', toneClass: 'is-optimo' },
+  bueno: { label: 'Bueno', toneClass: 'is-bueno' },
+  requiere_mejora: { label: 'Requiere mejora', toneClass: 'is-mejora' },
+  obsoleto: { label: 'Obsoleto', toneClass: 'is-obsoleto' },
+};
+
+const COMPONENT_GRADE_LABELS: Record<ComponentGradeLevel, string> = {
+  optimo: 'Óptimo',
+  aceptable: 'Aceptable',
+  atencion: 'Atención',
+  critico: 'Crítico',
+};
+
+const COMPONENT_SPECS: Array<{
+  key: ComponentBreakdown['key'];
+  label: string;
+  gradeKeys: string[];
+  snapshotKeys: string[];
+}> = [
+  { key: 'cpu', label: 'CPU', gradeKeys: ['cpu', 'processor', 'procesador'], snapshotKeys: ['cpu', 'cpuModel', 'processor'] },
+  { key: 'ram', label: 'RAM', gradeKeys: ['ram', 'memory', 'memoria'], snapshotKeys: ['ram', 'memory', 'ramSummary'] },
+  { key: 'gpu', label: 'GPU', gradeKeys: ['gpu', 'graphics', 'video', 'grafica'], snapshotKeys: ['gpu', 'gpuName', 'graphics'] },
+  {
+    key: 'motherboard',
+    label: 'Placa madre',
+    gradeKeys: ['motherboard', 'board', 'mainboard', 'placa_madre', 'placa'],
+    snapshotKeys: ['motherboard', 'board', 'mainboard'],
+  },
+  {
+    key: 'disks',
+    label: 'Discos',
+    gradeKeys: ['disks', 'disk', 'storage', 'drives', 'discos', 'almacenamiento'],
+    snapshotKeys: ['disks', 'storage', 'diskSummary', 'drives'],
+  },
+  {
+    key: 'network',
+    label: 'Red',
+    gradeKeys: ['network', 'net', 'nic', 'red'],
+    snapshotKeys: ['network', 'nic', 'networkSummary'],
+  },
+];
 
 function createPairingCode(): string {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -34,13 +276,243 @@ async function digestPairingCode(code: string): Promise<string> {
 }
 
 function safeProfileKey(value: string): string {
-  return value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64);
+  return value
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 64);
 }
 
 function timeLabel(value: string | null | undefined): string {
   if (!value) return 'Sin actividad registrada';
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString('es-EC', { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+function getDeviceSignal(lastSeenAt: string | null | undefined): {
+  tone: 'online' | 'recent' | 'offline' | 'idle';
+  label: string;
+} {
+  if (!lastSeenAt) return { tone: 'idle', label: 'Sin actividad' };
+  const ts = new Date(lastSeenAt).getTime();
+  if (Number.isNaN(ts)) return { tone: 'idle', label: 'Sin actividad' };
+  const ageMs = Date.now() - ts;
+  if (ageMs < 3 * 60_000) return { tone: 'online', label: 'En línea' };
+  if (ageMs < 30 * 60_000) return { tone: 'recent', label: 'Reciente' };
+  return { tone: 'offline', label: 'Sin señal' };
+}
+
+function isMissingDiagnosticsTableError(err: { code?: string; message?: string } | null | undefined): boolean {
+  if (!err) return false;
+  const msg = (err.message || '').toLowerCase();
+  return (
+    err.code === '42P01' ||
+    err.code === 'PGRST205' ||
+    (msg.includes('device_hardware_diagnostics') && (msg.includes('does not exist') || msg.includes('schema cache')))
+  );
+}
+
+function normalizeComponentGrade(raw: unknown): ComponentGradeLevel {
+  const val = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+  if (val === 'optimo' || val === 'optimal' || val === 'excellent') return 'optimo';
+  if (val === 'aceptable' || val === 'acceptable' || val === 'bueno' || val === 'good' || val === 'ok') return 'aceptable';
+  if (val === 'atencion' || val === 'warning' || val === 'warn' || val === 'requiere_mejora' || val === 'fair') return 'atencion';
+  if (val === 'critico' || val === 'critical' || val === 'obsoleto' || val === 'malo' || val === 'bad' || val === 'poor') return 'critico';
+  return 'aceptable';
+}
+
+function extractSnapshotText(raw: unknown): string {
+  if (typeof raw === 'string') return raw.trim();
+  if (typeof raw === 'number' && Number.isFinite(raw)) return String(raw);
+  if (Array.isArray(raw)) {
+    const parts = raw.map(extractSnapshotText).filter(Boolean);
+    return parts.slice(0, 2).join(' · ');
+  }
+  if (raw && typeof raw === 'object') {
+    const obj = raw as Record<string, unknown>;
+    const candidate =
+      obj.summary ??
+      obj.spec ??
+      obj.detail ??
+      obj.model ??
+      obj.name ??
+      obj.label ??
+      obj.description;
+    if (typeof candidate === 'string' && candidate.trim()) return candidate.trim();
+    const totalGb = typeof obj.totalGb === 'number' ? `${obj.totalGb} GB` : '';
+    const type = typeof obj.type === 'string' ? obj.type : '';
+    const speed = typeof obj.speedMhz === 'number' ? `${obj.speedMhz} MHz` : typeof obj.linkSpeedMbps === 'number' ? `${obj.linkSpeedMbps} Mbps` : '';
+    return [totalGb, type, speed].filter(Boolean).join(' · ');
+  }
+  return '';
+}
+
+function parseComponentBreakdowns(
+  componentGrades: Record<string, unknown> | null | undefined,
+  snapshot: Record<string, unknown> | null | undefined,
+): ComponentBreakdown[] {
+  const gradesObj = componentGrades && typeof componentGrades === 'object' ? componentGrades : {};
+  const snapObj = snapshot && typeof snapshot === 'object' ? snapshot : {};
+
+  return COMPONENT_SPECS.map((specDef) => {
+    let rawGradeEntry: unknown;
+    for (const k of specDef.gradeKeys) {
+      if (k in gradesObj && gradesObj[k] != null) {
+        rawGradeEntry = gradesObj[k];
+        break;
+      }
+    }
+
+    let grade: ComponentGradeLevel = 'aceptable';
+    let specText = '';
+
+    if (typeof rawGradeEntry === 'string') {
+      grade = normalizeComponentGrade(rawGradeEntry);
+    } else if (rawGradeEntry && typeof rawGradeEntry === 'object') {
+      const entry = rawGradeEntry as Record<string, unknown>;
+      grade = normalizeComponentGrade(entry.grade ?? entry.status ?? entry.level);
+      specText = extractSnapshotText(entry.spec ?? entry.summary ?? entry.detail ?? entry.model ?? entry.label ?? entry.reason);
+    }
+
+    if (!specText) {
+      for (const sk of specDef.snapshotKeys) {
+        if (sk in snapObj && snapObj[sk] != null) {
+          specText = extractSnapshotText(snapObj[sk]);
+          if (specText) break;
+        }
+      }
+    }
+
+    return {
+      key: specDef.key,
+      label: specDef.label,
+      grade,
+      spec: specText || 'Sin detalle',
+    };
+  });
+}
+
+function parseRecommendations(rawList: unknown): HardwareRecommendation[] {
+  if (!Array.isArray(rawList)) return [];
+  const weight: Record<HardwareRecommendation['severity'], number> = { alta: 0, media: 1, baja: 2 };
+  const parsed: HardwareRecommendation[] = [];
+
+  for (const item of rawList) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const rawSev = String(rec.severity ?? rec.priority ?? 'media').trim().toLowerCase();
+    const severity: HardwareRecommendation['severity'] =
+      rawSev === 'alta' || rawSev === 'high' || rawSev === 'critica' || rawSev === 'critical'
+        ? 'alta'
+        : rawSev === 'baja' || rawSev === 'low'
+          ? 'baja'
+          : 'media';
+    const component = String(rec.component ?? rec.area ?? rec.title ?? 'Hardware').trim();
+    const reason = String(rec.reason ?? rec.motivo ?? rec.detail ?? rec.description ?? '').trim();
+    const suggestedPurchase = String(
+      rec.suggestedPurchase ?? rec.suggested_purchase ?? rec.compra_sugerida ?? rec.purchase ?? rec.recommendation ?? rec.action ?? '',
+    ).trim();
+
+    if (!component && !reason && !suggestedPurchase) continue;
+    parsed.push({
+      severity,
+      component: component || 'Componente',
+      reason: reason || 'Mejora recomendada por auditoría de PC.',
+      suggestedPurchase: suggestedPurchase || 'Evaluar reemplazo o ampliación compatible.',
+    });
+  }
+
+  return parsed.sort((a, b) => weight[a.severity] - weight[b.severity]);
+}
+
+function normalizeUsageRole(raw: unknown): UsageRole {
+  const val = typeof raw === 'string' ? raw.trim() : '';
+  return val in USAGE_ROLE_LABELS ? (val as UsageRole) : 'impresion_rip';
+}
+
+function parseChangeSummary(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((item) => (typeof item === 'string' ? item.trim() : item && typeof item === 'object' ? JSON.stringify(item) : ''))
+    .filter(Boolean);
+}
+
+function parseAiIssues(raw: unknown): AiIssueItem[] {
+  if (!Array.isArray(raw)) return [];
+  const list: AiIssueItem[] = [];
+  for (const item of raw) {
+    if (typeof item === 'string' && item.trim()) {
+      list.push({ component: 'General', status: 'atencion', detail: item.trim() });
+      continue;
+    }
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    const rawStatus = String(obj.status ?? obj.severity ?? 'atencion').trim().toLowerCase();
+    const status: AiIssueItem['status'] =
+      rawStatus === 'bien' || rawStatus === 'ok' || rawStatus === 'optimo' || rawStatus === 'bueno'
+        ? 'bien'
+        : rawStatus === 'critico' || rawStatus === 'critical' || rawStatus === 'alta'
+          ? 'critico'
+          : 'atencion';
+    const component = String(obj.component ?? obj.area ?? 'Hardware').trim();
+    const detail = String(obj.detail ?? obj.reason ?? obj.message ?? '').trim();
+    if (detail) list.push({ component: component || 'Hardware', status, detail });
+  }
+  return list;
+}
+
+function parseAiShoppingList(raw: unknown): AiShoppingItem[] {
+  if (!Array.isArray(raw)) return [];
+  const weight: Record<AiShoppingItem['priority'], number> = { alta: 0, media: 1, baja: 2 };
+  const list: AiShoppingItem[] = [];
+  for (const item of raw) {
+    if (typeof item === 'string' && item.trim()) {
+      list.push({ priority: 'media', component: 'Hardware', item: item.trim(), reason: 'Mejora recomendada por IA.' });
+      continue;
+    }
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    const rawPri = String(obj.priority ?? obj.severity ?? 'media').trim().toLowerCase();
+    const priority: AiShoppingItem['priority'] =
+      rawPri === 'alta' || rawPri === 'high' ? 'alta' : rawPri === 'baja' || rawPri === 'low' ? 'baja' : 'media';
+    const component = String(obj.component ?? obj.area ?? 'Hardware').trim();
+    const buyItem = String(obj.item ?? obj.suggestedPurchase ?? obj.purchase ?? '').trim();
+    const reason = String(obj.reason ?? obj.motivo ?? obj.detail ?? '').trim();
+    if (buyItem) {
+      list.push({ priority, component: component || 'Hardware', item: buyItem, reason: reason || 'Recomendado por análisis IA.' });
+    }
+  }
+  return list.sort((a, b) => weight[a.priority] - weight[b.priority]);
+}
+
+function buildExternalAiPrompt(entry: HostHealthEntry, role: UsageRole, notes: string): string {
+  const diag = entry.diagnostic;
+  const roleLabel = USAGE_ROLE_LABELS[role] ?? role;
+  const lines = [
+    `Analiza esta PC del taller/oficina de Visual Corp según su rol de uso real:`,
+    `- Equipo: ${entry.displayName}`,
+    `- Rol asignado: ${roleLabel} (${role})`,
+    `- Notas de uso: ${notes.trim() || 'Sin notas adicionales'}`,
+    `- Impresoras asignadas: ${entry.assignedAssets.length ? entry.assignedAssets.map((a) => a.name).join(', ') : 'Ninguna'}`,
+  ];
+  if (diag) {
+    lines.push(`- Puntaje base agente: ${diag.overall_score}/100 (${diag.health_grade})`);
+    if (entry.changeSummary.length) {
+      lines.push(`- Cambios recientes de hardware: ${entry.changeSummary.join('; ')}`);
+    }
+    lines.push(`- Componentes detectados:`);
+    for (const c of entry.components) {
+      lines.push(`  * ${c.label} (${c.grade}): ${c.spec}`);
+    }
+    lines.push(`- Snapshot técnico: ${JSON.stringify(diag.hardware_snapshot)}`);
+  }
+  lines.push(
+    '',
+    'Indica en español: 1) Veredicto (óptimo, bueno, requiere mejora u obsoleto) y puntaje /100, 2) Qué componentes están bien y cuáles tienen cuello de botella para ese rol, 3) Lista exacta de compras/mejoras ordenadas por prioridad.',
+  );
+  return lines.join('\n');
 }
 
 async function copyText(value: string): Promise<boolean> {
@@ -53,6 +525,7 @@ async function copyText(value: string): Promise<boolean> {
 }
 
 export function PrinterFleetWorkspace() {
+  const navigate = useNavigate();
   const { organizationId, user, roles, branchScopes, hasPermission } = useAuth();
   const [branches, setBranches] = useState<Branch[]>([]);
   const [branchId, setBranchId] = useState('');
@@ -64,6 +537,15 @@ export function PrinterFleetWorkspace() {
   const [profiles, setProfiles] = useState<ProgramProfile[]>([]);
   const [triggers, setTriggers] = useState<TriggerBinding[]>([]);
   const [commands, setCommands] = useState<CommandRow[]>([]);
+  const [diagnostics, setDiagnostics] = useState<HardwareDiagnosticRow[]>([]);
+  const [auditHistory, setAuditHistory] = useState<HardwareAuditHistoryRow[]>([]);
+  const [diagnosticsSchemaMissing, setDiagnosticsSchemaMissing] = useState(false);
+  const [hardwareFilter, setHardwareFilter] = useState<HardwareFilter>('all');
+  const [auditingDeviceId, setAuditingDeviceId] = useState<string | null>(null);
+  const [analyzingDeviceIds, setAnalyzingDeviceIds] = useState<Record<string, boolean>>({});
+  const [batchAnalyzing, setBatchAnalyzing] = useState(false);
+  const [savingUsageDeviceId, setSavingUsageDeviceId] = useState<string | null>(null);
+  const [usageDrafts, setUsageDrafts] = useState<Record<string, { role: UsageRole; notes: string }>>({});
   const [selectedPrinterId, setSelectedPrinterId] = useState('');
   const [selectedProfileId, setSelectedProfileId] = useState('');
   const [deviceType, setDeviceType] = useState<'windows_bridge' | 'android_controller'>('windows_bridge');
@@ -80,19 +562,154 @@ export function PrinterFleetWorkspace() {
   const canManage = useMemo(() => {
     if (!branchId) return false;
     const elevated = roles.some((role) => ['owner', 'admin', 'manager'].includes(role));
-    const scoped = branchScopes.some((scope) =>
-      (!scope.branch_id || scope.branch_id === branchId)
-      && (
-        ['owner', 'admin', 'manager'].includes(scope.role)
-        || scope.permissions?.printer_remote?.edit === true
-      ),
+    const scoped = branchScopes.some(
+      (scope) =>
+        (!scope.branch_id || scope.branch_id === branchId) &&
+        (['owner', 'admin', 'manager'].includes(scope.role) || scope.permissions?.printer_remote?.edit === true),
+    );
+    return elevated || scoped || hasPermission('printer_remote', 'edit', branchId);
+  }, [branchId, branchScopes, hasPermission, roles]);
+
+  const canControl = useMemo(() => {
+    if (!branchId) return false;
+    const elevated = roles.some((role) => ['owner', 'admin', 'manager', 'production'].includes(role));
+    const scoped = branchScopes.some(
+      (scope) =>
+        (!scope.branch_id || scope.branch_id === branchId) &&
+        (['owner', 'admin', 'manager', 'production'].includes(scope.role) || scope.permissions?.printer_remote?.edit === true),
     );
     return elevated || scoped || hasPermission('printer_remote', 'edit', branchId);
   }, [branchId, branchScopes, hasPermission, roles]);
 
   const selectedAsset = useMemo(() => assets.find((asset) => asset.id === selectedPrinterId) ?? null, [assets, selectedPrinterId]);
-  const selectedTarget = useMemo(() => targets.find((target) => target.printer_asset_id === selectedPrinterId && target.active) ?? null, [targets, selectedPrinterId]);
-  const activeBridges = useMemo(() => devices.filter((device) => device.device_type === 'windows_bridge' && device.status === 'active'), [devices]);
+  const selectedTarget = useMemo(
+    () => targets.find((target) => target.printer_asset_id === selectedPrinterId && target.active) ?? null,
+    [targets, selectedPrinterId],
+  );
+  const activeBridges = useMemo(
+    () => devices.filter((device) => device.device_type === 'windows_bridge' && device.status === 'active'),
+    [devices],
+  );
+  const windowsDevices = useMemo(
+    () => devices.filter((device) => device.device_type === 'windows_bridge'),
+    [devices],
+  );
+  const androidDevices = useMemo(
+    () => devices.filter((device) => device.device_type === 'android_controller'),
+    [devices],
+  );
+
+  const diagnosticByDeviceId = useMemo(() => {
+    const map = new Map<string, HardwareDiagnosticRow>();
+    for (const row of diagnostics) {
+      map.set(row.device_id, row);
+    }
+    return map;
+  }, [diagnostics]);
+
+  const historyByDeviceId = useMemo(() => {
+    const map = new Map<string, HardwareAuditHistoryRow[]>();
+    for (const row of auditHistory) {
+      const list = map.get(row.device_id) ?? [];
+      list.push(row);
+      map.set(row.device_id, list);
+    }
+    return map;
+  }, [auditHistory]);
+
+  const hostHealthEntries = useMemo<HostHealthEntry[]>(() => {
+    const seenIds = new Set<string>();
+    const entries: HostHealthEntry[] = [];
+
+    const buildEntry = (device: Device | null, diag: HardwareDiagnosticRow | null): HostHealthEntry => {
+      const deviceId = device?.id ?? diag?.device_id ?? '';
+      const deviceTargets = targets.filter((t) => t.active && t.bridge_device_id === deviceId);
+      const assignedAssets = deviceTargets
+        .map((t) => assets.find((a) => a.id === t.printer_asset_id))
+        .filter((a): a is Asset => Boolean(a));
+      return {
+        deviceId,
+        device,
+        diagnostic: diag,
+        displayName: diag?.hostname || device?.display_name || 'PC Host',
+        assignedAssets,
+        primaryTarget: deviceTargets[0] ?? null,
+        signal: getDeviceSignal(device?.last_seen_at),
+        components: diag ? parseComponentBreakdowns(diag.component_grades, diag.hardware_snapshot) : [],
+        recommendations: diag ? parseRecommendations(diag.recommendations) : [],
+        changeSummary: diag ? parseChangeSummary(diag.hardware_change_summary) : [],
+        aiIssues: diag ? parseAiIssues(diag.ai_issues) : [],
+        aiShoppingList: diag ? parseAiShoppingList(diag.ai_shopping_list) : [],
+        history: historyByDeviceId.get(deviceId) ?? [],
+      };
+    };
+
+    for (const bridge of activeBridges) {
+      seenIds.add(bridge.id);
+      entries.push(buildEntry(bridge, diagnosticByDeviceId.get(bridge.id) ?? null));
+    }
+
+    for (const diag of diagnostics) {
+      if (seenIds.has(diag.device_id)) continue;
+      const dev = devices.find((d) => d.id === diag.device_id) ?? null;
+      if (dev?.status === 'revoked') continue;
+      entries.push(buildEntry(dev, diag));
+    }
+
+    return entries;
+  }, [activeBridges, assets, devices, diagnosticByDeviceId, diagnostics, historyByDeviceId, targets]);
+
+  const pendingAiEntries = useMemo(
+    () => hostHealthEntries.filter((entry) => Boolean(entry.diagnostic?.ai_review_pending)),
+    [hostHealthEntries],
+  );
+
+  const hardwareKpis = useMemo(() => {
+    const audited = hostHealthEntries.filter((e) => Boolean(e.diagnostic));
+    const healthy = audited.filter((e) => {
+      const grade = e.diagnostic?.ai_verdict ?? e.diagnostic?.health_grade;
+      return grade === 'optimo' || grade === 'bueno';
+    }).length;
+    const needsImprovement = audited.filter(
+      (e) => (e.diagnostic?.ai_verdict ?? e.diagnostic?.health_grade) === 'requiere_mejora',
+    ).length;
+    const obsolete = audited.filter(
+      (e) => (e.diagnostic?.ai_verdict ?? e.diagnostic?.health_grade) === 'obsoleto',
+    ).length;
+    return {
+      totalHosts: hostHealthEntries.length,
+      auditedCount: audited.length,
+      healthy,
+      needsImprovement,
+      obsolete,
+      pendingAi: pendingAiEntries.length,
+    };
+  }, [hostHealthEntries, pendingAiEntries.length]);
+
+  const filteredHostHealth = useMemo(() => {
+    if (hardwareFilter === 'needs_action') {
+      return hostHealthEntries.filter((entry) => {
+        if (!entry.diagnostic) return false;
+        const effectiveGrade = entry.diagnostic.ai_verdict ?? entry.diagnostic.health_grade;
+        return (
+          entry.diagnostic.needs_upgrade ||
+          effectiveGrade === 'requiere_mejora' ||
+          effectiveGrade === 'obsoleto' ||
+          entry.recommendations.length > 0 ||
+          entry.aiShoppingList.length > 0
+        );
+      });
+    }
+    if (hardwareFilter === 'healthy') {
+      return hostHealthEntries.filter((entry) => {
+        if (!entry.diagnostic) return false;
+        const effectiveGrade = entry.diagnostic.ai_verdict ?? entry.diagnostic.health_grade;
+        return effectiveGrade === 'optimo' || effectiveGrade === 'bueno';
+      });
+    }
+    return hostHealthEntries;
+  }, [hardwareFilter, hostHealthEntries]);
+
   const profilesForSelectedTarget = useMemo(
     () => profiles.filter((profile) => profile.target_id === selectedTarget?.id),
     [profiles, selectedTarget?.id],
@@ -104,15 +721,23 @@ export function PrinterFleetWorkspace() {
   const selectedTriggerProfileId = profilesForSelectedTarget.some((profile) => profile.id === triggerForm.profileId)
     ? triggerForm.profileId
     : currentProfile?.id ?? '';
-  const profileTriggers = useMemo(() => triggers.filter((trigger) => trigger.program_profile_id === currentProfile?.id && trigger.enabled), [currentProfile, triggers]);
+  const profileTriggers = useMemo(
+    () => triggers.filter((trigger) => trigger.program_profile_id === currentProfile?.id && trigger.enabled),
+    [currentProfile, triggers],
+  );
 
   const refreshBranches = useCallback(async () => {
     if (!supabase || !organizationId) return;
-    const { data, error: queryError } = await supabase.from('branches').select('id,name,code').eq('organization_id', organizationId).eq('active', true).order('name');
+    const { data, error: queryError } = await supabase
+      .from('branches')
+      .select('id,name,code')
+      .eq('organization_id', organizationId)
+      .eq('active', true)
+      .order('name');
     if (queryError) throw queryError;
     const rows = (data ?? []) as Branch[];
     setBranches(rows);
-    setBranchId((current) => rows.some((row) => row.id === current) ? current : rows[0]?.id ?? '');
+    setBranchId((current) => (rows.some((row) => row.id === current) ? current : rows[0]?.id ?? ''));
   }, [organizationId]);
 
   const refreshWorkspace = useCallback(async () => {
@@ -120,17 +745,130 @@ export function PrinterFleetWorkspace() {
     setRefreshing(true);
     setError('');
     try {
-      const [assetResult, targetResult, deviceResult, pairingResult, profileResult, triggerResult, commandResult] = await Promise.all([
-        supabase.from('equipment_assets').select('id,asset_code,name,equipment_type,branch_id,manufacturer,model,status,location').eq('organization_id', organizationId).eq('branch_id', branchId).or('equipment_type.ilike.%impresor%,equipment_type.ilike.%plotter%').order('name'),
-        supabase.from('printer_control_targets').select('id,branch_id,printer_asset_id,bridge_device_id,active').eq('organization_id', organizationId).eq('branch_id', branchId).eq('active', true).order('created_at'),
-        supabase.from('printer_controller_devices').select('id,branch_id,device_type,display_name,status,created_at,last_seen_at,revoked_at').eq('organization_id', organizationId).eq('branch_id', branchId).order('created_at', { ascending: false }),
-        supabase.from('printer_pairing_codes').select('id,device_type,printer_asset_id,created_at,expires_at,attempt_count,consumed_at,revoked_at').eq('organization_id', organizationId).eq('branch_id', branchId).order('created_at', { ascending: false }).limit(20),
-        supabase.from('printer_program_profiles').select('id,target_id,profile_key,display_name,program_key,target_process_name,target_window_title,target_executable_path,settings,active').eq('organization_id', organizationId).eq('branch_id', branchId).eq('active', true).order('display_name'),
-        supabase.from('printer_trigger_bindings').select('id,target_id,program_profile_id,trigger_key,action_type,action_payload,enabled,requires_confirmation').eq('organization_id', organizationId).eq('branch_id', branchId).eq('enabled', true).order('trigger_key'),
-        supabase.from('printer_remote_commands').select('id,printer_asset_id,device_id,action_key,source,status,created_at,acknowledged_at,error_message').eq('organization_id', organizationId).eq('branch_id', branchId).order('created_at', { ascending: false }).limit(80),
+      const [
+        assetResult,
+        targetResult,
+        deviceResult,
+        pairingResult,
+        profileResult,
+        triggerResult,
+        commandResult,
+        diagResult,
+        historyResult,
+      ] = await Promise.all([
+        supabase
+          .from('equipment_assets')
+          .select('id,asset_code,name,equipment_type,branch_id,manufacturer,model,status,location')
+          .eq('organization_id', organizationId)
+          .eq('branch_id', branchId)
+          .or('equipment_type.ilike.%impresor%,equipment_type.ilike.%plotter%')
+          .order('name'),
+        supabase
+          .from('printer_control_targets')
+          .select('id,branch_id,printer_asset_id,bridge_device_id,active')
+          .eq('organization_id', organizationId)
+          .eq('branch_id', branchId)
+          .eq('active', true)
+          .order('created_at'),
+        supabase
+          .from('printer_controller_devices')
+          .select('id,branch_id,device_type,display_name,status,created_at,last_seen_at,revoked_at')
+          .eq('organization_id', organizationId)
+          .eq('branch_id', branchId)
+          .order('created_at', { ascending: false }),
+        supabase
+          .from('printer_pairing_codes')
+          .select('id,device_type,printer_asset_id,created_at,expires_at,attempt_count,consumed_at,revoked_at')
+          .eq('organization_id', organizationId)
+          .eq('branch_id', branchId)
+          .order('created_at', { ascending: false })
+          .limit(20),
+        supabase
+          .from('printer_program_profiles')
+          .select('id,target_id,profile_key,display_name,program_key,target_process_name,target_window_title,target_executable_path,settings,active')
+          .eq('organization_id', organizationId)
+          .eq('branch_id', branchId)
+          .eq('active', true)
+          .order('display_name'),
+        supabase
+          .from('printer_trigger_bindings')
+          .select('id,target_id,program_profile_id,trigger_key,action_type,action_payload,enabled,requires_confirmation')
+          .eq('organization_id', organizationId)
+          .eq('branch_id', branchId)
+          .eq('enabled', true)
+          .order('trigger_key'),
+        supabase
+          .from('printer_remote_commands')
+          .select('id,printer_asset_id,device_id,action_key,source,status,created_at,acknowledged_at,error_message')
+          .eq('organization_id', organizationId)
+          .eq('branch_id', branchId)
+          .order('created_at', { ascending: false })
+          .limit(80),
+        supabase
+          .from('device_hardware_diagnostics')
+          .select(
+            'id,organization_id,branch_id,device_id,hostname,usage_role,usage_notes,hardware_fingerprint,previous_hardware_fingerprint,hardware_changed_at,hardware_change_summary,overall_score,health_grade,needs_upgrade,summary,component_grades,recommendations,hardware_snapshot,ai_review_pending,ai_verdict,ai_score,ai_summary,ai_issues,ai_shopping_list,ai_model,ai_analyzed_at,collected_at,updated_at',
+          )
+          .eq('organization_id', organizationId)
+          .eq('branch_id', branchId)
+          .order('overall_score', { ascending: true }),
+        supabase
+          .from('device_hardware_audit_history')
+          .select('id,device_id,usage_role,hardware_fingerprint,change_summary,overall_score,health_grade,recorded_at')
+          .eq('organization_id', organizationId)
+          .eq('branch_id', branchId)
+          .order('recorded_at', { ascending: false })
+          .limit(40),
       ]);
-      const failed = [assetResult, targetResult, deviceResult, pairingResult, profileResult, triggerResult, commandResult].find((result) => result.error);
-      if (failed?.error) throw failed.error;
+
+      const coreFailed = [
+        assetResult,
+        targetResult,
+        deviceResult,
+        pairingResult,
+        profileResult,
+        triggerResult,
+        commandResult,
+      ].find((result) => result.error);
+      if (coreFailed?.error) throw coreFailed.error;
+
+      if (diagResult.error) {
+        if (isMissingDiagnosticsTableError(diagResult.error)) {
+          setDiagnosticsSchemaMissing(true);
+          setDiagnostics([]);
+        } else {
+          setDiagnosticsSchemaMissing(false);
+          setDiagnostics([]);
+        }
+      } else {
+        setDiagnosticsSchemaMissing(false);
+        const rows = ((diagResult.data ?? []) as HardwareDiagnosticRow[]).map((row) => ({
+          ...row,
+          usage_role: normalizeUsageRole(row.usage_role),
+          usage_notes: typeof row.usage_notes === 'string' ? row.usage_notes : '',
+          hardware_change_summary: Array.isArray(row.hardware_change_summary) ? row.hardware_change_summary : [],
+          ai_issues: Array.isArray(row.ai_issues) ? row.ai_issues : [],
+          ai_shopping_list: Array.isArray(row.ai_shopping_list) ? row.ai_shopping_list : [],
+        }));
+        setDiagnostics(rows);
+        setUsageDrafts((prev) => {
+          const next = { ...prev };
+          for (const row of rows) {
+            next[row.device_id] = {
+              role: normalizeUsageRole(row.usage_role),
+              notes: row.usage_notes || '',
+            };
+          }
+          return next;
+        });
+      }
+
+      if (!historyResult.error && Array.isArray(historyResult.data)) {
+        setAuditHistory(historyResult.data as HardwareAuditHistoryRow[]);
+      } else {
+        setAuditHistory([]);
+      }
+
       const nextAssets = (assetResult.data ?? []) as Asset[];
       const nextTargets = (targetResult.data ?? []) as Target[];
       const nextProfiles = (profileResult.data ?? []) as ProgramProfile[];
@@ -141,8 +879,8 @@ export function PrinterFleetWorkspace() {
       setProfiles(nextProfiles);
       setTriggers((triggerResult.data ?? []) as TriggerBinding[]);
       setCommands((commandResult.data ?? []) as CommandRow[]);
-      setSelectedPrinterId((current) => nextAssets.some((asset) => asset.id === current) ? current : nextAssets[0]?.id ?? '');
-      setSelectedProfileId((current) => nextProfiles.some((profile) => profile.id === current) ? current : nextProfiles[0]?.id ?? '');
+      setSelectedPrinterId((current) => (nextAssets.some((asset) => asset.id === current) ? current : nextAssets[0]?.id ?? ''));
+      setSelectedProfileId((current) => (nextProfiles.some((profile) => profile.id === current) ? current : nextProfiles[0]?.id ?? ''));
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'No se pudo cargar el registro de control.');
     } finally {
@@ -156,10 +894,14 @@ export function PrinterFleetWorkspace() {
     void refreshBranches().catch((reason) => {
       if (alive) setError(reason instanceof Error ? reason.message : 'No se pudieron cargar las sucursales.');
     });
-    return () => { alive = false; };
+    return () => {
+      alive = false;
+    };
   }, [organizationId, refreshBranches]);
 
-  useEffect(() => { void refreshWorkspace(); }, [refreshWorkspace]);
+  useEffect(() => {
+    void refreshWorkspace();
+  }, [refreshWorkspace]);
 
   useEffect(() => {
     if (currentProfile?.id && selectedProfileId !== currentProfile.id) setSelectedProfileId(currentProfile.id);
@@ -169,44 +911,58 @@ export function PrinterFleetWorkspace() {
     if (pairingPrinterId && !assets.some((asset) => asset.id === pairingPrinterId)) setPairingPrinterId('');
   }, [assets, pairingPrinterId]);
 
-  const ensureTarget = useCallback(async (printerId: string) => {
-    if (!supabase || !organizationId || !branchId || !user?.id) throw new Error('Falta la sesión de usuario o la sucursal.');
-    const existing = targets.find((target) => target.printer_asset_id === printerId && target.active);
-    if (existing) return existing;
-    const { data, error: insertError } = await supabase.from('printer_control_targets').insert({
-      organization_id: organizationId,
-      branch_id: branchId,
-      printer_asset_id: printerId,
-      bridge_device_id: null,
-      active: true,
-      created_by: user.id,
-    }).select('id,branch_id,printer_asset_id,bridge_device_id,active').single();
-    if (insertError) throw insertError;
-    await refreshWorkspace();
-    return data as Target;
-  }, [branchId, organizationId, refreshWorkspace, targets, user?.id]);
+  const ensureTarget = useCallback(
+    async (printerId: string) => {
+      if (!supabase || !organizationId || !branchId || !user?.id) throw new Error('Falta la sesión de usuario o la sucursal.');
+      const existing = targets.find((target) => target.printer_asset_id === printerId && target.active);
+      if (existing) return existing;
+      const { data, error: insertError } = await supabase
+        .from('printer_control_targets')
+        .insert({
+          organization_id: organizationId,
+          branch_id: branchId,
+          printer_asset_id: printerId,
+          bridge_device_id: null,
+          active: true,
+          created_by: user.id,
+        })
+        .select('id,branch_id,printer_asset_id,bridge_device_id,active')
+        .single();
+      if (insertError) throw insertError;
+      await refreshWorkspace();
+      return data as Target;
+    },
+    [branchId, organizationId, refreshWorkspace, targets, user?.id],
+  );
 
   const createAsset = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!supabase || !organizationId || !branchId || !user?.id || !assetForm.assetCode.trim() || !assetForm.name.trim()) return;
     setBusy(true);
     setError('');
-    const { data, error: insertError } = await supabase.from('equipment_assets').insert({
-      organization_id: organizationId,
-      branch_id: branchId,
-      asset_code: assetForm.assetCode.trim().toUpperCase(),
-      name: assetForm.name.trim(),
-      equipment_type: 'Impresora',
-      manufacturer: assetForm.manufacturer.trim(),
-      model: assetForm.model.trim(),
-      status: 'Por verificar',
-      condition: 'Sin revisar',
-      location: assetForm.location.trim(),
-      notes: 'Activo agregado desde Control de impresoras. Confirmar ficha técnica e instalación.',
-      created_by: user.id,
-    }).select('id').single();
+    const { data, error: insertError } = await supabase
+      .from('equipment_assets')
+      .insert({
+        organization_id: organizationId,
+        branch_id: branchId,
+        asset_code: assetForm.assetCode.trim().toUpperCase(),
+        name: assetForm.name.trim(),
+        equipment_type: 'Impresora',
+        manufacturer: assetForm.manufacturer.trim(),
+        model: assetForm.model.trim(),
+        status: 'Por verificar',
+        condition: 'Sin revisar',
+        location: assetForm.location.trim(),
+        notes: 'Activo agregado desde Control de impresoras. Confirmar ficha técnica e instalación.',
+        created_by: user.id,
+      })
+      .select('id')
+      .single();
     setBusy(false);
-    if (insertError) { setError(insertError.message); return; }
+    if (insertError) {
+      setError(insertError.message);
+      return;
+    }
     setAssetForm({ assetCode: '', name: '', manufacturer: '', model: '', location: '' });
     await refreshWorkspace();
     if (data?.id) setSelectedPrinterId(data.id);
@@ -249,14 +1005,23 @@ export function PrinterFleetWorkspace() {
   const revokePairing = async (pairing: PairingCode) => {
     if (!supabase) return;
     const { error: updateError } = await supabase.from('printer_pairing_codes').update({ revoked_at: new Date().toISOString() }).eq('id', pairing.id);
-    if (updateError) { setError(updateError.message); return; }
+    if (updateError) {
+      setError(updateError.message);
+      return;
+    }
     await refreshWorkspace();
   };
 
   const revokeDevice = async (device: Device) => {
     if (!supabase) return;
-    const { error: updateError } = await supabase.from('printer_controller_devices').update({ status: 'revoked', revoked_at: new Date().toISOString() }).eq('id', device.id);
-    if (updateError) { setError(updateError.message); return; }
+    const { error: updateError } = await supabase
+      .from('printer_controller_devices')
+      .update({ status: 'revoked', revoked_at: new Date().toISOString() })
+      .eq('id', device.id);
+    if (updateError) {
+      setError(updateError.message);
+      return;
+    }
     setConfirm(null);
     await refreshWorkspace();
     toast.success('Dispositivo revocado. El acceso se bloquea en la autorización de sucursal.');
@@ -265,7 +1030,10 @@ export function PrinterFleetWorkspace() {
   const releaseBridge = async (target: Target) => {
     if (!supabase || !target.bridge_device_id) return;
     const { error: updateError } = await supabase.from('printer_control_targets').update({ bridge_device_id: null }).eq('id', target.id);
-    if (updateError) { setError(updateError.message); return; }
+    if (updateError) {
+      setError(updateError.message);
+      return;
+    }
     setConfirm(null);
     await refreshWorkspace();
   };
@@ -282,20 +1050,24 @@ export function PrinterFleetWorkspace() {
       return;
     }
     try {
-      const target = selectedTarget ?? await ensureTarget(selectedPrinterId);
-      const { data, error: insertError } = await supabase.from('printer_program_profiles').insert({
-        organization_id: organizationId,
-        branch_id: branchId,
-        target_id: target.id,
-        profile_key: profileKey,
-        display_name: profileForm.name.trim(),
-        program_key: profileForm.programKey.trim(),
-        target_process_name: profileForm.processName.trim(),
-        target_window_title: profileForm.windowTitle.trim(),
-        target_executable_path: profileForm.executablePath.trim(),
-        settings: {},
-        created_by: user.id,
-      }).select('id').single();
+      const target = selectedTarget ?? (await ensureTarget(selectedPrinterId));
+      const { data, error: insertError } = await supabase
+        .from('printer_program_profiles')
+        .insert({
+          organization_id: organizationId,
+          branch_id: branchId,
+          target_id: target.id,
+          profile_key: profileKey,
+          display_name: profileForm.name.trim(),
+          program_key: profileForm.programKey.trim(),
+          target_process_name: profileForm.processName.trim(),
+          target_window_title: profileForm.windowTitle.trim(),
+          target_executable_path: profileForm.executablePath.trim(),
+          settings: {},
+          created_by: user.id,
+        })
+        .select('id')
+        .single();
       if (insertError) throw insertError;
       setProfileForm({ name: '', programKey: '', processName: '', windowTitle: '', executablePath: '' });
       await refreshWorkspace();
@@ -336,7 +1108,7 @@ export function PrinterFleetWorkspace() {
       return;
     }
     try {
-      const target = selectedTarget ?? await ensureTarget(selectedPrinterId);
+      const target = selectedTarget ?? (await ensureTarget(selectedPrinterId));
       const { error: insertError } = await supabase.from('printer_trigger_bindings').insert({
         organization_id: organizationId,
         branch_id: branchId,
@@ -368,8 +1140,11 @@ export function PrinterFleetWorkspace() {
     const apply = async () => {
       setBusy(true);
       try {
-        const target = existing ?? await ensureTarget(printerId);
-        const { error: updateError } = await supabase.from('printer_control_targets').update({ bridge_device_id: deviceId || null }).eq('id', target.id);
+        const target = existing ?? (await ensureTarget(printerId));
+        const { error: updateError } = await supabase
+          .from('printer_control_targets')
+          .update({ bridge_device_id: deviceId || null })
+          .eq('id', target.id);
         if (updateError) throw updateError;
         setConfirm(null);
         await refreshWorkspace();
@@ -398,8 +1173,322 @@ export function PrinterFleetWorkspace() {
   const disableTrigger = async (trigger: TriggerBinding) => {
     if (!supabase) return;
     const { error: updateError } = await supabase.from('printer_trigger_bindings').update({ enabled: false }).eq('id', trigger.id);
-    if (updateError) { setError(updateError.message); return; }
+    if (updateError) {
+      setError(updateError.message);
+      return;
+    }
     await refreshWorkspace();
+  };
+
+  const triggerHardwareAuditForHost = useCallback(
+    async (entry: HostHealthEntry) => {
+      if (!supabase || !organizationId || !branchId || !user?.id) return;
+      if (!entry.primaryTarget) {
+        toast.error(`Asigna al menos una impresora a ${entry.displayName} en Equipos y dispositivos.`);
+        return;
+      }
+      if (!canControl) {
+        toast.error('Tu perfil no tiene permiso para enviar auditorías remotas.');
+        return;
+      }
+
+      const client = supabase;
+      const commandId = crypto.randomUUID();
+      const sentAt = new Date().toISOString();
+      setAuditingDeviceId(entry.deviceId);
+
+      try {
+        const { error: insertError } = await client.from('printer_remote_commands').insert({
+          id: commandId,
+          organization_id: organizationId,
+          branch_id: branchId,
+          target_id: entry.primaryTarget.id,
+          printer_asset_id: entry.primaryTarget.printer_asset_id,
+          device_id: entry.deviceId,
+          controller_device_id: null,
+          program_profile_id: null,
+          trigger_id: null,
+          requested_by: user.id,
+          source: 'web',
+          action_key: 'hardware_audit',
+          payload: {
+            id: commandId,
+            action: 'hardware_audit',
+            source: 'web',
+            sentAt,
+            organizationId,
+            branchId,
+            deviceId: entry.deviceId,
+            targetPrinterId: entry.primaryTarget.printer_asset_id,
+            targetId: entry.primaryTarget.id,
+          },
+          status: 'queued',
+          expires_at: new Date(Date.now() + 2 * 60_000).toISOString(),
+        });
+
+        if (insertError) throw insertError;
+
+        const topic = `printer-control:${organizationId}:${branchId}`;
+        const existingChannel = client.getChannels().find((c) => c.topic === `realtime:${topic}`);
+        if (existingChannel) {
+          await existingChannel.send({
+            type: 'broadcast',
+            event: 'command',
+            payload: { commandId },
+          });
+        } else {
+          const tempChannel = client.channel(topic, {
+            config: { private: true, broadcast: { self: false } },
+          });
+          await new Promise<void>((resolve) => {
+            const timeout = window.setTimeout(() => resolve(), 2500);
+            tempChannel.subscribe(async (status) => {
+              if (status === 'SUBSCRIBED') {
+                window.clearTimeout(timeout);
+                try {
+                  await tempChannel.send({
+                    type: 'broadcast',
+                    event: 'command',
+                    payload: { commandId },
+                  });
+                } finally {
+                  resolve();
+                }
+              } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+                window.clearTimeout(timeout);
+                resolve();
+              }
+            });
+          });
+          await client.removeChannel(tempChannel);
+        }
+
+        toast.info(`Auditoría de PC enviada a ${entry.displayName}. Esperando reporte…`);
+
+        // Poll briefly for durable ACK so the Health tab refreshes automatically.
+        let completed = false;
+        for (let attempt = 0; attempt < 12; attempt += 1) {
+          await new Promise((r) => window.setTimeout(r, 1250));
+          const { data: cmdRow } = await client
+            .from('printer_remote_commands')
+            .select('status,error_message')
+            .eq('id', commandId)
+            .maybeSingle();
+          if (cmdRow && (cmdRow.status === 'succeeded' || cmdRow.status === 'failed')) {
+            completed = true;
+            if (cmdRow.status === 'succeeded') {
+              toast.success(`Auditoría recibida de ${entry.displayName}.`);
+            } else {
+              toast.error(cmdRow.error_message || `${entry.displayName} reportó un error en la auditoría.`);
+            }
+            break;
+          }
+        }
+        await refreshWorkspace();
+        if (!completed) {
+          toast.info(`Orden encolada para ${entry.displayName}. Si la PC está en línea v2.3+, aparecerá al completarse.`);
+        }
+      } catch (reason) {
+        const msg = reason instanceof Error ? reason.message : 'No se pudo enviar la auditoría de hardware.';
+        if (/action_key|check constraint/i.test(msg)) {
+          toast.error('Aplica primero la migración Supabase 20261201180000 para habilitar hardware_audit.');
+        } else {
+          toast.error(msg);
+        }
+      } finally {
+        setAuditingDeviceId((curr) => (curr === entry.deviceId ? null : curr));
+      }
+    },
+    [branchId, canControl, organizationId, refreshWorkspace, user?.id],
+  );
+
+  const saveUsageForDiagnostic = async (entry: HostHealthEntry, silent = false): Promise<boolean> => {
+    const diag = entry.diagnostic;
+    if (!supabase || !diag) return false;
+    if (!canControl) {
+      if (!silent) toast.error('Tu perfil no tiene permiso para editar el rol de uso de esta PC.');
+      return false;
+    }
+    const draft = usageDrafts[entry.deviceId] ?? { role: diag.usage_role, notes: diag.usage_notes };
+    const roleChanged = draft.role !== diag.usage_role;
+    setSavingUsageDeviceId(entry.deviceId);
+    try {
+      const { data: updated, error: updateError } = await supabase
+        .from('device_hardware_diagnostics')
+        .update({
+          usage_role: draft.role,
+          usage_notes: draft.notes.trim(),
+          ...(roleChanged ? { ai_review_pending: true } : {}),
+        })
+        .eq('id', diag.id)
+        .select(
+          'id,organization_id,branch_id,device_id,hostname,usage_role,usage_notes,hardware_fingerprint,previous_hardware_fingerprint,hardware_changed_at,hardware_change_summary,overall_score,health_grade,needs_upgrade,summary,component_grades,recommendations,hardware_snapshot,ai_review_pending,ai_verdict,ai_score,ai_summary,ai_issues,ai_shopping_list,ai_model,ai_analyzed_at,collected_at,updated_at',
+        )
+        .single();
+
+      if (updateError) throw updateError;
+      if (updated) {
+        setDiagnostics((prev) =>
+          prev.map((row) =>
+            row.id === diag.id
+              ? {
+                  ...(updated as HardwareDiagnosticRow),
+                  usage_role: normalizeUsageRole((updated as HardwareDiagnosticRow).usage_role),
+                  usage_notes: (updated as HardwareDiagnosticRow).usage_notes || '',
+                }
+              : row,
+          ),
+        );
+      }
+      if (!silent) {
+        toast.success(
+          roleChanged
+            ? `Uso guardado (${USAGE_ROLE_LABELS[draft.role]}). Análisis IA marcado como pendiente.`
+            : `Uso de ${entry.displayName} guardado.`,
+        );
+      }
+      return true;
+    } catch (reason) {
+      if (!silent) {
+        toast.error(reason instanceof Error ? reason.message : 'No se pudo guardar el rol de uso.');
+      }
+      return false;
+    } finally {
+      setSavingUsageDeviceId((curr) => (curr === entry.deviceId ? null : curr));
+    }
+  };
+
+  const analyzeDiagnosticWithAi = async (entry: HostHealthEntry, silent = false): Promise<boolean> => {
+    const diag = entry.diagnostic;
+    if (!supabase || !diag) return false;
+    if (!canControl) {
+      if (!silent) toast.error('Tu perfil no tiene permiso para ejecutar análisis IA.');
+      return false;
+    }
+
+    const draft = usageDrafts[entry.deviceId];
+    if (draft && (draft.role !== diag.usage_role || draft.notes.trim() !== (diag.usage_notes || '').trim())) {
+      const saved = await saveUsageForDiagnostic(entry, true);
+      if (!saved) return false;
+    }
+
+    setAnalyzingDeviceIds((prev) => ({ ...prev, [entry.deviceId]: true }));
+    try {
+      const { data, error: fnError } = await supabase.functions.invoke('analyze-pc-hardware', {
+        body: { deviceId: entry.deviceId, diagnosticId: diag.id },
+      });
+      if (fnError) throw fnError;
+      const payload = data as { ok?: boolean; error?: string; diagnostic?: HardwareDiagnosticRow } | null;
+      if (!payload?.ok || !payload.diagnostic) {
+        throw new Error(payload?.error || 'La función analyze-pc-hardware no devolvió un diagnóstico válido.');
+      }
+      const nextRow: HardwareDiagnosticRow = {
+        ...payload.diagnostic,
+        usage_role: normalizeUsageRole(payload.diagnostic.usage_role),
+        usage_notes: typeof payload.diagnostic.usage_notes === 'string' ? payload.diagnostic.usage_notes : '',
+        hardware_change_summary: Array.isArray(payload.diagnostic.hardware_change_summary)
+          ? payload.diagnostic.hardware_change_summary
+          : [],
+        ai_issues: Array.isArray(payload.diagnostic.ai_issues) ? payload.diagnostic.ai_issues : [],
+        ai_shopping_list: Array.isArray(payload.diagnostic.ai_shopping_list) ? payload.diagnostic.ai_shopping_list : [],
+      };
+      setDiagnostics((prev) => prev.map((row) => (row.id === nextRow.id ? nextRow : row)));
+      if (!silent) {
+        toast.success(`Análisis IA completado para ${entry.displayName} (${nextRow.ai_model || 'IA'}).`);
+      }
+      return true;
+    } catch (reason) {
+      if (!silent) {
+        toast.error(reason instanceof Error ? reason.message : 'No se pudo analizar la PC con IA.');
+      }
+      return false;
+    } finally {
+      setAnalyzingDeviceIds((prev) => {
+        const next = { ...prev };
+        delete next[entry.deviceId];
+        return next;
+      });
+    }
+  };
+
+  const analyzeAllPendingWithAi = async () => {
+    if (!pendingAiEntries.length || batchAnalyzing) return;
+    setBatchAnalyzing(true);
+    let okCount = 0;
+    let failCount = 0;
+    try {
+      for (const entry of pendingAiEntries) {
+        const ok = await analyzeDiagnosticWithAi(entry, true);
+        if (ok) okCount += 1;
+        else failCount += 1;
+      }
+      if (okCount > 0 && failCount === 0) {
+        toast.success(`Análisis IA completado en ${okCount} ${okCount === 1 ? 'PC' : 'PCs'}.`);
+      } else if (okCount > 0) {
+        toast.info(`Análisis completado en ${okCount} PC(s); ${failCount} con error.`);
+      } else {
+        toast.error('No se pudo completar el análisis IA de los equipos pendientes.');
+      }
+    } finally {
+      setBatchAnalyzing(false);
+    }
+  };
+
+  const copyAiPromptForEntry = async (entry: HostHealthEntry) => {
+    const diag = entry.diagnostic;
+    const draft = usageDrafts[entry.deviceId];
+    const role = draft?.role ?? diag?.usage_role ?? 'impresion_rip';
+    const notes = draft?.notes ?? diag?.usage_notes ?? '';
+    const ok = await copyText(buildExternalAiPrompt(entry, role, notes));
+    if (ok) toast.success(`Prompt técnico de ${entry.displayName} copiado para IA.`);
+    else toast.error('No se pudo copiar el prompt.');
+  };
+
+  const copyPurchaseShoppingList = async () => {
+    const branchName = branches.find((b) => b.id === branchId)?.name || 'Sucursal';
+    const entriesWithActions = hostHealthEntries.filter(
+      (e) => e.diagnostic && (e.aiShoppingList.length > 0 || e.recommendations.length > 0),
+    );
+    if (!entriesWithActions.length) {
+      const ok = await copyText(
+        `Lista de compras / mejoras PC — ${branchName}\nSin mejoras pendientes registradas en las PCs auditadas.`,
+      );
+      if (ok) toast.success('Resumen copiado (sin mejoras pendientes).');
+      else toast.error('No se pudo copiar al portapapeles.');
+      return;
+    }
+
+    const lines: string[] = [
+      `LISTA DE COMPRAS Y MEJORAS DE HARDWARE · ${branchName.toUpperCase()}`,
+      `Generado: ${new Date().toLocaleString('es-EC')}`,
+      '',
+    ];
+
+    for (const entry of entriesWithActions) {
+      const diag = entry.diagnostic!;
+      const effectiveGrade = diag.ai_verdict ?? diag.health_grade;
+      const effectiveScore = diag.ai_score ?? diag.overall_score;
+      const gradeLabel = HEALTH_GRADE_META[effectiveGrade]?.label ?? effectiveGrade;
+      const roleLabel = USAGE_ROLE_LABELS[diag.usage_role] ?? diag.usage_role;
+      lines.push(`PC: ${entry.displayName} (${effectiveScore}/100 · ${gradeLabel} · Rol: ${roleLabel})`);
+      if (entry.assignedAssets.length > 0) {
+        lines.push(`Impresoras: ${entry.assignedAssets.map((a) => a.name).join(', ')}`);
+      }
+      if (entry.aiShoppingList.length > 0) {
+        for (const item of entry.aiShoppingList) {
+          lines.push(`  - [${item.priority.toUpperCase()}] ${item.component}: ${item.item} (Motivo: ${item.reason})`);
+        }
+      } else {
+        for (const rec of entry.recommendations) {
+          lines.push(`  - [${rec.severity.toUpperCase()}] ${rec.component}: ${rec.suggestedPurchase} (Motivo: ${rec.reason})`);
+        }
+      }
+      lines.push('');
+    }
+
+    const ok = await copyText(lines.join('\n').trim());
+    if (ok) toast.success('Lista de compras y mejoras copiada al portapapeles.');
+    else toast.error('No se pudo copiar la lista.');
   };
 
   const copyActiveCode = async () => {
@@ -416,27 +1505,118 @@ export function PrinterFleetWorkspace() {
         <div>
           <p className="vc-pr-fleet-eyebrow">CONTROL MULTISUCURSAL</p>
           <h2>Impresoras y dispositivos</h2>
-          <p>Registra activos reales, vincula puentes y celulares, y define programas y botones por equipo.</p>
+          <p>Registra activos reales, vincula puentes y celulares, audita el hardware de cada PC y gestiona perfiles.</p>
         </div>
         <label className="vc-pr-fleet-branch">
           <span>Sucursal activa</span>
-          <select value={branchId} onChange={(event) => { setBranchId(event.target.value); setActivePairingCode(''); setSelectedProfileId(''); setPairingPrinterId(''); }} disabled={!branches.length}>
-            {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name} · {branch.code}</option>)}
+          <select
+            value={branchId}
+            onChange={(event) => {
+              setBranchId(event.target.value);
+              setActivePairingCode('');
+              setSelectedProfileId('');
+              setPairingPrinterId('');
+            }}
+            disabled={!branches.length}
+          >
+            {branches.map((branch) => (
+              <option key={branch.id} value={branch.id}>
+                {branch.name} · {branch.code}
+              </option>
+            ))}
           </select>
         </label>
       </section>
 
       {!supabase && <div className="vc-pr-fleet-alert is-error">Supabase no está configurado en esta instalación.</div>}
-      {error && <div className="vc-pr-fleet-alert is-error" role="alert"><AlertTriangle size={17} /> <span>{error}</span><button type="button" onClick={() => setError('')} aria-label="Cerrar aviso">×</button></div>}
-      {!canManage && branchId && <div className="vc-pr-fleet-alert is-info">Tu perfil puede consultar esta sucursal, pero no administrar activos, emparejamientos ni perfiles.</div>}
+      {error && (
+        <div className="vc-pr-fleet-alert is-error" role="alert">
+          <AlertTriangle size={17} /> <span>{error}</span>
+          <button type="button" onClick={() => setError('')} aria-label="Cerrar aviso">
+            ×
+          </button>
+        </div>
+      )}
+      {!canManage && branchId && (
+        <div className="vc-pr-fleet-alert is-info">
+          Tu perfil puede consultar esta sucursal, pero no administrar activos, emparejamientos ni perfiles.
+        </div>
+      )}
+
+      {pendingAiEntries.length > 0 && (
+        <section className="vc-pr-fleet-ai-banner" role="status" aria-label="Equipos pendientes de análisis IA">
+          <div className="vc-pr-fleet-ai-banner-main">
+            <div className="vc-pr-fleet-ai-banner-title">
+              <Bot size={18} aria-hidden="true" />
+              <strong>
+                {pendingAiEntries.length === 1
+                  ? '1 PC subió un nuevo diagnóstico o cambio de hardware'
+                  : `${pendingAiEntries.length} PCs subieron un nuevo diagnóstico o cambio de hardware`}
+              </strong>
+            </div>
+            <ul className="vc-pr-fleet-ai-banner-list">
+              {pendingAiEntries.map((item) => {
+                const summaryText =
+                  item.changeSummary.length > 0
+                    ? item.changeSummary.join(' · ')
+                    : 'Diagnóstico pendiente de revisión según rol asignado';
+                return (
+                  <li key={item.deviceId}>
+                    <strong>{item.displayName}:</strong> <span>{summaryText}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+          <div className="vc-pr-fleet-ai-banner-actions">
+            {tab !== 'hardware' && (
+              <button
+                type="button"
+                className="vc-pr-fleet-small"
+                onClick={() => setTab('hardware')}
+              >
+                Ver Salud de PCs
+              </button>
+            )}
+            <button
+              type="button"
+              className="vc-pr-fleet-primary"
+              onClick={() => void analyzeAllPendingWithAi()}
+              disabled={batchAnalyzing || !canControl || diagnosticsSchemaMissing}
+            >
+              <Sparkles size={15} className={batchAnalyzing ? 'is-spinning' : ''} />
+              <span>{batchAnalyzing ? 'Analizando pendientes…' : 'Analizar pendientes con IA'}</span>
+            </button>
+          </div>
+        </section>
+      )}
 
       <nav className="vc-pr-fleet-tabs" role="tablist" aria-label="Administración de impresoras">
-        {([
-          ['control', 'Control web'], ['equipos', 'Equipos y dispositivos'], ['programas', 'Programas y triggers'], ['historial', 'Órdenes e historial'],
-        ] as [PageTab, string][]).map(([value, label]) => (
-          <button key={value} role="tab" aria-selected={tab === value} type="button" onClick={() => setTab(value)}>{label}</button>
+        {(
+          [
+            ['control', 'Control web'],
+            ['equipos', 'Equipos y dispositivos'],
+            ['hardware', 'Salud de PCs'],
+            ['programas', 'Programas y triggers'],
+            ['historial', 'Órdenes e historial'],
+          ] as [PageTab, string][]
+        ).map(([value, label]) => (
+          <button key={value} role="tab" aria-selected={tab === value} type="button" onClick={() => setTab(value)}>
+            <span>{label}</span>
+            {value === 'hardware' && (hardwareKpis.needsImprovement + hardwareKpis.obsolete + hardwareKpis.pendingAi) > 0 && (
+              <span className="vc-pr-fleet-tab-count">
+                {hardwareKpis.pendingAi > 0 ? hardwareKpis.pendingAi : hardwareKpis.needsImprovement + hardwareKpis.obsolete}
+              </span>
+            )}
+          </button>
         ))}
-        <button className="vc-pr-fleet-refresh" type="button" onClick={() => void refreshWorkspace()} disabled={refreshing} aria-label="Actualizar datos">
+        <button
+          className="vc-pr-fleet-refresh"
+          type="button"
+          onClick={() => void refreshWorkspace()}
+          disabled={refreshing}
+          aria-label="Actualizar datos"
+        >
           <RefreshCw size={15} className={refreshing ? 'is-spinning' : ''} /> Actualizar
         </button>
       </nav>
@@ -444,176 +1624,1200 @@ export function PrinterFleetWorkspace() {
       {tab === 'control' && (
         <>
           <div className="vc-pr-fleet-controlbar">
-            <label><span>Impresora</span><select value={selectedPrinterId} onChange={(event) => setSelectedPrinterId(event.target.value)} disabled={!assets.length}>
-              {assets.map((asset) => <option key={asset.id} value={asset.id}>{asset.name} · {asset.asset_code}</option>)}
-            </select></label>
-            <label><span>Programa</span><select value={currentProfile?.id ?? ''} onChange={(event) => setSelectedProfileId(event.target.value)} disabled={!profilesForSelectedTarget.length}>
-              {profilesForSelectedTarget.map((profile) => <option key={profile.id} value={profile.id}>{profile.display_name}</option>)}
-            </select></label>
+            <label>
+              <span>Impresora</span>
+              <select
+                value={selectedPrinterId}
+                onChange={(event) => setSelectedPrinterId(event.target.value)}
+                disabled={!assets.length}
+              >
+                {assets.map((asset) => (
+                  <option key={asset.id} value={asset.id}>
+                    {asset.name} · {asset.asset_code}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              <span>Programa</span>
+              <select
+                value={currentProfile?.id ?? ''}
+                onChange={(event) => setSelectedProfileId(event.target.value)}
+                disabled={!profilesForSelectedTarget.length}
+              >
+                {profilesForSelectedTarget.map((profile) => (
+                  <option key={profile.id} value={profile.id}>
+                    {profile.display_name}
+                  </option>
+                ))}
+              </select>
+            </label>
             <div className="vc-pr-fleet-target-state" data-connected={Boolean(selectedTarget?.bridge_device_id)}>
               <span className="vc-pr-fleet-status-dot" />
               {selectedTarget?.bridge_device_id ? 'Puente vinculado' : 'Puente pendiente'}
             </div>
           </div>
-          {profileTriggers.length > 0 && <div className="vc-pr-fleet-trigger-preview"><strong>Triggers configurados</strong>{profileTriggers.map((trigger) => <span key={trigger.id}>{trigger.trigger_key} · {trigger.action_type}{trigger.requires_confirmation ? ' · confirma' : ''}</span>)}</div>}
-          <PrinterRemoteControl organizationId={organizationId ?? undefined} branchId={branchId || undefined} branchName={branches.find((branch) => branch.id === branchId)?.name} targetId={selectedTarget?.id} programProfileId={currentProfile?.id} printerAssetId={selectedPrinterId || undefined} />
-          {!assets.length && <div className="vc-pr-fleet-empty">Aún no hay activos de impresora en esta sucursal. Registra los equipos reales en “Equipos y dispositivos”.</div>}
+          {profileTriggers.length > 0 && (
+            <div className="vc-pr-fleet-trigger-preview">
+              <strong>Triggers configurados</strong>
+              {profileTriggers.map((trigger) => (
+                <span key={trigger.id}>
+                  {trigger.trigger_key} · {trigger.action_type}
+                  {trigger.requires_confirmation ? ' · confirma' : ''}
+                </span>
+              ))}
+            </div>
+          )}
+          <PrinterRemoteControl
+            organizationId={organizationId ?? undefined}
+            branchId={branchId || undefined}
+            branchName={branches.find((branch) => branch.id === branchId)?.name}
+            targetId={selectedTarget?.id}
+            programProfileId={currentProfile?.id}
+            printerAssetId={selectedPrinterId || undefined}
+            onHardwareAuditComplete={() => void refreshWorkspace()}
+          />
+          {!assets.length && (
+            <div className="vc-pr-fleet-empty">
+              Aún no hay activos de impresora en esta sucursal. Registra los equipos reales en “Equipos y dispositivos”.
+            </div>
+          )}
         </>
       )}
 
       {tab === 'equipos' && (
-        <div className="vc-pr-fleet-grid">
+        <div className="vc-pr-fleet-equipos-stack">
           <section className="vc-pr-fleet-card">
-            <div className="vc-pr-fleet-card-title"><PrinterIcon /><div><h3>Activos de impresión</h3><p>El registro usa equipos existentes; los datos técnicos se completan con el inventario real.</p></div></div>
-            <div className="vc-pr-fleet-table-wrap"><table><thead><tr><th>Activo</th><th>Modelo</th><th>Ubicación</th><th>Puente</th><th></th></tr></thead><tbody>
-              {assets.map((asset) => {
-                const target = targets.find((row) => row.printer_asset_id === asset.id);
-                const bridge = devices.find((device) => device.id === target?.bridge_device_id);
-                return <tr key={asset.id}>
-                  <td><strong>{asset.name}</strong><small>{asset.asset_code} · {asset.manufacturer || 'Fabricante pendiente'} {asset.model || ''}</small></td>
-                  <td>{asset.equipment_type}{asset.status ? ` · ${asset.status}` : ''}</td>
-                  <td>{asset.location || 'Pendiente'}</td>
-                  <td>
-                    <span className={`vc-pr-fleet-pill ${bridge?.status === 'active' ? 'is-online' : 'is-muted'}`}>{bridge?.status === 'active' ? bridge.display_name : target?.bridge_device_id ? 'Puente revocado' : 'Sin vincular'}</span>
-                    <label className="vc-pr-fleet-bridge-select"><span className="sr-only">Puente Windows para {asset.name}</span><select
-                      aria-label={`Puente Windows para ${asset.name}`}
-                      value={activeBridges.some((device) => device.id === target?.bridge_device_id) ? target?.bridge_device_id ?? '' : ''}
-                      onChange={(event) => void assignBridge(asset.id, event.target.value)}
-                      disabled={!canManage || busy}
-                    ><option value="">Sin puente asignado</option>{activeBridges.map((device) => <option key={device.id} value={device.id}>{device.display_name}</option>)}</select></label>
-                  </td>
-                  <td><button type="button" className="vc-pr-fleet-small" onClick={() => { setSelectedPrinterId(asset.id); setPairingPrinterId(asset.id); setDeviceType('windows_bridge'); }}>Configurar</button></td>
-                </tr>;
-              })}
-              {!assets.length && <tr><td colSpan={5} className="vc-pr-fleet-empty-cell">No hay impresoras registradas. Agrega solo equipos existentes y confirma sus datos.</td></tr>}
-            </tbody></table></div>
+            <div className="vc-pr-fleet-card-title">
+              <PrinterIcon />
+              <div>
+                <h3>Activos de impresión</h3>
+                <p>El registro usa equipos existentes; asigna el puente Windows de la PC que controla cada impresora.</p>
+              </div>
+            </div>
+            <div className="vc-pr-fleet-table-wrap table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Activo</th>
+                    <th>Tipo y estado</th>
+                    <th>Ubicación</th>
+                    <th>Puente Windows asignado</th>
+                    <th>Acción</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {assets.map((asset) => {
+                    const target = targets.find((row) => row.printer_asset_id === asset.id);
+                    const bridge = devices.find((device) => device.id === target?.bridge_device_id);
+                    return (
+                      <tr key={asset.id}>
+                        <td>
+                          <strong>{asset.name}</strong>
+                          <small>
+                            {asset.asset_code} · {asset.manufacturer || 'Fabricante pendiente'} {asset.model || ''}
+                          </small>
+                        </td>
+                        <td>
+                          {asset.equipment_type}
+                          {asset.status ? ` · ${asset.status}` : ''}
+                        </td>
+                        <td>{asset.location || 'Pendiente'}</td>
+                        <td>
+                          <div className="vc-pr-fleet-bridge-cell">
+                            <span className={`vc-pr-fleet-pill ${bridge?.status === 'active' ? 'is-online' : 'is-muted'}`}>
+                              {bridge?.status === 'active'
+                                ? bridge.display_name
+                                : target?.bridge_device_id
+                                  ? 'Puente revocado'
+                                  : 'Sin vincular'}
+                            </span>
+                            <label className="vc-pr-fleet-bridge-select">
+                              <span className="sr-only">Puente Windows para {asset.name}</span>
+                              <select
+                                aria-label={`Puente Windows para ${asset.name}`}
+                                value={activeBridges.some((device) => device.id === target?.bridge_device_id) ? target?.bridge_device_id ?? '' : ''}
+                                onChange={(event) => void assignBridge(asset.id, event.target.value)}
+                                disabled={!canManage || busy}
+                              >
+                                <option value="">Sin puente asignado</option>
+                                {activeBridges.map((device) => (
+                                  <option key={device.id} value={device.id}>
+                                    {device.display_name}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                          </div>
+                        </td>
+                        <td>
+                          <button
+                            type="button"
+                            className="vc-pr-fleet-small"
+                            onClick={() => {
+                              setSelectedPrinterId(asset.id);
+                              setPairingPrinterId(asset.id);
+                              setDeviceType('windows_bridge');
+                            }}
+                          >
+                            Configurar
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {!assets.length && (
+                    <tr>
+                      <td colSpan={5} className="vc-pr-fleet-empty-cell">
+                        No hay impresoras registradas. Agrega solo equipos existentes y confirma sus datos.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
             <form className="vc-pr-fleet-form" onSubmit={createAsset}>
               <h4>Agregar impresora al registro</h4>
               <div className="vc-pr-fleet-form-grid">
-                <label><span>Código de activo *</span><input required maxLength={80} value={assetForm.assetCode} onChange={(event) => setAssetForm({ ...assetForm, assetCode: event.target.value })} placeholder="Código interno confirmado" /></label>
-                <label><span>Nombre *</span><input required maxLength={120} value={assetForm.name} onChange={(event) => setAssetForm({ ...assetForm, name: event.target.value })} placeholder="Nombre usado en el taller" /></label>
-                <label><span>Fabricante</span><input maxLength={120} value={assetForm.manufacturer} onChange={(event) => setAssetForm({ ...assetForm, manufacturer: event.target.value })} /></label>
-                <label><span>Modelo</span><input maxLength={120} value={assetForm.model} onChange={(event) => setAssetForm({ ...assetForm, model: event.target.value })} /></label>
-                <label className="is-wide"><span>Ubicación</span><input maxLength={200} value={assetForm.location} onChange={(event) => setAssetForm({ ...assetForm, location: event.target.value })} placeholder="Área física confirmada" /></label>
+                <label>
+                  <span>Código de activo *</span>
+                  <input
+                    required
+                    maxLength={80}
+                    value={assetForm.assetCode}
+                    onChange={(event) => setAssetForm({ ...assetForm, assetCode: event.target.value })}
+                    placeholder="Código interno confirmado"
+                  />
+                </label>
+                <label>
+                  <span>Nombre *</span>
+                  <input
+                    required
+                    maxLength={120}
+                    value={assetForm.name}
+                    onChange={(event) => setAssetForm({ ...assetForm, name: event.target.value })}
+                    placeholder="Nombre usado en el taller"
+                  />
+                </label>
+                <label>
+                  <span>Fabricante</span>
+                  <input
+                    maxLength={120}
+                    value={assetForm.manufacturer}
+                    onChange={(event) => setAssetForm({ ...assetForm, manufacturer: event.target.value })}
+                  />
+                </label>
+                <label>
+                  <span>Modelo</span>
+                  <input
+                    maxLength={120}
+                    value={assetForm.model}
+                    onChange={(event) => setAssetForm({ ...assetForm, model: event.target.value })}
+                  />
+                </label>
+                <label className="is-wide">
+                  <span>Ubicación</span>
+                  <input
+                    maxLength={200}
+                    value={assetForm.location}
+                    onChange={(event) => setAssetForm({ ...assetForm, location: event.target.value })}
+                    placeholder="Área física confirmada"
+                  />
+                </label>
               </div>
-              <button className="vc-pr-fleet-primary" type="submit" disabled={busy || !canManage}><Plus size={15} /> Guardar activo</button>
+              <button className="vc-pr-fleet-primary" type="submit" disabled={busy || !canManage}>
+                <Plus size={15} /> Guardar activo
+              </button>
             </form>
           </section>
 
-          <section className="vc-pr-fleet-card">
-            <div className="vc-pr-fleet-card-title"><Link2 size={19} /><div><h3>Emparejar un dispositivo</h3><p>Código aleatorio de un solo uso, válido por 24 horas y guardado como hash.</p></div></div>
-            <form className="vc-pr-fleet-form vc-pr-fleet-enroll" onSubmit={createPairing}>
-              <label><span>Tipo de dispositivo</span><select value={deviceType} onChange={(event) => { setDeviceType(event.target.value as 'windows_bridge' | 'android_controller'); setActivePairingCode(''); }}>
-                <option value="windows_bridge">PC con puente Windows</option><option value="android_controller">Celular Android de control</option>
-              </select></label>
-              {deviceType === 'windows_bridge' && <label><span>Impresora inicial (opcional)</span><select value={pairingPrinterId} onChange={(event) => { setPairingPrinterId(event.target.value); setActivePairingCode(''); }}>
-                <option value="">Emparejar el puente con la sucursal</option>{assets.map((asset) => <option key={asset.id} value={asset.id}>{asset.name} · {asset.asset_code}</option>)}
-              </select></label>}
-              <p className="vc-pr-fleet-help">Empareja la PC o el celular una vez con la sucursal. La app conserva y renueva su sesión; para quitarle el acceso, revoca el dispositivo. Luego puedes asignar la PC a una o varias impresoras desde la tabla, o vincular una impresora inicial.</p>
-              <button className="vc-pr-fleet-primary" type="submit" disabled={busy || !canManage || !branchId}><Plus size={15} /> Generar código de emparejamiento (24 h)</button>
-            </form>
-            {activePairingCode && <div className="vc-pr-fleet-code" role="status"><div><small>{DEVICE_TYPE_LABELS[deviceType]} · {activeCodePrinter || branches.find((branch) => branch.id === branchId)?.name || 'Sucursal'}</small><code>{activePairingCode}</code><small>Ingresa el código en el dispositivo. No se puede volver a consultar.</small></div><button type="button" onClick={() => void copyActiveCode()}><Copy size={15} /> Copiar</button></div>}
-            <div className="vc-pr-fleet-instructions">
-              {deviceType === 'windows_bridge' ? <><Monitor size={16} /><span>En el puente Windows: Ajustes → Identidad y emparejamiento → ingresar código.</span></> : <><Smartphone size={16} /><span>En Android: Configuración → Emparejar dispositivo → ingresar código.</span></>}
+          <div className="vc-pr-fleet-grid">
+            <section className="vc-pr-fleet-card">
+              <div className="vc-pr-fleet-card-title">
+                <Link2 size={19} />
+                <div>
+                  <h3>Emparejar un dispositivo</h3>
+                  <p>Código aleatorio de un solo uso, válido por 24 horas y guardado como hash.</p>
+                </div>
+              </div>
+              <form className="vc-pr-fleet-form vc-pr-fleet-enroll" onSubmit={createPairing}>
+                <label>
+                  <span>Tipo de dispositivo</span>
+                  <select
+                    value={deviceType}
+                    onChange={(event) => {
+                      setDeviceType(event.target.value as 'windows_bridge' | 'android_controller');
+                      setActivePairingCode('');
+                    }}
+                  >
+                    <option value="windows_bridge">PC con puente Windows (Host)</option>
+                    <option value="android_controller">Celular Android de control (Cliente)</option>
+                  </select>
+                </label>
+                {deviceType === 'windows_bridge' && (
+                  <label>
+                    <span>Impresora inicial (opcional)</span>
+                    <select
+                      value={pairingPrinterId}
+                      onChange={(event) => {
+                        setPairingPrinterId(event.target.value);
+                        setActivePairingCode('');
+                      }}
+                    >
+                      <option value="">Emparejar el puente con la sucursal</option>
+                      {assets.map((asset) => (
+                        <option key={asset.id} value={asset.id}>
+                          {asset.name} · {asset.asset_code}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                <p className="vc-pr-fleet-help">
+                  Empareja la PC o el celular una vez con la sucursal. Un mismo Host Windows puede controlar varias impresoras asignadas desde la tabla.
+                </p>
+                <button className="vc-pr-fleet-primary" type="submit" disabled={busy || !canManage || !branchId}>
+                  <Plus size={15} /> Generar código de emparejamiento (24 h)
+                </button>
+              </form>
+              {activePairingCode && (
+                <div className="vc-pr-fleet-code" role="status">
+                  <div>
+                    <small>
+                      {DEVICE_TYPE_LABELS[deviceType]} · {activeCodePrinter || branches.find((branch) => branch.id === branchId)?.name || 'Sucursal'}
+                    </small>
+                    <code>{activePairingCode}</code>
+                    <small>Ingresa el código en el dispositivo. No se puede volver a consultar.</small>
+                  </div>
+                  <button type="button" onClick={() => void copyActiveCode()}>
+                    <Copy size={15} /> Copiar
+                  </button>
+                </div>
+              )}
+              <div className="vc-pr-fleet-instructions">
+                {deviceType === 'windows_bridge' ? (
+                  <>
+                    <Monitor size={16} />
+                    <span>En el puente Windows: Ajustes → Identidad y emparejamiento → ingresar código.</span>
+                  </>
+                ) : (
+                  <>
+                    <Smartphone size={16} />
+                    <span>En Android: Configuración → Emparejar dispositivo → ingresar código.</span>
+                  </>
+                )}
+              </div>
+
+              <h4 className="vc-pr-fleet-subtitle">Códigos de emparejamiento recientes</h4>
+              <div className="vc-pr-fleet-code-list">
+                {pairings.slice(0, 8).map((pairing) => (
+                  <div key={pairing.id}>
+                    <span>
+                      {DEVICE_TYPE_LABELS[pairing.device_type]} ·{' '}
+                      {assets.find((asset) => asset.id === pairing.printer_asset_id)?.name || 'Sucursal'}
+                    </span>
+                    <small>
+                      {pairing.consumed_at
+                        ? 'Usado'
+                        : pairing.revoked_at
+                          ? 'Revocado'
+                          : new Date(pairing.expires_at).getTime() > Date.now()
+                            ? 'Pendiente'
+                            : 'Vencido'}{' '}
+                      · {timeLabel(pairing.created_at)}
+                    </small>
+                    {!pairing.consumed_at && !pairing.revoked_at && new Date(pairing.expires_at).getTime() > Date.now() && (
+                      <button type="button" onClick={() => void revokePairing(pairing)}>
+                        Revocar código
+                      </button>
+                    )}
+                  </div>
+                ))}
+                {!pairings.length && <p className="vc-pr-fleet-empty">No hay códigos activos o recientes.</p>}
+              </div>
+              {selectedTarget?.bridge_device_id && (
+                <div className="vc-pr-fleet-release">
+                  <AlertTriangle size={16} />
+                  <span>
+                    Para reemplazar el puente de {selectedAsset?.name}, revoca el dispositivo y libera el vínculo con confirmación.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setConfirm({
+                        title: 'Liberar el puente asignado',
+                        description: `Se quitará la asignación entre ${selectedAsset?.name || 'la impresora'} y el puente revocado. La impresora quedará sin control remoto hasta emparejar otra PC.`,
+                        action: () => releaseBridge(selectedTarget),
+                      })
+                    }
+                  >
+                    Liberar vínculo
+                  </button>
+                </div>
+              )}
+            </section>
+
+            <section className="vc-pr-fleet-card">
+              <div className="vc-pr-fleet-card-title">
+                <Monitor size={19} />
+                <div>
+                  <h3>Hosts Windows ↔ Clientes Móviles</h3>
+                  <p>
+                    Estado en vivo por heartbeat, impresoras asignadas a cada Host PC y salud de hardware en{' '}
+                    {branches.find((branch) => branch.id === branchId)?.name || 'la sucursal'}.
+                  </p>
+                </div>
+              </div>
+
+              <div className="vc-pr-fleet-device-group">
+                <div className="vc-pr-fleet-group-head">
+                  <h4>Hosts Windows (Puentes de PC)</h4>
+                  <span>{windowsDevices.filter((d) => d.status === 'active').length} activos</span>
+                </div>
+                <div className="vc-pr-fleet-device-list">
+                  {windowsDevices.map((device) => {
+                    const signal = getDeviceSignal(device.last_seen_at);
+                    const assigned = targets
+                      .filter((t) => t.active && t.bridge_device_id === device.id)
+                      .map((t) => assets.find((a) => a.id === t.printer_asset_id))
+                      .filter((a): a is Asset => Boolean(a));
+                    const diag = diagnosticByDeviceId.get(device.id);
+                    const gradeMeta = diag ? HEALTH_GRADE_META[diag.health_grade] : null;
+                    return (
+                      <article key={device.id} className="vc-pr-fleet-device is-host">
+                        <span className="vc-pr-fleet-device-icon windows_bridge" aria-hidden="true">
+                          <Monitor size={17} />
+                        </span>
+                        <div className="vc-pr-fleet-device-body">
+                          <div className="vc-pr-fleet-device-top">
+                            <strong>{device.display_name}</strong>
+                            <div className="vc-pr-fleet-device-badges">
+                              {device.status === 'active' ? (
+                                <span className={`vc-pr-fleet-signal is-${signal.tone}`}>
+                                  <span className="vc-pr-fleet-signal-dot" aria-hidden="true" />
+                                  {signal.label}
+                                </span>
+                              ) : (
+                                <span className="vc-pr-fleet-pill is-muted">
+                                  {device.status === 'revoked' ? 'Revocado' : 'Pendiente'}
+                                </span>
+                              )}
+                              {gradeMeta && diag && (
+                                <button
+                                  type="button"
+                                  className={`vc-pr-fleet-health-badge ${gradeMeta.toneClass}`}
+                                  onClick={() => setTab('hardware')}
+                                  title={`Puntaje ${diag.overall_score}/100 · Ver en Salud de PCs`}
+                                >
+                                  {gradeMeta.label} · {diag.overall_score}
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                          <small>
+                            {assigned.length === 0
+                              ? 'Sin impresoras asignadas'
+                              : `${assigned.length} ${assigned.length === 1 ? 'impresora asignada' : 'impresoras asignadas'}: ${assigned.map((a) => a.name).join(', ')}`}
+                          </small>
+                          <small>Último heartbeat: {timeLabel(device.last_seen_at)}</small>
+                        </div>
+                        {device.status === 'active' && (
+                          <button
+                            type="button"
+                            className="vc-pr-fleet-icon-btn is-danger"
+                            aria-label={`Revocar ${device.display_name}`}
+                            onClick={() =>
+                              setConfirm({
+                                title: `Revocar ${device.display_name}`,
+                                description:
+                                  'Este dispositivo dejará de estar autorizado para la sucursal. Para volver a conectarlo se deberá emparejar otra vez.',
+                                action: () => revokeDevice(device),
+                              })
+                            }
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        )}
+                      </article>
+                    );
+                  })}
+                  {!windowsDevices.length && <p className="vc-pr-fleet-empty">Aún no hay PCs puente Windows emparejadas.</p>}
+                </div>
+              </div>
+
+              <div className="vc-pr-fleet-device-group">
+                <div className="vc-pr-fleet-group-head">
+                  <h4>Clientes Móviles (Android)</h4>
+                  <span>{androidDevices.filter((d) => d.status === 'active').length} activos</span>
+                </div>
+                <div className="vc-pr-fleet-device-list">
+                  {androidDevices.map((device) => {
+                    const signal = getDeviceSignal(device.last_seen_at);
+                    return (
+                      <article key={device.id} className="vc-pr-fleet-device">
+                        <span className="vc-pr-fleet-device-icon android_controller" aria-hidden="true">
+                          <Smartphone size={17} />
+                        </span>
+                        <div className="vc-pr-fleet-device-body">
+                          <div className="vc-pr-fleet-device-top">
+                            <strong>{device.display_name}</strong>
+                            <div className="vc-pr-fleet-device-badges">
+                              {device.status === 'active' ? (
+                                <span className={`vc-pr-fleet-signal is-${signal.tone}`}>
+                                  <span className="vc-pr-fleet-signal-dot" aria-hidden="true" />
+                                  {signal.label}
+                                </span>
+                              ) : (
+                                <span className="vc-pr-fleet-pill is-muted">
+                                  {device.status === 'revoked' ? 'Revocado' : 'Pendiente'}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          <small>Controlador remoto Android · Último heartbeat: {timeLabel(device.last_seen_at)}</small>
+                        </div>
+                        {device.status === 'active' && (
+                          <button
+                            type="button"
+                            className="vc-pr-fleet-icon-btn is-danger"
+                            aria-label={`Revocar ${device.display_name}`}
+                            onClick={() =>
+                              setConfirm({
+                                title: `Revocar ${device.display_name}`,
+                                description:
+                                  'Este dispositivo dejará de estar autorizado para la sucursal. Para volver a conectarlo se deberá emparejar otra vez.',
+                                action: () => revokeDevice(device),
+                              })
+                            }
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        )}
+                      </article>
+                    );
+                  })}
+                  {!androidDevices.length && <p className="vc-pr-fleet-empty">Aún no hay celulares Android emparejados.</p>}
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+      )}
+
+      {tab === 'hardware' && (
+        <div className="vc-pr-fleet-hw-stack">
+          {diagnosticsSchemaMissing && (
+            <div className="vc-pr-fleet-alert is-info" role="status">
+              <AlertTriangle size={17} />
+              <span>
+                La tabla <code>device_hardware_diagnostics</code> aún no está aplicada en el entorno Supabase remoto. Ejecuta la migración{' '}
+                <code>20261201180000_printer_device_hardware_diagnostics.sql</code> para persistir y consultar auditorías de hardware.
+              </span>
             </div>
-            <h4 className="vc-pr-fleet-subtitle">Dispositivos de {branches.find((branch) => branch.id === branchId)?.name || 'la sucursal'}</h4>
-            <div className="vc-pr-fleet-device-list">
-              {devices.map((device) => <article key={device.id} className="vc-pr-fleet-device">
-                <span className={`vc-pr-fleet-device-icon ${device.device_type}`} aria-hidden="true">{device.device_type === 'windows_bridge' ? <Monitor size={17} /> : <Smartphone size={17} />}</span>
-                <div><strong>{device.display_name}</strong><small>{DEVICE_TYPE_LABELS[device.device_type]} · {device.status === 'active' ? 'Activo' : device.status === 'revoked' ? 'Revocado' : 'Pendiente'}</small><small>Última actividad: {timeLabel(device.last_seen_at)}</small></div>
-                {device.status === 'active' && <button type="button" className="vc-pr-fleet-icon-btn is-danger" aria-label={`Revocar ${device.display_name}`} onClick={() => setConfirm({ title: `Revocar ${device.display_name}`, description: 'Este dispositivo dejará de estar autorizado para la sucursal. Para volver a conectarlo se deberá emparejar otra vez.', action: () => revokeDevice(device) })}><Trash2 size={15} /></button>}
-              </article>)}
-              {!devices.length && <p className="vc-pr-fleet-empty">Aún no hay dispositivos emparejados.</p>}
-            </div>
-            <h4 className="vc-pr-fleet-subtitle">Códigos de emparejamiento recientes</h4>
-            <div className="vc-pr-fleet-code-list">{pairings.slice(0, 8).map((pairing) => <div key={pairing.id}>
-              <span>{DEVICE_TYPE_LABELS[pairing.device_type]} · {assets.find((asset) => asset.id === pairing.printer_asset_id)?.name || 'Sucursal'}</span>
-              <small>{pairing.consumed_at ? 'Usado' : pairing.revoked_at ? 'Revocado' : new Date(pairing.expires_at).getTime() > Date.now() ? 'Pendiente' : 'Vencido'} · {timeLabel(pairing.created_at)}</small>
-              {!pairing.consumed_at && !pairing.revoked_at && new Date(pairing.expires_at).getTime() > Date.now() && <button type="button" onClick={() => void revokePairing(pairing)}>Revocar código</button>}
-            </div>)}{!pairings.length && <p className="vc-pr-fleet-empty">No hay códigos activos o recientes.</p>}</div>
-            {selectedTarget?.bridge_device_id && <div className="vc-pr-fleet-release"><AlertTriangle size={16} /><span>Para reemplazar el puente de {selectedAsset?.name}, revoca el dispositivo y libera el vínculo con confirmación.</span><button type="button" onClick={() => setConfirm({ title: 'Liberar el puente asignado', description: `Se quitará la asignación entre ${selectedAsset?.name || 'la impresora'} y el puente revocado. La impresora quedará sin control remoto hasta emparejar otra PC.`, action: () => releaseBridge(selectedTarget) })}>Liberar vínculo</button></div>}
+          )}
+
+          <section className="vc-pr-fleet-kpi-grid" aria-label="Resumen de salud de PCs">
+            <article className="vc-pr-fleet-kpi-card">
+              <span>PCs auditadas</span>
+              <strong>
+                {hardwareKpis.auditedCount}
+                <small>/ {hardwareKpis.totalHosts}</small>
+              </strong>
+              <small>Hosts Windows activos en sucursal</small>
+            </article>
+            <article className="vc-pr-fleet-kpi-card is-good">
+              <span>Óptimas / Buenas</span>
+              <strong>{hardwareKpis.healthy}</strong>
+              <small>Operan sin cuellos de botella críticos</small>
+            </article>
+            <article className="vc-pr-fleet-kpi-card is-warn">
+              <span>Requieren mejora</span>
+              <strong>{hardwareKpis.needsImprovement}</strong>
+              <small>Conviene ampliar RAM, SSD o red</small>
+            </article>
+            <article className="vc-pr-fleet-kpi-card is-danger">
+              <span>Obsoletas / Compra urgente</span>
+              <strong>{hardwareKpis.obsolete}</strong>
+              <small>Riesgo de lentitud o paro en RIP</small>
+            </article>
           </section>
+
+          <div className="vc-pr-fleet-hw-toolbar">
+            <div className="vc-pr-fleet-hw-filters" role="group" aria-label="Filtrar PCs por salud">
+              {(
+                [
+                  ['all', `Todas (${hostHealthEntries.length})`],
+                  ['needs_action', `Requieren mejora o compra (${hardwareKpis.needsImprovement + hardwareKpis.obsolete})`],
+                  ['healthy', `Óptimas (${hardwareKpis.healthy})`],
+                ] as [HardwareFilter, string][]
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  className={`vc-pr-fleet-filter-btn ${hardwareFilter === key ? 'is-active' : ''}`}
+                  onClick={() => setHardwareFilter(key)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              className="vc-pr-fleet-primary"
+              onClick={() => void copyPurchaseShoppingList()}
+              disabled={hardwareKpis.auditedCount === 0}
+            >
+              <Copy size={15} /> Copiar lista de compras/mejoras
+            </button>
+          </div>
+
+          {filteredHostHealth.length === 0 ? (
+            <div className="vc-pr-fleet-card">
+              <p className="vc-pr-fleet-empty">
+                {hostHealthEntries.length === 0
+                  ? 'Aún no hay PCs puente Windows activas en esta sucursal. Empareja una en Equipos y dispositivos.'
+                  : 'Ninguna PC coincide con el filtro seleccionado.'}
+              </p>
+            </div>
+          ) : (
+            <div className="vc-pr-fleet-hw-grid">
+              {filteredHostHealth.map((entry) => {
+                const diag = entry.diagnostic;
+                const gradeMeta = diag ? HEALTH_GRADE_META[diag.health_grade] : null;
+                const aiGradeMeta = diag?.ai_verdict ? HEALTH_GRADE_META[diag.ai_verdict] : null;
+                const isAuditing = auditingDeviceId === entry.deviceId;
+                const isAnalyzing = Boolean(analyzingDeviceIds[entry.deviceId]) || batchAnalyzing;
+                const isSavingUsage = savingUsageDeviceId === entry.deviceId;
+                const draft = usageDrafts[entry.deviceId] ?? {
+                  role: diag?.usage_role ?? 'impresion_rip',
+                  notes: diag?.usage_notes ?? '',
+                };
+                const usageDirty =
+                  Boolean(diag) &&
+                  (draft.role !== diag!.usage_role || draft.notes.trim() !== (diag!.usage_notes || '').trim());
+
+                return (
+                  <article
+                    key={entry.deviceId}
+                    className={`vc-pr-fleet-card vc-pr-fleet-hw-card ${
+                      (aiGradeMeta ?? gradeMeta) ? (aiGradeMeta ?? gradeMeta)!.toneClass : 'is-pending'
+                    }`}
+                  >
+                    <div className="vc-pr-fleet-hw-head">
+                      <div className="vc-pr-fleet-hw-identity">
+                        <div className="vc-pr-fleet-hw-title-row">
+                          <Cpu size={18} aria-hidden="true" />
+                          <h3>{entry.displayName}</h3>
+                          <span className={`vc-pr-fleet-signal is-${entry.signal.tone}`}>
+                            <span className="vc-pr-fleet-signal-dot" aria-hidden="true" />
+                            {entry.signal.label}
+                          </span>
+                        </div>
+                        <small>
+                          {entry.device && entry.device.display_name !== entry.displayName ? `${entry.device.display_name} · ` : ''}
+                          {entry.assignedAssets.length > 0
+                            ? `Impresoras: ${entry.assignedAssets.map((a) => a.name).join(', ')}`
+                            : 'Sin impresoras asignadas'}
+                        </small>
+                      </div>
+
+                      <div className="vc-pr-fleet-hw-verdict">
+                        {diag && gradeMeta ? (
+                          <>
+                            <span className={`vc-pr-fleet-score-pill ${(aiGradeMeta ?? gradeMeta).toneClass}`}>
+                              {diag.ai_score ?? diag.overall_score}
+                              <small>/100</small>
+                            </span>
+                            <span className={`vc-pr-fleet-health-badge ${(aiGradeMeta ?? gradeMeta).toneClass}`}>
+                              {(aiGradeMeta ?? gradeMeta).label}
+                            </span>
+                          </>
+                        ) : (
+                          <span className="vc-pr-fleet-pill is-muted">Sin auditar aún</span>
+                        )}
+                      </div>
+                    </div>
+
+                    {diag ? (
+                      <>
+                        <div className="vc-pr-fleet-usage-box">
+                          <div className="vc-pr-fleet-usage-fields">
+                            <label>
+                              <span>Uso principal de esta PC</span>
+                              <select
+                                value={draft.role}
+                                disabled={!canControl || isSavingUsage}
+                                onChange={(event) => {
+                                  const nextRole = event.target.value as UsageRole;
+                                  setUsageDrafts((prev) => ({
+                                    ...prev,
+                                    [entry.deviceId]: { role: nextRole, notes: draft.notes },
+                                  }));
+                                }}
+                              >
+                                {USAGE_ROLES.map((roleOpt) => (
+                                  <option key={roleOpt.value} value={roleOpt.value}>
+                                    {roleOpt.label}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                            <label>
+                              <span>Notas de uso / programas</span>
+                              <input
+                                type="text"
+                                maxLength={240}
+                                value={draft.notes}
+                                disabled={!canControl || isSavingUsage}
+                                placeholder="Ej. FlexiPRINT + CorelDRAW todo el día"
+                                onChange={(event) => {
+                                  const nextNotes = event.target.value;
+                                  setUsageDrafts((prev) => ({
+                                    ...prev,
+                                    [entry.deviceId]: { role: draft.role, notes: nextNotes },
+                                  }));
+                                }}
+                              />
+                            </label>
+                          </div>
+                          <button
+                            type="button"
+                            className="vc-pr-fleet-small vc-pr-fleet-usage-save"
+                            disabled={!canControl || isSavingUsage || !usageDirty}
+                            onClick={() => void saveUsageForDiagnostic(entry)}
+                          >
+                            <Save size={13} />
+                            <span>{isSavingUsage ? 'Guardando…' : 'Guardar uso'}</span>
+                          </button>
+                        </div>
+
+                        {(diag.hardware_changed_at || entry.changeSummary.length > 0) && (
+                          <div className="vc-pr-fleet-change-strip">
+                            <div className="vc-pr-fleet-change-meta">
+                              <Clock size={13} aria-hidden="true" />
+                              <span>
+                                Último cambio de hardware:{' '}
+                                <strong>{diag.hardware_changed_at ? timeLabel(diag.hardware_changed_at) : 'Sin cambios recientes'}</strong>
+                              </span>
+                            </div>
+                            {entry.changeSummary.length > 0 && (
+                              <div className="vc-pr-fleet-change-pills">
+                                {entry.changeSummary.map((change, idx) => (
+                                  <span key={`${change}-${idx}`} className="vc-pr-fleet-pill is-web">
+                                    {change}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {diag.summary && <p className="vc-pr-fleet-hw-summary">{diag.summary}</p>}
+                        <div className="vc-pr-fleet-hw-components" aria-label="Desglose por componente">
+                          {entry.components.map((comp) => (
+                            <div key={comp.key} className={`vc-pr-fleet-comp-tile is-${comp.grade}`}>
+                              <div className="vc-pr-fleet-comp-top">
+                                <span>{comp.label}</span>
+                                <em className={`vc-pr-fleet-comp-grade is-${comp.grade}`}>
+                                  {COMPONENT_GRADE_LABELS[comp.grade]}
+                                </em>
+                              </div>
+                              <b title={comp.spec}>{comp.spec}</b>
+                            </div>
+                          ))}
+                        </div>
+
+                        <div className={`vc-pr-fleet-ai-box ${diag.ai_review_pending ? 'is-pending' : ''}`}>
+                          <div className="vc-pr-fleet-ai-head">
+                            <div className="vc-pr-fleet-ai-title">
+                              <Bot size={16} aria-hidden="true" />
+                              <h4>Evaluación IA por rol ({USAGE_ROLE_LABELS[draft.role]})</h4>
+                            </div>
+                            {diag.ai_review_pending ? (
+                              <span className="vc-pr-fleet-ai-pending-badge">Pendiente de análisis IA</span>
+                            ) : aiGradeMeta && diag.ai_score !== null ? (
+                              <span className={`vc-pr-fleet-health-badge ${aiGradeMeta.toneClass}`}>
+                                {aiGradeMeta.label} · {diag.ai_score}/100
+                              </span>
+                            ) : null}
+                          </div>
+
+                          {diag.ai_verdict ? (
+                            <>
+                              {diag.ai_summary && <p className="vc-pr-fleet-ai-summary">{diag.ai_summary}</p>}
+                              {entry.aiIssues.length > 0 && (
+                                <ul className="vc-pr-fleet-ai-issues">
+                                  {entry.aiIssues.map((issue, idx) => (
+                                    <li key={`${issue.component}-${idx}`} className={`is-${issue.status}`}>
+                                      <span className={`vc-pr-fleet-ai-status is-${issue.status}`}>
+                                        {issue.status === 'bien' ? 'Bien' : issue.status === 'critico' ? 'Crítico' : 'Atención'}
+                                      </span>
+                                      <div>
+                                        <strong>{issue.component}:</strong> {issue.detail}
+                                      </div>
+                                    </li>
+                                  ))}
+                                </ul>
+                              )}
+                              <div className="vc-pr-fleet-ai-meta">
+                                <span>Modelo: {diag.ai_model || 'IA'}</span>
+                                {diag.ai_analyzed_at && <span>Analizada: {timeLabel(diag.ai_analyzed_at)}</span>}
+                              </div>
+                            </>
+                          ) : (
+                            <p className="vc-pr-fleet-ai-empty">
+                              Aún no se ha ejecutado el análisis IA para este rol. Pulsa <strong>Analizar con IA</strong> para evaluar si cumple y generar la lista exacta de compras.
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="vc-pr-fleet-hw-recs">
+                          <div className="vc-pr-fleet-hw-recs-head">
+                            <ShoppingCart size={15} aria-hidden="true" />
+                            <h4>Qué necesita comprarse o mejorarse</h4>
+                          </div>
+                          {entry.aiShoppingList.length > 0 ? (
+                            <ul className="vc-pr-fleet-rec-list">
+                              {entry.aiShoppingList.map((item, idx) => (
+                                <li key={`${item.component}-${idx}`} className={`vc-pr-fleet-rec-item is-${item.priority}`}>
+                                  <div className="vc-pr-fleet-rec-top">
+                                    <span className={`vc-pr-fleet-sev is-${item.priority}`}>
+                                      {item.priority === 'alta' ? 'Alta' : item.priority === 'media' ? 'Media' : 'Baja'}
+                                    </span>
+                                    <strong>{item.component}</strong>
+                                  </div>
+                                  <p className="vc-pr-fleet-rec-purchase">{item.item}</p>
+                                  <small>{item.reason}</small>
+                                </li>
+                              ))}
+                            </ul>
+                          ) : entry.recommendations.length === 0 ? (
+                            <div className="vc-pr-fleet-hw-ok-box">
+                              <CheckCircle2 size={15} aria-hidden="true" />
+                              <span>Sin compras ni mejoras urgentes detectadas en esta auditoría.</span>
+                            </div>
+                          ) : (
+                            <ul className="vc-pr-fleet-rec-list">
+                              {entry.recommendations.map((rec, idx) => (
+                                <li key={`${rec.component}-${idx}`} className={`vc-pr-fleet-rec-item is-${rec.severity}`}>
+                                  <div className="vc-pr-fleet-rec-top">
+                                    <span className={`vc-pr-fleet-sev is-${rec.severity}`}>
+                                      {rec.severity === 'alta' ? 'Alta' : rec.severity === 'media' ? 'Media' : 'Baja'}
+                                    </span>
+                                    <strong>{rec.component}</strong>
+                                  </div>
+                                  <p className="vc-pr-fleet-rec-purchase">{rec.suggestedPurchase}</p>
+                                  <small>{rec.reason}</small>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
+
+                        {entry.history.length > 0 && (
+                          <details className="vc-pr-fleet-hw-history">
+                            <summary>
+                              <History size={13} aria-hidden="true" />
+                              <span>Historial de cambios ({entry.history.length})</span>
+                            </summary>
+                            <ul>
+                              {entry.history.slice(0, 5).map((hist) => {
+                                const changes = parseChangeSummary(hist.change_summary);
+                                const histRole = USAGE_ROLE_LABELS[normalizeUsageRole(hist.usage_role)] ?? hist.usage_role;
+                                return (
+                                  <li key={hist.id}>
+                                    <strong>{timeLabel(hist.recorded_at)}</strong>
+                                    <span>
+                                      {hist.overall_score}/100 · {histRole}
+                                      {changes.length > 0 ? ` · ${changes.join(', ')}` : ''}
+                                    </span>
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          </details>
+                        )}
+                      </>
+                    ) : (
+                      <div className="vc-pr-fleet-hw-empty">
+                        <Sparkles size={18} aria-hidden="true" />
+                        <p>
+                          Esta PC aún no ha enviado su primer reporte de hardware. Pulsa <strong>Auditar PC ahora</strong> para inspeccionar CPU, RAM, GPU, placa madre, discos y red.
+                        </p>
+                      </div>
+                    )}
+
+                    <div className="vc-pr-fleet-hw-footer">
+                      <small>
+                        {diag ? `Auditada: ${timeLabel(diag.collected_at)}` : `Último heartbeat: ${timeLabel(entry.device?.last_seen_at)}`}
+                      </small>
+                      <div className="vc-pr-fleet-hw-actions">
+                        {diag && (
+                          <>
+                            <button
+                              type="button"
+                              className="vc-pr-fleet-small"
+                              onClick={() => void copyAiPromptForEntry(entry)}
+                            >
+                              <Copy size={13} />
+                              <span>Copiar prompt IA</span>
+                            </button>
+                            <button
+                              type="button"
+                              className="vc-pr-fleet-small"
+                              onClick={() => navigate('/operaciones/compras')}
+                            >
+                              <ShoppingCart size={13} />
+                              <span>Ir a Compras</span>
+                            </button>
+                            <button
+                              type="button"
+                              className="vc-pr-fleet-primary"
+                              disabled={isAnalyzing || !canControl || diagnosticsSchemaMissing}
+                              onClick={() => void analyzeDiagnosticWithAi(entry)}
+                            >
+                              <Bot size={14} className={isAnalyzing ? 'is-spinning' : ''} />
+                              <span>{isAnalyzing ? 'Analizando…' : 'Analizar con IA'}</span>
+                            </button>
+                          </>
+                        )}
+                        {entry.primaryTarget ? (
+                          <button
+                            type="button"
+                            className={diag ? 'vc-pr-fleet-small' : 'vc-pr-fleet-primary'}
+                            disabled={isAuditing || !canControl || diagnosticsSchemaMissing}
+                            onClick={() => void triggerHardwareAuditForHost(entry)}
+                          >
+                            <RefreshCw size={14} className={isAuditing ? 'is-spinning' : ''} />
+                            <span>{isAuditing ? 'Auditando PC…' : 'Auditar PC ahora'}</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="vc-pr-fleet-small"
+                            onClick={() => setTab('equipos')}
+                          >
+                            Asignar impresora para auditar
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 
       {tab === 'programas' && (
         <div className="vc-pr-fleet-grid">
           <section className="vc-pr-fleet-card">
-            <div className="vc-pr-fleet-card-title"><Monitor size={19} /><div><h3>Perfiles de programas</h3><p>Configura el RIP o software que se usa con cada impresora.</p></div></div>
-            <label className="vc-pr-fleet-select"><span>Impresora</span><select value={selectedPrinterId} onChange={(event) => { setSelectedPrinterId(event.target.value); setProfileForm({ name: '', programKey: '', processName: '', windowTitle: '', executablePath: '' }); }}>
-              {assets.map((asset) => <option key={asset.id} value={asset.id}>{asset.name} · {asset.asset_code}</option>)}
-            </select></label>
-            <div className="vc-pr-fleet-profile-list">{profilesForSelectedTarget.map((profile) => <button type="button" key={profile.id} className={profile.id === currentProfile?.id ? 'is-selected' : ''} onClick={() => setSelectedProfileId(profile.id)}>
-              <strong>{profile.display_name}</strong><span>{profile.program_key} · {profile.target_process_name || 'Proceso pendiente'}</span><small>{profile.target_executable_path || 'Ruta del programa pendiente de configurar'}</small>
-            </button>)}{selectedTarget && !profiles.some((profile) => profile.target_id === selectedTarget.id) && <p className="vc-pr-fleet-empty">Todavía no hay perfiles para esta impresora.</p>}{!assets.length && <p className="vc-pr-fleet-empty">Registra primero una impresora real en Equipos y dispositivos.</p>}</div>
+            <div className="vc-pr-fleet-card-title">
+              <Monitor size={19} />
+              <div>
+                <h3>Perfiles de programas</h3>
+                <p>Configura el RIP o software que se usa con cada impresora.</p>
+              </div>
+            </div>
+            <label className="vc-pr-fleet-select">
+              <span>Impresora</span>
+              <select
+                value={selectedPrinterId}
+                onChange={(event) => {
+                  setSelectedPrinterId(event.target.value);
+                  setProfileForm({ name: '', programKey: '', processName: '', windowTitle: '', executablePath: '' });
+                }}
+              >
+                {assets.map((asset) => (
+                  <option key={asset.id} value={asset.id}>
+                    {asset.name} · {asset.asset_code}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="vc-pr-fleet-profile-list">
+              {profilesForSelectedTarget.map((profile) => (
+                <button
+                  type="button"
+                  key={profile.id}
+                  className={profile.id === currentProfile?.id ? 'is-selected' : ''}
+                  onClick={() => setSelectedProfileId(profile.id)}
+                >
+                  <strong>{profile.display_name}</strong>
+                  <span>
+                    {profile.program_key} · {profile.target_process_name || 'Proceso pendiente'}
+                  </span>
+                  <small>{profile.target_executable_path || 'Ruta del programa pendiente de configurar'}</small>
+                </button>
+              ))}
+              {selectedTarget && !profiles.some((profile) => profile.target_id === selectedTarget.id) && (
+                <p className="vc-pr-fleet-empty">Todavía no hay perfiles para esta impresora.</p>
+              )}
+              {!assets.length && <p className="vc-pr-fleet-empty">Registra primero una impresora real en Equipos y dispositivos.</p>}
+            </div>
             <form className="vc-pr-fleet-form" onSubmit={createProfile}>
               <h4>Agregar perfil</h4>
               <div className="vc-pr-fleet-form-grid">
-                <label><span>Nombre visible *</span><input required maxLength={120} value={profileForm.name} onChange={(event) => setProfileForm({ ...profileForm, name: event.target.value })} placeholder="Ej. RIP de gran formato" /></label>
-                <label><span>Clave del programa *</span><input required maxLength={80} value={profileForm.programKey} onChange={(event) => setProfileForm({ ...profileForm, programKey: event.target.value })} placeholder="Ej. rip-principal" /></label>
-                <label><span>Proceso .exe</span><input maxLength={260} value={profileForm.processName} onChange={(event) => setProfileForm({ ...profileForm, processName: event.target.value })} placeholder="Pendiente de confirmar" /></label>
-                <label><span>Título esperado</span><input maxLength={260} value={profileForm.windowTitle} onChange={(event) => setProfileForm({ ...profileForm, windowTitle: event.target.value })} /></label>
-                <label className="is-wide"><span>Ruta del ejecutable en la PC</span><input maxLength={1024} value={profileForm.executablePath} onChange={(event) => setProfileForm({ ...profileForm, executablePath: event.target.value })} placeholder="C:\\Ruta real\\Programa.exe" /></label>
+                <label>
+                  <span>Nombre visible *</span>
+                  <input
+                    required
+                    maxLength={120}
+                    value={profileForm.name}
+                    onChange={(event) => setProfileForm({ ...profileForm, name: event.target.value })}
+                    placeholder="Ej. RIP de gran formato"
+                  />
+                </label>
+                <label>
+                  <span>Clave del programa *</span>
+                  <input
+                    required
+                    maxLength={80}
+                    value={profileForm.programKey}
+                    onChange={(event) => setProfileForm({ ...profileForm, programKey: event.target.value })}
+                    placeholder="Ej. rip-principal"
+                  />
+                </label>
+                <label>
+                  <span>Proceso .exe</span>
+                  <input
+                    maxLength={260}
+                    value={profileForm.processName}
+                    onChange={(event) => setProfileForm({ ...profileForm, processName: event.target.value })}
+                    placeholder="Pendiente de confirmar"
+                  />
+                </label>
+                <label>
+                  <span>Título esperado</span>
+                  <input
+                    maxLength={260}
+                    value={profileForm.windowTitle}
+                    onChange={(event) => setProfileForm({ ...profileForm, windowTitle: event.target.value })}
+                  />
+                </label>
+                <label className="is-wide">
+                  <span>Ruta del ejecutable en la PC</span>
+                  <input
+                    maxLength={1024}
+                    value={profileForm.executablePath}
+                    onChange={(event) => setProfileForm({ ...profileForm, executablePath: event.target.value })}
+                    placeholder="C:\Ruta real\Programa.exe"
+                  />
+                </label>
               </div>
               <p className="vc-pr-fleet-note">La ruta se guarda como configuración. El puente Windows debe validarla localmente antes de abrirla.</p>
-              <button className="vc-pr-fleet-primary" type="submit" disabled={busy || !canManage || !selectedPrinterId}><Plus size={15} /> Guardar perfil</button>
+              <button className="vc-pr-fleet-primary" type="submit" disabled={busy || !canManage || !selectedPrinterId}>
+                <Plus size={15} /> Guardar perfil
+              </button>
             </form>
           </section>
 
           <section className="vc-pr-fleet-card">
-            <div className="vc-pr-fleet-card-title"><Plus size={19} /><div><h3>Botones y triggers</h3><p>Asigna acción a Play, pausa u otros botones físicos o de pantalla.</p></div></div>
-            <form className="vc-pr-fleet-form" onSubmit={createTrigger}>
-              <label><span>Perfil de programa</span><select required value={selectedTriggerProfileId} onChange={(event) => setTriggerForm({ ...triggerForm, profileId: event.target.value })}>
-                <option value="">Selecciona perfil</option>{profiles.filter((profile) => profile.target_id === selectedTarget?.id).map((profile) => <option key={profile.id} value={profile.id}>{profile.display_name}</option>)}
-              </select></label>
-              <div className="vc-pr-fleet-form-grid">
-                <label><span>Clave del trigger *</span><input required maxLength={64} value={triggerForm.key} onChange={(event) => setTriggerForm({ ...triggerForm, key: event.target.value })} placeholder="play, pause, extra-1" /></label>
-                <label><span>Acción</span><select value={triggerForm.action} onChange={(event) => {
-                  const action = event.target.value;
-                  setTriggerForm((current) => ({
-                    ...current,
-                    action,
-                    requiresConfirmation: action === 'macro' || action === 'sequence' ? true : current.requiresConfirmation,
-                  }));
-                }}>{TRIGGER_ACTIONS.map((action) => <option key={action} value={action}>{action}</option>)}</select></label>
+            <div className="vc-pr-fleet-card-title">
+              <Plus size={19} />
+              <div>
+                <h3>Botones y triggers</h3>
+                <p>Asigna acción a Play, pausa u otros botones físicos o de pantalla.</p>
               </div>
-              <label><span>Datos de la acción (JSON)</span><textarea rows={4} value={triggerForm.payload} onChange={(event) => setTriggerForm({ ...triggerForm, payload: event.target.value })} spellCheck={false} /></label>
-              <p className="vc-pr-fleet-note">Para macro o secuencia, usa `{'{"label":"Nombre visible","target":"ID calibrado en el puente"}'}`. El puente solo acepta IDs registrados en ese perfil; clicks, hotkeys y rutas arbitrarias no se ejecutan desde este formulario.</p>
-              <label className="vc-pr-fleet-check"><input type="checkbox" checked={triggerForm.requiresConfirmation} onChange={(event) => setTriggerForm({ ...triggerForm, requiresConfirmation: event.target.checked })} /><span>Pedir confirmación antes de ejecutar</span></label>
-              <button className="vc-pr-fleet-primary" type="submit" disabled={busy || !canManage || !currentProfile}><Plus size={15} /> Agregar trigger</button>
+            </div>
+            <form className="vc-pr-fleet-form" onSubmit={createTrigger}>
+              <label>
+                <span>Perfil de programa</span>
+                <select
+                  required
+                  value={selectedTriggerProfileId}
+                  onChange={(event) => setTriggerForm({ ...triggerForm, profileId: event.target.value })}
+                >
+                  <option value="">Selecciona perfil</option>
+                  {profiles
+                    .filter((profile) => profile.target_id === selectedTarget?.id)
+                    .map((profile) => (
+                      <option key={profile.id} value={profile.id}>
+                        {profile.display_name}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <div className="vc-pr-fleet-form-grid">
+                <label>
+                  <span>Clave del trigger *</span>
+                  <input
+                    required
+                    maxLength={64}
+                    value={triggerForm.key}
+                    onChange={(event) => setTriggerForm({ ...triggerForm, key: event.target.value })}
+                    placeholder="play, pause, extra-1"
+                  />
+                </label>
+                <label>
+                  <span>Acción</span>
+                  <select
+                    value={triggerForm.action}
+                    onChange={(event) => {
+                      const action = event.target.value;
+                      setTriggerForm((current) => ({
+                        ...current,
+                        action,
+                        requiresConfirmation: action === 'macro' || action === 'sequence' ? true : current.requiresConfirmation,
+                      }));
+                    }}
+                  >
+                    {TRIGGER_ACTIONS.map((action) => (
+                      <option key={action} value={action}>
+                        {action}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <label>
+                <span>Datos de la acción (JSON)</span>
+                <textarea
+                  rows={4}
+                  value={triggerForm.payload}
+                  onChange={(event) => setTriggerForm({ ...triggerForm, payload: event.target.value })}
+                  spellCheck={false}
+                />
+              </label>
+              <p className="vc-pr-fleet-note">
+                Para macro o secuencia, usa `{'{"label":"Nombre visible","target":"ID calibrado en el puente"}'}`. El puente solo acepta IDs registrados en ese perfil; clicks, hotkeys y rutas arbitrarias no se ejecutan desde este formulario.
+              </p>
+              <label className="vc-pr-fleet-check">
+                <input
+                  type="checkbox"
+                  checked={triggerForm.requiresConfirmation}
+                  onChange={(event) => setTriggerForm({ ...triggerForm, requiresConfirmation: event.target.checked })}
+                />
+                <span>Pedir confirmación antes de ejecutar</span>
+              </label>
+              <button className="vc-pr-fleet-primary" type="submit" disabled={busy || !canManage || !currentProfile}>
+                <Plus size={15} /> Agregar trigger
+              </button>
             </form>
             <h4 className="vc-pr-fleet-subtitle">Bindings activos</h4>
-            <div className="vc-pr-fleet-trigger-list">{triggers.filter((trigger) => trigger.target_id === selectedTarget?.id).map((trigger) => <div key={trigger.id}>
-              <div><strong>{trigger.trigger_key}</strong><small>{profiles.find((profile) => profile.id === trigger.program_profile_id)?.display_name || 'Perfil'} · {trigger.action_type}{trigger.requires_confirmation ? ' · confirmación requerida' : ''}</small></div><button type="button" className="vc-pr-fleet-small is-danger" onClick={() => void disableTrigger(trigger)} disabled={!canManage}>Desactivar</button>
-            </div>)}{!triggers.some((trigger) => trigger.target_id === selectedTarget?.id) && <p className="vc-pr-fleet-empty">Aún no hay botones configurados.</p>}</div>
+            <div className="vc-pr-fleet-trigger-list">
+              {triggers
+                .filter((trigger) => trigger.target_id === selectedTarget?.id)
+                .map((trigger) => (
+                  <div key={trigger.id}>
+                    <div>
+                      <strong>{trigger.trigger_key}</strong>
+                      <small>
+                        {profiles.find((profile) => profile.id === trigger.program_profile_id)?.display_name || 'Perfil'} ·{' '}
+                        {trigger.action_type}
+                        {trigger.requires_confirmation ? ' · confirmación requerida' : ''}
+                      </small>
+                    </div>
+                    <button
+                      type="button"
+                      className="vc-pr-fleet-small is-danger"
+                      onClick={() => void disableTrigger(trigger)}
+                      disabled={!canManage}
+                    >
+                      Desactivar
+                    </button>
+                  </div>
+                ))}
+              {!triggers.some((trigger) => trigger.target_id === selectedTarget?.id) && (
+                <p className="vc-pr-fleet-empty">Aún no hay botones configurados.</p>
+              )}
+            </div>
           </section>
         </div>
       )}
 
       {tab === 'historial' && (
         <section className="vc-pr-fleet-card">
-          <div className="vc-pr-fleet-card-title"><RefreshCw size={18} /><div><h3>Órdenes de control</h3><p>Últimas 80 órdenes de la sucursal, con estado durable y acuse del puente.</p></div></div>
-          <div className="vc-pr-fleet-table-wrap"><table><thead><tr><th>Hora</th><th>Impresora</th><th>Origen</th><th>Acción</th><th>Estado</th><th>Acuse</th></tr></thead><tbody>
-            {commands.map((command) => <tr key={command.id}><td>{timeLabel(command.created_at)}</td><td>{assets.find((asset) => asset.id === command.printer_asset_id)?.name || command.printer_asset_id.slice(0, 8)}</td><td>{command.source === 'web' ? 'Web' : 'Android'}</td><td>{command.action_key}</td><td><span className={`vc-pr-fleet-pill status-${command.status}`}>{command.status}</span></td><td>{command.error_message || timeLabel(command.acknowledged_at)}</td></tr>)}
-            {!commands.length && <tr><td colSpan={6} className="vc-pr-fleet-empty-cell">Todavía no hay órdenes registradas.</td></tr>}
-          </tbody></table></div>
+          <div className="vc-pr-fleet-card-title">
+            <RefreshCw size={18} />
+            <div>
+              <h3>Órdenes de control</h3>
+              <p>Últimas 80 órdenes de la sucursal, con origen (Web vs Android), estado durable y acuse del puente.</p>
+            </div>
+          </div>
+          <div className="vc-pr-fleet-table-wrap table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Hora</th>
+                  <th>Impresora</th>
+                  <th>Origen</th>
+                  <th>Acción</th>
+                  <th>Estado</th>
+                  <th>Acuse</th>
+                </tr>
+              </thead>
+              <tbody>
+                {commands.map((command) => {
+                  const isWeb = command.source === 'web';
+                  return (
+                    <tr key={command.id}>
+                      <td>{timeLabel(command.created_at)}</td>
+                      <td>{assets.find((asset) => asset.id === command.printer_asset_id)?.name || command.printer_asset_id.slice(0, 8)}</td>
+                      <td>
+                        <span className={`vc-pr-fleet-pill ${isWeb ? 'is-web' : 'is-android'}`}>
+                          {isWeb ? 'Web' : 'Android'}
+                        </span>
+                      </td>
+                      <td>{command.action_key}</td>
+                      <td>
+                        <span className={`vc-pr-fleet-pill status-${command.status}`}>{command.status}</span>
+                      </td>
+                      <td>{command.error_message || timeLabel(command.acknowledged_at)}</td>
+                    </tr>
+                  );
+                })}
+                {!commands.length && (
+                  <tr>
+                    <td colSpan={6} className="vc-pr-fleet-empty-cell">
+                      Todavía no hay órdenes registradas.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
         </section>
       )}
 
-      {tab === 'equipos' && pairings.length > 0 && <p className="vc-pr-fleet-footnote">Los códigos consumidos muestran estado y vigencia, nunca el código original ni el hash de emparejamiento.</p>}
+      {tab === 'equipos' && pairings.length > 0 && (
+        <p className="vc-pr-fleet-footnote">
+          Los códigos consumidos muestran estado y vigencia, nunca el código original ni el hash de emparejamiento.
+        </p>
+      )}
       <AlertDialog
         open={Boolean(confirm)}
-        onOpenChange={(open) => { if (!open) setConfirm(null); }}
+        onOpenChange={(open) => {
+          if (!open) setConfirm(null);
+        }}
         title={confirm?.title || 'Confirmar acción'}
         description={confirm?.description}
         tone="danger"
         destructive
         confirmLabel="Confirmar"
         cancelLabel="Cancelar"
-        onConfirm={async () => { await confirm?.action(); }}
+        onConfirm={async () => {
+          await confirm?.action();
+        }}
       />
+
+      <footer className="vc-pr-fleet-author-credit">
+        <span>
+          Desarrollado por Esteban Nicola ·{' '}
+          <a href="https://estebanico.com" target="_blank" rel="noopener noreferrer">
+            estebanico.com
+          </a>
+        </span>
+      </footer>
     </div>
   );
 }
 
-function PrinterIcon() { return <span className="vc-pr-fleet-printer-icon" aria-hidden="true">▣</span>; }
+function PrinterIcon() {
+  return (
+    <span className="vc-pr-fleet-printer-icon" aria-hidden="true">
+      ▣
+    </span>
+  );
+}

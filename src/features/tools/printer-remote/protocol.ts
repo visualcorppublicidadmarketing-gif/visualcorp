@@ -11,7 +11,37 @@ export type PrinterAction =
   | 'capture_screenshot'
   | 'run_sequence'
   | 'run_maintenance'
-  | 'dismiss_alert';
+  | 'dismiss_alert'
+  | 'hardware_audit';
+
+export const SUPPORTED_PRINTER_ACTIONS: readonly PrinterAction[] = [
+  'play',
+  'pause_resume',
+  'cancel',
+  'trigger',
+  'ping',
+  'custom_macro',
+  'rename_printer',
+  'focus_app',
+  'inspect_app',
+  'capture_screenshot',
+  'run_sequence',
+  'run_maintenance',
+  'dismiss_alert',
+  'hardware_audit',
+] as const;
+
+export type CommandSource =
+  | 'web'
+  | 'android-volume'
+  | 'android-button'
+  | 'android-volume-1x'
+  | 'android-volume-2x'
+  | 'android-volume-3x';
+
+export function isAndroidCommandSource(source?: string | null): boolean {
+  return Boolean(source && source.startsWith('android'));
+}
 
 export interface CustomMacroDescriptor {
   id: string;
@@ -43,7 +73,7 @@ export interface OperatorLogEntry {
   printerLabel?: string;
   action: PrinterAction;
   actionLabel?: string;
-  source: 'web' | 'android-volume';
+  source: CommandSource;
   sentAt: string;
   executedAt?: string;
   status: 'pending' | 'ok' | 'error' | 'timeout';
@@ -119,7 +149,7 @@ export interface BridgePresence {
 export interface PrinterCommand {
   id: string;
   action: PrinterAction;
-  source: 'web' | 'android-volume';
+  source: CommandSource;
   sentAt: string;
   organizationId?: string;
   branchId?: string;

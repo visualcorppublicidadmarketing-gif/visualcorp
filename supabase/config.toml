@@ -13,6 +13,9 @@ verify_jwt = true
 [functions.printer-device-enroll]
 verify_jwt = false
 
+[functions.analyze-pc-hardware]
+verify_jwt = true
+
 [api]
 enabled = true
 # Port to use for the API URL.

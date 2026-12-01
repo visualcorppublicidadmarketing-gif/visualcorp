@@ -32,6 +32,7 @@ import {
   Search,
   Send,
   ShieldAlert,
+  ShieldCheck,
   Smartphone,
   Sparkles,
   Star,
@@ -63,9 +64,11 @@ import {
   ROLL_PRICES_STORAGE_KEY,
   VOICE_TTS_STORAGE_KEY,
   WINDOWS_INSTALLER_DOWNLOAD_URL,
+  isAndroidCommandSource,
   normalizeBridgePresence,
   normalizeWatchdogAlert,
   type BridgePresence,
+  type CommandSource,
   type OperatorLogEntry,
   type PrinterAck,
   type PrinterAction,
@@ -81,6 +84,7 @@ export interface PrinterRemoteControlProps {
   printerAssetId?: string;
   targetId?: string;
   programProfileId?: string;
+  onHardwareAuditComplete?: () => void;
 }
 
 type ConnectionState = 'unconfigured' | 'connecting' | 'subscribed' | 'error';
@@ -140,7 +144,7 @@ interface RollConsumptionEntry {
 }
 
 interface SendActionOptions {
-  source?: 'web' | 'android-volume';
+  source?: CommandSource;
   targetPrinterId?: string;
   programProfileId?: string;
   triggerId?: string;
@@ -152,6 +156,35 @@ interface SendActionOptions {
   sequenceLabel?: string;
   printerName?: string;
   silent?: boolean;
+  awaitAck?: boolean;
+}
+
+interface CommandResult {
+  commandId: string;
+  ok: boolean;
+  latencyMs?: number;
+  processingMs?: number;
+  message: string;
+  inspection?: unknown;
+  timedOut?: boolean;
+}
+
+interface E2EDiagnosticReport {
+  printerName: string;
+  machineName: string;
+  appVersion: string;
+  ranAt: string;
+  pingOk: boolean;
+  pingLatencyMs?: number;
+  pingProcessingMs?: number;
+  pingMessage: string;
+  inspectOk: boolean;
+  inspectLatencyMs?: number;
+  inspectMessage: string;
+  appRunning: boolean;
+  targetWindowTitle: string | null;
+  uipiBlocked: boolean;
+  legacyBridge: boolean;
 }
 
 interface LatencySnapshot {
@@ -214,7 +247,31 @@ const ACTION_LABELS: Record<PrinterAction, string> = {
   run_sequence: 'Secuencia multi-paso',
   run_maintenance: 'Limpieza preventiva',
   dismiss_alert: 'Descartar alerta',
+  hardware_audit: 'Auditoría de hardware PC',
 };
+
+function isLegacyBridgeVersion(version?: string | null): boolean {
+  if (!version) return false;
+  const match = version.trim().match(/^v?(\d+)\.(\d+)/i);
+  if (!match) return false;
+  const major = Number(match[1]);
+  const minor = Number(match[2]);
+  return major < 2 || (major === 2 && minor < 3);
+}
+
+function isLegacyActionError(message?: string | null, version?: string | null): boolean {
+  const lower = (message || '').toLowerCase();
+  if (
+    lower.includes('unsupported') ||
+    lower.includes('no soport') ||
+    lower.includes('unknown action') ||
+    lower.includes('acción desconocida') ||
+    lower.includes('hardware_audit')
+  ) {
+    return true;
+  }
+  return isLegacyBridgeVersion(version) && (lower.includes('sin respuesta') || lower.includes('error'));
+}
 
 const BRIDGE_STATUS_LABELS: Record<BridgePresence['status'], string> = {
   ready: 'Lista',
@@ -656,6 +713,7 @@ function buildVoiceAckSummary(ack: PrinterAck): string {
   if (ack.action === 'run_maintenance') return `Limpieza preventiva iniciada en ${name}`;
   if (ack.action === 'run_sequence') return `Secuencia ejecutada en ${name}`;
   if (ack.action === 'capture_screenshot') return `Pantalla capturada de ${name}`;
+  if (ack.action === 'hardware_audit') return `Auditoría de hardware completada en ${name}`;
   return `${name}: ${ACTION_LABELS[ack.action]} confirmado`;
 }
 
@@ -721,7 +779,9 @@ function sanitizeOperatorLog(value: unknown): OperatorLogEntry[] {
       printerLabel: typeof item.printerLabel === 'string' ? item.printerLabel : undefined,
       action: item.action as PrinterAction,
       actionLabel: typeof item.actionLabel === 'string' ? item.actionLabel : undefined,
-      source: item.source === 'android-volume' ? 'android-volume' : 'web',
+      source: typeof item.source === 'string' && isAndroidCommandSource(item.source)
+        ? (item.source as CommandSource)
+        : 'web',
       sentAt: typeof item.sentAt === 'string' ? item.sentAt : new Date().toISOString(),
       executedAt: typeof item.executedAt === 'string' ? item.executedAt : undefined,
       status:
@@ -798,6 +858,7 @@ export function PrinterRemoteControl({
   printerAssetId,
   targetId,
   programProfileId,
+  onHardwareAuditComplete,
 }: PrinterRemoteControlProps) {
   const { user } = useAuth();
   const [clientId] = useState<string>(() => createUniqueId().slice(0, 12));
@@ -862,6 +923,8 @@ export function PrinterRemoteControl({
 
   const [connectModalOpen, setConnectModalOpen] = useState<boolean>(false);
   const [copiedKey, setCopiedKey] = useState<'log' | 'roll' | null>(null);
+  const [e2eRunning, setE2eRunning] = useState<boolean>(false);
+  const [e2eReport, setE2eReport] = useState<E2EDiagnosticReport | null>(null);
 
   const channelRef = useRef<RealtimeChannel | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
@@ -871,6 +934,9 @@ export function PrinterRemoteControl({
   const pendingTimeoutsRef = useRef<Map<string, number>>(new Map());
   const sentAtMsRef = useRef<Map<string, { sentAtMs: number; isBroadcastAll: boolean }>>(new Map());
   const expectedCommandsRef = useRef<Map<string, { deviceId: string; action: PrinterAction }>>(new Map());
+  const ackWaitersRef = useRef<Map<string, (result: CommandResult) => void>>(new Map());
+  const onHardwareAuditCompleteRef = useRef<(() => void) | undefined>(onHardwareAuditComplete);
+  onHardwareAuditCompleteRef.current = onHardwareAuditComplete;
   const copiedTimerRef = useRef<number | null>(null);
   const importFileInputRef = useRef<HTMLInputElement | null>(null);
   const isMountedRef = useRef<boolean>(true);
@@ -933,7 +999,12 @@ export function PrinterRemoteControl({
     pendingTimeoutsRef.current.clear();
     sentAtMsRef.current.clear();
     expectedCommandsRef.current.clear();
+    ackWaitersRef.current.forEach((resolve) =>
+      resolve({ commandId: '', ok: false, message: 'Cambio de sucursal.' }),
+    );
+    ackWaitersRef.current.clear();
     setLastLatency(null);
+    setE2eReport(null);
     setPrinterSearchQuery('');
   }, [branchId]);
 
@@ -946,6 +1017,7 @@ export function PrinterRemoteControl({
       pendingTimeoutsRef.current.clear();
       sentAtMsRef.current.clear();
       expectedCommandsRef.current.clear();
+      ackWaitersRef.current.clear();
       if (copiedTimerRef.current !== null) {
         window.clearTimeout(copiedTimerRef.current);
         copiedTimerRef.current = null;
@@ -1325,12 +1397,32 @@ export function PrinterRemoteControl({
             });
           }
 
+          if (resolvedAck.action === 'hardware_audit' && resolvedAck.ok) {
+            onHardwareAuditCompleteRef.current?.();
+          }
+
+          const ackWaiter = ackWaitersRef.current.get(resolvedAck.commandId);
+          if (ackWaiter) {
+            ackWaitersRef.current.delete(resolvedAck.commandId);
+            ackWaiter({
+              commandId: resolvedAck.commandId,
+              ok: resolvedAck.ok,
+              latencyMs,
+              processingMs,
+              message: resolvedAck.message,
+              inspection: resolvedAck.inspection,
+            });
+          }
+
           const printerPrefix = resolvedAck.printerName ? `[${resolvedAck.printerName}] ` : '';
           const latencySuffix =
             latencyMs !== undefined ? ` (${formatLatencyLabel(latencyMs, processingMs)})` : '';
+          const legacyNote = !resolvedAck.ok && isLegacyActionError(resolvedAck.message)
+            ? ' — Puente antiguo detectado: actualiza a v2.3+ desde Ajustes.'
+            : '';
           setFeedback({
             tone: resolvedAck.ok ? 'ok' : 'error',
-            text: `${printerPrefix}${ACTION_LABELS[resolvedAck.action]}: ${resolvedAck.message}${latencySuffix}`,
+            text: `${printerPrefix}${ACTION_LABELS[resolvedAck.action]}: ${resolvedAck.message}${latencySuffix}${legacyNote}`,
           });
 
           setHistory((prev) => {
@@ -1473,9 +1565,10 @@ export function PrinterRemoteControl({
 
   // Send command helper
   const sendAction = useCallback(
-    async (action: PrinterAction, options: SendActionOptions = {}) => {
+    async (action: PrinterAction, options: SendActionOptions = {}): Promise<CommandResult | null> => {
       const source = options.source ?? 'web';
       const silent = Boolean(options.silent);
+      const awaitAck = Boolean(options.awaitAck);
       if (!silent) {
         if (soundEnabledRef.current) {
           playFeedbackTone(action === 'cancel' ? 'cancel' : 'tap', audioCtxRef);
@@ -1490,7 +1583,7 @@ export function PrinterRemoteControl({
             text: 'Supabase no está configurado en este entorno; no se puede enviar el comando.',
           });
         }
-        return;
+        return null;
       }
 
       const activeChannel = channelRef.current;
@@ -1501,27 +1594,27 @@ export function PrinterRemoteControl({
             text: 'El canal todavía se está conectando. Espera un segundo e intenta de nuevo.',
           });
         }
-        return;
+        return null;
       }
 
       const targetPrinterId = options.targetPrinterId ?? activeBridge?.printerId;
       if (targetPrinterId === 'ALL' || !targetPrinterId) {
         if (!silent) setFeedback({ tone: 'error', text: 'Selecciona una impresora concreta antes de enviar el comando.' });
-        return;
+        return null;
       }
       if (!organizationId || !branchId || !targetId || !user?.id) {
         if (!silent) setFeedback({ tone: 'error', text: 'La sucursal, activo o sesión no está lista para registrar la orden.' });
-        return;
+        return null;
       }
       const targetBridge = bridges.find((bridge) => bridge.printerId === targetPrinterId);
       if (!targetBridge?.deviceId) {
         if (!silent) setFeedback({ tone: 'error', text: 'No hay un puente Windows activo y emparejado con esta impresora.' });
-        return;
+        return null;
       }
       const resolvedProfileId = options.programProfileId || programProfileId;
       if (action === 'trigger' && (!resolvedProfileId || !options.triggerId)) {
         if (!silent) setFeedback({ tone: 'error', text: 'El trigger no tiene un perfil o binding válido.' });
-        return;
+        return null;
       }
       const printerLabel = getPrinterDisplayName(targetBridge);
 
@@ -1567,6 +1660,13 @@ export function PrinterRemoteControl({
         setSendingKey(busyKey);
       }
 
+      let ackPromise: Promise<CommandResult> | null = null;
+      if (awaitAck) {
+        ackPromise = new Promise<CommandResult>((resolve) => {
+          ackWaitersRef.current.set(id, resolve);
+        });
+      }
+
       sentAtMsRef.current.set(id, {
         sentAtMs: performance.now(),
         isBroadcastAll: false,
@@ -1592,19 +1692,32 @@ export function PrinterRemoteControl({
         ].slice(0, MAX_HISTORY_ITEMS),
       );
 
-      const timeoutMs = action === 'capture_screenshot' ? 12000 : 6500;
+      const timeoutMs = action === 'capture_screenshot' ? 12000 : action === 'hardware_audit' ? 15000 : 6500;
       const timeoutId = window.setTimeout(() => {
         pendingTimeoutsRef.current.delete(id);
         sentAtMsRef.current.delete(id);
         expectedCommandsRef.current.delete(id);
+        const waiter = ackWaitersRef.current.get(id);
+        if (waiter) {
+          ackWaitersRef.current.delete(id);
+          waiter({
+            commandId: id,
+            ok: false,
+            message: 'Sin respuesta de la PC puente todavía.',
+            timedOut: true,
+          });
+        }
         if (!isMountedRef.current) return;
+        const legacyHint = isLegacyBridgeVersion(targetBridge.appVersion)
+          ? ` (El puente corre v${targetBridge.appVersion}; actualiza a v2.3+ desde Ajustes si esta función es nueva).`
+          : '';
         setHistory((prev) =>
           prev.map((item) =>
             item.id === id && item.status === 'pending'
               ? {
                   ...item,
                   status: 'timeout',
-                  message: 'Sin respuesta de la PC puente todavía.',
+                  message: `Sin respuesta de la PC puente todavía.${legacyHint}`,
                 }
               : item,
           ),
@@ -1643,6 +1756,11 @@ export function PrinterRemoteControl({
           pendingTimeoutsRef.current.delete(id);
           sentAtMsRef.current.delete(id);
           expectedCommandsRef.current.delete(id);
+          const waiter = ackWaitersRef.current.get(id);
+          if (waiter) {
+            ackWaitersRef.current.delete(id);
+            waiter({ commandId: id, ok: false, message: `Error de envío: ${sendStatus}` });
+          }
           if (!silent) {
             setFeedback({
               tone: 'error',
@@ -1661,6 +1779,7 @@ export function PrinterRemoteControl({
             acknowledged_at: new Date().toISOString(),
             error_message: `No se pudo notificar al puente (${sendStatus}).`,
           }).eq('id', id).eq('status', 'queued');
+          return awaitAck ? { commandId: id, ok: false, message: `Error de envío: ${sendStatus}` } : null;
         } else if (!silent) {
           const targetSuffix = printerLabel ? ` → ${printerLabel}` : '';
           setFeedback({
@@ -1668,22 +1787,39 @@ export function PrinterRemoteControl({
             text: `${actionLabel} enviado${targetSuffix}.`,
           });
         }
-      } catch {
+        return ackPromise ? await ackPromise : null;
+      } catch (reason) {
         window.clearTimeout(timeoutId);
         pendingTimeoutsRef.current.delete(id);
         sentAtMsRef.current.delete(id);
         expectedCommandsRef.current.delete(id);
+        const detail = reason instanceof Error ? reason.message : '';
+        const needsMigrationHint = action === 'hardware_audit' && /action_key|check constraint/i.test(detail);
+        const message = needsMigrationHint
+          ? 'La base remota aún no tiene la migración v2.3 para hardware_audit.'
+          : 'No se pudo registrar o notificar la orden al puente.';
+        const waiter = ackWaitersRef.current.get(id);
+        if (waiter) {
+          ackWaitersRef.current.delete(id);
+          waiter({ commandId: id, ok: false, message });
+        }
         if (!silent) {
           setFeedback({
             tone: 'error',
-            text: 'No se pudo registrar o notificar la orden al puente.',
+            text: message,
           });
         }
+        setHistory((prev) =>
+          prev.map((item) =>
+            item.id === id ? { ...item, status: 'error', message } : item,
+          ),
+        );
         await supabase.from('printer_remote_commands').update({
           status: 'failed',
           acknowledged_at: new Date().toISOString(),
-          error_message: 'No se pudo registrar o notificar la orden.',
+          error_message: message,
         }).eq('id', id).eq('status', 'queued');
+        return awaitAck ? { commandId: id, ok: false, message } : null;
       } finally {
         if (!silent && isMountedRef.current) {
           setSendingKey(null);
@@ -1692,6 +1828,57 @@ export function PrinterRemoteControl({
     },
     [activeBridge, bridges, branchId, connectionState, getPrinterDisplayName, organizationId, programProfileId, targetId, user?.id],
   );
+
+  const runE2ETest = useCallback(async () => {
+    if (!activeBridge || e2eRunning) return;
+    setE2eRunning(true);
+    setFeedback({
+      tone: 'info',
+      text: `Ejecutando Test E2E en ${activePrinterName || activeBridge.machineName} (Ping + Diagnóstico REA)…`,
+    });
+    try {
+      const pingResult = await sendAction('ping', {
+        targetPrinterId: activeBridge.printerId,
+        silent: true,
+        awaitAck: true,
+      });
+      const inspectResult = await sendAction('inspect_app', {
+        targetPrinterId: activeBridge.printerId,
+        silent: true,
+        awaitAck: true,
+      });
+      if (!isMountedRef.current) return;
+      const report: E2EDiagnosticReport = {
+        printerName: activePrinterName || getPrinterDisplayName(activeBridge),
+        machineName: activeBridge.machineName,
+        appVersion: activeBridge.appVersion,
+        ranAt: new Date().toISOString(),
+        pingOk: Boolean(pingResult?.ok),
+        pingLatencyMs: pingResult?.latencyMs,
+        pingProcessingMs: pingResult?.processingMs,
+        pingMessage: pingResult?.message || 'Sin respuesta al Ping',
+        inspectOk: Boolean(inspectResult?.ok),
+        inspectLatencyMs: inspectResult?.latencyMs,
+        inspectMessage: inspectResult?.message || 'Sin respuesta de Diagnóstico REA',
+        appRunning: activeBridge.appRunning,
+        targetWindowTitle: activeBridge.targetWindowTitle,
+        uipiBlocked: Boolean(activeBridge.uipiBlocked),
+        legacyBridge: isLegacyBridgeVersion(activeBridge.appVersion),
+      };
+      setE2eReport(report);
+      const allOk = report.pingOk && report.inspectOk && !report.uipiBlocked;
+      setFeedback({
+        tone: allOk ? 'ok' : 'error',
+        text: allOk
+          ? `Test E2E OK en ${report.printerName}: Ping ${report.pingLatencyMs ?? '—'} ms · REA verificado.`
+          : `Test E2E completado con observaciones en ${report.printerName}. Revisa el panel de resultado.`,
+      });
+    } finally {
+      if (isMountedRef.current) {
+        setE2eRunning(false);
+      }
+    }
+  }, [activeBridge, activePrinterName, e2eRunning, getPrinterDisplayName, sendAction]);
 
   const runConfiguredTrigger = useCallback((trigger: ConfiguredTrigger, confirmed = false) => {
     if (trigger.requires_confirmation && !confirmed) {
@@ -2404,6 +2591,32 @@ export function PrinterRemoteControl({
               <span>{statusText}</span>
             </span>
 
+            <span
+              className={`vc-pr-source-badge is-web ${connectionState === 'subscribed' ? 'is-live' : ''}`}
+              title={
+                remoteCount > 0
+                  ? `Panel web conectado · ${remoteCount} cliente(s) remotos activos en el canal`
+                  : 'Panel web conectado por Realtime privado'
+              }
+            >
+              <Monitor size={12} aria-hidden="true" />
+              <span>Web · Realtime</span>
+              {remoteCount > 1 && <small>+{remoteCount - 1} rem.</small>}
+            </span>
+
+            {activeBridge?.appVersion && activeBridge.appVersion !== '—' && (
+              <span
+                className={`vc-pr-mini-tag ${isLegacyBridgeVersion(activeBridge.appVersion) ? 'is-warn' : 'is-ok'}`}
+                title={
+                  isLegacyBridgeVersion(activeBridge.appVersion)
+                    ? 'Puente en versión anterior a v2.3: actualiza para habilitar auditoría de PC'
+                    : 'Versión del puente Windows activo'
+                }
+              >
+                Puente v{activeBridge.appVersion}
+              </span>
+            )}
+
             {lastLatency && (
               <button
                 type="button"
@@ -2619,6 +2832,26 @@ export function PrinterRemoteControl({
                     >
                       <Send size={14} aria-hidden="true" />
                       <span>{sendingKey === 'ping' ? 'Verificando…' : 'Ping seleccionada'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="vc-pr-glass-btn"
+                      disabled={controlsDisabled || e2eRunning || sendingKey !== null || !activeBridge}
+                      onClick={() => void runE2ETest()}
+                      title="Ejecuta Ping + Diagnóstico REA y verifica latencia y ventana objetivo"
+                    >
+                      <ShieldCheck size={14} aria-hidden="true" />
+                      <span>{e2eRunning ? 'Probando E2E…' : 'Test E2E'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="vc-pr-glass-btn"
+                      disabled={controlsDisabled || sendingKey === 'hardware_audit' || !activeBridge}
+                      onClick={() => void sendAction('hardware_audit', { targetPrinterId: activeBridge?.printerId })}
+                      title="Audita CPU, RAM, GPU, placa madre, discos y red de esta PC Windows"
+                    >
+                      <Cpu size={14} aria-hidden="true" />
+                      <span>{sendingKey === 'hardware_audit' ? 'Auditando PC…' : 'Auditar PC'}</span>
                     </button>
                   </div>
                 )}
@@ -2853,6 +3086,79 @@ export function PrinterRemoteControl({
                   </div>
                 )}
               </section>
+            )}
+
+            {/* E2E Diagnostic Result Card */}
+            {e2eReport && (
+              <section className="vc-pr-e2e-card" aria-label="Resultado del Test E2E">
+                <div className="vc-pr-e2e-head">
+                  <div className="vc-pr-e2e-title">
+                    <ShieldCheck size={17} aria-hidden="true" />
+                    <div>
+                      <strong>Test E2E · {e2eReport.printerName}</strong>
+                      <small>
+                        {e2eReport.machineName} · Puente v{e2eReport.appVersion} · {formatClock(e2eReport.ranAt)}
+                      </small>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="vc-pr-icon-pill"
+                    onClick={() => setE2eReport(null)}
+                    aria-label="Cerrar diagnóstico E2E"
+                  >
+                    <X size={12} aria-hidden="true" />
+                  </button>
+                </div>
+                <div className="vc-pr-e2e-grid">
+                  <div className={`vc-pr-e2e-step ${e2eReport.pingOk ? 'is-ok' : 'is-err'}`}>
+                    <span>1. Ping Realtime</span>
+                    <b>{e2eReport.pingOk ? `OK (${formatLatencyLabel(e2eReport.pingLatencyMs ?? 0, e2eReport.pingProcessingMs)})` : 'Sin respuesta'}</b>
+                    <small>{e2eReport.pingMessage}</small>
+                  </div>
+                  <div className={`vc-pr-e2e-step ${e2eReport.inspectOk ? 'is-ok' : 'is-err'}`}>
+                    <span>2. Diagnóstico REA</span>
+                    <b>{e2eReport.inspectOk ? (e2eReport.appRunning ? 'App detectada' : 'App cerrada') : 'Falló inspección'}</b>
+                    <small>
+                      {e2eReport.targetWindowTitle
+                        ? `Ventana: ${e2eReport.targetWindowTitle}`
+                        : e2eReport.inspectMessage}
+                    </small>
+                  </div>
+                  <div className={`vc-pr-e2e-step ${!e2eReport.uipiBlocked && !e2eReport.legacyBridge ? 'is-ok' : 'is-warn'}`}>
+                    <span>3. Compatibilidad PC</span>
+                    <b>
+                      {e2eReport.uipiBlocked
+                        ? 'Bloqueo UIPI Admin'
+                        : e2eReport.legacyBridge
+                          ? `Versión antigua v${e2eReport.appVersion}`
+                          : 'Compatible v2.3+'}
+                    </b>
+                    <small>
+                      {e2eReport.uipiBlocked
+                        ? 'Ejecuta el puente como Administrador.'
+                        : e2eReport.legacyBridge
+                          ? 'Actualiza el puente para habilitar Auditoría de PC y heartbeat.'
+                          : 'Listo para control remoto y auditoría de hardware.'}
+                    </small>
+                  </div>
+                </div>
+              </section>
+            )}
+
+            {/* Legacy bridge v2.2.1 or earlier actionable hint */}
+            {activeBridge && isLegacyBridgeVersion(activeBridge.appVersion) && (
+              <div className="vc-pr-legacy-hint" role="note">
+                <AlertTriangle size={16} aria-hidden="true" />
+                <span>
+                  <strong>Puente en versión v{activeBridge.appVersion}:</strong> algunas funciones nuevas como{' '}
+                  <em>Auditar PC</em> o heartbeat automático requieren el puente Windows v2.3+.
+                </span>
+                <button type="button" className="vc-pr-glass-btn" onClick={() => setConnectModalOpen(true)}>
+                  <Download size={13} aria-hidden="true" />
+                  <span>Actualizar puente</span>
+                </button>
+              </div>
             )}
 
             {/* Live Feedback Banner */}
@@ -3835,49 +4141,80 @@ export function PrinterRemoteControl({
                 </p>
               ) : (
                 <ul className="vc-pr-history-list">
-                  {filteredHistory.map((item) => (
-                    <li key={item.id} className="vc-pr-history-item">
-                      <div className="vc-pr-history-left">
-                        <div className="vc-pr-history-title-row">
-                          <span className="vc-pr-operator-tag">{item.operatorName || 'Operador'}</span>
-                          <strong>
-                            {item.actionLabel || (item.macroLabel ? `Macro: ${item.macroLabel}` : ACTION_LABELS[item.action])}
-                            {item.printerLabel ? ` · ${item.printerLabel}` : ''}
-                          </strong>
+                  {filteredHistory.map((item) => {
+                    const isAndroid = isAndroidCommandSource(item.source);
+                    const hasLegacyFailure =
+                      (item.status === 'error' || item.status === 'timeout') &&
+                      isLegacyActionError(item.message, activeBridge?.appVersion);
+                    return (
+                      <li key={item.id} className="vc-pr-history-item">
+                        <div className="vc-pr-history-left">
+                          <div className="vc-pr-history-title-row">
+                            <span className={`vc-pr-source-badge ${isAndroid ? 'is-android' : 'is-web'}`}>
+                              {isAndroid ? (
+                                <Smartphone size={11} aria-hidden="true" />
+                              ) : (
+                                <Monitor size={11} aria-hidden="true" />
+                              )}
+                              <span>{isAndroid ? 'Android' : 'Web'}</span>
+                            </span>
+                            <span className="vc-pr-operator-tag">{item.operatorName || 'Operador'}</span>
+                            <strong>
+                              {item.actionLabel || (item.macroLabel ? `Macro: ${item.macroLabel}` : ACTION_LABELS[item.action])}
+                              {item.printerLabel ? ` · ${item.printerLabel}` : ''}
+                            </strong>
+                          </div>
+                          <small>{item.message}</small>
+                          {hasLegacyFailure && (
+                            <div className="vc-pr-history-legacy-help">
+                              <span>Puente v2.2.1 o anterior sin soporte para esta acción.</span>
+                              <button type="button" onClick={() => setConnectModalOpen(true)}>
+                                Ver actualización
+                              </button>
+                            </div>
+                          )}
                         </div>
-                        <small>{item.message}</small>
-                      </div>
-                      <div className="vc-pr-history-right">
-                        {typeof item.latencyMs === 'number' && (
-                          <span
-                            className={`vc-pr-latency-tag ${getLatencyTone(item.latencyMs)}`}
-                            title={
-                              item.processingMs !== undefined
-                                ? `Ida y vuelta: ${item.latencyMs} ms · Proceso Windows: ${item.processingMs} ms`
-                                : `Ida y vuelta: ${item.latencyMs} ms`
-                            }
-                          >
-                            {formatLatencyLabel(item.latencyMs, item.processingMs)}
+                        <div className="vc-pr-history-right">
+                          {typeof item.latencyMs === 'number' && (
+                            <span
+                              className={`vc-pr-latency-tag ${getLatencyTone(item.latencyMs)}`}
+                              title={
+                                item.processingMs !== undefined
+                                  ? `Ida y vuelta: ${item.latencyMs} ms · Proceso Windows: ${item.processingMs} ms`
+                                  : `Ida y vuelta: ${item.latencyMs} ms`
+                              }
+                            >
+                              {formatLatencyLabel(item.latencyMs, item.processingMs)}
+                            </span>
+                          )}
+                          <span className="vc-pr-history-time">{formatClock(item.executedAt || item.sentAt)}</span>
+                          <span className={`vc-pr-history-badge is-${item.status}`}>
+                            {item.status === 'ok'
+                              ? 'OK'
+                              : item.status === 'error'
+                                ? 'Error'
+                                : item.status === 'timeout'
+                                  ? 'Sin resp.'
+                                  : 'Enviando'}
                           </span>
-                        )}
-                        <span className="vc-pr-history-time">{formatClock(item.executedAt || item.sentAt)}</span>
-                        <span className={`vc-pr-history-badge is-${item.status}`}>
-                          {item.status === 'ok'
-                            ? 'OK'
-                            : item.status === 'error'
-                              ? 'Error'
-                              : item.status === 'timeout'
-                                ? 'Sin resp.'
-                                : 'Enviando'}
-                        </span>
-                      </div>
-                    </li>
-                  ))}
+                        </div>
+                      </li>
+                    );
+                  })}
                 </ul>
               )}
             </section>
           </div>
         )}
+
+        <footer className="vc-pr-author-credit">
+          <span>
+            Desarrollado por Esteban Nicola ·{' '}
+            <a href="https://estebanico.com" target="_blank" rel="noopener noreferrer">
+              estebanico.com
+            </a>
+          </span>
+        </footer>
       </div>
 
       {/* ====================================================================
