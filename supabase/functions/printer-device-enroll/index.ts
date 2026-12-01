@@ -74,8 +74,9 @@ async function sha256(value: string): Promise<string> {
   return hex(new Uint8Array(digest));
 }
 
-function deviceEmail(deviceId: string): string {
-  return `device-${deviceId}@printer-devices.visualcorp.invalid`;
+function deviceEmail(enrollmentId: string): string {
+  // Auth email local parts are limited to 64 chars; the reservation UUID is unique per attempt.
+  return `device-${enrollmentId}@printer-devices.visualcorp.invalid`;
 }
 
 Deno.serve(async (request) => {
@@ -119,6 +120,7 @@ Deno.serve(async (request) => {
     auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
   });
   let authUserId: string | null = null;
+  let previousAuthUserId: string | null = null;
   let reservation: Json | null = null;
   let publicClient: SupabaseClient | null = null;
 
@@ -132,7 +134,25 @@ Deno.serve(async (request) => {
     if (reserve.error || !reserve.data?.ok) return json({ error: 'invalid_or_expired' }, 401);
     reservation = reserve.data as Json;
 
-    const email = deviceEmail(deviceId);
+    const existingResult = await admin.from('printer_controller_devices')
+      .select('id,organization_id,branch_id,device_type,auth_user_id')
+      .eq('id', deviceId)
+      .maybeSingle();
+    if (existingResult.error) {
+      throw new Error('No se pudo comprobar la identidad guardada del dispositivo.');
+    }
+    const existingDevice = existingResult.data;
+    if (existingDevice) {
+      const sameOrganization = existingDevice.organization_id === reservation.organization_id;
+      const sameBranch = existingDevice.branch_id === reservation.branch_id;
+      const sameType = existingDevice.device_type === deviceType;
+      if (!sameOrganization || !sameBranch || !sameType) {
+        throw new Error('Este dispositivo ya está vinculado a otra sucursal o tipo. Libera su vínculo antes de migrarlo.');
+      }
+      previousAuthUserId = existingDevice.auth_user_id;
+    }
+
+    const email = deviceEmail(String(reservation.reservation_id));
     const password = randomSecret(48);
     const created = await admin.auth.admin.createUser({
       email,
@@ -165,12 +185,27 @@ Deno.serve(async (request) => {
       p_display_name: deviceLabel,
     });
     if (consumed.error || !consumed.data?.ok) {
-      throw new Error('No se pudo completar el emparejamiento. Genera un código nuevo e inténtalo otra vez.');
+      throw new Error(safeMessage(consumed.error?.message) || 'No se pudo completar el emparejamiento. Genera un código nuevo e inténtalo otra vez.');
     }
 
+    if (previousAuthUserId && previousAuthUserId !== authUserId) {
+      try {
+        const retired = await admin.auth.admin.deleteUser(previousAuthUserId, true);
+        if (retired.error) console.warn(`No se pudo desactivar una identidad anterior del dispositivo: ${safeMessage(retired.error.message)}`);
+      } catch (retireError) {
+        console.warn(`No se pudo desactivar una identidad anterior del dispositivo: ${safeMessage(retireError)}`);
+      }
+    }
+
+    const accessToken = signedIn.data.session.access_token;
+    const refreshToken = signedIn.data.session.refresh_token;
+
     return json({
-      accessToken: signedIn.data.session.access_token,
-      refreshToken: signedIn.data.session.refresh_token,
+      accessToken,
+      refreshToken,
+      // Keep the v2.2.0 Windows client working while newer clients use camelCase.
+      access_token: accessToken,
+      refresh_token: refreshToken,
       expiresIn: signedIn.data.session.expires_in,
       organizationId: consumed.data.organization_id,
       branchId: consumed.data.branch_id,
@@ -182,6 +217,23 @@ Deno.serve(async (request) => {
   } catch (error) {
     if (authUserId) {
       try { await admin.auth.admin.deleteUser(authUserId); } catch { /* Do not expose cleanup details. */ }
+    }
+    if (reservation) {
+      const pairingCodeId = String(reservation.pairing_code_id || '');
+      const reservationId = String(reservation.reservation_id || '');
+      if (pairingCodeId && reservationId) {
+        try {
+          await admin.from('printer_pairing_codes').update({
+            reservation_id: null,
+            reservation_device_id: null,
+            reserved_at: null,
+            reservation_expires_at: null,
+          })
+            .eq('id', pairingCodeId)
+            .eq('reservation_id', reservationId)
+            .is('consumed_at', null);
+        } catch { /* Keep the original, safe enrollment error. */ }
+      }
     }
     return json({ error: safeMessage(error) }, 400);
   }
