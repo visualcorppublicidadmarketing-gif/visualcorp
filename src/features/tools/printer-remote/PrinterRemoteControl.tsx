@@ -22,7 +22,10 @@ import {
   Gamepad2,
   Headphones,
   History,
+  LifeBuoy,
   ListOrdered,
+  Maximize2,
+  Minimize2,
   Monitor,
   Pause,
   Play,
@@ -77,6 +80,23 @@ import {
 } from './protocol';
 import './printer-remote.css';
 
+export type FleetHealthGrade = 'optimo' | 'bueno' | 'requiere_mejora' | 'obsoleto';
+
+export interface FleetDeviceHealthSummary {
+  healthGrade: FleetHealthGrade;
+  overallScore: number;
+  needsUpgrade: boolean;
+}
+
+export interface WorkshopQueueItem {
+  id: string;
+  code: string;
+  title: string;
+  status: string;
+  priority?: string;
+  updatedAt?: string;
+}
+
 export interface PrinterRemoteControlProps {
   organizationId?: string;
   branchId?: string;
@@ -85,6 +105,9 @@ export interface PrinterRemoteControlProps {
   targetId?: string;
   programProfileId?: string;
   onHardwareAuditComplete?: () => void;
+  fleetHealthByDeviceId?: Record<string, FleetDeviceHealthSummary>;
+  openSupportTicketsCount?: number;
+  workshopQueueSummary?: WorkshopQueueItem[];
 }
 
 type ConnectionState = 'unconfigured' | 'connecting' | 'subscribed' | 'error';
@@ -248,6 +271,25 @@ const ACTION_LABELS: Record<PrinterAction, string> = {
   run_maintenance: 'Limpieza preventiva',
   dismiss_alert: 'Descartar alerta',
   hardware_audit: 'Auditoría de hardware PC',
+  pc_cleanup: 'Limpieza segura PC',
+  pc_power: 'Energía PC',
+  wake_lan: 'Encender PC (WoL)',
+};
+
+const FLEET_HEALTH_META: Record<FleetHealthGrade, { label: string; className: string }> = {
+  optimo: { label: 'PC Óptimo', className: 'is-optimo' },
+  bueno: { label: 'PC Bueno', className: 'is-bueno' },
+  requiere_mejora: { label: 'PC Requiere mejora', className: 'is-mejora' },
+  obsoleto: { label: 'PC Obsoleto', className: 'is-obsoleto' },
+};
+
+const PRODUCTION_ORDER_STATUS_LABELS: Record<string, string> = {
+  queued: 'En cola',
+  in_progress: 'En proceso',
+  blocked: 'Bloqueada',
+  quality_review: 'Control calidad',
+  ready: 'Lista',
+  completed: 'Completada',
 };
 
 function isLegacyBridgeVersion(version?: string | null): boolean {
@@ -859,12 +901,17 @@ export function PrinterRemoteControl({
   targetId,
   programProfileId,
   onHardwareAuditComplete,
+  fleetHealthByDeviceId,
+  openSupportTicketsCount = 0,
+  workshopQueueSummary,
 }: PrinterRemoteControlProps) {
   const { user } = useAuth();
   const [clientId] = useState<string>(() => createUniqueId().slice(0, 12));
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('mando');
   const [tvModeOpen, setTvModeOpen] = useState<boolean>(false);
+  const [isTvFullscreen, setIsTvFullscreen] = useState<boolean>(false);
+  const [loadedQueueItems, setLoadedQueueItems] = useState<WorkshopQueueItem[]>([]);
   const [printerSearchQuery, setPrinterSearchQuery] = useState<string>('');
   const [lastLatency, setLastLatency] = useState<LatencySnapshot | null>(null);
   const [reconnectNonce, setReconnectNonce] = useState<number>(0);
@@ -1169,6 +1216,69 @@ export function PrinterRemoteControl({
     () => getEffectiveAlert(activeBridge),
     [activeBridge, getEffectiveAlert],
   );
+
+  const effectiveWorkshopQueue = useMemo<WorkshopQueueItem[]>(() => {
+    const source = workshopQueueSummary ?? loadedQueueItems;
+    if (source.length > 0) return source;
+    return history.slice(0, 5).map((entry) => ({
+      id: entry.id,
+      code: entry.printerLabel || 'TALLER',
+      title: entry.actionLabel || ACTION_LABELS[entry.action],
+      status: entry.status === 'ok' ? 'completed' : entry.status === 'error' ? 'blocked' : 'in_progress',
+      updatedAt: entry.executedAt || entry.sentAt,
+    }));
+  }, [history, loadedQueueItems, workshopQueueSummary]);
+
+  useEffect(() => {
+    const onFullscreenChange = () => {
+      setIsTvFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', onFullscreenChange);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFullscreenChange);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!tvModeOpen || workshopQueueSummary || !supabase || !organizationId || !branchId) return;
+    let alive = true;
+    void supabase
+      .from('production_orders')
+      .select('id,order_code,title,status,priority,updated_at')
+      .eq('organization_id', organizationId)
+      .eq('branch_id', branchId)
+      .in('status', ['queued', 'in_progress', 'blocked', 'quality_review', 'ready'])
+      .order('updated_at', { ascending: false })
+      .limit(6)
+      .then(({ data, error }) => {
+        if (!alive || error || !Array.isArray(data)) return;
+        setLoadedQueueItems(
+          data.map((row) => ({
+            id: String(row.id),
+            code: typeof row.order_code === 'string' ? row.order_code : 'OP',
+            title: typeof row.title === 'string' ? row.title : 'Orden de producción',
+            status: typeof row.status === 'string' ? row.status : 'queued',
+            priority: typeof row.priority === 'string' ? row.priority : undefined,
+            updatedAt: typeof row.updated_at === 'string' ? row.updated_at : undefined,
+          })),
+        );
+      });
+    return () => {
+      alive = false;
+    };
+  }, [branchId, organizationId, tvModeOpen, workshopQueueSummary]);
+
+  const toggleTvFullscreen = useCallback(async () => {
+    try {
+      if (!document.fullscreenElement) {
+        await document.documentElement.requestFullscreen();
+      } else {
+        await document.exitFullscreen();
+      }
+    } catch {
+      // Ignore fullscreen denial on unsupported browsers
+    }
+  }, []);
 
   const anyMaintenanceNeeded = useMemo(
     () => bridges.some((b) => Boolean(b.telemetry?.needsMaintenance)),
@@ -4226,19 +4336,29 @@ export function PrinterRemoteControl({
             <div className="vc-pr-tv-brand">
               <span className="vc-pr-status-pill is-online">
                 <span className="vc-pr-status-dot" aria-hidden="true" />
-                <span>TALLER EN VIVO · {tvStats.total} {tvStats.total === 1 ? 'IMPRESORA' : 'IMPRESORAS'}</span>
+                <span>TALLER EN VIVO · {tvStats.total} {tvStats.total === 1 ? 'MÁQUINA EN LÍNEA' : 'MÁQUINAS EN LÍNEA'}</span>
               </span>
               <span className="vc-pr-tv-room">Sucursal {branchLabel}</span>
-              {tvStats.total > 0 && (
-                <div className="vc-pr-tv-summary-chips" aria-label="Resumen global del taller">
-                  <span className="vc-pr-mini-tag is-ok">{tvStats.green} OK</span>
-                  {tvStats.yellow > 0 && <span className="vc-pr-mini-tag is-warn">{tvStats.yellow} Espera</span>}
-                  {tvStats.red > 0 && <span className="vc-pr-mini-tag is-danger">{tvStats.red} Alerta</span>}
-                  {tvStats.totalMetersToday > 0 && (
-                    <span className="vc-pr-mini-tag">{tvStats.totalMetersToday.toFixed(1)} m² hoy</span>
-                  )}
-                </div>
-              )}
+              <div className="vc-pr-tv-summary-chips" aria-label="Resumen global del taller">
+                {tvStats.total > 0 && (
+                  <>
+                    <span className="vc-pr-mini-tag is-ok">{tvStats.green} OK</span>
+                    {tvStats.yellow > 0 && <span className="vc-pr-mini-tag is-warn">{tvStats.yellow} Espera</span>}
+                    {tvStats.red > 0 && <span className="vc-pr-mini-tag is-danger">{tvStats.red} Alerta</span>}
+                    {tvStats.totalMetersToday > 0 && (
+                      <span className="vc-pr-mini-tag">{tvStats.totalMetersToday.toFixed(1)} m² hoy</span>
+                    )}
+                  </>
+                )}
+                <span className={`vc-pr-mini-tag ${openSupportTicketsCount > 0 ? 'is-danger' : 'is-ok'}`}>
+                  <LifeBuoy size={12} aria-hidden="true" />
+                  <span>
+                    {openSupportTicketsCount > 0
+                      ? `Soporte TI: ${openSupportTicketsCount} ${openSupportTicketsCount === 1 ? 'abierto' : 'abiertos'}`
+                      : 'Soporte TI: 0 abiertos'}
+                  </span>
+                </span>
+              </div>
             </div>
 
             <div className="vc-pr-tv-right">
@@ -4246,7 +4366,21 @@ export function PrinterRemoteControl({
               <button
                 type="button"
                 className="vc-pr-tv-exit-btn"
-                onClick={() => setTvModeOpen(false)}
+                onClick={() => void toggleTvFullscreen()}
+                aria-label={isTvFullscreen ? 'Salir de pantalla completa' : 'Pantalla completa'}
+              >
+                {isTvFullscreen ? <Minimize2 size={16} aria-hidden="true" /> : <Maximize2 size={16} aria-hidden="true" />}
+                <span>{isTvFullscreen ? 'Ventana normal' : 'Pantalla completa'}</span>
+              </button>
+              <button
+                type="button"
+                className="vc-pr-tv-exit-btn"
+                onClick={() => {
+                  if (document.fullscreenElement) {
+                    void document.exitFullscreen().catch(() => undefined);
+                  }
+                  setTvModeOpen(false);
+                }}
               >
                 <X size={16} aria-hidden="true" />
                 <span>Salir de Modo TV</span>
@@ -4257,7 +4391,7 @@ export function PrinterRemoteControl({
           {sortedBridges.length === 0 ? (
             <div className="vc-pr-tv-empty">
               <Tv size={42} aria-hidden="true" />
-              <h2>Esperando impresoras conectadas…</h2>
+              <h2>Esperando equipos conectados…</h2>
               <p>Sucursal activa: <code>{branchLabel}</code></p>
             </div>
           ) : (
@@ -4268,6 +4402,11 @@ export function PrinterRemoteControl({
                 const light = getTrafficLight(bridge, alert);
                 const tel = bridge.telemetry;
                 const progress = typeof tel?.progressPercent === 'number' ? Math.round(tel.progressPercent) : null;
+                const hostHealth = bridge.deviceId ? fleetHealthByDeviceId?.[bridge.deviceId] : undefined;
+                const healthMeta = hostHealth ? FLEET_HEALTH_META[hostHealth.healthGrade] : null;
+                const lastCleaningLabel = tel?.lastCleaningAt
+                  ? formatClock(tel.lastCleaningAt)
+                  : 'Sin registro';
 
                 return (
                   <article key={bridge.printerId} className={`vc-pr-tv-card is-${light.tone}`}>
@@ -4279,18 +4418,30 @@ export function PrinterRemoteControl({
                           <small>{bridge.machineName}{bridge.targetProcessName ? ` · ${bridge.targetProcessName}` : ''}</small>
                         </div>
                       </div>
-                      <span className={`vc-pr-tv-badge is-${light.tone}`}>{light.label}</span>
+                      <div className="vc-pr-tv-card-badges">
+                        {healthMeta && hostHealth && (
+                          <span className={`vc-pr-tv-health-pill ${healthMeta.className}`}>
+                            <Cpu size={12} aria-hidden="true" />
+                            <span>{healthMeta.label} · {hostHealth.overallScore}</span>
+                          </span>
+                        )}
+                        <span className={`vc-pr-tv-badge is-${light.tone}`}>{light.label}</span>
+                      </div>
                     </div>
 
-                    {alert && (
+                    {(alert || bridge.uipiBlocked) && (
                       <div className="vc-pr-tv-alert">
                         <AlertTriangle size={16} aria-hidden="true" />
-                        <span>{alert.title}: {alert.message}</span>
+                        <span>
+                          {alert
+                            ? `${alert.title}: ${alert.message}`
+                            : 'Popup o ventana administrativa bloqueando el control UIPI'}
+                        </span>
                       </div>
                     )}
 
                     <div className="vc-pr-tv-job">
-                      <span>Trabajo actual</span>
+                      <span>Trabajo en curso</span>
                       <strong>{tel?.activeJobTitle || 'Sin trabajo activo'}</strong>
                     </div>
 
@@ -4310,7 +4461,7 @@ export function PrinterRemoteControl({
                       </div>
                     </div>
 
-                    <div className="vc-pr-tv-stats">
+                    <div className="vc-pr-tv-stats is-triple">
                       <div className="vc-pr-meta-item">
                         <span>Metros hoy</span>
                         <b>{typeof tel?.metersToday === 'number' ? `${tel.metersToday.toFixed(2)} m²` : '—'}</b>
@@ -4319,12 +4470,62 @@ export function PrinterRemoteControl({
                         <span>Horas hoy</span>
                         <b>{typeof tel?.hoursActiveToday === 'number' ? `${tel.hoursActiveToday.toFixed(1)} h` : '—'}</b>
                       </div>
+                      <div className={`vc-pr-meta-item ${tel?.needsMaintenance ? 'is-maint-warn' : ''}`}>
+                        <span>Últ. mantenimiento</span>
+                        <b>{tel?.needsMaintenance ? 'Limpieza requerida' : lastCleaningLabel}</b>
+                      </div>
                     </div>
                   </article>
                 );
               })}
             </div>
           )}
+
+          <section className="vc-pr-tv-footer-strip" aria-label="Actividad y Cola de Taller">
+            <div className="vc-pr-tv-footer-col">
+              <div className="vc-pr-tv-footer-head">
+                <Activity size={15} aria-hidden="true" />
+                <h4>Actividad y eventos en vivo</h4>
+              </div>
+              {history.length === 0 ? (
+                <p className="vc-pr-tv-footer-empty">Sin eventos recientes en esta sesión.</p>
+              ) : (
+                <ul className="vc-pr-tv-footer-list">
+                  {history.slice(0, 4).map((item) => (
+                    <li key={item.id}>
+                      <span className={`vc-pr-tv-event-dot is-${item.status}`} aria-hidden="true" />
+                      <span className="vc-pr-tv-event-main">
+                        <strong>{item.printerLabel || 'Taller'}</strong> · {item.actionLabel || ACTION_LABELS[item.action]}
+                      </span>
+                      <span className="vc-pr-tv-event-time">{formatClock(item.executedAt || item.sentAt)}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            <div className="vc-pr-tv-footer-col">
+              <div className="vc-pr-tv-footer-head">
+                <ListOrdered size={15} aria-hidden="true" />
+                <h4>Actividad y Cola de Taller</h4>
+              </div>
+              {effectiveWorkshopQueue.length === 0 ? (
+                <p className="vc-pr-tv-footer-empty">No hay órdenes recientes registradas para esta sucursal.</p>
+              ) : (
+                <ul className="vc-pr-tv-footer-list">
+                  {effectiveWorkshopQueue.slice(0, 4).map((order) => (
+                    <li key={order.id}>
+                      <span className="vc-pr-tv-order-code">{order.code}</span>
+                      <span className="vc-pr-tv-event-main">{order.title}</span>
+                      <span className={`vc-pr-tv-order-status is-${order.status}`}>
+                        {PRODUCTION_ORDER_STATUS_LABELS[order.status] ?? order.status}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </section>
         </div>
       )}
 
