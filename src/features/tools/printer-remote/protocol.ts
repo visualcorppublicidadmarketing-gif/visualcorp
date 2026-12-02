@@ -12,7 +12,10 @@ export type PrinterAction =
   | 'run_sequence'
   | 'run_maintenance'
   | 'dismiss_alert'
-  | 'hardware_audit';
+  | 'hardware_audit'
+  | 'pc_cleanup'
+  | 'pc_power'
+  | 'wake_lan';
 
 export const SUPPORTED_PRINTER_ACTIONS: readonly PrinterAction[] = [
   'play',
@@ -29,6 +32,9 @@ export const SUPPORTED_PRINTER_ACTIONS: readonly PrinterAction[] = [
   'run_maintenance',
   'dismiss_alert',
   'hardware_audit',
+  'pc_cleanup',
+  'pc_power',
+  'wake_lan',
 ] as const;
 
 export type CommandSource =

@@ -1435,6 +1435,222 @@
   border-color: transparent;
 }
 
+.vc-pr-fleet-tab-count.is-ticket {
+  background: rgba(239, 68, 68, 0.22);
+  border-color: rgba(248, 113, 113, 0.45);
+  color: #fecaca;
+}
+
+.vc-pr-fleet-net-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.vc-pr-fleet-net-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border: 1px solid rgba(56, 189, 248, 0.26);
+  border-radius: 999px;
+  background: rgba(14, 165, 233, 0.1);
+  color: #bae6fd;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.68rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.vc-pr-fleet-hw-remote-box {
+  display: grid;
+  gap: 10px;
+  padding: 11px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 13px;
+  background: rgba(6, 10, 20, 0.4);
+}
+
+.vc-pr-fleet-hw-remote-group {
+  display: grid;
+  gap: 6px;
+}
+
+.vc-pr-fleet-hw-remote-label {
+  color: var(--text-muted, #9aa6bd);
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.vc-pr-fleet-hw-remote-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.vc-pr-fleet-small.is-wol {
+  border-color: rgba(88, 204, 2, 0.4);
+  color: #bef264;
+  background: rgba(88, 204, 2, 0.12);
+}
+
+.vc-pr-fleet-support-stack {
+  display: grid;
+  gap: 14px;
+  width: 100%;
+  max-width: 100%;
+}
+
+.vc-pr-fleet-ticket-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  align-items: start;
+}
+
+.vc-pr-fleet-ticket-card {
+  gap: 12px;
+}
+
+.vc-pr-fleet-ticket-card.is-sev-alta {
+  border-color: rgba(248, 113, 113, 0.36);
+}
+
+.vc-pr-fleet-ticket-card.is-status-resuelto {
+  opacity: 0.88;
+}
+
+.vc-pr-fleet-ticket-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.vc-pr-fleet-ticket-head > small {
+  color: var(--text-muted, #9aa6bd);
+  font-size: 0.71rem;
+}
+
+.vc-pr-fleet-ticket-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.vc-pr-fleet-ticket-status {
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 0.67rem;
+  font-weight: 800;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.vc-pr-fleet-ticket-status.is-abierto {
+  background: rgba(239, 68, 68, 0.18);
+  border-color: rgba(248, 113, 113, 0.4);
+  color: #fecaca;
+}
+
+.vc-pr-fleet-ticket-status.is-en_proceso {
+  background: rgba(245, 158, 11, 0.18);
+  border-color: rgba(251, 191, 36, 0.4);
+  color: #fde68a;
+}
+
+.vc-pr-fleet-ticket-status.is-resuelto {
+  background: rgba(34, 197, 94, 0.16);
+  border-color: rgba(74, 222, 128, 0.36);
+  color: #86efac;
+}
+
+.vc-pr-fleet-ticket-title {
+  display: grid;
+  gap: 4px;
+}
+
+.vc-pr-fleet-ticket-title h3 {
+  font-size: 0.96rem;
+  color: #f8fafc;
+  overflow-wrap: anywhere;
+}
+
+.vc-pr-fleet-ticket-title small {
+  color: var(--text-muted, #9aa6bd);
+  font-size: 0.74rem;
+  overflow-wrap: anywhere;
+}
+
+.vc-pr-fleet-ticket-desc {
+  margin: 0;
+  color: #cbd5e1;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.vc-pr-fleet-ticket-shot {
+  display: grid;
+  gap: 6px;
+}
+
+.vc-pr-fleet-ticket-shot > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-muted, #9aa6bd);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.vc-pr-fleet-ticket-shot img {
+  display: block;
+  width: 100%;
+  max-height: 220px;
+  object-fit: contain;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(6, 10, 20, 0.65);
+}
+
+.vc-pr-fleet-ticket-snapshot {
+  margin: 8px 0 0;
+  padding: 10px;
+  border-radius: 9px;
+  background: rgba(6, 10, 20, 0.65);
+  color: #cbd5e1;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.7rem;
+  line-height: 1.45;
+  overflow-x: auto;
+  max-height: 220px;
+}
+
+.vc-pr-fleet-ticket-notes {
+  display: grid;
+  gap: 5px;
+}
+
+.vc-pr-fleet-ticket-notes > span {
+  color: var(--text-muted, #9aa6bd);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.vc-pr-fleet-ticket-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 @media (max-width: 1260px) {
   .vc-pr-fleet-kpi-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1446,7 +1662,8 @@
 
 @media (max-width: 1060px) {
   .vc-pr-fleet-grid,
-  .vc-pr-fleet-hw-grid {
+  .vc-pr-fleet-hw-grid,
+  .vc-pr-fleet-ticket-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 }

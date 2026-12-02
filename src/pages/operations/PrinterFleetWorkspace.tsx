@@ -4,30 +4,47 @@ import { useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
   Archive,
+  Ban,
   Bot,
+  Camera,
+  Check,
   CheckCircle2,
   Clock,
   Copy,
   Cpu,
+  FileText,
   History,
+  LifeBuoy,
   Link2,
   Monitor,
+  Moon,
+  Network,
   Pencil,
   Plus,
+  Power,
   RefreshCw,
   RotateCcw,
+  RotateCw,
   Save,
   ShoppingCart,
   Smartphone,
   Sparkles,
+  Ticket,
   Trash2,
+  Zap,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { AlertDialog } from '../../components/ui/DialogSystem';
+import { AlertDialog, Dialog } from '../../components/ui/DialogSystem';
 import { useAuth } from '../../auth/AuthProvider';
 import { supabase, supabasePublicConfig } from '../../lib/supabaseClient';
-import { PrinterRemoteControl } from '../../features/tools/printer-remote/PrinterRemoteControl';
-import { encodeSetupPayload } from '../../features/tools/printer-remote/protocol';
+import {
+  PrinterRemoteControl,
+  type FleetDeviceHealthSummary,
+} from '../../features/tools/printer-remote/PrinterRemoteControl';
+import {
+  encodeSetupPayload,
+  type PrinterAction,
+} from '../../features/tools/printer-remote/protocol';
 import './printer-fleet-workspace.css';
 
 type Branch = { id: string; name: string; code: string };
@@ -106,7 +123,11 @@ type CommandRow = {
 type HealthGrade = 'optimo' | 'bueno' | 'requiere_mejora' | 'obsoleto';
 type ComponentGradeLevel = 'optimo' | 'aceptable' | 'atencion' | 'critico';
 type HardwareFilter = 'all' | 'needs_action' | 'healthy';
-type PageTab = 'control' | 'equipos' | 'hardware' | 'programas' | 'historial';
+type PageTab = 'control' | 'equipos' | 'hardware' | 'soporte' | 'programas' | 'historial';
+type TicketCategory = 'impresion' | 'hardware' | 'red' | 'software' | 'general';
+type TicketSeverity = 'alta' | 'media' | 'baja';
+type TicketStatus = 'abierto' | 'en_proceso' | 'resuelto';
+type TicketFilter = 'all' | TicketStatus;
 type UsageRole =
   | 'diseno_grafico'
   | 'diseno_3d_video'
@@ -157,7 +178,31 @@ interface HardwareDiagnosticRow {
   ai_shopping_list: unknown[];
   ai_model: string | null;
   ai_analyzed_at: string | null;
+  mac_addresses?: string[] | null;
+  lan_ip?: string | null;
   collected_at: string;
+  updated_at: string;
+}
+
+interface SupportTicketRow {
+  id: string;
+  organization_id: string;
+  branch_id: string;
+  device_id: string | null;
+  hostname: string;
+  category: TicketCategory;
+  severity: TicketSeverity;
+  title: string;
+  description: string;
+  status: TicketStatus;
+  resolution_notes: string;
+  diagnostic_snapshot: Record<string, unknown>;
+  screenshot_data_url: string | null;
+  reported_by_name: string;
+  reported_by_user: string | null;
+  resolved_by: string | null;
+  resolved_at: string | null;
+  created_at: string;
   updated_at: string;
 }
 
@@ -206,6 +251,35 @@ const DEVICE_TYPE_LABELS = {
   windows_bridge: 'Puente Windows',
   android_controller: 'Controlador Android',
 } as const;
+
+const EQUIPMENT_TYPE_OPTIONS = [
+  'Impresora',
+  'Plotter de corte',
+  'Cortadora láser',
+  'Impresora DTF / Sublimación',
+  'CNC',
+  'Pantalla / Kiosco',
+] as const;
+
+const TICKET_CATEGORY_LABELS: Record<TicketCategory, string> = {
+  impresion: 'Impresión',
+  hardware: 'Hardware',
+  red: 'Red',
+  software: 'Software',
+  general: 'General',
+};
+
+const TICKET_SEVERITY_LABELS: Record<TicketSeverity, string> = {
+  alta: 'Alta',
+  media: 'Media',
+  baja: 'Baja',
+};
+
+const TICKET_STATUS_LABELS: Record<TicketStatus, string> = {
+  abierto: 'Abierto',
+  en_proceso: 'En proceso',
+  resuelto: 'Resuelto',
+};
 
 const USAGE_ROLES: Array<{ value: UsageRole; label: string }> = [
   { value: 'diseno_grafico', label: 'Diseño Gráfico y Vectorial' },
@@ -316,6 +390,61 @@ function isMissingDiagnosticsTableError(err: { code?: string; message?: string }
     err.code === 'PGRST205' ||
     (msg.includes('device_hardware_diagnostics') && (msg.includes('does not exist') || msg.includes('schema cache')))
   );
+}
+
+function isMissingDiagnosticNetworkColumnError(err: { code?: string; message?: string } | null | undefined): boolean {
+  if (!err) return false;
+  const msg = (err.message || '').toLowerCase();
+  return (
+    err.code === '42703' ||
+    err.code === 'PGRST204' ||
+    ((msg.includes('mac_addresses') || msg.includes('lan_ip')) && (msg.includes('column') || msg.includes('schema cache')))
+  );
+}
+
+function isMissingTicketsTableError(err: { code?: string; message?: string } | null | undefined): boolean {
+  if (!err) return false;
+  const msg = (err.message || '').toLowerCase();
+  return (
+    err.code === '42P01' ||
+    err.code === 'PGRST205' ||
+    (msg.includes('pc_support_tickets') && (msg.includes('does not exist') || msg.includes('schema cache')))
+  );
+}
+
+function normalizeMacAddresses(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const list: string[] = [];
+  for (const item of raw) {
+    if (typeof item === 'string' && item.trim()) {
+      list.push(item.trim());
+    }
+  }
+  return list;
+}
+
+function extractFreedMb(ackPayload: unknown): number | null {
+  if (!ackPayload || typeof ackPayload !== 'object' || Array.isArray(ackPayload)) return null;
+  const obj = ackPayload as Record<string, unknown>;
+  const mbKeys = ['freedMb', 'freed_mb', 'freedMB', 'liberatedMb', 'cleanedMb', 'mbFreed'];
+  for (const key of mbKeys) {
+    const val = obj[key];
+    if (typeof val === 'number' && Number.isFinite(val)) return Math.round(val * 10) / 10;
+    if (typeof val === 'string' && val.trim() && Number.isFinite(Number(val))) {
+      return Math.round(Number(val) * 10) / 10;
+    }
+  }
+  const bytesVal = obj.freedBytes ?? obj.freed_bytes;
+  if (typeof bytesVal === 'number' && Number.isFinite(bytesVal)) {
+    return Math.round((bytesVal / (1024 * 1024)) * 10) / 10;
+  }
+  return null;
+}
+
+function extractAckMessage(ackPayload: unknown): string {
+  if (!ackPayload || typeof ackPayload !== 'object' || Array.isArray(ackPayload)) return '';
+  const obj = ackPayload as Record<string, unknown>;
+  return typeof obj.message === 'string' ? obj.message.trim() : '';
 }
 
 function normalizeComponentGrade(raw: unknown): ComponentGradeLevel {
@@ -546,10 +675,38 @@ export function PrinterFleetWorkspace() {
   const [diagnosticsSchemaMissing, setDiagnosticsSchemaMissing] = useState(false);
   const [hardwareFilter, setHardwareFilter] = useState<HardwareFilter>('all');
   const [auditingDeviceId, setAuditingDeviceId] = useState<string | null>(null);
+  const [runningHostAction, setRunningHostAction] = useState<{
+    deviceId: string;
+    action: 'pc_cleanup' | 'pc_power' | 'wake_lan';
+  } | null>(null);
   const [analyzingDeviceIds, setAnalyzingDeviceIds] = useState<Record<string, boolean>>({});
   const [batchAnalyzing, setBatchAnalyzing] = useState(false);
   const [savingUsageDeviceId, setSavingUsageDeviceId] = useState<string | null>(null);
   const [usageDrafts, setUsageDrafts] = useState<Record<string, { role: UsageRole; notes: string }>>({});
+  const [supportTickets, setSupportTickets] = useState<SupportTicketRow[]>([]);
+  const [ticketsSchemaMissing, setTicketsSchemaMissing] = useState(false);
+  const [ticketFilter, setTicketFilter] = useState<TicketFilter>('all');
+  const [ticketNoteDrafts, setTicketNoteDrafts] = useState<Record<string, string>>({});
+  const [updatingTicketId, setUpdatingTicketId] = useState<string | null>(null);
+  const [newTicketModalOpen, setNewTicketModalOpen] = useState(false);
+  const [creatingTicket, setCreatingTicket] = useState(false);
+  const [newTicketForm, setNewTicketForm] = useState<{
+    deviceId: string;
+    hostname: string;
+    category: TicketCategory;
+    severity: TicketSeverity;
+    title: string;
+    description: string;
+    screenshotDataUrl: string;
+  }>({
+    deviceId: '',
+    hostname: '',
+    category: 'general',
+    severity: 'media',
+    title: '',
+    description: '',
+    screenshotDataUrl: '',
+  });
   const [selectedPrinterId, setSelectedPrinterId] = useState('');
   const [selectedProfileId, setSelectedProfileId] = useState('');
   const [deviceType, setDeviceType] = useState<'windows_bridge' | 'android_controller'>('windows_bridge');
@@ -558,8 +715,22 @@ export function PrinterFleetWorkspace() {
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
-  const [confirm, setConfirm] = useState<{ title: string; description: string; action: () => Promise<void> } | null>(null);
-  const [assetForm, setAssetForm] = useState({ assetCode: '', name: '', manufacturer: '', model: '', location: '' });
+  const [confirm, setConfirm] = useState<{
+    title: string;
+    description: string;
+    tone?: 'danger' | 'warning';
+    destructive?: boolean;
+    confirmLabel?: string;
+    action: () => Promise<void>;
+  } | null>(null);
+  const [assetForm, setAssetForm] = useState({
+    assetCode: '',
+    name: '',
+    equipmentType: 'Impresora',
+    manufacturer: '',
+    model: '',
+    location: '',
+  });
   const [editingAssetId, setEditingAssetId] = useState('');
   const [profileForm, setProfileForm] = useState({ name: '', programKey: '', processName: '', windowTitle: '', executablePath: '' });
   const [triggerForm, setTriggerForm] = useState({ profileId: '', key: '', action: 'play', payload: '{}', requiresConfirmation: false });
@@ -719,6 +890,54 @@ export function PrinterFleetWorkspace() {
     }
     return hostHealthEntries;
   }, [hardwareFilter, hostHealthEntries]);
+
+  const fleetHealthByDeviceId = useMemo<Record<string, FleetDeviceHealthSummary>>(() => {
+    const map: Record<string, FleetDeviceHealthSummary> = {};
+    for (const diag of diagnostics) {
+      const effectiveGrade = diag.ai_verdict ?? diag.health_grade;
+      const effectiveScore = diag.ai_score ?? diag.overall_score;
+      map[diag.device_id] = {
+        healthGrade: effectiveGrade,
+        overallScore: effectiveScore,
+        needsUpgrade: diag.needs_upgrade,
+      };
+    }
+    return map;
+  }, [diagnostics]);
+
+  const ticketCounts = useMemo(() => {
+    let open = 0;
+    let inProgress = 0;
+    let resolved = 0;
+    for (const ticket of supportTickets) {
+      if (ticket.status === 'abierto') open += 1;
+      else if (ticket.status === 'en_proceso') inProgress += 1;
+      else if (ticket.status === 'resuelto') resolved += 1;
+    }
+    return {
+      total: supportTickets.length,
+      open,
+      inProgress,
+      resolved,
+      active: open + inProgress,
+    };
+  }, [supportTickets]);
+
+  const filteredSupportTickets = useMemo(() => {
+    if (ticketFilter === 'all') return supportTickets;
+    return supportTickets.filter((ticket) => ticket.status === ticketFilter);
+  }, [supportTickets, ticketFilter]);
+
+  const onlineWolRelayHosts = useMemo(
+    () =>
+      hostHealthEntries.filter(
+        (entry) =>
+          entry.device?.status === 'active' &&
+          entry.signal.tone === 'online' &&
+          Boolean(entry.primaryTarget),
+      ),
+    [hostHealthEntries],
+  );
   const profilesForSelectedTarget = useMemo(
     () => profiles.filter((profile) => profile.target_id === selectedTarget?.id),
     [profiles, selectedTarget?.id],
@@ -764,13 +983,28 @@ export function PrinterFleetWorkspace() {
         commandResult,
         diagResult,
         historyResult,
+        ticketsResult,
       ] = await Promise.all([
         supabase
           .from('equipment_assets')
           .select('id,asset_code,name,equipment_type,branch_id,manufacturer,model,status,location')
           .eq('organization_id', organizationId)
           .eq('branch_id', branchId)
-          .or('equipment_type.ilike.%impresor%,equipment_type.ilike.%plotter%')
+          .or(
+            [
+              'equipment_type.ilike.%impresor%',
+              'equipment_type.ilike.%plotter%',
+              'equipment_type.ilike.%laser%',
+              'equipment_type.ilike.%láser%',
+              'equipment_type.ilike.%cnc%',
+              'equipment_type.ilike.%dtf%',
+              'equipment_type.ilike.%corte%',
+              'equipment_type.ilike.%sublimacion%',
+              'equipment_type.ilike.%sublimación%',
+              'equipment_type.ilike.%pantalla%',
+              'equipment_type.ilike.%kiosco%',
+            ].join(','),
+          )
           .order('name'),
         supabase
           .from('printer_control_targets')
@@ -815,7 +1049,7 @@ export function PrinterFleetWorkspace() {
         supabase
           .from('device_hardware_diagnostics')
           .select(
-            'id,organization_id,branch_id,device_id,hostname,usage_role,usage_notes,hardware_fingerprint,previous_hardware_fingerprint,hardware_changed_at,hardware_change_summary,overall_score,health_grade,needs_upgrade,summary,component_grades,recommendations,hardware_snapshot,ai_review_pending,ai_verdict,ai_score,ai_summary,ai_issues,ai_shopping_list,ai_model,ai_analyzed_at,collected_at,updated_at',
+            'id,organization_id,branch_id,device_id,hostname,usage_role,usage_notes,hardware_fingerprint,previous_hardware_fingerprint,hardware_changed_at,hardware_change_summary,overall_score,health_grade,needs_upgrade,summary,component_grades,recommendations,hardware_snapshot,ai_review_pending,ai_verdict,ai_score,ai_summary,ai_issues,ai_shopping_list,ai_model,ai_analyzed_at,mac_addresses,lan_ip,collected_at,updated_at',
           )
           .eq('organization_id', organizationId)
           .eq('branch_id', branchId)
@@ -827,6 +1061,15 @@ export function PrinterFleetWorkspace() {
           .eq('branch_id', branchId)
           .order('recorded_at', { ascending: false })
           .limit(40),
+        supabase
+          .from('pc_support_tickets')
+          .select(
+            'id,organization_id,branch_id,device_id,hostname,category,severity,title,description,status,resolution_notes,diagnostic_snapshot,screenshot_data_url,reported_by_name,reported_by_user,resolved_by,resolved_at,created_at,updated_at',
+          )
+          .eq('organization_id', organizationId)
+          .eq('branch_id', branchId)
+          .order('created_at', { ascending: false })
+          .limit(80),
       ]);
 
       const coreFailed = [
@@ -840,8 +1083,24 @@ export function PrinterFleetWorkspace() {
       ].find((result) => result.error);
       if (coreFailed?.error) throw coreFailed.error;
 
-      if (diagResult.error) {
-        if (isMissingDiagnosticsTableError(diagResult.error)) {
+      let resolvedDiagError = diagResult.error;
+      let resolvedDiagData = diagResult.data as HardwareDiagnosticRow[] | null;
+
+      if (resolvedDiagError && isMissingDiagnosticNetworkColumnError(resolvedDiagError)) {
+        const fallbackDiag = await supabase
+          .from('device_hardware_diagnostics')
+          .select(
+            'id,organization_id,branch_id,device_id,hostname,usage_role,usage_notes,hardware_fingerprint,previous_hardware_fingerprint,hardware_changed_at,hardware_change_summary,overall_score,health_grade,needs_upgrade,summary,component_grades,recommendations,hardware_snapshot,ai_review_pending,ai_verdict,ai_score,ai_summary,ai_issues,ai_shopping_list,ai_model,ai_analyzed_at,collected_at,updated_at',
+          )
+          .eq('organization_id', organizationId)
+          .eq('branch_id', branchId)
+          .order('overall_score', { ascending: true });
+        resolvedDiagError = fallbackDiag.error;
+        resolvedDiagData = fallbackDiag.data as HardwareDiagnosticRow[] | null;
+      }
+
+      if (resolvedDiagError) {
+        if (isMissingDiagnosticsTableError(resolvedDiagError)) {
           setDiagnosticsSchemaMissing(true);
           setDiagnostics([]);
         } else {
@@ -850,13 +1109,15 @@ export function PrinterFleetWorkspace() {
         }
       } else {
         setDiagnosticsSchemaMissing(false);
-        const rows = ((diagResult.data ?? []) as HardwareDiagnosticRow[]).map((row) => ({
+        const rows = (resolvedDiagData ?? []).map((row) => ({
           ...row,
           usage_role: normalizeUsageRole(row.usage_role),
           usage_notes: typeof row.usage_notes === 'string' ? row.usage_notes : '',
           hardware_change_summary: Array.isArray(row.hardware_change_summary) ? row.hardware_change_summary : [],
           ai_issues: Array.isArray(row.ai_issues) ? row.ai_issues : [],
           ai_shopping_list: Array.isArray(row.ai_shopping_list) ? row.ai_shopping_list : [],
+          mac_addresses: normalizeMacAddresses(row.mac_addresses),
+          lan_ip: typeof row.lan_ip === 'string' && row.lan_ip.trim() ? row.lan_ip.trim() : null,
         }));
         setDiagnostics(rows);
         setUsageDrafts((prev) => {
@@ -875,6 +1136,32 @@ export function PrinterFleetWorkspace() {
         setAuditHistory(historyResult.data as HardwareAuditHistoryRow[]);
       } else {
         setAuditHistory([]);
+      }
+
+      if (ticketsResult.error) {
+        setTicketsSchemaMissing(isMissingTicketsTableError(ticketsResult.error));
+        setSupportTickets([]);
+      } else {
+        setTicketsSchemaMissing(false);
+        const ticketRows = ((ticketsResult.data ?? []) as SupportTicketRow[]).map((ticket) => ({
+          ...ticket,
+          description: typeof ticket.description === 'string' ? ticket.description : '',
+          resolution_notes: typeof ticket.resolution_notes === 'string' ? ticket.resolution_notes : '',
+          diagnostic_snapshot:
+            ticket.diagnostic_snapshot && typeof ticket.diagnostic_snapshot === 'object' && !Array.isArray(ticket.diagnostic_snapshot)
+              ? ticket.diagnostic_snapshot
+              : {},
+        }));
+        setSupportTickets(ticketRows);
+        setTicketNoteDrafts((prev) => {
+          const next = { ...prev };
+          for (const ticket of ticketRows) {
+            if (!(ticket.id in next)) {
+              next[ticket.id] = ticket.resolution_notes;
+            }
+          }
+          return next;
+        });
       }
 
       const nextAssets = (assetResult.data ?? []) as Asset[];
@@ -992,10 +1279,10 @@ export function PrinterFleetWorkspace() {
           organization_id: organizationId,
           branch_id: branchId,
           ...assetDetails,
-          equipment_type: 'Impresora',
+          equipment_type: assetForm.equipmentType || 'Impresora',
           status: 'Por verificar',
           condition: 'Sin revisar',
-          notes: 'Activo agregado desde Control de impresoras. Confirmar ficha técnica e instalación.',
+          notes: 'Activo agregado desde Control de taller y equipos. Confirmar ficha técnica e instalación.',
           created_by: user.id,
         })
         .select('id')
@@ -1010,10 +1297,10 @@ export function PrinterFleetWorkspace() {
     }
     const wasEditing = Boolean(editingAssetId);
     setEditingAssetId('');
-    setAssetForm({ assetCode: '', name: '', manufacturer: '', model: '', location: '' });
+    setAssetForm({ assetCode: '', name: '', equipmentType: 'Impresora', manufacturer: '', model: '', location: '' });
     await refreshWorkspace();
     if (savedId) setSelectedPrinterId(savedId);
-    toast.success(wasEditing ? 'Ficha de impresora actualizada.' : 'Impresora agregada al registro de activos.');
+    toast.success(wasEditing ? 'Ficha de equipo actualizada.' : 'Equipo agregado al registro de activos.');
   };
 
   const editAsset = (asset: Asset) => {
@@ -1021,6 +1308,7 @@ export function PrinterFleetWorkspace() {
     setAssetForm({
       assetCode: asset.asset_code,
       name: asset.name,
+      equipmentType: asset.equipment_type || 'Impresora',
       manufacturer: asset.manufacturer || '',
       model: asset.model || '',
       location: asset.location || '',
@@ -1029,7 +1317,7 @@ export function PrinterFleetWorkspace() {
 
   const cancelAssetEdit = () => {
     setEditingAssetId('');
-    setAssetForm({ assetCode: '', name: '', manufacturer: '', model: '', location: '' });
+    setAssetForm({ assetCode: '', name: '', equipmentType: 'Impresora', manufacturer: '', model: '', location: '' });
   };
 
   const retireAsset = async (asset: Asset) => {
@@ -1270,47 +1558,67 @@ export function PrinterFleetWorkspace() {
     await refreshWorkspace();
   };
 
-  const triggerHardwareAuditForHost = useCallback(
-    async (entry: HostHealthEntry) => {
-      if (!supabase || !organizationId || !branchId || !user?.id) return;
-      if (!entry.primaryTarget) {
-        toast.error(`Asigna al menos una impresora a ${entry.displayName} en Equipos y dispositivos.`);
-        return;
+  const dispatchHostRemoteCommand = useCallback(
+    async ({
+      relayDeviceId,
+      relayTarget,
+      actionKey,
+      extraPayload = {},
+      startNotice,
+      queuedNotice,
+      migrationHint,
+      pollAttempts = 12,
+      onSucceeded,
+    }: {
+      relayDeviceId: string;
+      relayTarget: Target | null;
+      actionKey: PrinterAction;
+      extraPayload?: Record<string, unknown>;
+      startNotice: string;
+      queuedNotice: string;
+      migrationHint: string;
+      pollAttempts?: number;
+      onSucceeded?: (ackPayload: unknown) => string;
+    }): Promise<boolean> => {
+      if (!supabase || !organizationId || !branchId || !user?.id) return false;
+      if (!relayTarget) {
+        toast.error('Asigna al menos un equipo a esta PC puente en Equipos y dispositivos.');
+        return false;
       }
       if (!canControl) {
-        toast.error('Tu perfil no tiene permiso para enviar auditorías remotas.');
-        return;
+        toast.error('Tu perfil no tiene permiso para enviar acciones remotas a PCs.');
+        return false;
       }
 
       const client = supabase;
       const commandId = crypto.randomUUID();
       const sentAt = new Date().toISOString();
-      setAuditingDeviceId(entry.deviceId);
 
       try {
         const { error: insertError } = await client.from('printer_remote_commands').insert({
           id: commandId,
           organization_id: organizationId,
           branch_id: branchId,
-          target_id: entry.primaryTarget.id,
-          printer_asset_id: entry.primaryTarget.printer_asset_id,
-          device_id: entry.deviceId,
+          target_id: relayTarget.id,
+          printer_asset_id: relayTarget.printer_asset_id,
+          device_id: relayDeviceId,
           controller_device_id: null,
           program_profile_id: null,
           trigger_id: null,
           requested_by: user.id,
           source: 'web',
-          action_key: 'hardware_audit',
+          action_key: actionKey,
           payload: {
             id: commandId,
-            action: 'hardware_audit',
+            action: actionKey,
             source: 'web',
             sentAt,
             organizationId,
             branchId,
-            deviceId: entry.deviceId,
-            targetPrinterId: entry.primaryTarget.printer_asset_id,
-            targetId: entry.primaryTarget.id,
+            deviceId: relayDeviceId,
+            targetPrinterId: relayTarget.printer_asset_id,
+            targetId: relayTarget.id,
+            ...extraPayload,
           },
           status: 'queued',
           expires_at: new Date(Date.now() + 2 * 60_000).toISOString(),
@@ -1353,43 +1661,174 @@ export function PrinterFleetWorkspace() {
           await client.removeChannel(tempChannel);
         }
 
-        toast.info(`Auditoría de PC enviada a ${entry.displayName}. Esperando reporte…`);
+        toast.info(startNotice);
 
-        // Poll briefly for durable ACK so the Health tab refreshes automatically.
         let completed = false;
-        for (let attempt = 0; attempt < 12; attempt += 1) {
+        let succeeded = false;
+        for (let attempt = 0; attempt < pollAttempts; attempt += 1) {
           await new Promise((r) => window.setTimeout(r, 1250));
           const { data: cmdRow } = await client
             .from('printer_remote_commands')
-            .select('status,error_message')
+            .select('status,ack_payload,error_message')
             .eq('id', commandId)
             .maybeSingle();
           if (cmdRow && (cmdRow.status === 'succeeded' || cmdRow.status === 'failed')) {
             completed = true;
             if (cmdRow.status === 'succeeded') {
-              toast.success(`Auditoría recibida de ${entry.displayName}.`);
+              succeeded = true;
+              const successMsg = onSucceeded
+                ? onSucceeded(cmdRow.ack_payload)
+                : extractAckMessage(cmdRow.ack_payload) || 'Acción completada en la PC puente.';
+              toast.success(successMsg);
             } else {
-              toast.error(cmdRow.error_message || `${entry.displayName} reportó un error en la auditoría.`);
+              toast.error(cmdRow.error_message || 'La PC puente reportó un error al ejecutar la acción.');
             }
             break;
           }
         }
         await refreshWorkspace();
         if (!completed) {
-          toast.info(`Orden encolada para ${entry.displayName}. Si la PC está en línea v2.3+, aparecerá al completarse.`);
+          toast.info(queuedNotice);
         }
+        return succeeded || !completed;
       } catch (reason) {
-        const msg = reason instanceof Error ? reason.message : 'No se pudo enviar la auditoría de hardware.';
+        const msg = reason instanceof Error ? reason.message : 'No se pudo enviar el comando remoto.';
         if (/action_key|check constraint/i.test(msg)) {
-          toast.error('Aplica primero la migración Supabase 20261201180000 para habilitar hardware_audit.');
+          toast.error(migrationHint);
         } else {
           toast.error(msg);
         }
+        return false;
+      }
+    },
+    [branchId, canControl, organizationId, refreshWorkspace, user?.id],
+  );
+
+  const triggerHardwareAuditForHost = useCallback(
+    async (entry: HostHealthEntry) => {
+      if (!entry.primaryTarget) {
+        toast.error(`Asigna al menos un equipo a ${entry.displayName} en Equipos y dispositivos.`);
+        return;
+      }
+      setAuditingDeviceId(entry.deviceId);
+      try {
+        await dispatchHostRemoteCommand({
+          relayDeviceId: entry.deviceId,
+          relayTarget: entry.primaryTarget,
+          actionKey: 'hardware_audit',
+          startNotice: `Auditoría de PC enviada a ${entry.displayName}. Esperando reporte…`,
+          queuedNotice: `Orden encolada para ${entry.displayName}. Si la PC está en línea v2.3+, aparecerá al completarse.`,
+          migrationHint: 'Aplica primero la migración Supabase 20261201180000 para habilitar hardware_audit.',
+          onSucceeded: () => `Auditoría recibida de ${entry.displayName}.`,
+        });
       } finally {
         setAuditingDeviceId((curr) => (curr === entry.deviceId ? null : curr));
       }
     },
-    [branchId, canControl, organizationId, refreshWorkspace, user?.id],
+    [dispatchHostRemoteCommand],
+  );
+
+  const triggerCleanupForHost = useCallback(
+    async (entry: HostHealthEntry) => {
+      if (!entry.primaryTarget) {
+        toast.error(`Asigna al menos un equipo a ${entry.displayName} en Equipos y dispositivos.`);
+        return;
+      }
+      setRunningHostAction({ deviceId: entry.deviceId, action: 'pc_cleanup' });
+      try {
+        await dispatchHostRemoteCommand({
+          relayDeviceId: entry.deviceId,
+          relayTarget: entry.primaryTarget,
+          actionKey: 'pc_cleanup',
+          startNotice: `Ejecutando limpieza segura en ${entry.displayName}…`,
+          queuedNotice: `Limpieza segura encolada para ${entry.displayName}.`,
+          migrationHint: 'Aplica la migración Supabase v2.4 (20261202140000) para habilitar pc_cleanup.',
+          pollAttempts: 18,
+          onSucceeded: (ackPayload) => {
+            const freedMb = extractFreedMb(ackPayload);
+            const detail = extractAckMessage(ackPayload);
+            if (freedMb !== null) {
+              return `Limpieza completada en ${entry.displayName}: ${freedMb} MB liberados.${detail ? ` ${detail}` : ''}`;
+            }
+            return detail
+              ? `Limpieza completada en ${entry.displayName}: ${detail}`
+              : `Limpieza segura completada en ${entry.displayName}.`;
+          },
+        });
+      } finally {
+        setRunningHostAction((curr) => (curr?.deviceId === entry.deviceId ? null : curr));
+      }
+    },
+    [dispatchHostRemoteCommand],
+  );
+
+  const triggerPowerForHost = useCallback(
+    async (entry: HostHealthEntry, mode: 'restart' | 'shutdown' | 'sleep' | 'cancel_power') => {
+      if (!entry.primaryTarget) {
+        toast.error(`Asigna al menos un equipo a ${entry.displayName} en Equipos y dispositivos.`);
+        return;
+      }
+      setConfirm(null);
+      setRunningHostAction({ deviceId: entry.deviceId, action: 'pc_power' });
+      const payload =
+        mode === 'restart' || mode === 'shutdown'
+          ? { mode, delaySeconds: 30 }
+          : { mode };
+      const labelMap: Record<typeof mode, string> = {
+        restart: `Reinicio programado (30s) enviado a ${entry.displayName}.`,
+        shutdown: `Apagado programado (30s) enviado a ${entry.displayName}.`,
+        sleep: `Suspensión enviada a ${entry.displayName}.`,
+        cancel_power: `Cancelación de apagado enviada a ${entry.displayName}.`,
+      };
+      try {
+        await dispatchHostRemoteCommand({
+          relayDeviceId: entry.deviceId,
+          relayTarget: entry.primaryTarget,
+          actionKey: 'pc_power',
+          extraPayload: payload,
+          startNotice: `Enviando orden de energía a ${entry.displayName}…`,
+          queuedNotice: labelMap[mode],
+          migrationHint: 'Aplica la migración Supabase v2.4 (20261202140000) para habilitar pc_power.',
+          pollAttempts: 10,
+          onSucceeded: (ackPayload) => extractAckMessage(ackPayload) || labelMap[mode],
+        });
+      } finally {
+        setRunningHostAction((curr) => (curr?.deviceId === entry.deviceId ? null : curr));
+      }
+    },
+    [dispatchHostRemoteCommand],
+  );
+
+  const triggerWakeOnLanForHost = useCallback(
+    async (entry: HostHealthEntry, macAddress: string, relayHost: HostHealthEntry) => {
+      if (!relayHost.primaryTarget) {
+        toast.error('No se encontró un Host Windows en línea con equipo asignado para retransmitir WoL.');
+        return;
+      }
+      setRunningHostAction({ deviceId: entry.deviceId, action: 'wake_lan' });
+      try {
+        await dispatchHostRemoteCommand({
+          relayDeviceId: relayHost.deviceId,
+          relayTarget: relayHost.primaryTarget,
+          actionKey: 'wake_lan',
+          extraPayload: {
+            macAddress,
+            targetDeviceId: entry.deviceId,
+            targetHostname: entry.displayName,
+          },
+          startNotice: `Enviando paquete mágico Wake-on-LAN a ${entry.displayName} (${macAddress}) vía ${relayHost.displayName}…`,
+          queuedNotice: `Orden WoL encolada en ${relayHost.displayName} para encender ${entry.displayName}.`,
+          migrationHint: 'Aplica la migración Supabase v2.4 (20261202140000) para habilitar wake_lan.',
+          pollAttempts: 10,
+          onSucceeded: (ackPayload) =>
+            extractAckMessage(ackPayload) ||
+            `Paquete Wake-on-LAN enviado a ${entry.displayName} (${macAddress}) desde ${relayHost.displayName}.`,
+        });
+      } finally {
+        setRunningHostAction((curr) => (curr?.deviceId === entry.deviceId ? null : curr));
+      }
+    },
+    [dispatchHostRemoteCommand],
   );
 
   const saveUsageForDiagnostic = async (entry: HostHealthEntry, silent = false): Promise<boolean> => {
@@ -1422,9 +1861,12 @@ export function PrinterFleetWorkspace() {
           prev.map((row) =>
             row.id === diag.id
               ? {
+                  ...row,
                   ...(updated as HardwareDiagnosticRow),
                   usage_role: normalizeUsageRole((updated as HardwareDiagnosticRow).usage_role),
                   usage_notes: (updated as HardwareDiagnosticRow).usage_notes || '',
+                  mac_addresses: row.mac_addresses ?? [],
+                  lan_ip: row.lan_ip ?? null,
                 }
               : row,
           ),
@@ -1473,6 +1915,7 @@ export function PrinterFleetWorkspace() {
         throw new Error(payload?.error || 'La función analyze-pc-hardware no devolvió un diagnóstico válido.');
       }
       const nextRow: HardwareDiagnosticRow = {
+        ...diag,
         ...payload.diagnostic,
         usage_role: normalizeUsageRole(payload.diagnostic.usage_role),
         usage_notes: typeof payload.diagnostic.usage_notes === 'string' ? payload.diagnostic.usage_notes : '',
@@ -1481,6 +1924,8 @@ export function PrinterFleetWorkspace() {
           : [],
         ai_issues: Array.isArray(payload.diagnostic.ai_issues) ? payload.diagnostic.ai_issues : [],
         ai_shopping_list: Array.isArray(payload.diagnostic.ai_shopping_list) ? payload.diagnostic.ai_shopping_list : [],
+        mac_addresses: diag.mac_addresses ?? [],
+        lan_ip: diag.lan_ip ?? null,
       };
       setDiagnostics((prev) => prev.map((row) => (row.id === nextRow.id ? nextRow : row)));
       if (!silent) {
@@ -1579,6 +2024,148 @@ export function PrinterFleetWorkspace() {
     const ok = await copyText(lines.join('\n').trim());
     if (ok) toast.success('Lista de compras y mejoras copiada al portapapeles.');
     else toast.error('No se pudo copiar la lista.');
+  };
+
+  const openQuickTicketModal = (prefillEntry?: HostHealthEntry) => {
+    const defaultHost = prefillEntry ?? hostHealthEntries[0] ?? null;
+    setNewTicketForm({
+      deviceId: defaultHost?.deviceId ?? '',
+      hostname: defaultHost?.displayName ?? '',
+      category: 'general',
+      severity: 'media',
+      title: '',
+      description: '',
+      screenshotDataUrl: '',
+    });
+    setNewTicketModalOpen(true);
+  };
+
+  const handleTicketScreenshotChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    if (file.size > 1_800_000) {
+      toast.error('La captura no puede superar 1.8 MB.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      if (result.startsWith('data:image/')) {
+        setNewTicketForm((prev) => ({ ...prev, screenshotDataUrl: result }));
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const createSupportTicket = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!supabase || !organizationId || !branchId || !user?.id) return;
+    if (!canControl) {
+      toast.error('Tu perfil no tiene permiso para crear tickets de soporte.');
+      return;
+    }
+    const cleanTitle = newTicketForm.title.trim();
+    const cleanHostname = newTicketForm.hostname.trim();
+    if (cleanTitle.length < 3 || !cleanHostname) {
+      toast.error('Indica el equipo/hostname y un título de al menos 3 caracteres.');
+      return;
+    }
+
+    const selectedEntry = newTicketForm.deviceId
+      ? hostHealthEntries.find((entry) => entry.deviceId === newTicketForm.deviceId) ?? null
+      : null;
+
+    const reportedName =
+      (typeof user.user_metadata?.full_name === 'string' && user.user_metadata.full_name.trim()) ||
+      user.email ||
+      'Operador Web';
+
+    setCreatingTicket(true);
+    try {
+      const { error: insertError } = await supabase.from('pc_support_tickets').insert({
+        organization_id: organizationId,
+        branch_id: branchId,
+        device_id: selectedEntry?.device ? selectedEntry.device.id : null,
+        hostname: cleanHostname.slice(0, 120),
+        category: newTicketForm.category,
+        severity: newTicketForm.severity,
+        title: cleanTitle.slice(0, 160),
+        description: newTicketForm.description.trim(),
+        status: 'abierto',
+        diagnostic_snapshot: selectedEntry?.diagnostic
+          ? {
+              overall_score: selectedEntry.diagnostic.overall_score,
+              health_grade: selectedEntry.diagnostic.health_grade,
+              usage_role: selectedEntry.diagnostic.usage_role,
+              lan_ip: selectedEntry.diagnostic.lan_ip ?? null,
+              summary: selectedEntry.diagnostic.summary,
+            }
+          : {},
+        screenshot_data_url: newTicketForm.screenshotDataUrl || null,
+        reported_by_name: reportedName.slice(0, 120),
+        reported_by_user: user.id,
+      });
+
+      if (insertError) throw insertError;
+      setNewTicketModalOpen(false);
+      await refreshWorkspace();
+      toast.success('Ticket de soporte TI registrado.');
+    } catch (reason) {
+      toast.error(reason instanceof Error ? reason.message : 'No se pudo registrar el ticket.');
+    } finally {
+      setCreatingTicket(false);
+    }
+  };
+
+  const updateSupportTicketStatus = async (ticket: SupportTicketRow, nextStatus: TicketStatus) => {
+    if (!supabase || !user?.id) return;
+    if (!canControl && !canManage) {
+      toast.error('Tu perfil no tiene permiso para actualizar tickets de soporte.');
+      return;
+    }
+    const notes = (ticketNoteDrafts[ticket.id] ?? ticket.resolution_notes).trim();
+    setUpdatingTicketId(ticket.id);
+    try {
+      const patch =
+        nextStatus === 'resuelto'
+          ? {
+              status: 'resuelto',
+              resolution_notes: notes,
+              resolved_by: user.id,
+              resolved_at: new Date().toISOString(),
+            }
+          : {
+              status: nextStatus,
+              resolution_notes: notes,
+              resolved_by: null,
+              resolved_at: null,
+            };
+
+      const { data: updated, error: updateError } = await supabase
+        .from('pc_support_tickets')
+        .update(patch)
+        .eq('id', ticket.id)
+        .select(
+          'id,organization_id,branch_id,device_id,hostname,category,severity,title,description,status,resolution_notes,diagnostic_snapshot,screenshot_data_url,reported_by_name,reported_by_user,resolved_by,resolved_at,created_at,updated_at',
+        )
+        .single();
+
+      if (updateError) throw updateError;
+      if (updated) {
+        setSupportTickets((prev) => prev.map((row) => (row.id === ticket.id ? (updated as SupportTicketRow) : row)));
+      }
+      toast.success(
+        nextStatus === 'resuelto'
+          ? 'Ticket marcado como resuelto.'
+          : nextStatus === 'en_proceso'
+            ? 'Ticket marcado en proceso.'
+            : 'Ticket actualizado.',
+      );
+    } catch (reason) {
+      toast.error(reason instanceof Error ? reason.message : 'No se pudo actualizar el ticket.');
+    } finally {
+      setUpdatingTicketId((curr) => (curr === ticket.id ? null : curr));
+    }
   };
 
   const copyActiveCode = async () => {
@@ -1703,6 +2290,7 @@ export function PrinterFleetWorkspace() {
             ['control', 'Control web'],
             ['equipos', 'Equipos y dispositivos'],
             ['hardware', 'Salud de PCs'],
+            ['soporte', 'Soporte TI'],
             ['programas', 'Programas y triggers'],
             ['historial', 'Órdenes e historial'],
           ] as [PageTab, string][]
@@ -1713,6 +2301,9 @@ export function PrinterFleetWorkspace() {
               <span className="vc-pr-fleet-tab-count">
                 {hardwareKpis.pendingAi > 0 ? hardwareKpis.pendingAi : hardwareKpis.needsImprovement + hardwareKpis.obsolete}
               </span>
+            )}
+            {value === 'soporte' && ticketCounts.active > 0 && (
+              <span className="vc-pr-fleet-tab-count is-ticket">{ticketCounts.active}</span>
             )}
           </button>
         ))}
@@ -1782,6 +2373,8 @@ export function PrinterFleetWorkspace() {
             programProfileId={currentProfile?.id}
             printerAssetId={selectedPrinterId || undefined}
             onHardwareAuditComplete={() => void refreshWorkspace()}
+            fleetHealthByDeviceId={fleetHealthByDeviceId}
+            openSupportTicketsCount={ticketCounts.active}
           />
           {!activeAssets.length && (
             <div className="vc-pr-fleet-empty">
@@ -1925,7 +2518,7 @@ export function PrinterFleetWorkspace() {
               </table>
             </div>
             <form className="vc-pr-fleet-form" onSubmit={saveAsset}>
-              <h4>{editingAssetId ? 'Editar ficha de impresora' : 'Agregar impresora al registro'}</h4>
+              <h4>{editingAssetId ? 'Editar ficha de equipo' : 'Agregar equipo de taller al registro'}</h4>
               <div className="vc-pr-fleet-form-grid">
                 <label>
                   <span>Código de activo *</span>
@@ -1946,6 +2539,23 @@ export function PrinterFleetWorkspace() {
                     onChange={(event) => setAssetForm({ ...assetForm, name: event.target.value })}
                     placeholder="Nombre usado en el taller"
                   />
+                </label>
+                <label>
+                  <span>Tipo de equipo</span>
+                  <select
+                    value={assetForm.equipmentType}
+                    onChange={(event) => setAssetForm({ ...assetForm, equipmentType: event.target.value })}
+                    disabled={Boolean(editingAssetId)}
+                  >
+                    {EQUIPMENT_TYPE_OPTIONS.map((opt) => (
+                      <option key={opt} value={opt}>
+                        {opt}
+                      </option>
+                    ))}
+                    {!EQUIPMENT_TYPE_OPTIONS.some((opt) => opt === assetForm.equipmentType) && assetForm.equipmentType && (
+                      <option value={assetForm.equipmentType}>{assetForm.equipmentType}</option>
+                    )}
+                  </select>
                 </label>
                 <label>
                   <span>Fabricante</span>
@@ -2354,6 +2964,13 @@ export function PrinterFleetWorkspace() {
                 const isAuditing = auditingDeviceId === entry.deviceId;
                 const isAnalyzing = Boolean(analyzingDeviceIds[entry.deviceId]) || batchAnalyzing;
                 const isSavingUsage = savingUsageDeviceId === entry.deviceId;
+                const hostActionActive =
+                  runningHostAction?.deviceId === entry.deviceId ? runningHostAction.action : null;
+                const macAddresses = diag?.mac_addresses ?? [];
+                const primaryMac = macAddresses[0] || '';
+                const lanIp = diag?.lan_ip || '';
+                const wolRelayHost =
+                  onlineWolRelayHosts.find((other) => other.deviceId !== entry.deviceId) ?? null;
                 const draft = usageDrafts[entry.deviceId] ?? {
                   role: diag?.usage_role ?? 'impresion_rip',
                   notes: diag?.usage_notes ?? '',
@@ -2382,9 +2999,24 @@ export function PrinterFleetWorkspace() {
                         <small>
                           {entry.device && entry.device.display_name !== entry.displayName ? `${entry.device.display_name} · ` : ''}
                           {entry.assignedAssets.length > 0
-                            ? `Impresoras: ${entry.assignedAssets.map((a) => a.name).join(', ')}`
-                            : 'Sin impresoras asignadas'}
+                            ? `Equipos: ${entry.assignedAssets.map((a) => a.name).join(', ')}`
+                            : 'Sin equipos asignados'}
                         </small>
+                        {(lanIp || macAddresses.length > 0) && (
+                          <div className="vc-pr-fleet-net-strip" aria-label="Identidad de red de la PC">
+                            {lanIp && (
+                              <span className="vc-pr-fleet-net-pill">
+                                <Network size={12} aria-hidden="true" />
+                                <span>IP LAN: {lanIp}</span>
+                              </span>
+                            )}
+                            {macAddresses.map((mac) => (
+                              <span key={mac} className="vc-pr-fleet-net-pill">
+                                <span>MAC: {mac}</span>
+                              </span>
+                            ))}
+                          </div>
+                        )}
                       </div>
 
                       <div className="vc-pr-fleet-hw-verdict">
@@ -2613,6 +3245,136 @@ export function PrinterFleetWorkspace() {
                       </div>
                     )}
 
+                    <div className="vc-pr-fleet-hw-remote-box" aria-label="Mantenimiento y energía remota de PC">
+                      <div className="vc-pr-fleet-hw-remote-group">
+                        <span className="vc-pr-fleet-hw-remote-label">Mantenimiento y soporte</span>
+                        <div className="vc-pr-fleet-hw-remote-btns">
+                          <button
+                            type="button"
+                            className="vc-pr-fleet-small"
+                            disabled={!entry.primaryTarget || !canControl || Boolean(hostActionActive)}
+                            onClick={() => void triggerCleanupForHost(entry)}
+                          >
+                            <Sparkles size={13} className={hostActionActive === 'pc_cleanup' ? 'is-spinning' : ''} />
+                            <span>{hostActionActive === 'pc_cleanup' ? 'Limpiando…' : 'Limpieza segura PC'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="vc-pr-fleet-small"
+                            disabled={!canControl || ticketsSchemaMissing}
+                            onClick={() => openQuickTicketModal(entry)}
+                          >
+                            <LifeBuoy size={13} />
+                            <span>Reportar soporte TI</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="vc-pr-fleet-hw-remote-group">
+                        <span className="vc-pr-fleet-hw-remote-label">Energía PC</span>
+                        <div className="vc-pr-fleet-hw-remote-btns">
+                          <button
+                            type="button"
+                            className="vc-pr-fleet-small"
+                            disabled={!entry.primaryTarget || !canControl || Boolean(hostActionActive)}
+                            onClick={() =>
+                              setConfirm({
+                                title: `Reiniciar ${entry.displayName} (30s)`,
+                                description: `Se enviará una orden de reinicio con cuenta regresiva de 30 segundos a ${entry.displayName}. Asegúrate de no interrumpir una impresión en curso.`,
+                                tone: 'danger',
+                                destructive: true,
+                                confirmLabel: 'Reiniciar PC (30s)',
+                                action: () => triggerPowerForHost(entry, 'restart'),
+                              })
+                            }
+                          >
+                            <RotateCw size={13} />
+                            <span>Reiniciar (30s)</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="vc-pr-fleet-small is-danger"
+                            disabled={!entry.primaryTarget || !canControl || Boolean(hostActionActive)}
+                            onClick={() =>
+                              setConfirm({
+                                title: `Apagar ${entry.displayName} (30s)`,
+                                description: `Se programará el apagado de ${entry.displayName} en 30 segundos. Podrás cancelar dentro de la ventana si es necesario.`,
+                                tone: 'danger',
+                                destructive: true,
+                                confirmLabel: 'Apagar PC (30s)',
+                                action: () => triggerPowerForHost(entry, 'shutdown'),
+                              })
+                            }
+                          >
+                            <Power size={13} />
+                            <span>Apagar (30s)</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="vc-pr-fleet-small"
+                            disabled={!entry.primaryTarget || !canControl || Boolean(hostActionActive)}
+                            onClick={() =>
+                              setConfirm({
+                                title: `Suspender ${entry.displayName}`,
+                                description: `La PC ${entry.displayName} entrará en suspensión inmediatamente y el puente quedará fuera de línea hasta despertarla.`,
+                                tone: 'warning',
+                                destructive: false,
+                                confirmLabel: 'Suspender PC',
+                                action: () => triggerPowerForHost(entry, 'sleep'),
+                              })
+                            }
+                          >
+                            <Moon size={13} />
+                            <span>Suspender</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="vc-pr-fleet-small"
+                            disabled={!entry.primaryTarget || !canControl || Boolean(hostActionActive)}
+                            onClick={() =>
+                              setConfirm({
+                                title: `Cancelar apagado en ${entry.displayName}`,
+                                description: `Se enviará la orden para abortar cualquier apagado o reinicio programado pendiente en ${entry.displayName}.`,
+                                tone: 'warning',
+                                destructive: false,
+                                confirmLabel: 'Cancelar apagado',
+                                action: () => triggerPowerForHost(entry, 'cancel_power'),
+                              })
+                            }
+                          >
+                            <Ban size={13} />
+                            <span>Cancelar apagado</span>
+                          </button>
+                          {primaryMac && (
+                            <button
+                              type="button"
+                              className="vc-pr-fleet-small is-wol"
+                              disabled={!wolRelayHost || !canControl || Boolean(hostActionActive)}
+                              title={
+                                wolRelayHost
+                                  ? `Enviar Wake-on-LAN a ${primaryMac} usando ${wolRelayHost.displayName}`
+                                  : 'Requiere otro Host Windows en línea en la sucursal para enviar el paquete Wake-on-LAN.'
+                              }
+                              onClick={() => {
+                                if (!wolRelayHost) return;
+                                setConfirm({
+                                  title: `Encender ${entry.displayName} (WoL)`,
+                                  description: `Se enviará un paquete Wake-on-LAN a la MAC ${primaryMac} a través de ${wolRelayHost.displayName}.`,
+                                  tone: 'warning',
+                                  destructive: false,
+                                  confirmLabel: 'Enviar WoL',
+                                  action: () => triggerWakeOnLanForHost(entry, primaryMac, wolRelayHost),
+                                });
+                              }}
+                            >
+                              <Zap size={13} />
+                              <span>{hostActionActive === 'wake_lan' ? 'Enviando WoL…' : 'Encender PC (WoL)'}</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
                     <div className="vc-pr-fleet-hw-footer">
                       <small>
                         {diag ? `Auditada: ${timeLabel(diag.collected_at)}` : `Último heartbeat: ${timeLabel(entry.device?.last_seen_at)}`}
@@ -2667,6 +3429,169 @@ export function PrinterFleetWorkspace() {
                           </button>
                         )}
                       </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {tab === 'soporte' && (
+        <div className="vc-pr-fleet-support-stack">
+          {ticketsSchemaMissing && (
+            <div className="vc-pr-fleet-alert is-info" role="status">
+              <AlertTriangle size={17} />
+              <span>
+                La tabla <code>pc_support_tickets</code> aún no está aplicada en el entorno Supabase remoto. Ejecuta la migración{' '}
+                <code>20261202140000_workshop_v24_support_power_cleanup.sql</code> para habilitar Soporte TI.
+              </span>
+            </div>
+          )}
+
+          <div className="vc-pr-fleet-hw-toolbar">
+            <div className="vc-pr-fleet-hw-filters" role="group" aria-label="Filtrar tickets de soporte">
+              {(
+                [
+                  ['all', `Todos (${ticketCounts.total})`],
+                  ['abierto', `Abiertos (${ticketCounts.open})`],
+                  ['en_proceso', `En proceso (${ticketCounts.inProgress})`],
+                  ['resuelto', `Resueltos (${ticketCounts.resolved})`],
+                ] as [TicketFilter, string][]
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  className={`vc-pr-fleet-filter-btn ${ticketFilter === key ? 'is-active' : ''}`}
+                  onClick={() => setTicketFilter(key)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              className="vc-pr-fleet-primary"
+              onClick={() => openQuickTicketModal()}
+              disabled={!canControl || ticketsSchemaMissing}
+            >
+              <Ticket size={15} /> Nuevo ticket
+            </button>
+          </div>
+
+          {filteredSupportTickets.length === 0 ? (
+            <div className="vc-pr-fleet-card">
+              <p className="vc-pr-fleet-empty">
+                {supportTickets.length === 0
+                  ? 'No hay tickets de soporte TI registrados en esta sucursal.'
+                  : 'Ningún ticket coincide con el filtro seleccionado.'}
+              </p>
+            </div>
+          ) : (
+            <div className="vc-pr-fleet-ticket-grid">
+              {filteredSupportTickets.map((ticket) => {
+                const isUpdating = updatingTicketId === ticket.id;
+                const noteDraft = ticketNoteDrafts[ticket.id] ?? ticket.resolution_notes;
+                const hasSnapshot = Object.keys(ticket.diagnostic_snapshot || {}).length > 0;
+                const hasScreenshot = Boolean(
+                  ticket.screenshot_data_url &&
+                    (ticket.screenshot_data_url.startsWith('data:image/') ||
+                      ticket.screenshot_data_url.startsWith('https://')),
+                );
+
+                return (
+                  <article
+                    key={ticket.id}
+                    className={`vc-pr-fleet-card vc-pr-fleet-ticket-card is-sev-${ticket.severity} is-status-${ticket.status}`}
+                  >
+                    <div className="vc-pr-fleet-ticket-head">
+                      <div className="vc-pr-fleet-ticket-badges">
+                        <span className={`vc-pr-fleet-sev is-${ticket.severity}`}>
+                          {TICKET_SEVERITY_LABELS[ticket.severity]}
+                        </span>
+                        <span className="vc-pr-fleet-pill is-web">
+                          {TICKET_CATEGORY_LABELS[ticket.category]}
+                        </span>
+                        <span className={`vc-pr-fleet-ticket-status is-${ticket.status}`}>
+                          {TICKET_STATUS_LABELS[ticket.status]}
+                        </span>
+                      </div>
+                      <small>{timeLabel(ticket.created_at)}</small>
+                    </div>
+
+                    <div className="vc-pr-fleet-ticket-title">
+                      <h3>{ticket.title}</h3>
+                      <small>
+                        PC / Equipo: <strong>{ticket.hostname}</strong> · Reportó: <strong>{ticket.reported_by_name}</strong>
+                        {ticket.resolved_at ? ` · Resuelto: ${timeLabel(ticket.resolved_at)}` : ''}
+                      </small>
+                    </div>
+
+                    {ticket.description && (
+                      <p className="vc-pr-fleet-ticket-desc">{ticket.description}</p>
+                    )}
+
+                    {hasScreenshot && ticket.screenshot_data_url && (
+                      <div className="vc-pr-fleet-ticket-shot">
+                        <span>
+                          <Camera size={13} aria-hidden="true" /> Captura adjunta
+                        </span>
+                        <img
+                          src={ticket.screenshot_data_url}
+                          alt={`Captura del ticket ${ticket.title}`}
+                          loading="lazy"
+                        />
+                      </div>
+                    )}
+
+                    {hasSnapshot && (
+                      <details className="vc-pr-fleet-hw-history">
+                        <summary>
+                          <FileText size={13} aria-hidden="true" />
+                          <span>Snapshot de diagnóstico / logs</span>
+                        </summary>
+                        <pre className="vc-pr-fleet-ticket-snapshot">
+                          {JSON.stringify(ticket.diagnostic_snapshot, null, 2)}
+                        </pre>
+                      </details>
+                    )}
+
+                    <label className="vc-pr-fleet-ticket-notes">
+                      <span>Notas de resolución</span>
+                      <textarea
+                        rows={2}
+                        value={noteDraft}
+                        disabled={(!canControl && !canManage) || isUpdating}
+                        placeholder="Describe el diagnóstico aplicado, repuesto o solución…"
+                        onChange={(event) =>
+                          setTicketNoteDrafts((prev) => ({
+                            ...prev,
+                            [ticket.id]: event.target.value,
+                          }))
+                        }
+                      />
+                    </label>
+
+                    <div className="vc-pr-fleet-ticket-actions">
+                      <button
+                        type="button"
+                        className="vc-pr-fleet-small"
+                        disabled={(!canControl && !canManage) || isUpdating || ticket.status === 'en_proceso'}
+                        onClick={() => void updateSupportTicketStatus(ticket, 'en_proceso')}
+                      >
+                        <Clock size={14} />
+                        <span>{isUpdating ? 'Actualizando…' : 'En proceso'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="vc-pr-fleet-primary"
+                        disabled={(!canControl && !canManage) || isUpdating || ticket.status === 'resuelto'}
+                        onClick={() => void updateSupportTicketStatus(ticket, 'resuelto')}
+                      >
+                        <Check size={14} />
+                        <span>{ticket.status === 'resuelto' ? 'Resuelto' : 'Marcar resuelto'}</span>
+                      </button>
                     </div>
                   </article>
                 );
@@ -2952,6 +3877,122 @@ export function PrinterFleetWorkspace() {
           Los códigos consumidos muestran estado y vigencia, nunca el código original ni el hash de emparejamiento.
         </p>
       )}
+      <Dialog
+        open={newTicketModalOpen}
+        onOpenChange={setNewTicketModalOpen}
+        title="Nuevo ticket de soporte TI"
+        description="Registra una incidencia de hardware, impresión, red o software para seguimiento del taller."
+        eyebrow="SOPORTE TI · SUCURSAL"
+        icon={<LifeBuoy size={18} />}
+        size="md"
+        tone="brand"
+      >
+        <form className="vc-pr-fleet-form" onSubmit={createSupportTicket}>
+          <div className="vc-pr-fleet-form-grid">
+            <label>
+              <span>PC / Host Windows (opcional)</span>
+              <select
+                value={newTicketForm.deviceId}
+                onChange={(event) => {
+                  const devId = event.target.value;
+                  const match = hostHealthEntries.find((entry) => entry.deviceId === devId);
+                  setNewTicketForm((prev) => ({
+                    ...prev,
+                    deviceId: devId,
+                    hostname: match ? match.displayName : prev.hostname,
+                  }));
+                }}
+              >
+                <option value="">Otro equipo / ingreso manual</option>
+                {hostHealthEntries.map((entry) => (
+                  <option key={entry.deviceId} value={entry.deviceId}>
+                    {entry.displayName}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              <span>Nombre / Hostname *</span>
+              <input
+                required
+                maxLength={120}
+                value={newTicketForm.hostname}
+                onChange={(event) => setNewTicketForm((prev) => ({ ...prev, hostname: event.target.value }))}
+                placeholder="Ej. PC-PLOTTER-01"
+              />
+            </label>
+            <label>
+              <span>Categoría</span>
+              <select
+                value={newTicketForm.category}
+                onChange={(event) =>
+                  setNewTicketForm((prev) => ({ ...prev, category: event.target.value as TicketCategory }))
+                }
+              >
+                {(Object.keys(TICKET_CATEGORY_LABELS) as TicketCategory[]).map((cat) => (
+                  <option key={cat} value={cat}>
+                    {TICKET_CATEGORY_LABELS[cat]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              <span>Severidad</span>
+              <select
+                value={newTicketForm.severity}
+                onChange={(event) =>
+                  setNewTicketForm((prev) => ({ ...prev, severity: event.target.value as TicketSeverity }))
+                }
+              >
+                {(Object.keys(TICKET_SEVERITY_LABELS) as TicketSeverity[]).map((sev) => (
+                  <option key={sev} value={sev}>
+                    {TICKET_SEVERITY_LABELS[sev]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="is-wide">
+              <span>Título del problema *</span>
+              <input
+                required
+                minLength={3}
+                maxLength={160}
+                value={newTicketForm.title}
+                onChange={(event) => setNewTicketForm((prev) => ({ ...prev, title: event.target.value }))}
+                placeholder="Ej. Spooler lento al enviar lona de 10 metros"
+              />
+            </label>
+            <label className="is-wide">
+              <span>Descripción</span>
+              <textarea
+                rows={3}
+                value={newTicketForm.description}
+                onChange={(event) => setNewTicketForm((prev) => ({ ...prev, description: event.target.value }))}
+                placeholder="Detalle del síntoma, error en pantalla o contexto operativo…"
+              />
+            </label>
+            <label className="is-wide">
+              <span>Captura adjunta (opcional, máx. 1.8 MB)</span>
+              <input type="file" accept="image/*" onChange={handleTicketScreenshotChange} />
+            </label>
+          </div>
+          <div className="vc-pr-fleet-form-actions">
+            <button type="submit" className="vc-pr-fleet-primary" disabled={creatingTicket}>
+              <Plus size={15} />
+              <span>{creatingTicket ? 'Guardando…' : 'Crear ticket'}</span>
+            </button>
+            <button
+              type="button"
+              className="vc-pr-fleet-small"
+              onClick={() => setNewTicketModalOpen(false)}
+              disabled={creatingTicket}
+            >
+              Cancelar
+            </button>
+          </div>
+        </form>
+      </Dialog>
+
       <AlertDialog
         open={Boolean(confirm)}
         onOpenChange={(open) => {
@@ -2959,9 +4000,9 @@ export function PrinterFleetWorkspace() {
         }}
         title={confirm?.title || 'Confirmar acción'}
         description={confirm?.description}
-        tone="danger"
-        destructive
-        confirmLabel="Confirmar"
+        tone={confirm?.tone ?? 'danger'}
+        destructive={confirm?.destructive ?? true}
+        confirmLabel={confirm?.confirmLabel ?? 'Confirmar'}
         cancelLabel="Cancelar"
         onConfirm={async () => {
           await confirm?.action();
