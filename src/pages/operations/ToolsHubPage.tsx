@@ -14,9 +14,20 @@ export function ToolsHubPage() {
       <section className="tools-hub" aria-label="Herramientas disponibles">
         <div className="tools-hub__intro">
           <div><span className="tools-hub__intro-icon"><Wrench size={18} aria-hidden="true" /></span><p>Las herramientas que creemos para Visual Corp aparecerán aquí.</p></div>
-          <span className="tools-hub__count">3 disponibles</span>
+          <span className="tools-hub__count">4 disponibles</span>
         </div>
         <div className="tools-hub__grid">
+          <Link className="tools-hub__card" to="/operaciones/herramientas/solidos-3d">
+            <div className="tools-hub__card-art" aria-hidden="true">
+              <div className="tools-hub__art-grid" />
+              <div className="tools-hub__box-drawing"><Box size={76} strokeWidth={1.05} /></div>
+              <span className="tools-hub__art-tag"><Layers3 size={12} /> GLB · OBJ · STL</span>
+            </div>
+            <div className="tools-hub__card-content">
+              <div><span className="tools-hub__status"><i /> Disponible</span><h2>Editor 3D</h2><p>Crea, transforma y exporta modelos con Mesh Editor.</p></div>
+              <span className="tools-hub__open"><span>Abrir herramienta</span><ArrowUpRight size={17} aria-hidden="true" /></span>
+            </div>
+          </Link>
           <Link className="tools-hub__card" to="/operaciones/herramientas/generador-cajas">
             <div className="tools-hub__card-art" aria-hidden="true">
               <div className="tools-hub__art-grid" />

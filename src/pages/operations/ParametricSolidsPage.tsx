@@ -10,7 +10,7 @@ export function ParametricSolidsPage() {
         eyebrow="HERRAMIENTAS · MODELADO 3D"
         title="Sólidos paramétricos"
         description="Edita formas 2D y 3D con medidas paramétricas, transformaciones, snap entre piezas y operaciones de unión, resta, intersección y soldadura."
-        action={<Link to="/operaciones/herramientas" className="button button-outline"><ArrowLeft size={15} /> Herramientas</Link>}
+        action={<Link to="/operaciones/herramientas/solidos-3d" className="button button-outline"><ArrowLeft size={15} /> Editor 3D</Link>}
       />
       <ParametricSolidsStudio />
     </AppFrame>
