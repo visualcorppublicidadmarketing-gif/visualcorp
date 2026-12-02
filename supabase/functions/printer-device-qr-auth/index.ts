@@ -607,6 +607,9 @@ Deno.serve(async (request) => {
         deviceId: enrolled.deviceId,
         printerId: enrolled.printerId,
         session: enrolled.session,
+        supabaseSession: enrolled.session,
+        access_token: enrolled.session.access_token,
+        refresh_token: enrolled.session.refresh_token,
       });
     } catch (error) {
       await admin
@@ -923,6 +926,9 @@ Deno.serve(async (request) => {
       deviceId: enrolled.deviceId,
       printerId: enrolled.printerId,
       session: enrolled.session,
+      supabaseSession: enrolled.session,
+      access_token: enrolled.session.access_token,
+      refresh_token: enrolled.session.refresh_token,
     });
   } catch (error) {
     return json({ ok: false, error: safeMessage(error) }, 400);
