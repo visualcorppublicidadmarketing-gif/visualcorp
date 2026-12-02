@@ -49,10 +49,35 @@ export function isAndroidCommandSource(source?: string | null): boolean {
   return Boolean(source && source.startsWith('android'));
 }
 
+export type DeckIconName =
+  | 'sparkles'
+  | 'droplets'
+  | 'play'
+  | 'pause'
+  | 'folder'
+  | 'wrench'
+  | 'zap'
+  | 'camera'
+  | 'sun'
+  | 'moon'
+  | 'printer'
+  | 'scissors'
+  | 'check'
+  | 'shield';
+
+export type DeckColor = 'cyan' | 'violet' | 'emerald' | 'amber' | 'rose' | 'blue';
+
 export interface CustomMacroDescriptor {
   id: string;
   label: string;
   icon?: string;
+  color?: DeckColor;
+  pinned?: boolean;
+  systemAction?: string;
+  confirmOnCancel?: boolean;
+  kind?: string;
+  shortcut?: string;
+  folderPath?: string;
   calibrated: boolean;
 }
 
@@ -60,7 +85,15 @@ export interface MacroSequenceDescriptor {
   id: string;
   label: string;
   stepsCount?: number;
+  icon?: string;
+  color?: DeckColor;
+  pinned?: boolean;
+  systemAction?: string;
+  confirmOnCancel?: boolean;
 }
+
+export type RemoteMacro = CustomMacroDescriptor;
+export type RemoteSequence = MacroSequenceDescriptor;
 
 export interface WatchdogAlert {
   id: string;
@@ -254,19 +287,52 @@ function parseInkBreakdown(value: unknown): Record<string, string> | undefined {
   return hasEntries ? result : undefined;
 }
 
+const DECK_COLORS: readonly DeckColor[] = ['cyan', 'violet', 'emerald', 'amber', 'rose', 'blue'];
+
+function parseDeckColor(value: unknown): DeckColor | undefined {
+  if (typeof value !== 'string') return undefined;
+  const normalized = value.trim().toLowerCase() as DeckColor;
+  return DECK_COLORS.includes(normalized) ? normalized : undefined;
+}
+
+function parseOptionalString(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+}
+
+function parseDeckCommonFields(raw: Record<string, unknown>) {
+  const icon = parseOptionalString(raw.icon);
+  const color = parseDeckColor(raw.color);
+  const pinned = typeof raw.pinned === 'boolean' ? raw.pinned : undefined;
+  const systemAction = parseOptionalString(raw.systemAction);
+  const confirmOnCancel = typeof raw.confirmOnCancel === 'boolean' ? raw.confirmOnCancel : undefined;
+  return {
+    ...(icon !== undefined ? { icon } : {}),
+    ...(color !== undefined ? { color } : {}),
+    ...(pinned !== undefined ? { pinned } : {}),
+    ...(systemAction !== undefined ? { systemAction } : {}),
+    ...(confirmOnCancel !== undefined ? { confirmOnCancel } : {}),
+  };
+}
+
 function parseCustomMacros(value: unknown): CustomMacroDescriptor[] | undefined {
   if (!Array.isArray(value)) return undefined;
   const macros: CustomMacroDescriptor[] = [];
   for (const entry of value) {
     if (!entry || typeof entry !== 'object') continue;
-    const raw = entry as { id?: unknown; label?: unknown; icon?: unknown; calibrated?: unknown };
-    const id = typeof raw.id === 'string' ? raw.id.trim() : '';
-    const label = typeof raw.label === 'string' ? raw.label.trim() : '';
+    const raw = entry as Record<string, unknown>;
+    const id = parseOptionalString(raw.id) ?? '';
+    const label = parseOptionalString(raw.label) ?? '';
     if (!id || !label) continue;
+    const kind = parseOptionalString(raw.kind);
+    const shortcut = parseOptionalString(raw.shortcut) ?? parseOptionalString(raw.hotkey);
+    const folderPath = parseOptionalString(raw.folderPath);
     macros.push({
       id,
       label,
-      icon: typeof raw.icon === 'string' && raw.icon.trim() ? raw.icon.trim() : undefined,
+      ...parseDeckCommonFields(raw),
+      ...(kind !== undefined ? { kind } : {}),
+      ...(shortcut !== undefined ? { shortcut } : {}),
+      ...(folderPath !== undefined ? { folderPath } : {}),
       calibrated: Boolean(raw.calibrated),
     });
   }
@@ -278,15 +344,16 @@ function parseMacroSequences(value: unknown): MacroSequenceDescriptor[] | undefi
   const sequences: MacroSequenceDescriptor[] = [];
   for (const entry of value) {
     if (!entry || typeof entry !== 'object') continue;
-    const raw = entry as { id?: unknown; label?: unknown; stepsCount?: unknown };
-    const id = typeof raw.id === 'string' ? raw.id.trim() : '';
-    const label = typeof raw.label === 'string' ? raw.label.trim() : '';
+    const raw = entry as Record<string, unknown>;
+    const id = parseOptionalString(raw.id) ?? '';
+    const label = parseOptionalString(raw.label) ?? '';
     if (!id || !label) continue;
     const stepsCount = parseFiniteNumber(raw.stepsCount);
     sequences.push({
       id,
       label,
       ...(stepsCount !== undefined ? { stepsCount } : {}),
+      ...parseDeckCommonFields(raw),
     });
   }
   return sequences;

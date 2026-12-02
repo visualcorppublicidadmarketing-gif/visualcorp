@@ -13,6 +13,11 @@ verify_jwt = true
 [functions.printer-device-enroll]
 verify_jwt = false
 
+# Zero-friction QR auth and direct Google enrollment; start/poll are unauthenticated
+# while approve and direct_google_enroll validate the caller's Bearer JWT inside the function.
+[functions.printer-device-qr-auth]
+verify_jwt = false
+
 [functions.analyze-pc-hardware]
 verify_jwt = true
 

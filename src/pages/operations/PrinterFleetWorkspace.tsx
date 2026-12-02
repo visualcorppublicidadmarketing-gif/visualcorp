@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
   Archive,
@@ -22,6 +22,7 @@ import {
   Pencil,
   Plus,
   Power,
+  QrCode,
   RefreshCw,
   RotateCcw,
   RotateCw,
@@ -659,10 +660,18 @@ async function copyText(value: string): Promise<boolean> {
 
 export function PrinterFleetWorkspace() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { organizationId, user, roles, branchScopes, hasPermission } = useAuth();
   const [branches, setBranches] = useState<Branch[]>([]);
   const [branchId, setBranchId] = useState('');
   const [tab, setTab] = useState<PageTab>('control');
+  const approveSessionId = searchParams.get('aprobar_pc')?.trim() || '';
+  const approveShortCode = searchParams.get('codigo')?.trim().toUpperCase() || '';
+  const [approveBranchId, setApproveBranchId] = useState('');
+  const [approvePrinterId, setApprovePrinterId] = useState('');
+  const [approveBranchAssets, setApproveBranchAssets] = useState<Asset[]>([]);
+  const [approvingQr, setApprovingQr] = useState(false);
+  const [approveQrError, setApproveQrError] = useState('');
   const [assets, setAssets] = useState<Asset[]>([]);
   const [targets, setTargets] = useState<Target[]>([]);
   const [devices, setDevices] = useState<Device[]>([]);
@@ -735,16 +744,25 @@ export function PrinterFleetWorkspace() {
   const [profileForm, setProfileForm] = useState({ name: '', programKey: '', processName: '', windowTitle: '', executablePath: '' });
   const [triggerForm, setTriggerForm] = useState({ profileId: '', key: '', action: 'play', payload: '{}', requiresConfirmation: false });
 
-  const canManage = useMemo(() => {
-    if (!branchId) return false;
-    const elevated = roles.some((role) => ['owner', 'admin', 'manager'].includes(role));
-    const scoped = branchScopes.some(
-      (scope) =>
-        (!scope.branch_id || scope.branch_id === branchId) &&
-        (['owner', 'admin', 'manager'].includes(scope.role) || scope.permissions?.printer_remote?.edit === true),
-    );
-    return elevated || scoped || hasPermission('printer_remote', 'edit', branchId);
-  }, [branchId, branchScopes, hasPermission, roles]);
+  const canManageBranch = useCallback(
+    (targetBranchId: string) => {
+      if (!targetBranchId) return false;
+      const elevated = roles.some((role) => ['owner', 'admin', 'manager'].includes(role));
+      const scoped = branchScopes.some(
+        (scope) =>
+          (!scope.branch_id || scope.branch_id === targetBranchId) &&
+          (['owner', 'admin', 'manager'].includes(scope.role) || scope.permissions?.printer_remote?.edit === true),
+      );
+      return elevated || scoped || hasPermission('printer_remote', 'edit', targetBranchId);
+    },
+    [branchScopes, hasPermission, roles],
+  );
+
+  const canManage = useMemo(() => canManageBranch(branchId), [branchId, canManageBranch]);
+  const canManageApproveBranch = useMemo(
+    () => canManageBranch(approveBranchId),
+    [approveBranchId, canManageBranch],
+  );
 
   const canControl = useMemo(() => {
     if (!branchId) return false;
@@ -777,6 +795,10 @@ export function PrinterFleetWorkspace() {
   );
   const androidDevices = useMemo(
     () => devices.filter((device) => device.device_type === 'android_controller'),
+    [devices],
+  );
+  const revokedDevices = useMemo(
+    () => devices.filter((device) => device.status === 'revoked'),
     [devices],
   );
 
@@ -963,7 +985,14 @@ export function PrinterFleetWorkspace() {
       .eq('active', true)
       .order('name');
     if (queryError) throw queryError;
-    const rows = (data ?? []) as Branch[];
+    const isVisualCorp = (branch: Branch) =>
+      (branch.code ?? '').trim().toUpperCase() === 'VIS' || /visual\s*corp/i.test(branch.name ?? '');
+    const rows = ([...(data ?? [])] as Branch[]).sort((a, b) => {
+      const aPri = isVisualCorp(a) ? 0 : 1;
+      const bPri = isVisualCorp(b) ? 0 : 1;
+      if (aPri !== bPri) return aPri - bPri;
+      return (a.name ?? '').localeCompare(b.name ?? '', 'es', { sensitivity: 'base' });
+    });
     setBranches(rows);
     setBranchId((current) => (rows.some((row) => row.id === current) ? current : rows[0]?.id ?? ''));
   }, [organizationId]);
@@ -1207,6 +1236,59 @@ export function PrinterFleetWorkspace() {
     if (pairingPrinterId && !assets.some((asset) => asset.id === pairingPrinterId && asset.status !== 'Retirado')) setPairingPrinterId('');
   }, [assets, pairingPrinterId]);
 
+  useEffect(() => {
+    if (!approveSessionId) return;
+    setApproveQrError('');
+    setApprovePrinterId('');
+    setApproveBranchId((current) => {
+      if (current && branches.some((branch) => branch.id === current)) return current;
+      if (branchId && branches.some((branch) => branch.id === branchId)) return branchId;
+      return branches[0]?.id ?? '';
+    });
+  }, [approveSessionId, branchId, branches]);
+
+  useEffect(() => {
+    let alive = true;
+    if (!approveSessionId || !supabase || !organizationId || !approveBranchId) {
+      setApproveBranchAssets([]);
+      return;
+    }
+    if (approveBranchId === branchId) {
+      setApproveBranchAssets(activeAssets);
+      return;
+    }
+    void supabase
+      .from('equipment_assets')
+      .select('id,asset_code,name,equipment_type,branch_id,manufacturer,model,status,location')
+      .eq('organization_id', organizationId)
+      .eq('branch_id', approveBranchId)
+      .or(
+        [
+          'equipment_type.ilike.%impresor%',
+          'equipment_type.ilike.%plotter%',
+          'equipment_type.ilike.%laser%',
+          'equipment_type.ilike.%láser%',
+          'equipment_type.ilike.%cnc%',
+          'equipment_type.ilike.%dtf%',
+          'equipment_type.ilike.%corte%',
+          'equipment_type.ilike.%sublimacion%',
+          'equipment_type.ilike.%sublimación%',
+          'equipment_type.ilike.%pantalla%',
+          'equipment_type.ilike.%kiosco%',
+        ].join(','),
+      )
+      .order('name')
+      .then(({ data }) => {
+        if (!alive) return;
+        const rows = ((data ?? []) as Asset[]).filter((asset) => asset.status !== 'Retirado');
+        setApproveBranchAssets(rows);
+        setApprovePrinterId((current) => (rows.some((asset) => asset.id === current) ? current : ''));
+      });
+    return () => {
+      alive = false;
+    };
+  }, [activeAssets, approveBranchId, approveSessionId, branchId, organizationId]);
+
   const ensureTarget = useCallback(
     async (printerId: string) => {
       if (!supabase || !organizationId || !branchId || !user?.id) throw new Error('Falta la sesión de usuario o la sucursal.');
@@ -1403,6 +1485,133 @@ export function PrinterFleetWorkspace() {
     setConfirm(null);
     await refreshWorkspace();
     toast.success('Dispositivo revocado. El acceso se bloquea en la autorización de sucursal.');
+  };
+
+  const invokeDeleteDevice = async (deviceId: string): Promise<string | null> => {
+    if (!supabase) return 'Supabase no está configurado.';
+    const { error: rpcError } = await supabase.rpc('delete_printer_controller_device', {
+      p_device_id: deviceId,
+    });
+    if (!rpcError) return null;
+    const msg = String(rpcError.message || '');
+    const missingRpc = /delete_printer_controller_device|schema cache|does not exist/i.test(msg);
+    if (!missingRpc) return msg || 'No se pudo eliminar el dispositivo.';
+
+    const { data, error: fnError } = await supabase.functions.invoke('printer-device-qr-auth', {
+      body: { action: 'delete_device', deviceId },
+    });
+    if (fnError) {
+      const fnBodyErr = typeof (data as Record<string, unknown> | null)?.error === 'string'
+        ? String((data as Record<string, unknown>).error)
+        : '';
+      return fnBodyErr || fnError.message || 'No se pudo eliminar el dispositivo.';
+    }
+    if (data && typeof data === 'object' && (data as Record<string, unknown>).ok === false) {
+      return String((data as Record<string, unknown>).error || 'No se pudo eliminar el dispositivo.');
+    }
+    return null;
+  };
+
+  const deleteDevice = async (device: Device) => {
+    if (!supabase) return;
+    setError('');
+    const deleteError = await invokeDeleteDevice(device.id);
+    if (deleteError) {
+      setError(deleteError);
+      toast.error(deleteError);
+      return;
+    }
+    setConfirm(null);
+    await refreshWorkspace();
+    toast.success(`Dispositivo «${device.display_name}» eliminado permanentemente.`);
+  };
+
+  const deleteAllRevokedDevices = async () => {
+    if (!supabase || revokedDevices.length === 0) return;
+    setError('');
+    const targetsToDelete = [...revokedDevices];
+    for (const device of targetsToDelete) {
+      const deleteError = await invokeDeleteDevice(device.id);
+      if (deleteError) {
+        setError(deleteError);
+        toast.error(`Error al eliminar ${device.display_name}: ${deleteError}`);
+        await refreshWorkspace();
+        return;
+      }
+    }
+    setConfirm(null);
+    await refreshWorkspace();
+    toast.success(
+      targetsToDelete.length === 1
+        ? 'Se eliminó 1 dispositivo revocado.'
+        : `Se eliminaron ${targetsToDelete.length} dispositivos revocados.`,
+    );
+  };
+
+  const clearApproveQrParams = useCallback(() => {
+    setApproveQrError('');
+    setApprovePrinterId('');
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete('aprobar_pc');
+        next.delete('codigo');
+        return next;
+      },
+      { replace: true },
+    );
+  }, [setSearchParams]);
+
+  const handleApproveQrDevice = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!supabase || !organizationId || !approveSessionId || !approveBranchId) return;
+    if (!canManageApproveBranch) {
+      setApproveQrError('No tienes permiso para aprobar equipos en la sucursal seleccionada.');
+      return;
+    }
+    setApprovingQr(true);
+    setApproveQrError('');
+    try {
+      const { data, error: invokeError } = await supabase.functions.invoke('printer-device-qr-auth', {
+        body: {
+          action: 'approve',
+          sessionId: approveSessionId,
+          shortCode: approveShortCode || undefined,
+          organizationId,
+          branchId: approveBranchId,
+          printerAssetId: approvePrinterId || undefined,
+        },
+      });
+      if (invokeError) {
+        let message = invokeError.message || 'No se pudo aprobar la PC.';
+        const ctx = (invokeError as { context?: Response }).context;
+        if (ctx && typeof ctx.json === 'function') {
+          try {
+            const payload = (await ctx.json()) as { error?: string };
+            if (payload?.error) message = payload.error;
+          } catch {
+            /* Keep fallback error message. */
+          }
+        }
+        throw new Error(message);
+      }
+      const payload = data as { ok?: boolean; error?: string } | null;
+      if (!payload?.ok) {
+        throw new Error(payload?.error || 'No se pudo aprobar la PC.');
+      }
+      toast.success('PC aprobada. Se conectará automáticamente en unos segundos.');
+      const targetBranch = approveBranchId;
+      clearApproveQrParams();
+      if (targetBranch && targetBranch !== branchId) {
+        setBranchId(targetBranch);
+      } else {
+        await refreshWorkspace();
+      }
+    } catch (reason) {
+      setApproveQrError(reason instanceof Error ? reason.message : 'No se pudo aprobar la PC.');
+    } finally {
+      setApprovingQr(false);
+    }
   };
 
   const releaseBridge = async (target: Target) => {
@@ -2191,6 +2400,54 @@ export function PrinterFleetWorkspace() {
 
   const activeCodePrinter = assets.find((asset) => asset.id === pairingPrinterId)?.name;
 
+  const renderDeviceActions = (device: Device) => {
+    if (!canManage) return null;
+    return (
+      <div className="vc-pr-fleet-device-actions">
+        {device.status === 'active' && (
+          <button
+            type="button"
+            className="vc-pr-fleet-small"
+            aria-label={`Revocar ${device.display_name}`}
+            onClick={() =>
+              setConfirm({
+                title: `Revocar ${device.display_name}`,
+                description:
+                  'Este dispositivo dejará de estar autorizado para la sucursal. Para volver a conectarlo se deberá emparejar otra vez.',
+                tone: 'warning',
+                destructive: true,
+                confirmLabel: 'Revocar acceso',
+                action: () => revokeDevice(device),
+              })
+            }
+          >
+            <Ban size={13} /> Revocar
+          </button>
+        )}
+        <button
+          type="button"
+          className="vc-pr-fleet-small is-danger"
+          aria-label={`Eliminar ${device.display_name}`}
+          onClick={() =>
+            setConfirm({
+              title: `Eliminar ${device.display_name}`,
+              description:
+                device.status === 'active'
+                  ? 'Este dispositivo sigue activo. Al eliminarlo se revocará al instante, se desvinculará de sus impresoras y se borrará su historial de comandos.'
+                  : 'Se eliminará permanentemente el registro de este dispositivo, sus códigos usados y su historial de comandos.',
+              tone: 'danger',
+              destructive: true,
+              confirmLabel: 'Eliminar',
+              action: () => deleteDevice(device),
+            })
+          }
+        >
+          <Trash2 size={13} /> Eliminar
+        </button>
+      </div>
+    );
+  };
+
   return (
     <div className="vc-pr-fleet">
       <section className="vc-pr-fleet-header" aria-label="Sucursal y estado del registro">
@@ -2640,8 +2897,14 @@ export function PrinterFleetWorkspace() {
                   </label>
                 )}
                 <p className="vc-pr-fleet-help">
-                  Empareja la PC o el celular una vez con la sucursal. La app conserva y renueva su sesión; para quitarle el acceso, revoca el dispositivo. Usa la clave completa en la primera conexión y siempre en Android. Windows 2.2.1 o posterior también acepta el código corto cuando ya tiene guardada la URL y la llave pública.
+                  Empareja la PC o el celular una vez con la sucursal. La app conserva y renueva su sesión; para quitarle el acceso, revoca o elimina el dispositivo. Usa la clave completa en la primera conexión y siempre en Android. Windows 2.2.1 o posterior también acepta el código corto cuando ya tiene guardada la URL y la llave pública.
                 </p>
+                <div className="vc-pr-fleet-alert is-info">
+                  <QrCode size={16} />
+                  <span>
+                    <strong>PCs nuevas en 1 clic:</strong> al abrir <em>Visual Corp Impresoras</em> en una PC nueva, la app muestra directamente su código QR en pantalla para aprobarla aquí con un clic o conectar con Google.
+                  </span>
+                </div>
                 {deviceType === 'windows_bridge' && pairingTarget?.bridge_device_id && (
                   <div className="vc-pr-fleet-alert is-info">
                     Esta impresora ya tiene una PC vinculada. Para recuperar esa misma PC, genera una clave y úsala allí. Para cambiar a otra PC, revoca la anterior y libera primero el vínculo.
@@ -2734,15 +2997,36 @@ export function PrinterFleetWorkspace() {
             </section>
 
             <section className="vc-pr-fleet-card">
-              <div className="vc-pr-fleet-card-title">
-                <Monitor size={19} />
-                <div>
-                  <h3>Hosts Windows ↔ Clientes Móviles</h3>
-                  <p>
-                    Estado en vivo por heartbeat, impresoras asignadas a cada Host PC y salud de hardware en{' '}
-                    {branches.find((branch) => branch.id === branchId)?.name || 'la sucursal'}.
-                  </p>
+              <div className="vc-pr-fleet-card-title vc-pr-fleet-card-title-row">
+                <div className="vc-pr-fleet-card-title-main">
+                  <Monitor size={19} />
+                  <div>
+                    <h3>Hosts Windows ↔ Clientes Móviles</h3>
+                    <p>
+                      Estado en vivo por heartbeat, impresoras asignadas a cada Host PC y salud de hardware en{' '}
+                      {branches.find((branch) => branch.id === branchId)?.name || 'la sucursal'}.
+                    </p>
+                  </div>
                 </div>
+                {revokedDevices.length > 0 && canManage && (
+                  <button
+                    type="button"
+                    className="vc-pr-fleet-small is-danger"
+                    onClick={() =>
+                      setConfirm({
+                        title: `Limpiar ${revokedDevices.length} ${revokedDevices.length === 1 ? 'dispositivo revocado' : 'dispositivos revocados'}`,
+                        description:
+                          'Se eliminarán permanentemente todos los dispositivos revocados de esta sucursal junto con sus códigos usados y comandos históricos.',
+                        tone: 'danger',
+                        destructive: true,
+                        confirmLabel: 'Limpiar revocados',
+                        action: deleteAllRevokedDevices,
+                      })
+                    }
+                  >
+                    <Trash2 size={14} /> Limpiar revocados ({revokedDevices.length})
+                  </button>
+                )}
               </div>
 
               <div className="vc-pr-fleet-device-group">
@@ -2797,23 +3081,7 @@ export function PrinterFleetWorkspace() {
                           </small>
                           <small>Último heartbeat: {timeLabel(device.last_seen_at)}</small>
                         </div>
-                        {device.status === 'active' && (
-                          <button
-                            type="button"
-                            className="vc-pr-fleet-icon-btn is-danger"
-                            aria-label={`Revocar ${device.display_name}`}
-                            onClick={() =>
-                              setConfirm({
-                                title: `Revocar ${device.display_name}`,
-                                description:
-                                  'Este dispositivo dejará de estar autorizado para la sucursal. Para volver a conectarlo se deberá emparejar otra vez.',
-                                action: () => revokeDevice(device),
-                              })
-                            }
-                          >
-                            <Trash2 size={15} />
-                          </button>
-                        )}
+                        {renderDeviceActions(device)}
                       </article>
                     );
                   })}
@@ -2852,23 +3120,7 @@ export function PrinterFleetWorkspace() {
                           </div>
                           <small>Controlador remoto Android · Último heartbeat: {timeLabel(device.last_seen_at)}</small>
                         </div>
-                        {device.status === 'active' && (
-                          <button
-                            type="button"
-                            className="vc-pr-fleet-icon-btn is-danger"
-                            aria-label={`Revocar ${device.display_name}`}
-                            onClick={() =>
-                              setConfirm({
-                                title: `Revocar ${device.display_name}`,
-                                description:
-                                  'Este dispositivo dejará de estar autorizado para la sucursal. Para volver a conectarlo se deberá emparejar otra vez.',
-                                action: () => revokeDevice(device),
-                              })
-                            }
-                          >
-                            <Trash2 size={15} />
-                          </button>
-                        )}
+                        {renderDeviceActions(device)}
                       </article>
                     );
                   })}
@@ -3986,6 +4238,98 @@ export function PrinterFleetWorkspace() {
               className="vc-pr-fleet-small"
               onClick={() => setNewTicketModalOpen(false)}
               disabled={creatingTicket}
+            >
+              Cancelar
+            </button>
+          </div>
+        </form>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(approveSessionId)}
+        onOpenChange={(open) => {
+          if (!open && !approvingQr) clearApproveQrParams();
+        }}
+        title="Aprobar PC del taller en 1 clic"
+        description="Autoriza esta computadora para operar en la sucursal seleccionada. Se conectará automáticamente en cuanto confirmes."
+        eyebrow="CONEXIÓN QR · 1 CLIC"
+        badge={approveShortCode || undefined}
+        icon={<QrCode size={18} />}
+        size="md"
+        tone="brand"
+        magicBorder
+        spotlight
+        busy={approvingQr}
+      >
+        <form className="vc-pr-fleet-form vc-pr-fleet-qr-modal" onSubmit={handleApproveQrDevice}>
+          {approveShortCode && (
+            <div className="vc-pr-fleet-qr-code-badge" role="status">
+              <span>Código de verificación</span>
+              <code>{approveShortCode}</code>
+            </div>
+          )}
+          {approveQrError && (
+            <div className="vc-pr-fleet-alert is-error" role="alert">
+              <AlertTriangle size={16} />
+              <span>{approveQrError}</span>
+            </div>
+          )}
+          {!canManageApproveBranch && approveBranchId && (
+            <div className="vc-pr-fleet-alert is-info">
+              <AlertTriangle size={16} />
+              <span>Tu usuario no tiene permiso para aprobar dispositivos en la sucursal elegida.</span>
+            </div>
+          )}
+          <div className="vc-pr-fleet-form-grid">
+            <label className="is-wide">
+              <span>Sucursal de destino *</span>
+              <select
+                required
+                value={approveBranchId}
+                onChange={(event) => {
+                  setApproveBranchId(event.target.value);
+                  setApprovePrinterId('');
+                  setApproveQrError('');
+                }}
+                disabled={!branches.length || approvingQr}
+              >
+                {branches.map((branch) => (
+                  <option key={branch.id} value={branch.id}>
+                    {branch.name} · {branch.code}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="is-wide">
+              <span>Impresora inicial (opcional)</span>
+              <select
+                value={approvePrinterId}
+                onChange={(event) => setApprovePrinterId(event.target.value)}
+                disabled={approvingQr}
+              >
+                <option value="">Conectar solo con la sucursal (asignar impresora luego)</option>
+                {approveBranchAssets.map((asset) => (
+                  <option key={asset.id} value={asset.id}>
+                    {asset.name} · {asset.asset_code}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <div className="vc-pr-fleet-form-actions">
+            <button
+              type="submit"
+              className="vc-pr-fleet-primary"
+              disabled={approvingQr || !approveBranchId || !canManageApproveBranch || !organizationId}
+            >
+              <CheckCircle2 size={15} />
+              <span>{approvingQr ? 'Aprobando y conectando…' : 'Aprobar y conectar PC'}</span>
+            </button>
+            <button
+              type="button"
+              className="vc-pr-fleet-small"
+              onClick={clearApproveQrParams}
+              disabled={approvingQr}
             >
               Cancelar
             </button>
