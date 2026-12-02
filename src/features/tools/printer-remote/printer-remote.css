@@ -3429,6 +3429,242 @@
   }
 }
 
+/* ============================================================================
+   v2.6.0 — Stream Deck Quick Deck, Routine Tiles & Live Auto-Capture
+   ============================================================================ */
+.vc-pr-deck-card {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  border-color: rgba(125, 211, 252, 0.18);
+  background:
+    radial-gradient(ellipse 90% 60% at 10% 0%, rgba(28, 176, 246, 0.09), transparent 62%),
+    linear-gradient(145deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0.02));
+}
+
+.vc-pr-deck-grid {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.vc-pr-deck-tile {
+  --vc-deck-rgb: 56, 189, 248;
+  --vc-deck-fg: #e0f2fe;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 94px;
+  padding: 12px;
+  border: 1px solid rgba(var(--vc-deck-rgb), 0.34);
+  border-bottom: 3px solid rgba(var(--vc-deck-rgb), 0.6);
+  border-radius: 16px;
+  background:
+    radial-gradient(circle at 18% 14%, rgba(var(--vc-deck-rgb), 0.18), transparent 65%),
+    linear-gradient(180deg, rgba(16, 23, 42, 0.76), rgba(8, 12, 26, 0.88));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    0 6px 18px rgba(var(--vc-deck-rgb), 0.12);
+  color: var(--vc-deck-fg);
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.11s ease, filter 0.14s ease, box-shadow 0.14s ease, border-bottom-width 0.11s ease;
+}
+
+.vc-pr-deck-tile.is-sequence {
+  --vc-deck-rgb: 167, 139, 250;
+  --vc-deck-fg: #ede9fe;
+}
+
+.vc-pr-deck-tile.is-uncalibrated {
+  --vc-deck-rgb: 251, 191, 36;
+  --vc-deck-fg: #fef3c7;
+}
+
+.vc-pr-deck-tile.is-color-cyan {
+  --vc-deck-rgb: 34, 211, 238;
+  --vc-deck-fg: #cffafe;
+}
+
+.vc-pr-deck-tile.is-color-violet {
+  --vc-deck-rgb: 167, 139, 250;
+  --vc-deck-fg: #ede9fe;
+}
+
+.vc-pr-deck-tile.is-color-emerald {
+  --vc-deck-rgb: 52, 211, 153;
+  --vc-deck-fg: #d1fae5;
+}
+
+.vc-pr-deck-tile.is-color-amber {
+  --vc-deck-rgb: 251, 191, 36;
+  --vc-deck-fg: #fef3c7;
+}
+
+.vc-pr-deck-tile.is-color-rose {
+  --vc-deck-rgb: 251, 113, 133;
+  --vc-deck-fg: #ffe4e6;
+}
+
+.vc-pr-deck-tile.is-color-blue {
+  --vc-deck-rgb: 96, 165, 250;
+  --vc-deck-fg: #dbeafe;
+}
+
+.vc-pr-deck-tile:hover:not(:disabled) {
+  filter: brightness(1.09);
+  border-color: rgba(var(--vc-deck-rgb), 0.56);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 10px 22px rgba(var(--vc-deck-rgb), 0.2);
+}
+
+.vc-pr-deck-tile:active:not(:disabled) {
+  transform: translateY(2px);
+  border-bottom-width: 1px;
+}
+
+.vc-pr-deck-tile:focus-visible {
+  outline: 2px solid rgba(var(--vc-deck-rgb), 0.85);
+  outline-offset: 2px;
+}
+
+.vc-pr-deck-tile:disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+}
+
+.vc-pr-deck-tile-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+.vc-pr-deck-tile-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border-radius: 10px;
+  border: 1px solid rgba(var(--vc-deck-rgb), 0.34);
+  background: rgba(var(--vc-deck-rgb), 0.16);
+  color: rgb(var(--vc-deck-rgb));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+.vc-pr-deck-tile-badge {
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(var(--vc-deck-rgb), 0.3);
+  background: rgba(var(--vc-deck-rgb), 0.14);
+  color: var(--vc-deck-fg);
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.vc-pr-deck-tile-badge.is-warn {
+  border-color: rgba(251, 191, 36, 0.42);
+  background: rgba(245, 158, 11, 0.2);
+  color: #fde68a;
+}
+
+.vc-pr-deck-tile-copy {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  min-width: 0;
+}
+
+.vc-pr-deck-tile-label {
+  font-size: 13px;
+  font-weight: 760;
+  line-height: 1.25;
+  color: #f8fafc;
+  overflow-wrap: anywhere;
+}
+
+.vc-pr-deck-tile-sub {
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: rgba(226, 232, 240, 0.74);
+  overflow-wrap: anywhere;
+}
+
+.vc-pr-deck-preview {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  padding-top: 4px;
+}
+
+.vc-pr-deck-preview-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #cbd5e1;
+}
+
+.vc-pr-deck-preview-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+@keyframes vcPrSpinSlow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.vc-pr-spin-slow {
+  animation: vcPrSpinSlow 2.8s linear infinite;
+}
+
+@media (max-width: 640px) {
+  .vc-pr-deck-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .vc-pr-deck-tile {
+    min-height: 86px;
+    padding: 10px;
+    border-radius: 14px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vc-pr-spin-slow {
+    animation: none;
+  }
+}
+
 .vc-pr-author-credit {
   display: flex;
   justify-content: flex-end;
