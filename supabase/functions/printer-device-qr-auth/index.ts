@@ -2,7 +2,29 @@ import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
 type Json = Record<string, unknown>;
-type QrAction = 'start' | 'approve' | 'poll' | 'direct_google_enroll' | 'delete_device';
+type QrAction = 'start' | 'approve' | 'poll' | 'direct_google_enroll' | 'delete_device' | 'list_branches';
+
+type BranchRow = {
+  id: string;
+  organization_id: string;
+  name: string;
+  code?: string | null;
+};
+
+function isVisualCorpBranch(branch: BranchRow): boolean {
+  const code = (branch.code ?? '').trim().toUpperCase();
+  const name = (branch.name ?? '').trim();
+  return code === 'VIS' || /visual\s*corp/i.test(name);
+}
+
+function sortBranchesVisualCorpFirst<T extends BranchRow>(branches: T[]): T[] {
+  return [...branches].sort((a, b) => {
+    const aPri = isVisualCorpBranch(a) ? 0 : 1;
+    const bPri = isVisualCorpBranch(b) ? 0 : 1;
+    if (aPri !== bPri) return aPri - bPri;
+    return (a.name || '').localeCompare(b.name || '', 'es', { sensitivity: 'base' });
+  });
+}
 
 const APPROVE_BASE_URL = 'https://visualcorp-suite.vercel.app/operaciones/herramientas/control-impresora';
 const SHORT_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -133,6 +155,8 @@ async function enrollWindowsBridgeDevice(params: {
   branchId: string;
   registeredBy: string | null;
   printerAssetId?: string | null;
+  replaceExisting?: boolean;
+  userClient?: SupabaseClient;
 }): Promise<{
   deviceId: string;
   organizationId: string;
@@ -157,6 +181,8 @@ async function enrollWindowsBridgeDevice(params: {
     branchId,
     registeredBy,
     printerAssetId,
+    replaceExisting = false,
+    userClient,
   } = params;
 
   const existingResult = await admin
@@ -176,7 +202,30 @@ async function enrollWindowsBridgeDevice(params: {
     const sameBranch = existingDevice.branch_id === branchId;
     const sameType = existingDevice.device_type === 'windows_bridge';
     if (!sameOrg || !sameBranch || !sameType) {
-      throw new Error('Este dispositivo ya está vinculado a otra sucursal o tipo. Elimina o libera su vínculo antes de migrarlo.');
+      if (!replaceExisting) {
+        throw new Error('Este dispositivo ya está vinculado a otra sucursal o tipo. Elimina o libera su vínculo antes de migrarlo.');
+      }
+      if (userClient) {
+        const canManagePrevious = await hasPrinterControlAccess(
+          userClient,
+          existingDevice.organization_id,
+          existingDevice.branch_id,
+          'manage',
+        );
+        if (!canManagePrevious) {
+          throw new Error('No tienes permiso para desvincular este dispositivo de su sucursal anterior.');
+        }
+      }
+      await admin
+        .from('printer_control_targets')
+        .update({ bridge_device_id: null, updated_at: new Date().toISOString() })
+        .eq('bridge_device_id', deviceId)
+        .eq('organization_id', existingDevice.organization_id)
+        .eq('branch_id', existingDevice.branch_id);
+
+      await admin.from('printer_pairing_codes').delete().eq('consumed_device_id', deviceId);
+      await admin.from('printer_remote_commands').delete().eq('device_id', deviceId);
+      await admin.from('printer_remote_commands').delete().eq('controller_device_id', deviceId);
     }
     previousAuthUserId = existingDevice.auth_user_id;
   }
@@ -341,7 +390,7 @@ Deno.serve(async (request) => {
   }
 
   const action = body.action as QrAction | undefined;
-  if (!action || !['start', 'approve', 'poll', 'direct_google_enroll', 'delete_device'].includes(action)) {
+  if (!action || !['start', 'approve', 'poll', 'direct_google_enroll', 'delete_device', 'list_branches'].includes(action)) {
     return json({ ok: false, error: 'Acción no válida.' }, 400);
   }
 
@@ -633,6 +682,117 @@ Deno.serve(async (request) => {
     return json({ ok: true, deletedDeviceId: deviceId });
   }
 
+  if (action === 'list_branches') {
+    const authResult = await requireAuthenticatedUser(request, url, anonKey);
+    if (authResult instanceof Response) return authResult;
+    const { userId, userClient } = authResult;
+
+    const { data: memberships, error: memError } = await admin
+      .from('organization_memberships')
+      .select('organization_id, branch_id, role')
+      .eq('user_id', userId)
+      .eq('active', true);
+
+    if (memError || !memberships?.length) {
+      return json({ ok: false, error: 'Tu cuenta Google no tiene acceso activo a ninguna organización en Visual Corp.' }, 403);
+    }
+
+    const orgIds = Array.from(new Set(memberships.map((m) => m.organization_id)));
+    const { data: activeBranches, error: branchesError } = await admin
+      .from('branches')
+      .select('id, organization_id, name, code')
+      .in('organization_id', orgIds)
+      .eq('active', true);
+
+    if (branchesError || !activeBranches?.length) {
+      return json({ ok: false, error: 'No hay sucursales activas disponibles para tu cuenta.' }, 404);
+    }
+
+    const scopedBranchIds = new Set(
+      memberships
+        .map((m) => m.branch_id)
+        .filter((id): id is string => typeof id === 'string' && id.length > 0),
+    );
+
+    const accessChecks = await Promise.all(
+      activeBranches.map(async (branch) => ({
+        branch,
+        canManage: await hasPrinterControlAccess(userClient, branch.organization_id, branch.id, 'manage'),
+      })),
+    );
+
+    const manageBranches = sortBranchesVisualCorpFirst(
+      accessChecks
+        .filter((item) => item.canManage)
+        .map((item) => ({
+          ...item.branch,
+          isScopedMember: scopedBranchIds.has(item.branch.id),
+        })),
+    );
+
+    if (!manageBranches.length) {
+      return json({ ok: false, error: 'No tienes permiso de administración (manage) para vincular PCs en ninguna sucursal.' }, 403);
+    }
+
+    let existingDevice: {
+      id: string;
+      organizationId: string;
+      branchId: string;
+      branchName: string;
+      branchCode: string | null;
+      displayName: string;
+      status: string;
+      deviceType: string;
+      canManagePrevious: boolean;
+    } | null = null;
+
+    if (typeof body.deviceId === 'string' && isUuid(body.deviceId)) {
+      const { data: deviceRow } = await admin
+        .from('printer_controller_devices')
+        .select('id, organization_id, branch_id, display_name, status, device_type')
+        .eq('id', body.deviceId)
+        .maybeSingle();
+
+      if (deviceRow) {
+        const { data: prevBranch } = await admin
+          .from('branches')
+          .select('name, code')
+          .eq('id', deviceRow.branch_id)
+          .maybeSingle();
+
+        const canManagePrevious = await hasPrinterControlAccess(
+          userClient,
+          deviceRow.organization_id,
+          deviceRow.branch_id,
+          'manage',
+        );
+
+        existingDevice = {
+          id: deviceRow.id,
+          organizationId: deviceRow.organization_id,
+          branchId: deviceRow.branch_id,
+          branchName: prevBranch?.name || deviceRow.branch_id,
+          branchCode: prevBranch?.code ?? null,
+          displayName: deviceRow.display_name,
+          status: deviceRow.status,
+          deviceType: deviceRow.device_type,
+          canManagePrevious,
+        };
+      }
+    }
+
+    return json({
+      ok: true,
+      branches: manageBranches.map((b) => ({
+        id: b.id,
+        organizationId: b.organization_id,
+        name: b.name,
+        code: b.code ?? null,
+      })),
+      existingDevice,
+    });
+  }
+
   // action === 'direct_google_enroll'
   const authResult = await requireAuthenticatedUser(request, url, anonKey);
   if (authResult instanceof Response) return authResult;
@@ -698,25 +858,16 @@ Deno.serve(async (request) => {
     const orgIds = Array.from(new Set(memberships.map((m) => m.organization_id)));
     const { data: activeBranches, error: branchesError } = await admin
       .from('branches')
-      .select('id, organization_id, name')
+      .select('id, organization_id, name, code')
       .in('organization_id', orgIds)
-      .eq('active', true)
-      .order('name');
+      .eq('active', true);
 
     if (branchesError || !activeBranches?.length) {
       return json({ ok: false, error: 'No hay sucursales activas disponibles para tu cuenta.' }, 404);
     }
 
-    const scopedBranchIds = new Set(
-      memberships
-        .map((m) => m.branch_id)
-        .filter((id): id is string => typeof id === 'string' && id.length > 0),
-    );
-
-    const orderedBranches = [
-      ...activeBranches.filter((b) => scopedBranchIds.has(b.id)),
-      ...activeBranches.filter((b) => !scopedBranchIds.has(b.id)),
-    ].filter((b) => !resolvedBranchId || b.id === resolvedBranchId);
+    const sortedActiveBranches = sortBranchesVisualCorpFirst(activeBranches);
+    const orderedBranches = sortedActiveBranches.filter((b) => !resolvedBranchId || b.id === resolvedBranchId);
 
     let fallbackControlBranch: { id: string; organization_id: string; name: string } | null = null;
     let matchedManageBranch: { id: string; organization_id: string; name: string } | null = null;
@@ -749,6 +900,7 @@ Deno.serve(async (request) => {
   }
 
   try {
+    const replaceExisting = body.replaceExisting !== false;
     const enrolled = await enrollWindowsBridgeDevice({
       admin,
       url,
@@ -759,6 +911,8 @@ Deno.serve(async (request) => {
       branchId: resolvedBranchId,
       registeredBy: userId,
       printerAssetId,
+      replaceExisting,
+      userClient,
     });
 
     return json({

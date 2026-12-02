@@ -985,7 +985,14 @@ export function PrinterFleetWorkspace() {
       .eq('active', true)
       .order('name');
     if (queryError) throw queryError;
-    const rows = (data ?? []) as Branch[];
+    const isVisualCorp = (branch: Branch) =>
+      (branch.code ?? '').trim().toUpperCase() === 'VIS' || /visual\s*corp/i.test(branch.name ?? '');
+    const rows = ([...(data ?? [])] as Branch[]).sort((a, b) => {
+      const aPri = isVisualCorp(a) ? 0 : 1;
+      const bPri = isVisualCorp(b) ? 0 : 1;
+      if (aPri !== bPri) return aPri - bPri;
+      return (a.name ?? '').localeCompare(b.name ?? '', 'es', { sensitivity: 'base' });
+    });
     setBranches(rows);
     setBranchId((current) => (rows.some((row) => row.id === current) ? current : rows[0]?.id ?? ''));
   }, [organizationId]);
