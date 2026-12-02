@@ -155,6 +155,8 @@ async function enrollWindowsBridgeDevice(params: {
   branchId: string;
   registeredBy: string | null;
   printerAssetId?: string | null;
+  printerName?: string | null;
+  autoCreatePrinter?: boolean;
   replaceExisting?: boolean;
   userClient?: SupabaseClient;
 }): Promise<{
@@ -181,6 +183,8 @@ async function enrollWindowsBridgeDevice(params: {
     branchId,
     registeredBy,
     printerAssetId,
+    printerName,
+    autoCreatePrinter = false,
     replaceExisting = false,
     userClient,
   } = params;
@@ -338,6 +342,53 @@ async function enrollWindowsBridgeDevice(params: {
               created_by: registeredBy,
             });
           if (!insertTargetError) linkedPrinterId = printerAssetId;
+        }
+      }
+    } else {
+      const existingTarget = await admin
+        .from('printer_control_targets')
+        .select('id,printer_asset_id')
+        .eq('organization_id', organizationId)
+        .eq('branch_id', branchId)
+        .eq('bridge_device_id', deviceId)
+        .eq('active', true)
+        .maybeSingle();
+
+      if (!existingTarget.error && existingTarget.data?.printer_asset_id) {
+        linkedPrinterId = existingTarget.data.printer_asset_id;
+      } else if (autoCreatePrinter && registeredBy) {
+        const label = cleanHostname(printerName) || hostname;
+        const cleanSlug = label.toUpperCase().replace(/[^A-Z0-9]+/g, '').slice(0, 10) || 'PC';
+        const shortHex = crypto.randomUUID().replaceAll('-', '').slice(0, 6).toUpperCase();
+        const assetCode = `PRN-${cleanSlug}-${shortHex}`;
+        const createdAsset = await admin
+          .from('equipment_assets')
+          .insert({
+            organization_id: organizationId,
+            branch_id: branchId,
+            asset_code: assetCode,
+            name: label,
+            equipment_type: 'Impresora',
+            status: 'Por verificar',
+            created_by: registeredBy,
+          })
+          .select('id')
+          .single();
+
+        if (!createdAsset.error && createdAsset.data?.id) {
+          const createdTarget = await admin
+            .from('printer_control_targets')
+            .insert({
+              organization_id: organizationId,
+              branch_id: branchId,
+              printer_asset_id: createdAsset.data.id,
+              bridge_device_id: deviceId,
+              active: true,
+              created_by: registeredBy,
+            });
+          if (!createdTarget.error) {
+            linkedPrinterId = createdAsset.data.id;
+          }
         }
       }
     }
@@ -784,6 +835,46 @@ Deno.serve(async (request) => {
       }
     }
 
+    const manageBranchIds = manageBranches.map((b) => b.id);
+    const [assetsRes, targetsRes] = await Promise.all([
+      admin
+        .from('equipment_assets')
+        .select('id, organization_id, branch_id, name, asset_code, equipment_type, status')
+        .in('branch_id', manageBranchIds)
+        .neq('status', 'Retirado')
+        .order('name'),
+      admin
+        .from('printer_control_targets')
+        .select('printer_asset_id, bridge_device_id, active')
+        .in('branch_id', manageBranchIds)
+        .eq('active', true),
+    ]);
+
+    const targetByAssetId = new Map<string, string | null>();
+    for (const row of (targetsRes.data ?? [])) {
+      if (typeof row.printer_asset_id === 'string') {
+        targetByAssetId.set(row.printer_asset_id, row.bridge_device_id ?? null);
+      }
+    }
+
+    const printers = (assetsRes.data ?? [])
+      .filter((asset) => {
+        if (targetByAssetId.has(asset.id)) return true;
+        return /impresora|printer|plotter|l[aá]ser|corte|cnc|dtf/i.test(String(asset.equipment_type || ''));
+      })
+      .map((asset) => {
+        const assignedDeviceId = targetByAssetId.get(asset.id) ?? null;
+        return {
+          id: asset.id,
+          organizationId: asset.organization_id,
+          branchId: asset.branch_id,
+          name: asset.name,
+          assetCode: asset.asset_code,
+          assignedDeviceId,
+          isCurrentDevice: typeof body.deviceId === 'string' && assignedDeviceId === body.deviceId,
+        };
+      });
+
     return json({
       ok: true,
       branches: manageBranches.map((b) => ({
@@ -792,6 +883,7 @@ Deno.serve(async (request) => {
         name: b.name,
         code: b.code ?? null,
       })),
+      printers,
       existingDevice,
     });
   }
@@ -812,6 +904,7 @@ Deno.serve(async (request) => {
   const printerAssetId = typeof body.printerAssetId === 'string' && body.printerAssetId.trim()
     ? body.printerAssetId.trim()
     : null;
+  const printerName = cleanHostname(body.printerName);
 
   if (!isUuid(deviceId) || !hostname) {
     return json({ ok: false, error: 'Indica un deviceId UUID y un hostname válido.' }, 400);
@@ -904,6 +997,7 @@ Deno.serve(async (request) => {
 
   try {
     const replaceExisting = body.replaceExisting !== false;
+    const autoCreatePrinter = body.autoCreatePrinter !== false;
     const enrolled = await enrollWindowsBridgeDevice({
       admin,
       url,
@@ -914,6 +1008,8 @@ Deno.serve(async (request) => {
       branchId: resolvedBranchId,
       registeredBy: userId,
       printerAssetId,
+      printerName: printerName || null,
+      autoCreatePrinter,
       replaceExisting,
       userClient,
     });
