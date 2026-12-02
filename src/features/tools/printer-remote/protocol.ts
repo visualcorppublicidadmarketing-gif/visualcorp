@@ -109,9 +109,36 @@ export interface BridgeTelemetry {
   needsMaintenance?: boolean;
 }
 
+export interface BridgeLoadedRoll {
+  mediaName: string;
+  widthMeters?: number;
+  totalMeters?: number;
+  remainingMeters?: number;
+  lowAlertMeters?: number;
+  updatedAt?: string | null;
+}
+
+export interface BridgeShiftStatus {
+  openingDone: boolean;
+  closingDone: boolean;
+  lastType?: 'apertura' | 'cierre' | null;
+  lastAt?: string | null;
+  lastOperator?: string;
+  lastAllPassed?: boolean;
+}
+
+export interface BridgeWasteStats {
+  wasteMetersToday: number;
+  wasteCountToday: number;
+  wasteMetersMonth?: number;
+  wasteCountMonth?: number;
+  topReasonLabel?: string;
+}
+
 export interface BridgePresence {
   role: 'bridge';
   deviceId?: string;
+  deviceName?: string;
   branchId?: string;
   printerId: string;
   printerName: string;
@@ -136,6 +163,9 @@ export interface BridgePresence {
   activeAlert?: WatchdogAlert | null;
   webcamUrl?: string | null;
   telemetry?: BridgeTelemetry;
+  loadedRoll?: BridgeLoadedRoll | null;
+  shiftStatus?: BridgeShiftStatus | null;
+  wasteStats?: BridgeWasteStats | null;
   lastAction: string | null;
   lastActionAt?: string | null;
   status: 'ready' | 'busy' | 'needs_calibration';
@@ -345,6 +375,50 @@ function parseTelemetry(value: unknown): BridgeTelemetry | undefined {
   };
 }
 
+function parseLoadedRoll(value: unknown): BridgeLoadedRoll | null {
+  if (!value || typeof value !== 'object') return null;
+  const raw = value as Record<string, unknown>;
+  const mediaName = typeof raw.mediaName === 'string' ? raw.mediaName.trim() : '';
+  if (!mediaName) return null;
+  return {
+    mediaName,
+    widthMeters: parseFiniteNumber(raw.widthMeters),
+    totalMeters: parseFiniteNumber(raw.totalMeters),
+    remainingMeters: parseFiniteNumber(raw.remainingMeters),
+    lowAlertMeters: parseFiniteNumber(raw.lowAlertMeters),
+    updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : null,
+  };
+}
+
+function parseShiftStatus(value: unknown): BridgeShiftStatus | null {
+  if (!value || typeof value !== 'object') return null;
+  const raw = value as Record<string, unknown>;
+  if (typeof raw.openingDone !== 'boolean' && typeof raw.closingDone !== 'boolean') return null;
+  return {
+    openingDone: Boolean(raw.openingDone),
+    closingDone: Boolean(raw.closingDone),
+    lastType: raw.lastType === 'cierre' ? 'cierre' : raw.lastType === 'apertura' ? 'apertura' : null,
+    lastAt: typeof raw.lastAt === 'string' ? raw.lastAt : null,
+    lastOperator: typeof raw.lastOperator === 'string' ? raw.lastOperator : undefined,
+    lastAllPassed: typeof raw.lastAllPassed === 'boolean' ? raw.lastAllPassed : undefined,
+  };
+}
+
+function parseWasteStats(value: unknown): BridgeWasteStats | null {
+  if (!value || typeof value !== 'object') return null;
+  const raw = value as Record<string, unknown>;
+  const wasteMetersToday = parseFiniteNumber(raw.wasteMetersToday);
+  const wasteCountToday = parseFiniteNumber(raw.wasteCountToday);
+  if (wasteMetersToday === undefined && wasteCountToday === undefined) return null;
+  return {
+    wasteMetersToday: wasteMetersToday ?? 0,
+    wasteCountToday: wasteCountToday ?? 0,
+    wasteMetersMonth: parseFiniteNumber(raw.wasteMetersMonth),
+    wasteCountMonth: parseFiniteNumber(raw.wasteCountMonth),
+    topReasonLabel: typeof raw.topReasonLabel === 'string' ? raw.topReasonLabel : undefined,
+  };
+}
+
 /**
  * Normaliza una entrada de presencia de Supabase Realtime al formato Multi-Impresora v2.1,
  * tolerando también los formatos anteriores v1 (`letopRunning`, `letopWindowTitle`, `letopTitle`) y v2.0.
@@ -414,6 +488,7 @@ export function normalizeBridgePresence(rawEntry: unknown, presenceKey?: string)
   return {
     role: 'bridge',
     deviceId: typeof candidate.deviceId === 'string' ? candidate.deviceId : undefined,
+    deviceName: typeof candidate.deviceName === 'string' && candidate.deviceName.trim() ? candidate.deviceName.trim() : undefined,
     branchId: typeof candidate.branchId === 'string' ? candidate.branchId : undefined,
     printerId: rawPrinterId,
     printerName,
@@ -439,6 +514,9 @@ export function normalizeBridgePresence(rawEntry: unknown, presenceKey?: string)
     activeAlert: normalizeWatchdogAlert(candidate.activeAlert),
     webcamUrl,
     telemetry: parseTelemetry(candidate.telemetry),
+    loadedRoll: parseLoadedRoll(candidate.loadedRoll),
+    shiftStatus: parseShiftStatus(candidate.shiftStatus),
+    wasteStats: parseWasteStats(candidate.wasteStats),
     lastAction: typeof candidate.lastAction === 'string' ? candidate.lastAction : null,
     lastActionAt: typeof candidate.lastActionAt === 'string' ? candidate.lastActionAt : null,
     status,

@@ -43,3 +43,11 @@
 
 .tools-hub__card-art--solids { background: radial-gradient(ellipse at 50% 45%, rgba(70, 124, 138, .48), transparent 65%), linear-gradient(140deg, #17313d, #111923); color: #a7d9da; }
 .tools-hub__solids-glyph { position: relative; z-index: 1; display: grid; width: 130px; height: 120px; place-items: center; filter: drop-shadow(8px 12px 13px rgba(0,0,0,.36)); }
+
+.tools-hub__card-art--printer { background: radial-gradient(ellipse at 32% 35%, rgba(0, 158, 226, .28), transparent 62%), radial-gradient(ellipse at 74% 68%, rgba(229, 0, 126, .22), transparent 60%), linear-gradient(145deg, #0b0e17, #111827); color: #56d1ff; }
+.tools-hub__card-art--apps { background: radial-gradient(ellipse at 25% 30%, rgba(0, 158, 226, .24), transparent 58%), radial-gradient(ellipse at 78% 72%, rgba(229, 0, 126, .22), transparent 58%), radial-gradient(ellipse at 86% 18%, rgba(255, 236, 0, .14), transparent 45%), linear-gradient(145deg, #0a0b10, #12151f); color: #f8fafc; }
+
+.tools-hub__footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 12px 14px; border: 1px solid var(--vc-line, #e5e0ea); border-radius: 13px; background: var(--vc-surface, #fff); color: var(--vc-muted, #5e566b); font-size: 11.5px; }
+.tools-hub__footer-links { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.tools-hub__footer-links a { display: inline-flex; align-items: center; gap: 5px; color: inherit; font-weight: 650; text-decoration: none; transition: color .15s ease; }
+.tools-hub__footer-links a:hover { color: var(--vc-brand-magenta, #a51091); text-decoration: underline; }

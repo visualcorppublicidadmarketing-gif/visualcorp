@@ -211,7 +211,26 @@ interface WorkshopConfigBackup {
 const SOUND_STORAGE_KEY = 'vc_letop_sound_enabled';
 const OPERATOR_LOG_STORAGE_KEY = 'vc_printers_operator_log_v1';
 const ROLL_LOG_STORAGE_KEY = 'vc_printers_roll_log_v1';
+const WASTE_LOG_STORAGE_KEY = 'vc_printers_waste_log_v1';
 const WEBCAM_URLS_STORAGE_KEY = 'vc_printers_webcam_urls_v1';
+
+interface WebWasteEntry {
+  id: string;
+  createdAt: string;
+  printerName: string;
+  operatorName: string;
+  reasonKey: string;
+  reasonLabel: string;
+  lostMeters: number;
+}
+
+const WEB_WASTE_REASONS: Array<{ key: string; label: string }> = [
+  { key: 'cabezal_tapado', label: 'Cabezal tapado' },
+  { key: 'error_diseno', label: 'Error de diseño' },
+  { key: 'sin_material', label: 'Se acabó material' },
+  { key: 'atasco_alimentacion', label: 'Atasco / arruga' },
+  { key: 'prueba_color', label: 'Prueba color' },
+];
 const MAX_HISTORY_ITEMS = 50;
 const MAX_ROLL_LOG_ITEMS = 40;
 const CANCEL_ARM_SECONDS = 4;
@@ -399,6 +418,18 @@ function readRollLog(): RollConsumptionEntry[] {
     const parsed = JSON.parse(raw) as unknown;
     if (!Array.isArray(parsed)) return [];
     return parsed.slice(0, 40) as RollConsumptionEntry[];
+  } catch {
+    return [];
+  }
+}
+
+function readWebWasteLog(): WebWasteEntry[] {
+  try {
+    const raw = window.localStorage.getItem(WASTE_LOG_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.slice(0, 40) as WebWasteEntry[];
   } catch {
     return [];
   }
@@ -868,6 +899,8 @@ export function PrinterRemoteControl({
   const [printerSearchQuery, setPrinterSearchQuery] = useState<string>('');
   const [lastLatency, setLastLatency] = useState<LatencySnapshot | null>(null);
   const [reconnectNonce, setReconnectNonce] = useState<number>(0);
+  const reconnectAttemptRef = useRef<number>(0);
+  const reconnectTimerRef = useRef<number | null>(null);
 
   const [operatorName, setOperatorName] = useState<string>(readOperatorName);
   const [editingOperator, setEditingOperator] = useState<boolean>(false);
@@ -892,6 +925,10 @@ export function PrinterRemoteControl({
   const [logPrinterFilter, setLogPrinterFilter] = useState<string>('ALL');
   const [feedback, setFeedback] = useState<FeedbackBanner | null>(null);
   const [cancelCountdown, setCancelCountdown] = useState<number | null>(null);
+  const [pendingCancelWastePrinter, setPendingCancelWastePrinter] = useState<string | null>(null);
+  const [cancelWasteReason, setCancelWasteReason] = useState<string>('cabezal_tapado');
+  const [cancelWasteMeters, setCancelWasteMeters] = useState<string>('0.5');
+  const [webWasteLog, setWebWasteLog] = useState<WebWasteEntry[]>(readWebWasteLog);
   const [sendingKey, setSendingKey] = useState<string | null>(null);
 
   const [liveAlertsByPrinter, setLiveAlertsByPrinter] = useState<Record<string, WatchdogAlert>>({});
@@ -1143,6 +1180,9 @@ export function PrinterRemoteControl({
     let yellow = 0;
     let red = 0;
     let totalMetersToday = 0;
+    let totalWasteToday = 0;
+    let lowRollCount = 0;
+    let openingDoneCount = 0;
     let alertsCount = 0;
     for (const bridge of sortedBridges) {
       const alert = getEffectiveAlert(bridge);
@@ -1154,6 +1194,19 @@ export function PrinterRemoteControl({
       if (typeof bridge.telemetry?.metersToday === 'number') {
         totalMetersToday += bridge.telemetry.metersToday;
       }
+      if (typeof bridge.wasteStats?.wasteMetersToday === 'number') {
+        totalWasteToday += bridge.wasteStats.wasteMetersToday;
+      }
+      const roll = bridge.loadedRoll;
+      if (roll?.mediaName && typeof roll.remainingMeters === 'number') {
+        const threshold = typeof roll.lowAlertMeters === 'number' ? roll.lowAlertMeters : 5;
+        if (roll.remainingMeters <= threshold) {
+          lowRollCount += 1;
+        }
+      }
+      if (bridge.shiftStatus?.openingDone) {
+        openingDoneCount += 1;
+      }
     }
     return {
       total: sortedBridges.length,
@@ -1161,6 +1214,9 @@ export function PrinterRemoteControl({
       yellow,
       red,
       totalMetersToday,
+      totalWasteToday,
+      lowRollCount,
+      openingDoneCount,
       alertsCount,
     };
   }, [sortedBridges, getEffectiveAlert]);
@@ -1221,6 +1277,18 @@ export function PrinterRemoteControl({
       const parsed = extractBridgePresences(state);
       setBridges(parsed.bridges);
       setRemoteCount(parsed.remoteCount);
+    };
+
+    const scheduleWebReconnect = () => {
+      if (cancelled || reconnectTimerRef.current !== null) return;
+      const delayMs = Math.min(30_000, Math.round(3000 * Math.pow(2, reconnectAttemptRef.current)));
+      reconnectAttemptRef.current += 1;
+      reconnectTimerRef.current = window.setTimeout(() => {
+        reconnectTimerRef.current = null;
+        if (!cancelled) {
+          setReconnectNonce((n) => n + 1);
+        }
+      }, delayMs);
     };
 
     const connect = async () => {
@@ -1487,6 +1555,11 @@ export function PrinterRemoteControl({
         .subscribe(async (status) => {
           if (cancelled) return;
           if (status === 'SUBSCRIBED') {
+            reconnectAttemptRef.current = 0;
+            if (reconnectTimerRef.current !== null) {
+              window.clearTimeout(reconnectTimerRef.current);
+              reconnectTimerRef.current = null;
+            }
             lastRealtimeActivityRef.current = Date.now();
             setConnectionState('subscribed');
             try {
@@ -1503,8 +1576,10 @@ export function PrinterRemoteControl({
             syncPresence();
           } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
             setConnectionState('error');
+            scheduleWebReconnect();
           } else if (status === 'CLOSED') {
             setConnectionState('connecting');
+            scheduleWebReconnect();
           }
         });
     };
@@ -1513,6 +1588,10 @@ export function PrinterRemoteControl({
 
     return () => {
       cancelled = true;
+      if (reconnectTimerRef.current !== null) {
+        window.clearTimeout(reconnectTimerRef.current);
+        reconnectTimerRef.current = null;
+      }
       channelRef.current = null;
       if (channel) {
         void client.removeChannel(channel);
@@ -1914,7 +1993,42 @@ export function PrinterRemoteControl({
     }
 
     setCancelCountdown(null);
+    const printerLabel = activePrinterName || activeBridge?.printerName || 'Impresora';
     void sendAction('cancel');
+    setPendingCancelWastePrinter(printerLabel);
+  };
+
+  const handleSaveWebCancelWaste = () => {
+    if (!pendingCancelWastePrinter) return;
+    const reasonObj = WEB_WASTE_REASONS.find((r) => r.key === cancelWasteReason) ?? {
+      key: 'otro',
+      label: 'Otro motivo',
+    };
+    const parsedMeters = Number(cancelWasteMeters.replace(',', '.'));
+    const lostMeters = Number.isFinite(parsedMeters) && parsedMeters >= 0 ? Number(parsedMeters.toFixed(2)) : 0;
+    const entry: WebWasteEntry = {
+      id: createUniqueId(),
+      createdAt: new Date().toISOString(),
+      printerName: pendingCancelWastePrinter,
+      operatorName,
+      reasonKey: reasonObj.key,
+      reasonLabel: reasonObj.label,
+      lostMeters,
+    };
+    setWebWasteLog((prev) => {
+      const next = [entry, ...prev].slice(0, 40);
+      try {
+        window.localStorage.setItem(WASTE_LOG_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage write errors.
+      }
+      return next;
+    });
+    setPendingCancelWastePrinter(null);
+    setFeedback({
+      tone: 'info',
+      text: `Merma registrada (${entry.reasonLabel}: ${entry.lostMeters} m² en ${entry.printerName}).`,
+    });
   };
 
   const handleDismissAlert = (bridge: BridgePresence, alert: WatchdogAlert) => {
@@ -2113,9 +2227,25 @@ export function PrinterRemoteControl({
       }
     };
 
+    const handleOnline = () => {
+      if (!supabaseConfigured || !supabase || !branchId) return;
+      reconnectAttemptRef.current = 0;
+      if (reconnectTimerRef.current !== null) {
+        window.clearTimeout(reconnectTimerRef.current);
+        reconnectTimerRef.current = null;
+      }
+      const ch = channelRef.current;
+      const isJoined = Boolean(ch && ch.state === 'joined' && connectionStateRef.current === 'subscribed');
+      if (!isJoined) {
+        setReconnectNonce((n) => n + 1);
+      }
+    };
+
     document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('online', handleOnline);
     return () => {
       document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('online', handleOnline);
     };
   }, [acquireWakeLock, branchId]);
 
@@ -2616,6 +2746,25 @@ export function PrinterRemoteControl({
                 Puente v{activeBridge.appVersion}
               </span>
             )}
+
+            {activeBridge?.loadedRoll?.mediaName && (() => {
+              const roll = activeBridge.loadedRoll;
+              const rem = typeof roll.remainingMeters === 'number' ? roll.remainingMeters : null;
+              const lowLimit = typeof roll.lowAlertMeters === 'number' ? roll.lowAlertMeters : 5;
+              const isLow = rem !== null && rem <= lowLimit;
+              return (
+                <span
+                  className={`vc-pr-mini-tag ${isLow ? 'is-warn' : 'is-ok'}`}
+                  title={`Sustrato cargado en ${activePrinterName}`}
+                >
+                  <Ruler size={12} aria-hidden="true" />
+                  <span>
+                    {roll.mediaName}
+                    {rem !== null ? ` · ${rem} m` : ''}
+                  </span>
+                </span>
+              );
+            })()}
 
             {lastLatency && (
               <button
@@ -3278,6 +3427,57 @@ export function PrinterRemoteControl({
                 </div>
               </div>
             </div>
+
+            {pendingCancelWastePrinter && (
+              <div className="vc-pr-feedback-banner is-info" role="region" aria-label="Registrar motivo de cancelación">
+                <div style={{ display: 'grid', gap: '8px', flex: 1 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    <strong>¿Por qué se canceló en {pendingCancelWastePrinter}?</strong>
+                    <button
+                      type="button"
+                      className="vc-pr-glass-btn"
+                      onClick={() => setPendingCancelWastePrinter(null)}
+                    >
+                      Omitir
+                    </button>
+                  </div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                    {WEB_WASTE_REASONS.map((reason) => (
+                      <button
+                        key={reason.key}
+                        type="button"
+                        className={`vc-pr-glass-btn ${cancelWasteReason === reason.key ? 'is-active' : ''}`}
+                        onClick={() => setCancelWasteReason(reason.key)}
+                      >
+                        {reason.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.82rem' }}>
+                      <span>Merma (m²):</span>
+                      <input
+                        type="number"
+                        step="0.1"
+                        min="0"
+                        max="500"
+                        value={cancelWasteMeters}
+                        onChange={(e) => setCancelWasteMeters(e.target.value)}
+                        style={{ width: '78px', padding: '4px 8px', borderRadius: '8px' }}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      className="vc-pr-glass-btn is-active"
+                      onClick={handleSaveWebCancelWaste}
+                    >
+                      <Check size={13} aria-hidden="true" />
+                      <span>Registrar merma ({webWasteLog.length})</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
 
             {/* Minimal Quick Utility Bar (Wake Lock + MediaSession + Sound) */}
             <div className="vc-pr-quick-bar">
@@ -4234,9 +4434,18 @@ export function PrinterRemoteControl({
                   <span className="vc-pr-mini-tag is-ok">{tvStats.green} OK</span>
                   {tvStats.yellow > 0 && <span className="vc-pr-mini-tag is-warn">{tvStats.yellow} Espera</span>}
                   {tvStats.red > 0 && <span className="vc-pr-mini-tag is-danger">{tvStats.red} Alerta</span>}
+                  {tvStats.lowRollCount > 0 && (
+                    <span className="vc-pr-mini-tag is-warn">{tvStats.lowRollCount} Rollo bajo</span>
+                  )}
                   {tvStats.totalMetersToday > 0 && (
                     <span className="vc-pr-mini-tag">{tvStats.totalMetersToday.toFixed(1)} m² hoy</span>
                   )}
+                  {tvStats.totalWasteToday > 0 && (
+                    <span className="vc-pr-mini-tag is-warn">Merma {tvStats.totalWasteToday.toFixed(1)} m²</span>
+                  )}
+                  <span className="vc-pr-mini-tag">
+                    Apertura {tvStats.openingDoneCount}/{tvStats.total}
+                  </span>
                 </div>
               )}
             </div>
@@ -4276,7 +4485,7 @@ export function PrinterRemoteControl({
                         <span className={`vc-pr-tv-semaphore is-${light.tone}`} aria-hidden="true" />
                         <div>
                           <h3>{displayName}</h3>
-                          <small>{bridge.machineName}{bridge.targetProcessName ? ` · ${bridge.targetProcessName}` : ''}</small>
+                          <small>{bridge.deviceName || bridge.machineName}{bridge.targetProcessName ? ` · ${bridge.targetProcessName}` : ''}</small>
                         </div>
                       </div>
                       <span className={`vc-pr-tv-badge is-${light.tone}`}>{light.label}</span>
@@ -4310,6 +4519,42 @@ export function PrinterRemoteControl({
                       </div>
                     </div>
 
+                    {bridge.loadedRoll?.mediaName && (() => {
+                      const roll = bridge.loadedRoll;
+                      const total = typeof roll.totalMeters === 'number' ? roll.totalMeters : 0;
+                      const rem = typeof roll.remainingMeters === 'number' ? roll.remainingMeters : 0;
+                      const lowLimit = typeof roll.lowAlertMeters === 'number' ? roll.lowAlertMeters : 5;
+                      const rollPct = total > 0 ? Math.max(0, Math.min(100, Math.round((rem / total) * 100))) : 0;
+                      const isLow = rem <= lowLimit;
+                      return (
+                        <div className="vc-pr-tv-progress-block">
+                          <div className="vc-pr-tv-progress-labels">
+                            <span>Rollo: {roll.mediaName}</span>
+                            <strong>{rem.toFixed(1)}{total > 0 ? ` / ${total} m` : ' m'}{isLow ? ' · Bajo' : ''}</strong>
+                          </div>
+                          {total > 0 && (
+                            <div className="vc-pr-progress-track">
+                              <div
+                                className={`vc-pr-progress-fill ${isLow ? 'is-yellow' : 'is-green'}`}
+                                style={{ width: `${Math.max(4, rollPct)}%` }}
+                              />
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
+
+                    {bridge.shiftStatus && (
+                      <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                        <span className={`vc-pr-mini-tag ${bridge.shiftStatus.openingDone ? 'is-ok' : 'is-warn'}`}>
+                          {bridge.shiftStatus.openingDone ? 'Apertura OK' : 'Apertura Pend.'}
+                        </span>
+                        <span className={`vc-pr-mini-tag ${bridge.shiftStatus.closingDone ? 'is-ok' : ''}`}>
+                          {bridge.shiftStatus.closingDone ? 'Cierre OK' : 'Cierre Pend.'}
+                        </span>
+                      </div>
+                    )}
+
                     <div className="vc-pr-tv-stats">
                       <div className="vc-pr-meta-item">
                         <span>Metros hoy</span>
@@ -4318,6 +4563,10 @@ export function PrinterRemoteControl({
                       <div className="vc-pr-meta-item">
                         <span>Horas hoy</span>
                         <b>{typeof tel?.hoursActiveToday === 'number' ? `${tel.hoursActiveToday.toFixed(1)} h` : '—'}</b>
+                      </div>
+                      <div className="vc-pr-meta-item">
+                        <span>Merma hoy</span>
+                        <b>{typeof bridge.wasteStats?.wasteMetersToday === 'number' ? `${bridge.wasteStats.wasteMetersToday.toFixed(1)} m²` : '0.0 m²'}</b>
                       </div>
                     </div>
                   </article>

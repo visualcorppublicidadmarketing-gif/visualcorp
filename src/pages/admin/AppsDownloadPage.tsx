@@ -9,7 +9,7 @@ export function AppsDownloadPage() {
       <PageHeading
         eyebrow="APLICACIONES INSTALABLES"
         title="Apps para Windows y Celular"
-        description="Descarga e instala Visual Corp LETOP Bridge en la PC de impresión y conecta el celular del impresor."
+        description="Descarga e instala Visual Corp Impresoras en la PC de impresión y conecta el celular del impresor."
         action={
           <Link to="/operaciones/herramientas/control-impresora" className="button button-dark">
             <Radio size={15} aria-hidden="true" />

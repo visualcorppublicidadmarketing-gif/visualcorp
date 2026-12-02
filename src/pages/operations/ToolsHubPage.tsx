@@ -1,4 +1,15 @@
-import { ArrowUpRight, Box, Layers3, Printer, Smartphone, Type, Wrench } from 'lucide-react';
+import {
+  ArrowUpRight,
+  Box,
+  Download,
+  ExternalLink,
+  Layers3,
+  Printer,
+  Shapes,
+  Smartphone,
+  Type,
+  Wrench,
+} from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { AppFrame, PageHeading } from '../../app/layout';
 import './tools-hub-page.css';
@@ -9,12 +20,15 @@ export function ToolsHubPage() {
       <PageHeading
         eyebrow="CENTRO DE UTILIDADES"
         title="Herramientas"
-        description="Utilidades internas de diseño y producción reunidas en un solo lugar."
+        description="Utilidades internas de diseño, modelado 3D y control de impresión de Visual Corp reunidas en un solo lugar."
       />
       <section className="tools-hub" aria-label="Herramientas disponibles">
         <div className="tools-hub__intro">
-          <div><span className="tools-hub__intro-icon"><Wrench size={18} aria-hidden="true" /></span><p>Las herramientas que creemos para Visual Corp aparecerán aquí.</p></div>
-          <span className="tools-hub__count">3 disponibles</span>
+          <div>
+            <span className="tools-hub__intro-icon"><Wrench size={18} aria-hidden="true" /></span>
+            <p>Las utilidades internas de diseño, fabricación e impresión de Visual Corp están reunidas aquí.</p>
+          </div>
+          <span className="tools-hub__count">6 disponibles</span>
         </div>
         <div className="tools-hub__grid">
           <Link className="tools-hub__card" to="/operaciones/herramientas/generador-cajas">
@@ -39,28 +53,66 @@ export function ToolsHubPage() {
               <span className="tools-hub__open"><span>Abrir herramienta</span><ArrowUpRight size={17} aria-hidden="true" /></span>
             </div>
           </Link>
+          <Link className="tools-hub__card" to="/operaciones/herramientas/vector-modelo">
+            <div className="tools-hub__card-art tools-hub__card-art--vector" aria-hidden="true">
+              <div className="tools-hub__art-grid" />
+              <div className="tools-hub__vector-glyph"><Layers3 size={72} strokeWidth={1.1} /></div>
+              <span className="tools-hub__art-tag"><Layers3 size={12} /> SVG + 2D + 3D</span>
+            </div>
+            <div className="tools-hub__card-content">
+              <div><span className="tools-hub__status"><i /> Disponible</span><h2>Importador vectorial 2D y 3D</h2><p>Importa archivos SVG, organiza piezas por capas y genera un modelo listo para extrusión y guardado.</p></div>
+              <span className="tools-hub__open"><span>Abrir herramienta</span><ArrowUpRight size={17} aria-hidden="true" /></span>
+            </div>
+          </Link>
+          <Link className="tools-hub__card" to="/operaciones/herramientas/solidos-3d">
+            <div className="tools-hub__card-art tools-hub__card-art--solids" aria-hidden="true">
+              <div className="tools-hub__art-grid" />
+              <div className="tools-hub__solids-glyph"><Shapes size={72} strokeWidth={1.1} /></div>
+              <span className="tools-hub__art-tag"><Shapes size={12} /> 3D + Booleanas</span>
+            </div>
+            <div className="tools-hub__card-content">
+              <div><span className="tools-hub__status"><i /> Disponible</span><h2>Modelador paramétrico 3D</h2><p>Combina primitivas con medidas exactas, snap entre piezas y operaciones booleanas de unión o resta.</p></div>
+              <span className="tools-hub__open"><span>Abrir herramienta</span><ArrowUpRight size={17} aria-hidden="true" /></span>
+            </div>
+          </Link>
           <Link className="tools-hub__card" to="/operaciones/herramientas/control-impresora">
-            <div
-              className="tools-hub__card-art"
-              aria-hidden="true"
-              style={{
-                background:
-                  'radial-gradient(ellipse at 50% 45%, rgba(28, 176, 246, 0.36), transparent 65%), linear-gradient(140deg, #101d32, #0d1220)',
-                color: '#56d1ff',
-              }}
-            >
+            <div className="tools-hub__card-art tools-hub__card-art--printer" aria-hidden="true">
               <div className="tools-hub__art-grid" />
               <div className="tools-hub__box-drawing" style={{ transform: 'none' }}>
                 <Printer size={72} strokeWidth={1.15} />
               </div>
-              <span className="tools-hub__art-tag"><Smartphone size={12} /> Web + QR + APK</span>
+              <span className="tools-hub__art-tag"><Smartphone size={12} /> Web + TV Taller + Windows</span>
             </div>
             <div className="tools-hub__card-content">
-              <div><span className="tools-hub__status"><i /> Disponible</span><h2>Control de Impresoras</h2><p>Controla múltiples impresoras (LETOP, Galaxy, PrintExp y más) desde la web o celular.</p></div>
+              <div><span className="tools-hub__status"><i /> Disponible · v2.3.2</span><h2>Control de Impresoras</h2><p>Control multi-impresora (LETOP, Galaxy, PrintExp), nombre personalizado por PC, radar de mermas, rollo cargado, checklist de turno y diagnóstico de hardware.</p></div>
+              <span className="tools-hub__open"><span>Abrir herramienta</span><ArrowUpRight size={17} aria-hidden="true" /></span>
+            </div>
+          </Link>
+          <Link className="tools-hub__card" to="/admin/aplicaciones">
+            <div className="tools-hub__card-art tools-hub__card-art--apps" aria-hidden="true">
+              <div className="tools-hub__art-grid" />
+              <div className="tools-hub__box-drawing" style={{ transform: 'none' }}>
+                <Download size={72} strokeWidth={1.15} />
+              </div>
+              <span className="tools-hub__art-tag"><Download size={12} /> Windows v2.3.2 + Celular</span>
+            </div>
+            <div className="tools-hub__card-content">
+              <div><span className="tools-hub__status"><i /> Disponible · v2.3.2</span><h2>Apps descargables (Windows y Celular)</h2><p>Descarga el instalador Windows «Visual Corp Impresoras» con auto-actualización y el mando móvil con QR por sucursal.</p></div>
               <span className="tools-hub__open"><span>Abrir herramienta</span><ArrowUpRight size={17} aria-hidden="true" /></span>
             </div>
           </Link>
         </div>
+        <footer className="tools-hub__footer">
+          <span>Visual Corp · Ecosistema de Taller</span>
+          <div className="tools-hub__footer-links">
+            <Link to="/">
+              Página Visual Corp <ArrowUpRight size={13} aria-hidden="true" />
+            </Link>
+            <a href="https://estebanico.com" target="_blank" rel="noreferrer">
+              Desarrollado por Esteban Nicola · estebanico.com <ExternalLink size={13} aria-hidden="true" />
+            </a>
+          </div>
+        </footer>
       </section>
     </AppFrame>
   );

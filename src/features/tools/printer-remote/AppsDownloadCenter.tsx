@@ -263,22 +263,24 @@ export function AppsDownloadCenter() {
             <li>
               <Zap size={16} aria-hidden="true" />
               <span>
-                <strong>Actualizaciones:</strong> en la versión empaquetada busca y descarga releases
-                automáticamente; instala la actualización al cerrar la app.
+                <strong>Resiliencia total y nombre propio de PC:</strong> reconexión automática con
+                backoff exponencial, detección de red/suspensión, guardián de RIP con relanzamiento
+                en 1 clic y nombre personalizado por PC sincronizado con la Suite.
               </span>
             </li>
             <li>
               <CheckCircle2 size={16} aria-hidden="true" />
               <span>
-                <strong>Perfiles por programa:</strong> configura el proceso, la ventana y los botones
-                que corresponden a cada impresora.
+                <strong>Operación inteligente de taller:</strong> radar de mermas, control de rollo
+                cargado, checklist de turno, manos libres con pedal USB / atajos globales y
+                diagnóstico de hardware de la PC.
               </span>
             </li>
             <li>
               <ShieldCheck size={16} aria-hidden="true" />
               <span>
-                <strong>Acciones configurables:</strong> Play, pausa, cancelar y triggers adicionales
-                se dirigen al puente y programa seleccionados.
+                <strong>Actualizaciones automáticas + respaldo portátil:</strong> descarga en
+                segundo plano desde GitHub Releases y exportación de perfil o respaldo completo.
               </span>
             </li>
           </ul>
@@ -459,6 +461,18 @@ export function AppsDownloadCenter() {
           </div>
         </div>
       </section>
+
+      <footer className="vc-apps-credit-bar">
+        <span>Visual Corp Impresoras · Ecosistema de Taller</span>
+        <div className="vc-apps-credit-links">
+          <a href="https://visualcorp-suite.vercel.app" target="_blank" rel="noreferrer">
+            Página Visual Corp <ExternalLink size={13} aria-hidden="true" />
+          </a>
+          <a href="https://estebanico.com" target="_blank" rel="noreferrer">
+            Desarrollado por Esteban Nicola · estebanico.com <ExternalLink size={13} aria-hidden="true" />
+          </a>
+        </div>
+      </footer>
     </div>
   );
 }
