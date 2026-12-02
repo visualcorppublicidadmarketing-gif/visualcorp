@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex">
-  <title>Mesh Editor · Visual Corp</title>
+  <title>Editor 3D · Visual Corp</title>
+  <link rel="icon" type="image/png" href="/brand/visualcorp-symbol.png">
   <style>
     html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #0f1218; }
     body > mesh-editor { display: block; width: 100%; height: 100%; }
@@ -20,7 +21,10 @@
   <script defer src="./mesh-editor-frame.js"></script>
 </head>
 <body>
-  <p id="status" role="status">Cargando espacio 3D…</p>
+  <div id="status" role="status">
+    <img class="vc-startup-wordmark" src="/brand/visualcorp-wordmark-white-original.png" alt="Visual Corp">
+    <span id="status-message">Cargando espacio 3D…</span>
+  </div>
   <noscript>Activa JavaScript para usar Mesh Editor.</noscript>
 </body>
 </html>

@@ -2,7 +2,7 @@ const params = new URLSearchParams(location.hash.slice(1));
 const status = document.getElementById('status');
 
 function showStatus(message) {
-  status.textContent = message;
+  document.getElementById('status-message').textContent = message;
   status.hidden = !message;
 }
 
@@ -22,7 +22,7 @@ function mountEditor(modelUrl) {
   const editor = document.createElement('mesh-editor');
   if (modelUrl) editor.setAttribute('src', modelUrl.href);
   editor.addEventListener('editor-ready', () => {
-    window.mountVisualCorpEditorTools(editor);
+    window.customizeVisualCorpEditor(editor);
     showStatus('');
   }, { once: true });
   document.body.append(editor);

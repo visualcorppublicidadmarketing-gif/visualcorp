@@ -1,221 +1,143 @@
 (() => {
-  const axes = { x: 'X', y: 'Y', z: 'Z' };
-  const views = {
-    front: [0, 0, -1],
-    side: [1, 0, 0],
-    top: [0, 1, -0.0001],
-  };
-  const formatNumber = new Intl.NumberFormat('es', { maximumFractionDigits: 3 });
+  const translations = new Map(Object.entries({
+    'File': 'Archivo', 'Actions': 'Acciones', 'Tools': 'Herramientas', 'View': 'Paneles',
+    'File Operations': 'Operaciones de archivo', 'Actions Menu': 'Menú de acciones',
+    'Tools Menu': 'Menú de herramientas', 'View Menu': 'Distribución de paneles',
+    'Open...': 'Abrir…', 'Import...': 'Importar…', 'Export...': 'Exportar…',
+    'Save Scene': 'Guardar escena', 'Export 3D Model': 'Exportar modelo 3D',
+    'Center Selection': 'Centrar selección', 'Center Pivot': 'Centrar pivote',
+    'Separate Loose Parts': 'Separar piezas sueltas', 'Merge Meshes': 'Combinar mallas',
+    'Group Meshes': 'Agrupar mallas', 'Ungroup': 'Desagrupar', 'Copy': 'Copiar',
+    'Paste': 'Pegar', 'Duplicate': 'Duplicar', 'Delete Selected': 'Eliminar selección',
+    'Layout Mode': 'Distribución', 'Float': 'Flotante', 'Stack': 'Columna', 'Dock': 'Barra',
+    'Fullscreen': 'Pantalla completa', 'Enter fullscreen mode': 'Entrar en pantalla completa',
+    'Exit fullscreen mode': 'Salir de pantalla completa',
+    'Undo': 'Deshacer', 'Redo': 'Rehacer', 'Undo (Cmd+Z / Ctrl+Z)': 'Deshacer (Cmd+Z / Ctrl+Z)',
+    'Redo (Cmd+Shift+Z / Ctrl+Y)': 'Rehacer (Cmd+Mayús+Z / Ctrl+Y)',
+    'Move (Key: M)': 'Mover (M)', 'Rotate (Key: E)': 'Girar (E)',
+    'Scale (Key: R)': 'Escalar (R)', 'Bounds (Key: B)': 'Caja de transformación (B)',
+    'Settings': 'Configuración', 'Help': 'Ayuda', 'Help Assistant & Guided Tour': 'Ayuda y recorrido',
+    'Close': 'Cerrar', 'Minimize': 'Minimizar', 'Restore': 'Restaurar', 'Cancel': 'Cancelar',
+    'About Mesh Editor': 'Acerca del editor 3D', 'Author': 'Autor', 'License': 'Licencia',
+    'Loading': 'Cargando', 'Ready': 'Listo', 'Loading tools...': 'Cargando herramientas…',
+    'Initializing 3D Workspace & Tools...': 'Preparando el espacio 3D…',
+    'Application startup progress': 'Progreso del arranque',
+    'Ready. Drag a 3D file here or click "Open".': 'Arrastra un archivo 3D aquí o pulsa Abrir.',
+    'Left Click': 'Clic izquierdo', 'Select / Gizmo': 'Seleccionar / transformar',
+    'Right Click': 'Clic derecho', 'Orbit Camera': 'Girar cámara', 'Fly Camera': 'Desplazar cámara',
+    'Selected:': 'Selección:', 'Meshes:': 'Mallas:', 'Polygons:': 'Polígonos:', 'None': 'Ninguno',
+    'Scene Objects': 'Objetos de la escena', 'Filter objects...': 'Filtrar objetos…',
+    'No objects in the scene. Click "File > Open" or "Tools > Create".': 'Abre un archivo 3D o crea una malla desde Herramientas.',
+    'Active Tools Dock': 'Barra de herramientas activas', 'Minimize dock to drawer': 'Contraer barra de herramientas',
+    'Create Mesh': 'Crear malla', 'Mesh Properties': 'Propiedades de malla',
+    'Scene & Environment': 'Escena y entorno', 'Material & Texture': 'Material y textura',
+    'Constructive Solid Geometry': 'Operaciones booleanas', 'Facet & Vertex Editor': 'Caras y vértices',
+    'Figure Sculpt & Retopo': 'Esculpir y retopología', 'Voxel Painter': 'Pintura de vóxeles',
+    'Path Extrusion': 'Extrusión por trayectoria', 'UV Unwrap & Texel Density': 'Desplegado UV y densidad',
+    'Normal & AO Baker': 'Generar mapas normales y AO', 'Texture Optimizer': 'Optimizar texturas',
+    '3D Texture Painter': 'Pintura de texturas 3D', 'Compress Model': 'Comprimir modelo',
+    'Animation Player': 'Reproducir animación', 'Rigging & Weight Paint': 'Esqueleto y pesos',
+    'AI Texture Generator': 'Generador de texturas con IA', 'AI Mesh Agent': 'Asistente de mallas con IA',
+    '3D Text': 'Texto 3D', 'Decal Painter': 'Pintar calcomanías', 'Heightmap Terrain': 'Terreno por mapa de altura',
+    'Gaussian Splatting': 'Gaussiano 3D', 'Node Graph (NGE / NME)': 'Grafo de nodos (NGE / NME)',
+    'Shape': 'Forma', 'Name': 'Nombre', 'Dimensions': 'Dimensiones', 'Size': 'Tamaño',
+    'Width (X)': 'Ancho (X)', 'Height (Y)': 'Alto (Y)', 'Depth (Z)': 'Fondo (Z)',
+    'Diameter': 'Diámetro', 'Thickness / Tube': 'Grosor / tubo', 'Segments': 'Segmentos',
+    'Subdivisions': 'Subdivisiones', 'Color': 'Color', 'Roughness': 'Rugosidad', 'Metallic': 'Metálico',
+    'Spawn at Origin': 'Crear en el origen', 'Pick & Place in 3D': 'Colocar en el espacio 3D',
+    'Box': 'Caja', 'Sphere': 'Esfera', 'Cylinder': 'Cilindro', 'Cone': 'Cono',
+    'Plane': 'Plano', 'Disc': 'Disco', 'Torus': 'Toro', 'Capsule': 'Cápsula', 'Tube': 'Tubo',
+    'Transform': 'Transformación', 'Visible': 'Visible', 'Mesh Tools': 'Herramientas de malla',
+    'Snap to Ground': 'Colocar en el suelo', 'Center to Origin': 'Centrar en el origen',
+    'Position': 'Posición', 'Rotation': 'Rotación', 'Scale': 'Escala',
+    'Scale X': 'Escala X', 'Scale Y': 'Escala Y', 'Scale Z': 'Escala Z',
+    'Filename': 'Nombre del archivo', 'Format': 'Formato', 'Scope': 'Alcance', 'Export': 'Exportar',
+    'Export selected objects only': 'Exportar solo los objetos seleccionados',
+    'All visible meshes will be exported': 'Se exportarán todas las mallas visibles',
+    'Recommended': 'Recomendado',
+    'Binary glTF 2.0 with embedded geometry, materials & textures': 'glTF 2.0 binario con geometría, materiales y texturas integrados',
+    'Standard glTF JSON scene description with external or embedded buffers': 'Escena glTF en JSON con datos externos o integrados',
+    'Universal polygon geometry format for 3D modeling & DCC suites': 'Formato de geometría poligonal para modelado 3D',
+    'Stereolithography triangulated surface mesh for slicing & 3D printing': 'Malla triangulada para laminado e impresión 3D',
+    'Mesh Editor Help Assistant': 'Ayuda del editor 3D', 'Close Help Assistant': 'Cerrar ayuda',
+    'Got it!': 'Entendido', 'Guided Tour': 'Recorrido guiado', 'Welcome to Mesh Editor': 'Bienvenido al editor 3D',
+    'Show Help Assistant again on next visit': 'Mostrar la ayuda en la próxima visita',
+  }));
+  const attributes = ['aria-label', 'title', 'placeholder', 'data-tippy-content'];
+  const skip = 'script, style, svg, textarea, [contenteditable], .outliner-item-name, #statsSelection';
+  const translate = (value) => translations.get(value.trim());
 
-  function getBounds(meshes) {
-    if (!meshes.length) return null;
-    const min = { x: Infinity, y: Infinity, z: Infinity };
-    const max = { x: -Infinity, y: -Infinity, z: -Infinity };
-    for (const mesh of meshes) {
-      mesh.computeWorldMatrix(true);
-      const { minimumWorld, maximumWorld } = mesh.getBoundingInfo().boundingBox;
-      for (const axis of Object.keys(axes)) {
-        min[axis] = Math.min(min[axis], minimumWorld[axis]);
-        max[axis] = Math.max(max[axis], maximumWorld[axis]);
-      }
+  function localizeElement(element) {
+    if (element.closest(skip)) return;
+    for (const attribute of attributes) {
+      const value = element.getAttribute(attribute);
+      const label = value && translate(value);
+      if (label && value !== label) element.setAttribute(attribute, label);
     }
-    return { min, max };
   }
 
-  window.mountVisualCorpEditorTools = (editor) => {
-    const { service, app } = editor;
-    const camera = service.getCamera();
-    const scene = service.getScene();
-    const canvas = editor.querySelector('#renderCanvas');
-    const marked = new Map();
-    let view = 'perspective';
-    let frameSelection = false;
+  function localizeText(node) {
+    if (!node.parentElement || node.parentElement.closest(skip)) return;
+    const value = node.data;
+    const label = translate(value);
+    if (!label || value.trim() === label) return;
+    const option = node.parentElement.closest('option');
+    if (option && !option.hasAttribute('value')) option.setAttribute('value', option.value);
+    node.data = value.replace(value.trim(), label);
+  }
 
+  function localizeTree(node) {
+    if (node.nodeType === Node.TEXT_NODE) {
+      localizeText(node);
+      return;
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE || node.closest(skip)) return;
+    localizeElement(node);
+    const walker = document.createTreeWalker(node, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const item = walker.currentNode;
+      if (item.nodeType === Node.TEXT_NODE) localizeText(item);
+      else localizeElement(item);
+    }
+  }
+
+  function brandImage(src, className, alt) {
+    const image = document.createElement('img');
+    image.src = src;
+    image.className = className;
+    image.alt = alt;
+    return image;
+  }
+
+  window.customizeVisualCorpEditor = (editor) => {
     document.body.classList.add('vc-modeling');
-    service.highlightLayer.isEnabled = false;
-    service.setGridLineColor('#747084');
-    service.setClearColor('#171720');
+    editor.service.highlightLayer.isEnabled = false;
+    editor.service.setGridLineColor('#747084');
+    editor.service.setClearColor('#171720');
 
-    const bar = document.createElement('div');
-    bar.className = 'vc-modeling-bar';
-    bar.setAttribute('role', 'group');
-    bar.setAttribute('aria-label', 'Herramientas de modelado Visual Corp');
-    bar.innerHTML = `
-      <div role="group" aria-label="Cámara">
-        <label>Vista <select data-view>
-          <option value="perspective">Perspectiva</option>
-          <option value="front">Frontal</option>
-          <option value="side">Lateral</option>
-          <option value="top">Superior</option>
-        </select></label>
-        <button type="button" data-fit>Encuadrar todo</button>
-        <button type="button" data-focus>Encuadrar selección</button>
-      </div>
-      <div role="group" aria-label="Modelado">
-        <button type="button" data-grid>Cuadrícula</button>
-        <button type="button" data-wire>Alámbrico</button>
-        <label title="Mantén Ctrl o Cmd al arrastrar para ajustar por este paso">
-          Paso Ctrl/Cmd <input data-snap type="number" min="0.001" max="1000" step="any">
-        </label>
-        <label title="Iguala la coordenada al origen de la primera pieza seleccionada">
-          Alinear <select data-align aria-label="Alinear orígenes por eje">
-            <option value="">Eje</option><option value="x">X</option><option value="y">Y</option><option value="z">Z</option>
-          </select>
-        </label>
-      </div>
-      <output data-dimensions aria-label="Dimensiones de la selección" aria-live="polite"></output>
-    `;
-    editor.before(bar);
-    const find = (name) => bar.querySelector(`[data-${name}]`);
-    const selectedNodes = () => service.selectedNodes.length
-      ? service.selectedNodes
-      : [service.selectedMesh].filter(Boolean);
-    const validMesh = (mesh) => !mesh.isDisposed() && !service.isEditorHelper(mesh) && mesh.getTotalVertices() > 0;
-    const selectedMeshes = () => [...new Set(selectedNodes().flatMap((node) => [
-      ...(node.getTotalVertices ? [node] : []),
-      ...node.getChildMeshes(),
-    ]))].filter(validMesh);
-    const topLevelNodes = () => {
-      const nodes = selectedNodes();
-      return nodes.filter((node) => !nodes.some((other) => other !== node && node.isDescendantOf(other)));
-    };
-
-    function refreshTools() {
-      const meshes = selectedMeshes();
-      for (const [mesh, original] of marked) {
-        if (!mesh.isDisposed()) mesh.showBoundingBox = original;
-      }
-      marked.clear();
-      for (const mesh of meshes) {
-        marked.set(mesh, mesh.showBoundingBox);
-        mesh.showBoundingBox = true;
-      }
-      find('focus').disabled = !meshes.length;
-      find('wire').disabled = !meshes.length;
-      find('wire').setAttribute('aria-pressed', String(Boolean(meshes.length && meshes.every((mesh) => service.isMeshWireframe(mesh)))));
-      find('grid').setAttribute('aria-pressed', String(service.sceneParams.grid));
-      find('align').disabled = topLevelNodes().length < 2;
-      const bounds = getBounds(meshes);
-      find('dimensions').textContent = bounds
-        ? Object.keys(axes).map((axis) => `${axes[axis]} ${formatNumber.format(bounds.max[axis] - bounds.min[axis])}`).join(' · ')
-        : '';
+    for (const selector of ['#btnToolbarAbout', '.about-app-icon']) {
+      editor.querySelector(selector)?.replaceChildren(
+        brandImage('/brand/visualcorp-symbol.png', 'vc-editor-symbol', 'Visual Corp'),
+      );
     }
+    const startupTitle = editor.querySelector('#appStartupLoader .me-loader-title');
+    startupTitle?.replaceChildren(
+      brandImage('/brand/visualcorp-wordmark-white-original.png', 'vc-startup-wordmark', 'Visual Corp'),
+    );
 
-    function fit(meshes) {
-      const bounds = getBounds(meshes);
-      if (!bounds) {
-        camera.mode = camera.constructor.PERSPECTIVE_CAMERA;
-        return;
-      }
-      const center = camera.position.clone();
-      for (const axis of Object.keys(axes)) center[axis] = (bounds.min[axis] + bounds.max[axis]) / 2;
-      const width = bounds.max.x - bounds.min.x;
-      const height = bounds.max.y - bounds.min.y;
-      const depth = bounds.max.z - bounds.min.z;
-      const aspect = Math.max(0.01, canvas.clientWidth / Math.max(1, canvas.clientHeight));
-      const radius = Math.max(0.01, Math.hypot(width, height, depth) / 2);
-      const halfHeight = Math.max(
-        (view === 'top' ? depth : height) / 2,
-        (view === 'side' ? depth : width) / (2 * aspect),
-        0.01,
-      ) * 1.18;
-      const distance = view === 'perspective'
-        ? radius * 1.18 / Math.sin(Math.min(camera.fov, 2 * Math.atan(Math.tan(camera.fov / 2) * aspect)) / 2)
-        : radius * 3;
-      const direction = camera.position.subtract(service.touchOrbitTarget);
-      if (view !== 'perspective') direction.set(...views[view]);
-      if (!direction.lengthSquared()) direction.set(1, 0.8, -1);
-
-      camera.mode = view === 'perspective' ? camera.constructor.PERSPECTIVE_CAMERA : camera.constructor.ORTHOGRAPHIC_CAMERA;
-      camera.orthoTop = halfHeight;
-      camera.orthoBottom = -halfHeight;
-      camera.orthoRight = halfHeight * aspect;
-      camera.orthoLeft = -camera.orthoRight;
-      camera.minZ = Math.min(0.05, distance / 1000);
-      camera.maxZ = Math.max(50000, distance * 30);
-      camera.position.copyFrom(center).addInPlace(direction.normalize().scale(distance));
-      service.touchOrbitTarget.copyFrom(center);
-      camera.setTarget(center);
-    }
-
-    function fitAll() {
-      fit(scene.meshes.filter((mesh) => validMesh(mesh) && mesh.isVisible && mesh.isEnabled()));
-    }
-
-    function align(axis) {
-      const nodes = topLevelNodes();
-      if (nodes.length < 2 || !Object.hasOwn(axes, axis)) return;
-      nodes[0].computeWorldMatrix(true);
-      const target = nodes[0].getAbsolutePosition()[axis];
-      const changes = nodes.slice(1).map((node) => {
-        node.computeWorldMatrix(true);
-        const before = node.getAbsolutePosition().clone();
-        const after = before.clone();
-        after[axis] = target;
-        return { node, before, after };
-      }).filter(({ before, after }) => Math.abs(before[axis] - after[axis]) > 1e-8);
-      if (!changes.length) return;
-      const apply = (key) => {
-        for (const change of changes) {
-          if (!change.node.isDisposed()) {
-            change.node.setAbsolutePosition(change[key]);
-            change.node.computeWorldMatrix(true);
-          }
-        }
-        service.refreshGizmoAttachment();
-      };
-      apply('after');
-      service.recordAction({ name: `Alinear orígenes en ${axes[axis]}`, undo: () => apply('before'), redo: () => apply('after') });
-      service.events.onSceneModified?.();
-    }
-
-    find('view').addEventListener('change', (event) => {
-      view = event.target.value;
-      frameSelection = false;
-      fitAll();
-    });
-    find('fit').addEventListener('click', () => {
-      frameSelection = false;
-      fitAll();
-    });
-    find('focus').addEventListener('click', () => {
-      frameSelection = true;
-      fit(selectedMeshes());
-    });
-    find('grid').addEventListener('click', () => {
-      service.setGridVisible(!service.sceneParams.grid);
-      app.updatePanelButtonStates();
-      refreshTools();
-    });
-    find('wire').addEventListener('click', () => {
-      service.toggleSelectedWireframe();
-      refreshTools();
-    });
-    find('snap').value = service.sceneParams.translateSnap;
-    find('snap').addEventListener('change', (event) => {
-      const input = event.target;
-      if (input.value && input.validity.valid) service.setTranslateSnap(input.valueAsNumber);
-      input.value = service.sceneParams.translateSnap;
-    });
-    find('align').addEventListener('change', (event) => {
-      align(event.target.value);
-      event.target.value = '';
-    });
-    editor.addEventListener('selection-changed', refreshTools);
-    editor.addEventListener('scene-modified', () => {
-      refreshTools();
-      if (view !== 'perspective' && camera.mode === camera.constructor.PERSPECTIVE_CAMERA) fitAll();
-    });
-    const resizeObserver = new ResizeObserver(() => {
-      if (view !== 'perspective') {
-        if (frameSelection && selectedMeshes().length) fit(selectedMeshes());
-        else fitAll();
+    localizeTree(editor);
+    const observer = new MutationObserver((changes) => {
+      for (const change of changes) {
+        if (change.type === 'characterData') localizeText(change.target);
+        else if (change.type === 'attributes') localizeElement(change.target);
+        else for (const node of change.addedNodes) localizeTree(node);
       }
     });
-    resizeObserver.observe(canvas);
+    observer.observe(editor, {
+      subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: attributes,
+    });
     window.addEventListener('pagehide', (event) => {
-      if (!event.persisted) resizeObserver.disconnect();
+      if (!event.persisted) observer.disconnect();
     });
-    refreshTools();
   };
 })();

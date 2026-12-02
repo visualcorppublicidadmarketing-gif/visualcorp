@@ -11,7 +11,7 @@ En React, importa MeshEditor desde src/features/tools/mesh-editor/MeshEditor y �
 
 Para una app fuera de la Suite, incrusta /assets/mesh-editor/index.html en un iframe y añade el fragmento #mode=viewer&model= con la URL HTTPS del modelo codificada con URLSearchParams. El servidor de modelos debe permitir CORS desde el origen del visor. Los modelos privados requieren una URL que el navegador pueda leer. El visor permite orbitar y acercar con ratón, tacto y teclado.
 
-La barra de modelado incorpora encuadre, vistas ortográficas, cuadrícula, paso de ajuste, malla alámbrica, cotas de selección y alineación de orígenes. La selección se indica mediante una caja sin resplandor. Las cotas corresponden a los ejes de la escena y se muestran en unidades del modelo.
+El marco aplica la marca de Visual Corp y la traducción de menús y controles de uso frecuente. El editor conserva la cámara y los gizmos nativos de Babylon.js. El visor conserva sus controles independientes de órbita y zoom.
 
 ## Actualizar ambas modalidades
 
