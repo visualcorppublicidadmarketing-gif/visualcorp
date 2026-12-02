@@ -606,6 +606,7 @@
 }
 .vc-pr-fleet-device {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   gap: 10px;
   border: 1px solid rgba(255, 255, 255, 0.09);
@@ -629,7 +630,8 @@
 }
 .vc-pr-fleet-device-body {
   display: grid;
-  flex: 1 1 auto;
+  flex: 1 1 200px;
+  min-width: 0;
   gap: 4px;
 }
 .vc-pr-fleet-device-top {
@@ -1649,6 +1651,66 @@
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
+}
+
+.vc-pr-fleet-card-title-row {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.vc-pr-fleet-card-title-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.vc-pr-fleet-card-title-main > div {
+  color: var(--text-primary, #f3f5f9);
+  min-width: 0;
+}
+
+.vc-pr-fleet-device-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.vc-pr-fleet-qr-modal {
+  display: grid;
+  gap: 14px;
+}
+
+.vc-pr-fleet-qr-code-badge {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(56, 189, 248, 0.34);
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.14), rgba(16, 185, 129, 0.08));
+}
+
+.vc-pr-fleet-qr-code-badge > span {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #bae6fd;
+}
+
+.vc-pr-fleet-qr-code-badge > code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 1.05rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #f8fafc;
 }
 
 @media (max-width: 1260px) {
