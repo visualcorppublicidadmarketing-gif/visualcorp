@@ -1,0 +1,13 @@
+.vc-mesh-editor {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  border: 1px solid var(--vc-line, #363c47);
+  border-radius: 12px;
+  background: #0f1218;
+}
+
+.vc-mesh-editor--editor { height: max(520px, calc(100dvh - 180px)); }
+.vc-mesh-editor--viewer { height: clamp(260px, 55dvh, 520px); }

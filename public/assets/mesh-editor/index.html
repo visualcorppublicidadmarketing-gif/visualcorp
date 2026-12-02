@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex">
+  <title>Mesh Editor · Visual Corp</title>
+  <style>
+    html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #0f1218; }
+    body > mesh-editor { display: block; width: 100%; height: 100%; }
+    #model-view { display: block; width: 100%; height: 100%; touch-action: none; }
+    #status { position: absolute; z-index: 1; top: 12px; left: 12px; right: 12px; width: fit-content;
+      max-width: calc(100% - 24px); box-sizing: border-box; margin: 0; padding: 8px 12px; border-radius: 8px;
+      background: #19212d; color: #f1f5f9; font: 14px/1.45 system-ui, sans-serif; }
+  </style>
+  <script defer src="./2cabc6d/mesheditor-element.bundle.js"></script>
+  <script defer src="./mesh-editor-frame.js"></script>
+</head>
+<body>
+  <p id="status" role="status">Cargando espacio 3D…</p>
+  <noscript>Activa JavaScript para usar Mesh Editor.</noscript>
+</body>
+</html>
