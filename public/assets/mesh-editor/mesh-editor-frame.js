@@ -21,7 +21,10 @@ function readModelUrl() {
 function mountEditor(modelUrl) {
   const editor = document.createElement('mesh-editor');
   if (modelUrl) editor.setAttribute('src', modelUrl.href);
-  editor.addEventListener('editor-ready', () => showStatus(''), { once: true });
+  editor.addEventListener('editor-ready', () => {
+    window.mountVisualCorpEditorTools(editor);
+    showStatus('');
+  }, { once: true });
   document.body.append(editor);
   if (!editor.service) showStatus('No se pudo iniciar el editor 3D.');
 }
@@ -108,6 +111,7 @@ function mountViewer(modelUrl) {
       if (kind === 'error') showStatus('No se pudo cargar el modelo 3D.');
     },
   });
+  service.highlightLayer.isEnabled = false;
   service.setSceneInteractionLocked(true);
   service.setGridVisible(false);
   attachViewerControls(canvas, service);

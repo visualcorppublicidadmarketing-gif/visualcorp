@@ -1,6 +1,6 @@
 # Mesh Editor compartido
 
-El editor oficial se abre en /operaciones/herramientas/solidos-3d. Los proyectos de sólidos paramétricos siguen disponibles en /operaciones/herramientas/solidos-3d/parametrico.
+El editor oficial se abre en /operaciones/herramientas/solidos-3d. La ruta anterior redirige al editor oficial. Los archivos .vcparam.json pertenecen al formato anterior y se conservan como originales.
 
 En React, importa MeshEditor desde src/features/tools/mesh-editor/MeshEditor y úsalo así:
 
@@ -10,6 +10,8 @@ En React, importa MeshEditor desde src/features/tools/mesh-editor/MeshEditor y �
 ```
 
 Para una app fuera de la Suite, incrusta /assets/mesh-editor/index.html en un iframe y añade el fragmento #mode=viewer&model= con la URL HTTPS del modelo codificada con URLSearchParams. El servidor de modelos debe permitir CORS desde el origen del visor. Los modelos privados requieren una URL que el navegador pueda leer. El visor permite orbitar y acercar con ratón, tacto y teclado.
+
+La barra de modelado incorpora encuadre, vistas ortográficas, cuadrícula, paso de ajuste, malla alámbrica, cotas de selección y alineación de orígenes. La selección se indica mediante una caja sin resplandor. Las cotas corresponden a los ejes de la escena y se muestran en unidades del modelo.
 
 ## Actualizar ambas modalidades
 

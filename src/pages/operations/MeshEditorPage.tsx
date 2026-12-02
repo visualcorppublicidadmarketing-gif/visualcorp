@@ -1,4 +1,3 @@
-import { Link } from 'react-router-dom';
 import { AppFrame, PageHeading } from '../../app/layout';
 import { MeshEditor } from '../../features/tools/mesh-editor/MeshEditor';
 
@@ -8,8 +7,7 @@ export function MeshEditorPage() {
       <PageHeading
         eyebrow="MODELADO 3D"
         title="Editor 3D"
-        description="Crea, edita y exporta modelos con Mesh Editor."
-        action={<Link to="/operaciones/herramientas/solidos-3d/parametrico" className="button button-outline">Sólidos paramétricos</Link>}
+        description="Modela, alinea y exporta piezas en un mismo espacio."
       />
       <MeshEditor />
     </AppFrame>

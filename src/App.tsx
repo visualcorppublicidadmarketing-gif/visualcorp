@@ -82,7 +82,6 @@ const BoxGeneratorPage = lazy(() => import('./pages/operations/BoxGeneratorPage'
 const MonogramGeneratorPage = lazy(() => import('./pages/operations/MonogramGeneratorPage').then((module) => ({ default: module.MonogramGeneratorPage })));
 const VectorModelPage = lazy(() => import('./pages/operations/VectorModelPage').then((module) => ({ default: module.VectorModelPage })));
 const MeshEditorPage = lazy(() => import('./pages/operations/MeshEditorPage').then((module) => ({ default: module.MeshEditorPage })));
-const ParametricSolidsPage = lazy(() => import('./pages/operations/ParametricSolidsPage').then((module) => ({ default: module.ParametricSolidsPage })));
 const PrinterRemotePage = lazy(() => import('./pages/operations/PrinterRemotePage').then((module) => ({ default: module.PrinterRemotePage })));
 const PrinterRemotePublicPage = lazy(() => import('./public-site/PrinterRemotePublicPage').then((module) => ({ default: module.PrinterRemotePublicPage })));
 const AppsDownloadPage = lazy(() => import('./pages/admin/AppsDownloadPage').then((module) => ({ default: module.AppsDownloadPage })));
@@ -182,7 +181,7 @@ function AppRouter() {
     <Route path="/operaciones/herramientas/monogramas" element={<ProtectedPage area="operations"><MonogramGeneratorPage/></ProtectedPage>}/>
     <Route path="/operaciones/herramientas/vector-modelo" element={<ProtectedPage area="operations"><VectorModelPage/></ProtectedPage>}/>
     <Route path="/operaciones/herramientas/solidos-3d" element={<ProtectedPage area="operations"><MeshEditorPage/></ProtectedPage>}/>
-    <Route path="/operaciones/herramientas/solidos-3d/parametrico" element={<ProtectedPage area="operations"><ParametricSolidsPage/></ProtectedPage>}/>
+    <Route path="/operaciones/herramientas/solidos-3d/parametrico" element={<Navigate to="/operaciones/herramientas/solidos-3d" replace/>}/>
     <Route path="/operaciones/herramientas/control-impresora" element={<ProtectedPage area="operations"><PrinterRemotePage/></ProtectedPage>}/>
     <Route path="/operaciones/equipo/horarios" element={<ProtectedPage area="team_schedule"><AppFrame area="operations"><TeamSchedulePage/></AppFrame></ProtectedPage>}/>
     <Route path="/operaciones/equipo/biblioteca-ui" element={<ProtectedPage area="team"><AppFrame area="operations"><DesignSystemPage/></AppFrame></ProtectedPage>}/>

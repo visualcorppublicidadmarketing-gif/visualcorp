@@ -1,0 +1,93 @@
+body.vc-modeling {
+  display: flex;
+  flex-direction: column;
+  color-scheme: dark;
+  background: #13131a;
+  color: #f2eff5;
+}
+
+body.vc-modeling > mesh-editor {
+  flex: 1 1 0;
+  height: auto;
+  min-height: 0;
+  min-width: 0;
+}
+
+body.vc-modeling :is(mesh-editor, #app-container) {
+  --bg-primary: #15151e;
+  --bg-panel: #1d1d27;
+  --bg-header: #252530;
+  --bg-dark: #181820;
+  --bg-hover: #ffffff12;
+  --border-color: #383844;
+  --accent-color: #d2a8f0;
+  --accent-hover: #e1c3f6;
+  --accent-active: #684b82;
+  --shadow-elevated: 0 0 0 1px #0003;
+}
+
+body.vc-modeling :is(#top-toolbar, .floating-dialog, .tool-btn, .outliner-item, .modal-content, .dock-tab, .dock-tool-btn),
+body.vc-modeling :is(.tool-btn, .dock-tab, .dock-tool-btn):is(:hover, .active, :focus-visible) {
+  box-shadow: none !important;
+  text-shadow: none;
+}
+
+body.vc-modeling .dock-tool-btn {
+  background: #292934;
+  border-color: #464653;
+}
+
+body.vc-modeling .dock-tool-btn.active,
+body.vc-modeling .dock-tool-btn.active:hover {
+  background: #513964;
+  border-color: #d2a8f0;
+}
+
+body.vc-modeling #app-container :is(.app-icon, .toolbar-app-logo) { filter: none; }
+body.vc-modeling #app-container :focus-visible,
+body.vc-modeling .vc-modeling-bar :focus-visible { outline: 2px solid #e6bcff; outline-offset: 2px; }
+
+.vc-modeling-bar {
+  flex: none;
+  min-width: 0;
+  max-width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 8px 12px;
+  background: #20202b;
+  border-bottom: 1px solid #393947;
+  font: 13px/1.25 system-ui, sans-serif;
+}
+
+.vc-modeling-bar :is([role="group"], label) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.vc-modeling-bar :is(button, select, input) {
+  min-height: 32px;
+  max-width: 100%;
+  border: 1px solid #51515e;
+  border-radius: 6px;
+  background: #282833;
+  color: #f2eff5;
+  padding: 4px 7px;
+  font: inherit;
+}
+
+.vc-modeling-bar :is(button, select):enabled { cursor: pointer; }
+.vc-modeling-bar button[aria-pressed="true"] { border-color: #d2a8f0; background: #513964; }
+.vc-modeling-bar :disabled { opacity: .5; }
+.vc-modeling-bar input { width: 65px; }
+.vc-modeling-bar output { max-width: 100%; overflow-wrap: anywhere; color: #d6cbdc; font-variant-numeric: tabular-nums; }
+
+@media (max-width: 560px) {
+  .vc-modeling-bar { gap: 6px 9px; padding: 7px 8px; }
+  .vc-modeling-bar :is(button, select, input) { min-height: 36px; }
+}
