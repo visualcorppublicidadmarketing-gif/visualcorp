@@ -1360,7 +1360,7 @@
     grid-column: 1;
     grid-row: 2;
   }
-  .pj-list-view-row > .pj-status {
+  .pj-list-view-row > .pj-list-view-status-stack {
     grid-column: 1;
     grid-row: 3;
     justify-self: start;
@@ -1383,8 +1383,8 @@
     color: var(--muted, #77717d);
     font-size: 9px;
   }
-  .pj-list-view-row > .pj-status::before {
-    content: 'Estado · ';
+  .pj-list-view-status-stack::before {
+    content: 'Estados · ';
     color: var(--muted, #77717d);
     font-size: 9px;
   }
@@ -1721,6 +1721,24 @@
 }
 
 /* P3: operational signals reuse the existing glass tokens and never widen queues. */
+.pj-design-status {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  min-width: 0;
+  padding: 4px 7px;
+  border: 1px solid color-mix(in srgb, var(--vc-brand, #a51091) 28%, var(--vc-line, #e5e0ea));
+  border-radius: 6px;
+  background: var(--vc-brand-soft, #f5eefa);
+  color: var(--vc-brand-strong, #7e1977);
+  font-size: 10px;
+  font-weight: 750;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.pj-status-stack { display: grid; justify-items: start; gap: 5px; min-width: 0; max-width: 100%; }
+.pj-list-view-status-stack { align-content: center; }
+.pj-agenda-item-copy small { overflow-wrap: anywhere; }
 .production-job-signals { display:flex; flex-wrap:wrap; gap:6px; min-width:0; max-width:100%; margin-block:8px; }
 .production-job-signals p { flex-basis:100%; margin:0; font-size:.82rem; color:var(--admin-glass-muted, #5d5969); overflow-wrap:anywhere; white-space:normal; }
 .production-material-badge, .production-file-badge { display:inline-flex; max-width:100%; white-space:normal; overflow-wrap:anywhere; padding:4px 8px; border:1px solid var(--admin-glass-line, #d7cddd); border-radius:8px; font-size:.75rem; font-weight:700; color:var(--admin-glass-ink,#292533); background:var(--admin-glass-tint,#f3eaf9); }

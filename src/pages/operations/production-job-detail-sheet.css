@@ -58,7 +58,7 @@
   padding: 14px;
   border: 1px solid var(--line, #e7e0e8);
   border-radius: 12px;
-  background: linear-gradient(135deg, var(--panel, #fff) 45%, #faf5fb);
+  background: linear-gradient(135deg, var(--vc-surface, var(--panel, #fff)) 45%, var(--vc-surface-soft, #fcfbfe));
   min-width: 0;
   max-width: 100%;
 }
@@ -378,4 +378,171 @@
     background: var(--vc-surface, #fff) !important;
     border-color: currentColor !important;
   }
+}
+
+/* DialogSystem mounts the detail sheet in a body portal. Use semantic tokens
+   here so its content keeps contrast in both themes without relying on .work-app. */
+.vc-dialog .pjd-sheet {
+  color: var(--vc-ink, var(--ink, #191522));
+}
+.vc-dialog .pjd-sheet .pj-detail-hero,
+.vc-dialog .pjd-sheet .pj-artwork,
+.vc-dialog .pjd-sheet .pj-coordination,
+.vc-dialog .pjd-sheet .pj-handoff,
+.vc-dialog .pjd-sheet .pj-lots,
+.vc-dialog .pjd-sheet .pj-fulfillment,
+.vc-dialog .pjd-sheet .pj-detail-facts > div {
+  border-color: var(--vc-line, var(--line, #e5e0ea));
+  background: var(--vc-surface-soft, var(--surface-soft, #fcfbfe));
+  color: var(--vc-ink, var(--ink, #191522));
+}
+.vc-dialog .pjd-sheet .pj-detail-hero h3,
+.vc-dialog .pjd-sheet .pj-detail h4,
+.vc-dialog .pjd-sheet .pj-detail-facts dd,
+.vc-dialog .pjd-sheet .pj-stage-copy b,
+.vc-dialog .pjd-sheet .pj-history b,
+.vc-dialog .pjd-sheet .pj-artwork h4 {
+  color: var(--vc-ink, var(--ink, #191522));
+}
+.vc-dialog .pjd-sheet .pj-detail-hero p,
+.vc-dialog .pjd-sheet .pj-history p,
+.vc-dialog .pjd-sheet .pj-detail-facts dt,
+.vc-dialog .pjd-sheet .pj-stage-copy small,
+.vc-dialog .pjd-sheet .pj-artwork > p,
+.vc-dialog .pjd-sheet .pj-artwork-meta,
+.vc-dialog .pjd-sheet .pj-artwork-hint,
+.vc-dialog .pjd-sheet .pj-artwork-preview small,
+.vc-dialog .pjd-sheet .pj-note {
+  color: var(--vc-muted, var(--muted, #5e566b));
+}
+.vc-dialog .pjd-sheet .pj-detail-hero {
+  background: linear-gradient(135deg, var(--vc-surface, #fff) 40%, var(--vc-surface-soft, #fcfbfe));
+}
+.vc-dialog .pjd-sheet .pj-actions,
+.vc-dialog .pjd-sheet .pj-artwork-form {
+  border-color: var(--vc-line, var(--line, #e5e0ea));
+}
+.vc-dialog .pjd-sheet .pj-actions label,
+.vc-dialog .pjd-sheet .pj-artwork-form label {
+  color: var(--vc-ink, var(--ink, #191522));
+}
+.vc-dialog .pjd-sheet .button-outline {
+  border-color: var(--vc-line, var(--line, #e5e0ea));
+  background: var(--vc-surface-raised, var(--panel, #fff));
+  color: var(--vc-ink, var(--ink, #191522));
+}
+.vc-dialog .pjd-sheet .button-outline:hover {
+  border-color: var(--vc-brand, #a51091);
+  background: var(--vc-brand-soft, #f5eefa);
+}
+.vc-dialog .pjd-sheet .design-workflow .button-outline {
+  border-color: var(--vc-line, #e5e0ea);
+  background: var(--vc-surface-raised, var(--panel, #fff));
+  color: var(--vc-ink, var(--ink, #191522));
+}
+.vc-dialog .pjd-sheet .design-workflow .button-outline:hover:not(:disabled):not([aria-disabled="true"]) {
+  border-color: var(--vc-brand, #a51091);
+  background: var(--vc-brand-soft, #f5eefa);
+}
+.vc-dialog .pjd-sheet .design-workflow-controls .button[aria-pressed="true"] {
+  border-color: var(--vc-brand, #a51091);
+  background: var(--vc-brand-soft, #f5eefa);
+  color: var(--vc-brand-strong, #7e1977);
+  font-weight: 750;
+}
+.vc-dialog .pjd-sheet .design-workflow-controls .button[aria-disabled="true"]:not([aria-pressed="true"]) {
+  border-color: var(--vc-line, #e5e0ea);
+  background: var(--vc-surface-soft, var(--surface-soft, #fcfbfe));
+  color: var(--vc-muted, var(--muted, #5e566b));
+  opacity: 1;
+  cursor: not-allowed;
+}
+.vc-dialog .pjd-sheet .pj-actions :is(input, select, textarea),
+.vc-dialog .pjd-sheet .pj-artwork-form :is(input, textarea) {
+  border-color: var(--vc-line, var(--line, #e5e0ea));
+  background: var(--vc-surface-raised, var(--panel, #fff));
+  color: var(--vc-ink, var(--ink, #191522));
+}
+.vc-dialog .pjd-sheet .pj-note {
+  border-color: var(--vc-line, var(--line, #e5e0ea));
+  background: var(--vc-surface-soft, var(--surface-soft, #fcfbfe));
+}
+.vc-dialog .pjd-sheet .pj-error {
+  border-color: color-mix(in srgb, var(--vc-state-danger, #bd4052) 42%, var(--vc-line, #e5e0ea));
+  background: color-mix(in srgb, var(--vc-state-danger, #bd4052) 10%, var(--vc-surface, #fff));
+  color: var(--vc-state-danger, #bd4052);
+}
+.vc-dialog .pjd-sheet .pj-gate-note.is-pending {
+  color: var(--vc-state-warning, #9a5608);
+}
+.vc-dialog .pjd-sheet .pj-gate-note.is-success {
+  color: var(--vc-state-success-strong, var(--vc-state-success, #16805d));
+}
+.vc-dialog .pjd-sheet .pj-status {
+  border: 1px solid color-mix(in srgb, var(--vc-brand, #a51091) 26%, var(--vc-line, #e5e0ea));
+  background: var(--vc-brand-soft, #f5eefa);
+  color: var(--vc-brand-strong, #7e1977);
+}
+.vc-dialog .pjd-sheet .pj-status[data-state="in_progress"] {
+  border-color: color-mix(in srgb, var(--vc-state-info, #05749e) 38%, var(--vc-line, #e5e0ea));
+  background: color-mix(in srgb, var(--vc-state-info, #05749e) 13%, var(--vc-surface, #fff));
+  color: var(--vc-state-info-strong, var(--vc-state-info, #05749e));
+}
+.vc-dialog .pjd-sheet .pj-status[data-state="blocked"] {
+  border-color: color-mix(in srgb, var(--vc-state-warning, #9a5608) 38%, var(--vc-line, #e5e0ea));
+  background: color-mix(in srgb, var(--vc-state-warning, #9a5608) 13%, var(--vc-surface, #fff));
+  color: var(--vc-state-warning, #9a5608);
+}
+.vc-dialog .pjd-sheet .pj-status[data-state="completed"] {
+  border-color: color-mix(in srgb, var(--vc-state-success, #16805d) 38%, var(--vc-line, #e5e0ea));
+  background: color-mix(in srgb, var(--vc-state-success, #16805d) 13%, var(--vc-surface, #fff));
+  color: var(--vc-state-success-strong, var(--vc-state-success, #16805d));
+}
+.vc-dialog .pjd-sheet .pj-artwork-state[data-state="awaiting_review"],
+.vc-dialog .pjd-sheet .pj-artwork-state[data-state="changes_requested"] {
+  background: color-mix(in srgb, var(--vc-state-warning, #9a5608) 14%, var(--vc-surface, #fff));
+  color: var(--vc-state-warning, #9a5608);
+}
+.vc-dialog .pjd-sheet .pj-artwork-state[data-state="approved"] {
+  background: color-mix(in srgb, var(--vc-state-success, #16805d) 14%, var(--vc-surface, #fff));
+  color: var(--vc-state-success-strong, var(--vc-state-success, #16805d));
+}
+.vc-dialog .pjd-sheet .pjd-stage-item:not(.is-selected):hover {
+  border-color: color-mix(in srgb, var(--vc-brand, #a51091) 56%, var(--vc-line, #e5e0ea));
+  background: color-mix(in srgb, var(--vc-brand, #a51091) 8%, var(--vc-surface, #fff));
+}
+.vc-dialog .pjd-sheet .pjd-stage-item.is-selected {
+  border-color: var(--vc-brand, #a51091);
+  background: color-mix(in srgb, var(--vc-brand, #a51091) 13%, var(--vc-surface, #fff));
+  color: var(--vc-ink, var(--ink, #191522));
+}
+.vc-dialog .pjd-sheet .pjd-stage-num {
+  background: var(--vc-brand-soft, #f5eefa);
+  color: var(--vc-brand-strong, #7e1977);
+}
+.vc-dialog .pjd-sheet .pjd-stage-item[data-state="completed"] .pjd-stage-num {
+  background: color-mix(in srgb, var(--vc-state-success, #16805d) 14%, var(--vc-surface, #fff));
+  color: var(--vc-state-success-strong, var(--vc-state-success, #16805d));
+}
+.vc-dialog .pjd-sheet .pjd-stage-item[data-state="in_progress"] .pjd-stage-num {
+  background: color-mix(in srgb, var(--vc-state-info, #05749e) 14%, var(--vc-surface, #fff));
+  color: var(--vc-state-info-strong, var(--vc-state-info, #05749e));
+}
+.vc-dialog .pjd-sheet .pjd-stage-item[data-state="blocked"] .pjd-stage-num {
+  background: color-mix(in srgb, var(--vc-state-warning, #9a5608) 14%, var(--vc-surface, #fff));
+  color: var(--vc-state-warning, #9a5608);
+}
+.vc-dialog .pjd-sheet :is(a:not(.button), .pj-artwork-link):focus-visible,
+.vc-dialog .pjd-sheet :is(button, input, select, textarea):focus-visible {
+  outline: 3px solid var(--vc-focus, #a51091);
+  outline-offset: 2px;
+}
+.vc-dialog .pjd-sheet :is(a:not(.button), .pj-artwork-link) {
+  color: var(--vc-brand-strong, #7e1977);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+}
+.vc-dialog .pjd-sheet .design-workflow .design-workflow-brief-content a {
+  color: #7e1977;
 }

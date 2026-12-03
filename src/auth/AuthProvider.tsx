@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { supabase } from '../lib/supabaseClient';
 import { syncManualAccessCookie } from './manualAccessCookie';
 
+export type DesignGroupAccess = { id: string; name: string; branch_id: string; role: 'advisor' | 'designer' };
 export type AccessProfile = { key: string; name: string; role: string };
 export type PermissionMap = Record<string, Record<string, boolean>>;
 export type BranchScope = {
@@ -36,6 +37,7 @@ export type AuthContextValue = {
   profiles: AccessProfile[];
   permissions: PermissionMap;
   branchScopes: BranchScope[];
+  designGroups: DesignGroupAccess[];
   organizationId: string | null;
   loading: boolean;
   accessError: string;
@@ -67,6 +69,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [roles, setRoles] = useState<string[]>([]);
   const [profiles, setProfiles] = useState<AccessProfile[]>([]);
   const [permissions, setPermissions] = useState<PermissionMap>({});
+  const [designGroups, setDesignGroups] = useState<DesignGroupAccess[]>([]);
   const [branchScopes, setBranchScopes] = useState<BranchScope[]>([]);
   const [hasScopePayload, setHasScopePayload] = useState(false);
   const [organizationId, setOrganizationId] = useState<string | null>(null);
@@ -86,6 +89,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setProfiles([]);
     setPermissions({});
     setBranchScopes([]);
+    setDesignGroups([]);
     setHasScopePayload(false);
     setOrganizationId(nextOrgId);
     if (keepScheduleOpen) {
@@ -141,6 +145,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       const access = data || {};
+      const nextDesignGroups: DesignGroupAccess[] = Array.isArray(access.design_groups) ? access.design_groups : [];
+      setDesignGroups(previous => JSON.stringify(previous) === JSON.stringify(nextDesignGroups) ? previous : nextDesignGroups);
       const withinBusinessSchedule = access.work_access_open !== false;
       const nextWorkHours: WorkHourEntry[] = Array.isArray(access.work_hours) ? access.work_hours : [];
       const nextWorkException: WorkExceptionEntry = access.work_exception || null;
@@ -264,6 +270,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     profiles,
     permissions,
     branchScopes,
+    designGroups,
     organizationId,
     loading,
     accessError,
@@ -291,6 +298,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     profiles,
     permissions,
     branchScopes,
+    designGroups,
     organizationId,
     loading,
     accessError,

@@ -7,6 +7,8 @@
  * por DateTimePicker accesible de Calendar.tsx, navegación cruzada profunda y Chatter 360.
  */
 
+import { DesignSaleBrief } from './DesignSaleBrief';
+import { DesignWorkflowPanel } from './DesignWorkflowPanel';
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -243,7 +245,7 @@ export function ProductionJobDetailSheet({
   onSelectStep,
 }: ProductionJobDetailSheetProps) {
   const auth = useAuth();
-  const { user, organizationId } = auth;
+  const { user, organizationId, designGroups } = auth;
   const confirm = useConfirm();
   const perms = useMemo(() => resolveProductionPermissions(auth), [auth]);
 
@@ -343,7 +345,8 @@ export function ProductionJobDetailSheet({
 
       // Guarda de permisos: si solo tiene sales.view y no workshop.view,
       // debe ser el asesor del trabajo o no tendrá acceso a la orden técnica.
-      if (perms.isOnlySalesViewer && rawJob.advisor_id !== user?.id) {
+      const belongsToDesignGroup = Boolean(rawJob.design_entered_at && designGroups.some(group => group.id === rawJob.design_group_id));
+      if (perms.isOnlySalesViewer && rawJob.advisor_id !== user?.id && !belongsToDesignGroup) {
         setUnauthorizedMessage(
           'Acceso restringido. Tu perfil tiene permisos de asesoría, pero este trabajo está asignado a otro asesor.'
         );
@@ -458,7 +461,7 @@ export function ProductionJobDetailSheet({
       );
       setLoading(false);
     }
-  }, [open, jobId, organizationId, initialStepId, contextAreaCode, perms, user?.id]);
+  }, [open, jobId, organizationId, initialStepId, contextAreaCode, designGroups, perms, user?.id]);
 
   useEffect(() => {
     if (open && jobId) {
@@ -1220,9 +1223,19 @@ export function ProductionJobDetailSheet({
             </div>
           )}
 
+          {job && job.id === jobId && !unauthorizedMessage && !loadError &&
+            job.design_entered_at && (contextAreaCode === 'DIS' || contextAreaCode === 'ASE') && (
+              <DesignWorkflowPanel key={job.id} job={job} events={events}
+                onChange={() => setRefreshRevision(value => value + 1)}
+                mayRequestInformation={contextAreaCode === 'DIS'}
+                unassigned={contextAreaCode === 'DIS' && selectedStep?.status === 'in_progress' && !selectedStep.assigned_to} />
+            )}
           {/* ESTADO 4: FICHA COMPLETA */}
           {!loading && !unauthorizedMessage && !loadError && job && (
             <div className="pj-detail">
+              {job.design_entered_at && (contextAreaCode === 'DIS' || contextAreaCode === 'ASE') && (
+                <DesignSaleBrief key={job.id} jobId={job.id} refresh={refreshRevision} />
+              )}
               {/* BARRA DE NAVEGACIÓN CRUZADA Y ENLACES PROFUNDOS */}
               <nav className="pjd-nav-bar" aria-label="Enlaces directos del trabajo">
                 <Link
@@ -1862,17 +1875,17 @@ export function ProductionJobDetailSheet({
                                 : `${step.estimated_minutes || 60} min estimados`}
                             </small>
                             {step.handoff_status === 'pending' && (
-                              <small style={{ color: '#b26500' }}>
+                              <small className="pj-gate-note is-pending">
                                 Recepción pendiente del área
                               </small>
                             )}
                             {step.handoff_status === 'accepted' && step.received_at && (
-                              <small style={{ color: '#276c48' }}>
+                              <small className="pj-gate-note is-success">
                                 Recibida: {stamp(step.received_at)}
                               </small>
                             )}
                             {step.readiness_reasons?.map((reason) => (
-                              <small key={reason.code} style={{ color: '#9c5b16' }}>
+                              <small key={reason.code} className="pj-gate-note is-pending">
                                 Pendiente: {reason.message}
                               </small>
                             ))}
