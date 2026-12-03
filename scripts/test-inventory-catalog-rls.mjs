@@ -83,7 +83,7 @@ try {
       ('00000000-0000-0000-0000-000000000501','${org}','published','${variant}','${a}','MAIN','explicit_quantity','production',1,0,true),
       ('00000000-0000-0000-0000-000000000502','${org}','published','${variant}','${b}','MAIN','explicit_quantity','production',1,0,true);
   `);
-  const migration=read('20261203154030_explicit_inventory_catalog_permissions');
+  const migration=read('20261203173002_explicit_inventory_catalog_permissions');
   await db.exec(migration); await db.exec(migration);
   assert.equal((await db.query(`select enabled from access_profile_permissions where profile_id='${advisorSeedProfile}' and module_key='inventory' and action_key='view'`)).rows[0].enabled,false);
   assert.equal((await db.query(`select enabled from access_profile_permissions where profile_id='${advisorSeedProfile}' and module_key='catalog_admin' and action_key='view'`)).rows[0].enabled,false);
