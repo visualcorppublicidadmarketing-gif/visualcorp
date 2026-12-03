@@ -97,7 +97,7 @@ type Props = {
   onChange: (value: Draft) => void;
   onClose: () => void;
   onSave: (event: FormEvent<HTMLFormElement>) => void;
-  onDelete: (item: ArticleSource, confirmed?: boolean) => void;
+  onDelete?: (item: ArticleSource, confirmed?: boolean) => void;
   onAssignBranch: (item: ArticleSource, branchName: string) => void;
   onTransfer: (item: ArticleSource, branchName: string) => void;
   onMovement?: (item: any, type: string) => void;
@@ -997,7 +997,7 @@ export function InventoryArticleEditor({
               Se actualizan la ficha y sus especificaciones. El conteo físico solo cambia cuando alguien registra un conteo o movimiento autorizado.
             </p>
           </details>
-          {deleteRequested && (
+          {onDelete && deleteRequested && (
             <div className="inventory-editor-delete-confirm" role="alert">
               <Trash2 size={16} />
               <span>
@@ -1025,7 +1025,7 @@ export function InventoryArticleEditor({
         </div>
 
         <footer className="inventory-editor-footer">
-          <details className="inventory-editor-more-actions">
+          {onDelete && <details className="inventory-editor-more-actions">
             <summary><MoreHorizontal size={15} aria-hidden="true" /> Más acciones</summary>
             <div>
               <button
@@ -1040,7 +1040,7 @@ export function InventoryArticleEditor({
                 <Trash2 size={14} /> Retirar del catálogo
               </button>
             </div>
-          </details>
+          </details>}
           <div className="inventory-editor-footer-context" aria-live="polite">
             <span>{activeStepIndex >= 0 ? `Paso ${activeStepIndex + 1} de ${readiness.total} · ${readiness.steps[activeStepIndex].label}` : 'Vista completa · puedes editar todas las secciones'}</span>
             <small>El stock cambia solo con un conteo o movimiento.</small>

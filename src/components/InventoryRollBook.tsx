@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { MotionConfig } from 'motion/react';
+import { useAuth } from '../auth/AuthProvider';
 import { supabase } from '../lib/supabaseClient';
 import {
   computeMetersForPercent,
@@ -91,6 +92,10 @@ export function InventoryRollBook({
   const [rolls, setRolls] = useState<RollRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
+  const { hasPermission } = useAuth();
+  const canEditBranch = (id: string) => Boolean(id && canEdit && hasPermission('inventory', 'edit', id));
+  const editableBranches = branches.filter(branch => canEditBranch(branch.id));
+  const canReceive = editableBranches.length > 0;
   const [branchId, setBranchId] = useState('all');
   const [stateFilter, setStateFilter] = useState<
     'activos' | 'todos' | 'bodega' | 'machine' | 'agotado' | 'bajo' | 'estimado'
@@ -116,9 +121,9 @@ export function InventoryRollBook({
 
   // Default reception branch
   const defaultBranchId = useMemo(() => {
-    const found = branches.find((b) => b.name?.toLowerCase().includes('visual')) || branches[0];
+    const found = branches.find(b => canEditBranch(b.id) && b.name?.toLowerCase().includes('visual')) || branches.find(b => canEditBranch(b.id));
     return found?.id || '';
-  }, [branches]);
+  }, [branches, canEdit, hasPermission]);
 
   // Reception form state
   const [formBranchId, setFormBranchId] = useState('');
@@ -330,7 +335,8 @@ export function InventoryRollBook({
     [organizationId, locationsByBranch]
   );
 
-  const targetFormBranch = formBranchId || (branchId !== 'all' ? branchId : defaultBranchId);
+  const requestedFormBranch = formBranchId || branchId;
+  const targetFormBranch = canEditBranch(requestedFormBranch) ? requestedFormBranch : defaultBranchId;
   const activeLocations = locationsByBranch[targetFormBranch] || [];
 
   useEffect(() => {
@@ -558,7 +564,7 @@ export function InventoryRollBook({
     const nominal = form.nominal.trim() ? Number(form.nominal) : null;
     const remaining = Number(rollCondition === 'full' ? form.nominal : form.remaining);
 
-    if (!selected || !targetBranch) {
+    if (!selected || !canEditBranch(targetBranch)) {
       return onNotice?.('Selecciona un material de rollo y confirma la sucursal de destino.');
     }
     if (!Number.isFinite(width) || width <= 0) return onNotice?.('Indica el ancho del rollo en centímetros.');
@@ -628,7 +634,7 @@ export function InventoryRollBook({
   };
 
   const applyQuickPercent = async (roll: RollRecord, targetPercent: number) => {
-    if (!canEdit || !supabase || busy) return false;
+    if (!canEditBranch(roll.branch_id) || !supabase || busy) return false;
     if (roll.standard_length_m === null || Number(roll.standard_length_m) <= 0) {
       onNotice?.('Este rollo no tiene largo nominal; registra su medida exacta en metros.');
       return false;
@@ -662,7 +668,7 @@ export function InventoryRollBook({
   };
 
   const applyQuickMeterStep = async (roll: RollRecord, nextMeters: number, label: string) => {
-    if (!canEdit || !supabase || busy) return false;
+    if (!canEditBranch(roll.branch_id) || !supabase || busy) return false;
     setBusy(roll.id);
     try {
       const { error } = await supabase.rpc('update_inventory_roll_remaining', {
@@ -691,7 +697,7 @@ export function InventoryRollBook({
     roll: RollRecord,
     payload: { meters: number; reason: string; workReference: string }
   ) => {
-    if (!canEdit || !supabase || busy) return false;
+    if (!canEditBranch(roll.branch_id) || !supabase || busy) return false;
     setBusy(roll.id);
     try {
       const { error } = await supabase.rpc('update_inventory_roll_remaining', {
@@ -721,7 +727,7 @@ export function InventoryRollBook({
     destination: 'bodega' | 'machine',
     targetMachine?: string
   ) => {
-    if (!canEdit || !supabase || busy) return false;
+    if (!canEditBranch(roll.branch_id) || !supabase || busy) return false;
     const machine = targetMachine || availableMachineNames[0] || 'Plotter';
     const reason =
       destination === 'machine'
@@ -768,7 +774,7 @@ export function InventoryRollBook({
       reason: string;
     }
   ) => {
-    if (!canEdit || !supabase || busy) return false;
+    if (!canEditBranch(roll.branch_id) || !supabase || busy) return false;
     setBusy(roll.id);
     try {
       const { data, error } = await supabase.rpc('update_inventory_roll_config', {
@@ -810,7 +816,7 @@ export function InventoryRollBook({
   };
 
   const replaceRoll = async (roll: RollRecord) => {
-    if (!canEdit || !supabase || busy) return false;
+    if (!canEditBranch(roll.branch_id) || !supabase || busy) return false;
     setBusy(roll.id);
     try {
       const { data, error } = await supabase.rpc('replace_active_roll', {
@@ -845,7 +851,7 @@ export function InventoryRollBook({
         <InventoryLiveActionBar
           title="Rollos y bobinas en vivo"
           actions={[
-            ...(canEdit ? [{
+            ...(canReceive ? [{
               label: showReceive ? 'Cerrar recepción' : 'Recibir rollo',
               icon: showReceive ? X : Plus,
               primary: true,
@@ -884,7 +890,7 @@ export function InventoryRollBook({
           </div>
         </InventoryLiveActionBar>
 
-        {showReceive && canEdit && (
+        {showReceive && canReceive && (
           <section className="roll-book__receive vc-glass-frosted" aria-labelledby="roll-book-receive-title">
             <h2 id="roll-book-receive-title">Recibir en bodega</h2>
             {availableQuickPresets.length > 0 && (
@@ -940,7 +946,7 @@ export function InventoryRollBook({
                     Sucursal de recepción
                     <select required value={targetFormBranch} onChange={(event) => setFormBranchId(event.target.value)}>
                       <option value="" disabled>Selecciona una sucursal</option>
-                      {branches.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+                      {editableBranches.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
                     </select>
                   </label>
                   <label>
@@ -1388,7 +1394,7 @@ export function InventoryRollBook({
                       </div>
 
                       <div className="roll-book__card-actions-foot">
-                        {canEdit && (
+                        {canEditBranch(roll.branch_id) && (
                           <>
                             <button
                               type="button"
@@ -1436,7 +1442,7 @@ export function InventoryRollBook({
                           <Clock3 size={15} aria-hidden="true" /> Historial
                         </button>
                       </div>
-                      {canEdit && (tier !== 'exhausted' || replacements.length > 0 && roll.roll_state === 'machine') && (
+                      {canEditBranch(roll.branch_id) && (tier !== 'exhausted' || replacements.length > 0 && roll.roll_state === 'machine') && (
                         <details className="roll-book__disclosure roll-book__card-more">
                           <summary>Más acciones</summary>
                           <div className="roll-book__card-actions-foot">
@@ -1476,7 +1482,7 @@ export function InventoryRollBook({
                 activeTab={inspectorTab}
                 onTabChange={setInspectorTab}
                 onClose={() => setInspectedRollId(null)}
-                canEdit={canEdit}
+                canEdit={Boolean(inspectedRoll && canEditBranch(inspectedRoll.branch_id))}
                 busy={Boolean(busy)}
                 isCatalogLinked={Boolean(inspectedRoll && groupVariantIds.has(inspectedRoll.variant_id))}
                 branchName={inspectedRoll ? branchName(inspectedRoll.branch_id) : 'Sucursal'}
@@ -1520,7 +1526,7 @@ export function InventoryRollBook({
               <ArrowDownToLine size={21} />
               <b>Aún no hay rollos identificados</b>
               <span>Registra cada unidad física con su metraje real o estimado para comenzar el control.</span>
-              {canEdit && (
+              {canReceive && (
                 <button
                   type="button"
                   className="roll-book__clear-filters"

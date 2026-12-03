@@ -103,13 +103,19 @@ export function canActorManageBaseRole(actorRoles: readonly string[], targetBase
  * every permission that depends on it.
  */
 export const permissionDependencies: Partial<Record<PermissionKey, PermissionKey[]>> = {
+  'inventory.edit': ['inventory.view'],
+  'inventory.delete_records': ['inventory.view'],
+  'inventory_costs.edit': ['inventory_costs.view'],
+  'inventory_costs.delete_records': ['inventory_costs.view', 'inventory_costs.view_costs', 'inventory_costs.edit', 'inventory_costs.edit_costs'],
+  'catalog_admin.edit': ['catalog_admin.view'],
+  'catalog_admin.delete_records': ['catalog_admin.view'],
   'marketing.approve_content': ['marketing.view', 'marketing.edit'],
   'team.manage_members': ['team.view'],
   'team.manage_profiles': ['team.view'],
   'team.manage_suggestions': ['team.view'],
   'inventory_costs.view_costs': ['inventory_costs.view'],
   'inventory_costs.edit_costs': ['inventory_costs.view', 'inventory_costs.edit', 'inventory_costs.view_costs'],
-  'catalog_admin.edit_prices': ['catalog_admin.view', 'catalog_admin.edit'],
+  'catalog_admin.edit_prices': ['catalog_admin.view'],
   'purchases.approve_purchase': ['purchases.view'],
   'purchases.cancel_purchase': ['purchases.view'],
   'purchases.receive_purchase': ['purchases.view'],

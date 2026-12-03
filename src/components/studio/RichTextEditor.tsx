@@ -181,6 +181,7 @@ export function RichTextEditor({
   const [tableToolbarPinned, setTableToolbarPinned] = useState(false);
   const savedSelection = useRef<SavedSelection | null>(null);
   const tableContext = useRef<TableContext | null>(null);
+  const editorShellRef = useRef<HTMLDivElement>(null);
   const imageUploadToken = useRef(0);
   const preserveTableToolbar = useRef(false);
   const imageFileRef = useRef<HTMLInputElement>(null);
@@ -227,14 +228,14 @@ export function RichTextEditor({
   const toolbarState = useEditorState({
     editor,
     selector: ({ editor: currentEditor }) => {
-      if (!currentEditor) return null;
+      if (!currentEditor || !currentEditor.isInitialized || currentEditor.isDestroyed) return null;
       const paragraphAttributes = currentEditor.getAttributes('paragraph');
       const headingAttributes = currentEditor.getAttributes('heading');
       const listAttributes = currentEditor.getAttributes('orderedList');
       const textAttributes = currentEditor.getAttributes('textStyle');
       const darkTheme = typeof document !== 'undefined' && [document.documentElement, document.body]
         .some((element) => element.matches('[data-theme="dark"], [data-vc-theme="dark"], .theme-dark'))
-        || Boolean(currentEditor.view.dom.closest('.theme-dark, [data-theme="dark"], [data-vc-theme="dark"]'));
+        || Boolean(editorShellRef.current?.closest('.theme-dark, [data-theme="dark"], [data-vc-theme="dark"]'));
       const heading = currentEditor.isActive('heading', { level: 1 })
         ? 'h1'
         : currentEditor.isActive('heading', { level: 2 })
@@ -274,7 +275,7 @@ export function RichTextEditor({
 
   useEffect(() => {
     const safeValue = sanitizeRichTextHtml(value);
-    if (editor && safeValue !== editor.getHTML() && !editor.isFocused) {
+    if (editor && editor.isInitialized && !editor.isDestroyed && !editor.isFocused && safeValue !== editor.getHTML()) {
       editor.commands.setContent(safeValue, { emitUpdate: false });
     }
   }, [value, editor]);
@@ -838,7 +839,7 @@ export function RichTextEditor({
   );
 
   return (
-    <div className={`rich-editor-shell${isFullscreen ? ' is-fullscreen' : ''}`} style={{ '--editor-min-height': `${minHeight}px` } as React.CSSProperties} onKeyDownCapture={focusEditorToolbar}>
+    <div ref={editorShellRef} className={`rich-editor-shell${isFullscreen ? ' is-fullscreen' : ''}`} style={{ '--editor-min-height': `${minHeight}px` } as React.CSSProperties} onKeyDownCapture={focusEditorToolbar}>
       {!isFullscreen ? <>
         {editorHeader}
         {toolbar}

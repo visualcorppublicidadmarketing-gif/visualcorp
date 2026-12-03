@@ -257,7 +257,11 @@ export function OperationsLifecycle() {
   const canEditQuotes = hasPermission('quotes', 'edit');
   const canSettleRefund = hasPermission('sales', 'settle_refund');
   const canManageProduction = hasPermission('workshop', 'edit');
-  const canManageTransfers = hasPermission('inventory', 'edit');
+  const canEditTransferBranch = (id: string) => Boolean(id && hasPermission('inventory', 'edit', id));
+  const transferBranches = useMemo(() => branches.filter(branch =>
+    branch.active !== false && hasPermission('inventory', 'edit', branch.id)
+  ), [branches, hasPermission]);
+  const canRequestTransfer = transferBranches.length >= 2;
   const canCloseOtherCash = canManageCash;
   const canDeleteCash = canAdminDeleteCash(roles, hasPermission);
   const canDeleteSales = canAdminDeleteSales(roles, hasPermission);
@@ -693,12 +697,11 @@ export function OperationsLifecycle() {
   const consumeLocations = locationsForBranch(selectedConsumeOrder?.branch_id);
 
   useEffect(() => {
-    if (!branches.length) return;
     setTransferForm((current) => {
-      const from = branches.some((branch) => branch.id === current.from) ? current.from : branches[0]?.id || '';
-      const to = branches.some((branch) => branch.id === current.to && branch.id !== from)
+      const from = transferBranches.some((branch) => branch.id === current.from) ? current.from : transferBranches[0]?.id || '';
+      const to = transferBranches.some((branch) => branch.id === current.to && branch.id !== from)
         ? current.to
-        : branches.find((branch) => branch.id !== from)?.id || '';
+        : transferBranches.find((branch) => branch.id !== from)?.id || '';
       const fromAvailable = locationsForBranch(from);
       const toAvailable = locationsForBranch(to);
       return {
@@ -713,7 +716,7 @@ export function OperationsLifecycle() {
           : defaultLocation(to),
       };
     });
-  }, [branches, locations]);
+  }, [transferBranches, locations]);
 
   useEffect(() => {
     if (!selectedConsumeOrder) return;
@@ -1161,7 +1164,7 @@ export function OperationsLifecycle() {
   };
 
   const createTransfer = () => {
-    if (!canManageTransfers) return;
+    if (!canRequestTransfer || !canEditTransferBranch(transferForm.from) || !canEditTransferBranch(transferForm.to) || transferForm.from === transferForm.to) return;
     return run(
       async () => {
         if (!transferForm.fromLocation || !transferForm.toLocation)
@@ -1183,7 +1186,7 @@ export function OperationsLifecycle() {
   };
 
   const transferAction = (transfer: any, status: string) => {
-    if (!canManageTransfers) return;
+    if (!canEditTransferBranch(transfer.from_branch_id)) return;
     return run(async () => {
       const { error: e } = await supabase.rpc('update_stock_transfer_status', {
         p_transfer: transfer.id,
@@ -1213,7 +1216,7 @@ export function OperationsLifecycle() {
     );
 
   const transferActionLines = async (transfer: any, mode: string) => {
-    if (!canManageTransfers) return;
+    if (!canEditTransferBranch(mode === 'dispatch' ? transfer.from_branch_id : transfer.to_branch_id)) return;
     const lockKey = `${mode}:${transfer.id}`;
     if (transferActionLocks.current.has(lockKey)) return;
     transferActionLocks.current.add(lockKey);
@@ -2285,6 +2288,7 @@ export function OperationsLifecycle() {
                   </div>
                   <Boxes size={19} />
                 </div>
+                {!canRequestTransfer ? <p className="muted">Para solicitar un traspaso necesitas permiso de edición en dos sucursales.</p> : <>
                 <div className="op-flow-form-grid">
                   <label>
                     Desde
@@ -2292,10 +2296,14 @@ export function OperationsLifecycle() {
                       value={transferForm.from}
                       onChange={(e) => {
                         const branchId = e.target.value;
-                        setTransferForm((current) => ({ ...current, from: branchId, fromLocation: defaultLocation(branchId) }));
+                        setTransferForm((current) => {
+                          const to = current.to === branchId ? transferBranches.find(branch => branch.id !== branchId)?.id || '' : current.to;
+                          return { ...current, from: branchId, fromLocation: defaultLocation(branchId), to,
+                            toLocation: to === current.to ? current.toLocation : defaultLocation(to) };
+                        });
                       }}
                     >
-                      {branches.map((b) => (
+                      {transferBranches.map((b) => (
                         <option key={b.id} value={b.id}>
                           {b.name}
                         </option>
@@ -2311,7 +2319,7 @@ export function OperationsLifecycle() {
                         setTransferForm((current) => ({ ...current, to: branchId, toLocation: defaultLocation(branchId) }));
                       }}
                     >
-                      {branches
+                      {transferBranches
                         .filter((b) => b.id !== transferForm.from)
                         .map((b) => (
                           <option key={b.id} value={b.id}>
@@ -2395,7 +2403,8 @@ export function OperationsLifecycle() {
                   className="button button-dark"
                   disabled={
                     busy ||
-                    !canManageTransfers ||
+                    !canEditTransferBranch(transferForm.from) ||
+                    !canEditTransferBranch(transferForm.to) ||
                     !transferForm.variant ||
                     !transferForm.fromLocation ||
                     !transferForm.toLocation ||
@@ -2404,7 +2413,7 @@ export function OperationsLifecycle() {
                   onClick={createTransfer}
                 >
                   Crear solicitud
-                </button>
+                </button></>}
               </section>
 
               <section className="panel">
@@ -2447,10 +2456,10 @@ export function OperationsLifecycle() {
                           </div>
                         )}
                         {lines.map((l) => {
-                          const dispatchable =
+                          const dispatchable = canEditTransferBranch(t.from_branch_id) &&
                             ['approved', 'dispatched', 'partially_received'].includes(t.status) &&
                             Number(l.dispatched_quantity) < Number(l.requested_quantity);
-                          const receivable =
+                          const receivable = canEditTransferBranch(t.to_branch_id) &&
                             ['dispatched', 'partially_received'].includes(t.status) &&
                             Number(l.received_quantity) < Number(l.dispatched_quantity);
                           const pendingQuantity = Math.max(0, Number(l.dispatched_quantity) - Number(l.received_quantity));
@@ -2513,15 +2522,15 @@ export function OperationsLifecycle() {
                             </div>
                           );
                         })}
-                        <label>
+                        {(canEditTransferBranch(t.from_branch_id) || canEditTransferBranch(t.to_branch_id)) && <label>
                           Nota de movimiento
                           <input
                             value={transferNotes[t.id] || ''}
                             onChange={(e) => setTransferNotes({ ...transferNotes, [t.id]: e.target.value })}
                           />
-                        </label>
+                        </label>}
                         <div className="op-flow-actions">
-                          {t.status === 'requested' && canManageTransfers && (
+                          {t.status === 'requested' && canEditTransferBranch(t.from_branch_id) && (
                             <>
                               <button type="button" disabled={busy} onClick={() => transferAction(t, 'approved')}>
                                 Aprobar
@@ -2531,12 +2540,12 @@ export function OperationsLifecycle() {
                               </button>
                             </>
                           )}
-                          {canManageTransfers && transferCanDispatch(t) && (
+                          {canEditTransferBranch(t.from_branch_id) && transferCanDispatch(t) && (
                             <button type="button" disabled={busy} onClick={() => transferActionLines(t, 'dispatch')}>
                               Despachar cantidades ingresadas
                             </button>
                           )}
-                          {canManageTransfers && transferCanReceive(t) && (
+                          {canEditTransferBranch(t.to_branch_id) && transferCanReceive(t) && (
                             <button type="button" disabled={busy} onClick={() => transferActionLines(t, 'receive')}>
                               Recibir cantidades ingresadas
                             </button>

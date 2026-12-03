@@ -99,7 +99,7 @@ const catalog = (sourceCatalog.products || []).map((product, index) => {
   return { ...normalized, image: images[0] || normalized.image, images: images.length ? images : [normalized.image].filter(Boolean) };
 });
 
-function mapRemoteCatalogProduct(row: any) {
+export function mapRemoteCatalogProduct(row: any) {
   const standardDetails = row.custom_options?.standard_details || {};
   const standardDetailLines = [
     standardDetails.materials ? 'Materiales: ' + standardDetails.materials : '',
@@ -179,12 +179,35 @@ function readState() {
   }
 }
 
+const emptyInventory = {
+  inventory: [],
+  inventoryLocations: [],
+  inventoryGroups: [],
+  inventoryMovements: [],
+};
+
 export function WorkspaceProvider({ children }) {
   const [data, setData] = useState(readState);
   const [connectionStatus, setConnectionStatus] = useState<'checking' | 'connected' | 'disconnected' | 'unavailable'>(() => supabaseConfigured ? 'checking' : 'unavailable');
   const [notice, setNotice] = useState('');
   const noticeTimerRef = useRef<number | null>(null);
   const { organizationId, user, hasPermission } = useAuth();
+  const userId = user?.id;
+  const inventoryAccess = useMemo(() => ({ organizationId, userId, hasPermission }), [organizationId, userId, hasPermission]);
+  const [loadedInventoryAccess, setLoadedInventoryAccess] = useState<typeof inventoryAccess | null>(null);
+  const refreshSequence = useRef(0);
+  const currentInventoryAccess = useRef(inventoryAccess);
+  currentInventoryAccess.current = inventoryAccess;
+  const accessLoaded = loadedInventoryAccess === inventoryAccess;
+  const canViewInternalCatalog = hasPermission('catalog_admin', 'view');
+  const visibleData = supabaseConfigured
+    ? {
+      ...data,
+      ...(!accessLoaded || !hasPermission('inventory', 'view') ? emptyInventory : {}),
+      catalog: accessLoaded ? data.catalog : [],
+      legacyCatalog: accessLoaded && canViewInternalCatalog ? data.legacyCatalog : [],
+    }
+    : data;
   useEffect(() => {
     if (!supabaseConfigured) return;
     let active = true;
@@ -210,6 +233,9 @@ export function WorkspaceProvider({ children }) {
   const refreshRemote = useCallback(async () => {
     if (!supabase || !supabaseConfigured) { setConnectionStatus('unavailable'); return; }
     if (!organizationId || !user) return;
+    const sequence = ++refreshSequence.current;
+    const isCurrent = () => sequence === refreshSequence.current && currentInventoryAccess.current === inventoryAccess;
+    const canReadInventory = hasPermission('inventory', 'view');
     setConnectionStatus('checking');
     try {
     const read = (query: any, module: string, action = 'view'): Promise<any> => {
@@ -218,7 +244,7 @@ export function WorkspaceProvider({ children }) {
     };
     const readAllPages = async (queryFactory: () => any, module: string, action = 'view'): Promise<any> => {
       const costActionAllowed = !['view_costs','edit_costs'].includes(action) || hasPermission('inventory_costs', action === 'view_costs' ? 'view' : 'edit');
-      if (!hasPermission(module, action) || !costActionAllowed) return { data: [], error: null };
+      if ((module === 'inventory_costs' && !canReadInventory) || !hasPermission(module, action) || !costActionAllowed) return { data: [], error: null };
       const pageSize = 500;
       const rows: any[] = [];
       for (let from = 0; ; from += pageSize) {
@@ -236,15 +262,18 @@ export function WorkspaceProvider({ children }) {
       readAllPages(() => supabase.from('inventory_categories').select('id,code,name').eq('organization_id', organizationId).order('name').order('id'),'inventory'),
       supabase.from('branches').select('id,code,name').eq('organization_id', organizationId),
       readAllPages(() => supabase.from('inventory_locations').select('id,branch_id,parent_id,code,name,location_type,active,is_system').eq('organization_id', organizationId).order('branch_id').order('code').order('id'),'inventory'),
-      read(supabase.from('inventory_movements').select('id,variant_id,branch_id,location_code,movement_type,quantity_delta,reason,reference_type,reference_id,created_by,created_at').eq('organization_id', organizationId).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(500),'inventory'),
+      canReadInventory ? read(supabase.from('inventory_movements').select('id,variant_id,branch_id,location_code,movement_type,quantity_delta,reason,reference_type,reference_id,created_by,created_at').eq('organization_id', organizationId).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(500),'inventory') : Promise.resolve({ data: [], error: null }),
       read(supabase.from('customers').select('id,full_name,phone,email,document_reference,notes,preferences,tags,created_at').eq('organization_id', organizationId).order('created_at', { ascending: false }), 'crm'),
       read(supabase.from('sales').select('id,sale_code,customer_id,status,urgent_backorder,subtotal,discount_total,total,note,payment_method,created_at,sale_lines(description_snapshot,quantity,backordered_quantity),sale_payments(method,amount)').eq('organization_id', organizationId).order('created_at', { ascending: false }).limit(500),'sales'),
       readAllPages(() => supabase.from('inventory_item_costs').select('variant_id,unit_cost,supplier_name,updated_at').eq('organization_id', organizationId).order('variant_id'),'inventory_costs','view_costs'),
       readAllPages(() => supabase.from('inventory_stock_metrics').select('variant_id,branch_id,location_code,quantity,reserved_quantity,available_quantity,reserved_percent,last_restock_at,lifetime_consumed,consumed_last_30_days,movement_count,last_movement_at').eq('organization_id', organizationId).order('variant_id').order('branch_id').order('location_code'),'inventory'),
       hasPermission('crm', 'view') ? supabase.rpc('list_visualcorp_customer_google_avatars') : Promise.resolve({ data: [], error: null }),
       readAllPages(() => supabase.from('inventory_groups').select('id,organization_id,name,description,icon_key,color_key,show_in_main,display_order,archived_at,created_at,updated_at').eq('organization_id', organizationId).is('archived_at', null).order('display_order').order('name'),'inventory'),
-      supabase.from('public_quote_catalog_products').select('*').order('sort_order'),
+      hasPermission('sales', 'view') || hasPermission('quotes', 'view')
+        ? supabase.rpc('list_commercial_catalog', { p_organization_id: organizationId }).order('sort_order')
+        : supabase.from('public_quote_catalog_products').select('*').order('sort_order'),
     ]);
+    if (!isCurrent()) return;
     const failed = [itemsResult, variantsResult, stockResult, areasResult, categoriesResult, branchesResult, locationsResult, movementsResult, customersResult, salesResult, costsResult, metricsResult, groupsResult].find((result) => result.error);
     if (failed) { setConnectionStatus('disconnected'); setNotice(`No se pudieron sincronizar todos los datos operativos: ${failed.error.message}`); return; }
     const itemById = new Map<string, any>((itemsResult.data || []).map((row: any) => [row.id, row]));
@@ -284,6 +313,10 @@ export function WorkspaceProvider({ children }) {
         ? branchStocks.map((stock) => ({ stock, branch: branchById.get(stock.branch_id) || { id: stock.branch_id, name: 'Sucursal desconocida' } }))
         : [{ stock: null, branch: initialBranch || null }];
       for (const { stock, branch } of inventoryRows) {
+        if (!hasPermission('inventory', 'view', branch?.id || null)) continue;
+        const cost = hasPermission('inventory_costs', 'view', branch?.id || null)
+          && hasPermission('inventory_costs', 'view_costs', branch?.id || null)
+          ? costByVariant.get(variant.id) : null;
         const location = stock?.location_code || item.custom_fields?.default_location_code || 'MAIN';
         const metrics = branch ? metricsByKey.get(`${variant.id}|${branch.id}|${location}`) : null;
         const variantAttributes = variant.attributes || {};
@@ -305,7 +338,7 @@ export function WorkspaceProvider({ children }) {
           reservedPercent: metrics?.reserved_percent == null ? null : Number(metrics.reserved_percent), lastRestockAt: metrics?.last_restock_at || null,
           lifetimeConsumed: metrics ? Number(metrics.lifetime_consumed) : null, consumedLast30Days: metrics ? Number(metrics.consumed_last_30_days) : null,
           movementCount: metrics ? Number(metrics.movement_count) : 0, lastMovementAt: metrics?.last_movement_at || null,
-          minimum: Number(item.minimum_quantity || 0), minimumConfigured: item.minimum_quantity_configured == null ? Number(item.minimum_quantity || 0) > 0 : Boolean(item.minimum_quantity_configured), unitCost: costByVariant.has(variant.id) ? Number(costByVariant.get(variant.id).unit_cost) : null, supplierName: costByVariant.get(variant.id)?.supplier_name || '', openingBalanceIntentional, sourceStatus: openingBalanceIntentional ? 'Saldo inicial intencional · pendiente de conteo físico' : countStillRequired ? 'Conteo físico pendiente' : stock ? '' : 'Sin conteo físico', archived: !item.active || !variant.active,
+          minimum: Number(item.minimum_quantity || 0), minimumConfigured: item.minimum_quantity_configured == null ? Number(item.minimum_quantity || 0) > 0 : Boolean(item.minimum_quantity_configured), unitCost: cost ? Number(cost.unit_cost) : null, supplierName: cost?.supplier_name || '', openingBalanceIntentional, sourceStatus: openingBalanceIntentional ? 'Saldo inicial intencional · pendiente de conteo físico' : countStillRequired ? 'Conteo físico pendiente' : stock ? '' : 'Sin conteo físico', archived: !item.active || !variant.active,
           createdAt: item.created_at, updatedAt: stock?.updated_at || item.updated_at,
         });
       }
@@ -320,22 +353,30 @@ export function WorkspaceProvider({ children }) {
     const customerById = new Map<string, any>(remoteCustomers.map((row) => [row.id, row]));
     const paymentLabels = { cash: 'Efectivo', transfer: 'Transferencia', card: 'Tarjeta', other: 'Otro' };
     const remoteSales = (salesResult.data || []).map((row) => { const paid = (row.sale_payments || []).reduce((sum, payment) => sum + Number(payment.amount), 0); const methods = [...new Set((row.sale_payments || []).map((payment) => payment.method))]; return { id: row.id, code: row.sale_code || row.id.slice(0, 8), total: Number(row.total), paid, balance: Math.max(0, Number(row.total) - paid), date: row.created_at, method: methods.length > 1 ? 'Pago dividido' : paymentLabels[methods[0] || row.payment_method] || 'Otro', customer: customerById.get(row.customer_id)?.name || '', description: (row.sale_lines || []).map((line) => line.description_snapshot).join(', '), quantity: (row.sale_lines || []).reduce((sum, line) => sum + Number(line.quantity), 0), urgent: row.urgent_backorder, status: row.status, note: row.note }; });
-    setData((current) => ({ ...current, branches: branchesResult.data || [], inventoryLocations, inventory: remoteInventory, catalog: catalogResult.error ? current.catalog : (catalogResult.data || []).map(mapRemoteCatalogProduct), inventoryGroups: (groupsResult.data || []).map((row: any) => ({ id: row.id, organizationId: row.organization_id, name: row.name, description: row.description || '', iconKey: row.icon_key, colorKey: row.color_key, showInMain: row.show_in_main, displayOrder: row.display_order || 0, archivedAt: row.archived_at || null })), inventoryMovements: remoteMovements, customers: remoteCustomers, sales: remoteSales }));
+    if (!isCurrent()) return;
+    setLoadedInventoryAccess(inventoryAccess);
+    setData((current) => ({ ...current, branches: branchesResult.data || [], inventoryLocations, inventory: remoteInventory, catalog: catalogResult.error ? [] : (catalogResult.data || []).map(mapRemoteCatalogProduct), legacyCatalog: hasPermission('catalog_admin', 'view') ? current.legacyCatalog : [], inventoryGroups: (groupsResult.data || []).map((row: any) => ({ id: row.id, organizationId: row.organization_id, name: row.name, description: row.description || '', iconKey: row.icon_key, colorKey: row.color_key, showInMain: row.show_in_main, displayOrder: row.display_order || 0, archivedAt: row.archived_at || null })), inventoryMovements: remoteMovements, customers: remoteCustomers, sales: remoteSales }));
     setConnectionStatus('connected');
     } catch (error: any) {
+      if (!isCurrent()) return;
       setConnectionStatus('disconnected');
       setNotice(`No se pudo comprobar la conexión con Supabase: ${error?.message || 'Error de red.'}`);
     }
-  }, [organizationId, user, hasPermission]);
+  }, [organizationId, user, hasPermission, inventoryAccess]);
   useEffect(() => { void refreshRemote(); }, [refreshRemote]);
   useEffect(() => {
-    const publicCache = { ...data, inventory: (data.inventory || []).map(({ unitCost, supplierName, ...item }) => item) };
+    const publicCache = supabaseConfigured
+      ? { ...data, catalog: [], legacyCatalog: [], ...emptyInventory }
+      : { ...data, inventory: (data.inventory || []).map(({ unitCost, supplierName, ...item }) => item) };
     localStorage.setItem(STORAGE_KEY, JSON.stringify(publicCache));
   }, [data]);
   useEffect(() => {
     const sync = (event) => {
       if (event.key === STORAGE_KEY && event.newValue) {
-        try { setData(JSON.parse(event.newValue)); } catch { /* Ignore incomplete browser writes. */ }
+        try {
+          const cached = JSON.parse(event.newValue);
+          setData((current) => supabaseConfigured ? { ...cached, catalog: current.catalog, legacyCatalog: current.legacyCatalog, inventory: current.inventory, inventoryLocations: current.inventoryLocations, inventoryGroups: current.inventoryGroups, inventoryMovements: current.inventoryMovements } : cached);
+        } catch { /* Ignore incomplete browser writes. */ }
       }
     };
     window.addEventListener('storage', sync);
@@ -365,7 +406,7 @@ export function WorkspaceProvider({ children }) {
   };
   const update = (collection, id, patch) => setData((current) => ({ ...current, [collection]: current[collection].map((row) => row.id === id ? { ...row, ...patch, updatedAt: new Date().toISOString() } : row) }));
   const remove = (collection, id) => setData((current) => ({ ...current, [collection]: current[collection].filter((row) => row.id !== id) }));
-  const api = useMemo(() => ({ data, setData, add, update, remove, flash, notice, refreshRemote, connectionStatus }), [data, flash, notice, refreshRemote, connectionStatus]);
+  const api = useMemo(() => ({ data: visibleData, setData, add, update, remove, flash, notice, refreshRemote, connectionStatus }), [visibleData, flash, notice, refreshRemote, connectionStatus]);
   return <WorkspaceContext.Provider value={api}>{children}{notice && <div className="vc-app-toast" role="status" aria-live="polite" aria-atomic="true"><span className="vc-app-toast-icon" aria-hidden="true"><Info size={17}/></span><p>{notice}</p><button type="button" aria-label="Cerrar aviso" onClick={dismissNotice}><X size={17}/></button></div>}</WorkspaceContext.Provider>;
 }
 

@@ -2666,7 +2666,6 @@ export function InventoryLiveInkMonitor({
             if (onRefreshInventory) {
               await onRefreshInventory();
             }
-            onNotice?.('¡Lote de tintas CMYK registrado y sincronizado con máquinas!');
           }}
           onNotice={onNotice}
         />

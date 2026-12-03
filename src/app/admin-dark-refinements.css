@@ -1403,7 +1403,7 @@
 
 
 /* Dark mode refinements for Inventory Movement & Quick Presets */
-:is(.work-app.theme-dark, .vc-dialog.theme-dark) .inventory-movement-tab {
+:is(.work-app.theme-dark, .vc-dialog.theme-dark) .inventory-movement-tab:not(.is-active) {
   border-color: var(--vc-line);
   background: var(--vc-surface);
   color: var(--vc-muted);
@@ -1411,6 +1411,11 @@
 :is(.work-app.theme-dark, .vc-dialog.theme-dark) .inventory-movement-tab:hover:not(:disabled) {
   border-color: var(--vc-purple);
   color: var(--vc-ink);
+}
+:is(.work-app.theme-dark, .vc-dialog.theme-dark) .inventory-movement-tab.is-active {
+  border-color: transparent;
+  color: #fff;
+  box-shadow: 0 5px 16px rgb(0 0 0 / 28%);
 }
 :is(.work-app.theme-dark, .vc-dialog.theme-dark) .inventory-movement-step-btn,
 :is(.work-app.theme-dark, .vc-dialog.theme-dark) .inventory-preset-chip,
@@ -2161,6 +2166,45 @@
 :is(html[data-theme="dark"], body[data-theme="dark"], .work-app.theme-dark, .vc-dialog.theme-dark) :is(.catalog-detail-facts > div, .catalog-detail-prices > div, .catalog-detail-no-image) {
   border-color: var(--vc-line, #303447);
   background: var(--vc-surface-soft, #12151e);
+}
+
+:is(html[data-theme="dark"], body[data-theme="dark"], .work-app.theme-dark, .vc-dialog.theme-dark) :is(
+  .catalog-detail-image-caption,
+  .catalog-detail-no-image,
+  .catalog-detail-no-image :is(b, span),
+  .catalog-detail-internal-id,
+  .catalog-detail-section > p,
+  .catalog-detail-section ul,
+  .catalog-detail-facts dt,
+  .catalog-detail-prices span,
+  .catalog-detail-prices b small,
+  .catalog-detail-tiers > b,
+  .catalog-detail-tiers p,
+  .catalog-barcode-section > header small,
+  .catalog-barcode-preview > span,
+  .catalog-barcode-controls label,
+  .catalog-barcode-note
+) {
+  color: var(--vc-muted, #b2b8c8);
+}
+
+:is(html[data-theme="dark"], body[data-theme="dark"], .work-app.theme-dark, .vc-dialog.theme-dark) :is(
+  .catalog-detail-status,
+  .catalog-detail-image-count
+) {
+  border-color: var(--vc-line, #303447);
+  background: var(--vc-surface-raised, #1e2230);
+  color: var(--vc-ink, #f1f3f8);
+}
+
+:is(html[data-theme="dark"], body[data-theme="dark"], .work-app.theme-dark, .vc-dialog.theme-dark) .catalog-detail-status.is-published {
+  border-color: #315f48;
+  background: #17372b;
+  color: #a4e4c4;
+}
+
+:is(html[data-theme="dark"], body[data-theme="dark"], .work-app.theme-dark, .vc-dialog.theme-dark) .catalog-barcode-error {
+  color: var(--vc-state-danger, #ff9ba6);
 }
 
 :is(html[data-theme="dark"], body[data-theme="dark"], .work-app.theme-dark, .vc-dialog.theme-dark) .catalog-toolbar .search-box {

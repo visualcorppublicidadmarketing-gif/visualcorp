@@ -1788,6 +1788,12 @@
   font-size: 11px;
 }
 
+.team-matrix-search:focus-within {
+  border-color: var(--vc-focus, #a51091);
+  outline: 3px solid color-mix(in srgb, var(--vc-focus, #a51091) 36%, transparent);
+  outline-offset: 2px;
+}
+
 .team-matrix-bulk-buttons {
   display: flex;
   align-items: center;

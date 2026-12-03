@@ -319,9 +319,9 @@ export function CatalogProductDetailDialog({ product, onClose, onEdit, onDuplica
     </div>
     {customProduct && <CatalogProductPublishingPanel
       product={product}
-      canManageEditables={hasPermission('catalog_admin', 'edit')}
-      canPublishPublic={hasPermission('website', 'publish_content')}
-      canPublishInternal={hasPermission('catalog_admin', 'edit') && hasPermission('catalog_admin', 'edit_prices')}
+      canManageEditables={hasPermission('catalog_admin', 'edit', null)}
+      canPublishPublic={hasPermission('website', 'publish_content', null)}
+      canPublishInternal={hasPermission('catalog_admin', 'edit', null) && hasPermission('catalog_admin', 'edit_prices', null)}
     />}
   </Dialog>;
 }

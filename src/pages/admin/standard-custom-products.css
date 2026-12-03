@@ -170,6 +170,14 @@
 .standard-image-grid figcaption > div { display: flex; gap: 3px; margin-left: auto; }
 .standard-image-grid figcaption button { display: inline-grid; min-width: 27px; }
 .standard-product-editor > footer > span { min-width: 0; line-height: 1.4; }
+.standard-price-tier-row label,
+.standard-price-tiers-heading small,
+.standard-price-tiers > p {
+  color: var(--vc-muted, #5e566b);
+}
+:is(html[data-theme="dark"], body[data-theme="dark"], .work-app.theme-dark, .vc-dialog.theme-dark) :is(.standard-price-tier-row label, .standard-price-tiers-heading small, .standard-price-tiers > p) {
+  color: var(--vc-muted, #b2b8c8);
+}
 @media (max-width: 640px) {
   .standard-product-backdrop { place-items: end center; padding: 0; }
   .standard-product-editor { width: 100%; max-height: 96dvh; border-radius: 16px 16px 0 0; }
