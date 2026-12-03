@@ -1,5 +1,5 @@
 import { useCommercialStock } from '../../app/useCommercialStock';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowDown, ArrowRight, ArrowUp, ArrowUpRight, Boxes, Calculator, Check, CheckCircle2,
@@ -24,13 +24,14 @@ import { CommercialDocumentDetails } from '../../components/CommercialDocumentDe
 import { Sheet, useConfirm } from '../../components/ui/OperationalKit';
 import { CommercialAssetsEditor } from '../../components/commercial/CommercialAssetsEditor';
 import { GoogleMapsPreview } from '../../components/commercial/GoogleMapsPreview';
-import { RichTextEditor } from '../../components/studio/RichTextEditor';
+const RichTextEditor = lazy(() => import('../../components/studio/RichTextEditor').then((module) => ({ default: module.RichTextEditor })));
 import { DatePicker } from '../../components/ui/Calendar';
 import { posSaleAssetRecovery } from '../../lib/posSaleAssetRecovery';
 import { commercialAssetManifest, persistCommercialAssets, type CommercialAssetDraft } from '../../lib/commercialAssets';
 import { isGoogleMapsUrl, normalizeGoogleMapsUrl } from '../../lib/maps';
 import { ChatterDrawer360 } from '../../components/ui/ChatterDrawer360';
-import { ExecutiveQuotePdfModal, type QuoteData } from '../../components/ExecutiveQuotePdfModal';
+import type { QuoteData } from '../../components/ExecutiveQuotePdfModal';
+const ExecutiveQuotePdfModal = lazy(() => import('../../components/ExecutiveQuotePdfModal').then((module) => ({ default: module.ExecutiveQuotePdfModal })));
 import { PaymentReceiptModal, type PaymentReceiptRecord } from '../../components/PaymentReceiptModal';
 import { calculateTieredPrice, getNextVolumeTierRecommendation } from '../../lib/volumePricing';
 import { classifyCatalogInventoryProduct } from '../../lib/inventoryProductMetadata.mjs';
@@ -2007,7 +2008,9 @@ export function OperationsQuotePage() {
               <h3>Indicaciones y alcance para el cliente</h3>
             </div>
           </div>
-          <RichTextEditor label="Descripción enriquecida" value={clientBriefHtml} onChange={setClientBriefHtml} placeholder="Describe el trabajo, materiales, estilo o indicaciones…" minHeight={160}/>
+          <Suspense fallback={<div className="muted" role="status">Cargando editor…</div>}>
+            <RichTextEditor label="Descripción enriquecida" value={clientBriefHtml} onChange={setClientBriefHtml} placeholder="Describe el trabajo, materiales, estilo o indicaciones…" minHeight={160}/>
+          </Suspense>
         </section>
 
         <CommercialAssetsEditor value={documentAssets} onChange={setDocumentAssets}/>
@@ -2376,51 +2379,55 @@ export function OperationsQuotePage() {
     )}
 
     {isCurrentPdfOpen && (
-      <ExecutiveQuotePdfModal
-        isOpen={isCurrentPdfOpen}
-        onClose={() => setIsCurrentPdfOpen(false)}
-        quote={{
-          status: 'Borrador',
-          customer_name: customer.trim(),
-          customer_document: customerDocument.trim(),
-          customer_phone: phone.trim(),
-          subtotal: selectedFinancials?.subtotal || 0,
-          discount_amount: selectedFinancials?.discount || 0,
-          discount_percent: discountRate,
-          taxable_base: selectedFinancials?.taxable || 0,
-          tax: applyIVA ? (selectedFinancials?.tax || 0) : 0,
-          subtotal_15: selectedFinancials?.subtotal || 0,
-          subtotal_0: 0,
-          tax_rate: effectiveTaxRate,
-          tax_amount: applyIVA ? (selectedFinancials?.tax || 0) : 0,
-          tax_applied: applyIVA,
-          validity_days: Number(validityDays) || undefined,
-          shipping_cost: extraCost,
-          total: selectedTotal || 0,
-          deposit_amount: depositAmount || 0,
-          remaining_balance: remainingBalance || 0,
-          items: configuredLines.map((l) => ({
-            name: l.title,
-            description: l.option ? `Opción: ${l.option}` : l.additionalDescription || '',
-            unit: l.unit,
-            calcType: l.isAreaMode ? 'm2' : 'unit',
-            width_cm: l.width,
-            height_cm: l.height,
-            area_m2: l.totalArea,
-            quantity: l.pieceQuantity,
-            unit_price: l.unitPrice || 0,
-            line_total: l.totals[priceTier] || 0,
-          })),
-        }}
-      />
+      <Suspense fallback={<div className="muted" role="status">Cargando vista previa PDF…</div>}>
+        <ExecutiveQuotePdfModal
+          isOpen={isCurrentPdfOpen}
+          onClose={() => setIsCurrentPdfOpen(false)}
+          quote={{
+            status: 'Borrador',
+            customer_name: customer.trim(),
+            customer_document: customerDocument.trim(),
+            customer_phone: phone.trim(),
+            subtotal: selectedFinancials?.subtotal || 0,
+            discount_amount: selectedFinancials?.discount || 0,
+            discount_percent: discountRate,
+            taxable_base: selectedFinancials?.taxable || 0,
+            tax: applyIVA ? (selectedFinancials?.tax || 0) : 0,
+            subtotal_15: selectedFinancials?.subtotal || 0,
+            subtotal_0: 0,
+            tax_rate: effectiveTaxRate,
+            tax_amount: applyIVA ? (selectedFinancials?.tax || 0) : 0,
+            tax_applied: applyIVA,
+            validity_days: Number(validityDays) || undefined,
+            shipping_cost: extraCost,
+            total: selectedTotal || 0,
+            deposit_amount: depositAmount || 0,
+            remaining_balance: remainingBalance || 0,
+            items: configuredLines.map((l) => ({
+              name: l.title,
+              description: l.option ? `Opción: ${l.option}` : l.additionalDescription || '',
+              unit: l.unit,
+              calcType: l.isAreaMode ? 'm2' : 'unit',
+              width_cm: l.width,
+              height_cm: l.height,
+              area_m2: l.totalArea,
+              quantity: l.pieceQuantity,
+              unit_price: l.unitPrice || 0,
+              line_total: l.totals[priceTier] || 0,
+            })),
+          }}
+        />
+      </Suspense>
     )}
 
     {selectedQuoteForPdf && (
-      <ExecutiveQuotePdfModal
-        isOpen={Boolean(selectedQuoteForPdf)}
-        onClose={() => setSelectedQuoteForPdf(null)}
-        quote={selectedQuoteForPdf}
-      />
+      <Suspense fallback={<div className="muted" role="status">Cargando vista previa PDF…</div>}>
+        <ExecutiveQuotePdfModal
+          isOpen={Boolean(selectedQuoteForPdf)}
+          onClose={() => setSelectedQuoteForPdf(null)}
+          quote={selectedQuoteForPdf}
+        />
+      </Suspense>
     )}
 
     {receiptModalTarget && (

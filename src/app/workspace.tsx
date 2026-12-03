@@ -1,6 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Info, X } from 'lucide-react';
-import sourceCatalog from '../data/estebanicoSupabaseCatalog.snapshot.json';
 import { catalogImagesForProduct } from '../data/catalogProductImages';
 import { inventoryImageForSku } from '../data/inventoryProductImages';
 import { supabase, supabaseConfigured } from '../lib/supabaseClient';
@@ -73,31 +72,69 @@ const defaultServices = [
   { id: 'eventos', name: 'Exhibición y eventos', description: 'Material visual para presentar ideas y proyectos.', enabled: true },
 ];
 
-const catalog = (sourceCatalog.products || []).map((product, index) => {
-  const normalized = {
-  id: product.id || `vc-${index + 1}`,
-  sku: product.id || `vc-${index + 1}`,
-  name: product.name,
-  family: product.category || 'General',
-  mode: product.calcType === 'm2' ? 'area' : 'quantity',
-  priceBasis: getStorefrontQuotePriceBasis(product.id) || 'unit',
-  tiers: (product.priceScales || []).filter((scale) => scale.qty != null && (scale.pvp != null || scale.price != null)).map((scale) => ({ min_qty: Number(scale.qty), unit_price: Number(scale.pvp ?? scale.price) })),
-  optionPrices: (product.priceScales || []).filter((scale) => scale.option != null && scale.price != null).map((scale) => ({ label: String(scale.option), price: Number(scale.price) })),
-  unit: product.calcType === 'm2' ? 'm²' : 'unidad',
-  price: Number(product.price) || 0,
-  installPrice: product.installPrice == null ? null : Number(product.installPrice),
-  corporatePrice: product.corporatePrice == null ? null : Number(product.corporatePrice),
-  image: product.image || '',
-  images: product.images || [],
-  confirmed: product.published === true && Number(product.price) > 0,
-  published: product.published === true,
-  description: product.description || '',
-  source: 'Supabase · estebanico.com',
-  updatedAt: product.updatedAt,
-  };
-  const images = catalogImagesForProduct(normalized);
-  return { ...normalized, image: images[0] || normalized.image, images: images.length ? images : [normalized.image].filter(Boolean) };
-});
+type SnapshotCatalogPayload = {
+  products?: Array<Record<string, any>>;
+};
+
+function mapSnapshotCatalog(sourceCatalog: SnapshotCatalogPayload) {
+  return (sourceCatalog.products || []).map((product, index) => {
+    const normalized = {
+      id: product.id || `vc-${index + 1}`,
+      sku: product.id || `vc-${index + 1}`,
+      name: product.name,
+      family: product.category || 'General',
+      mode: product.calcType === 'm2' ? 'area' : 'quantity',
+      priceBasis: getStorefrontQuotePriceBasis(product.id) || 'unit',
+      tiers: (product.priceScales || []).filter((scale: any) => scale.qty != null && (scale.pvp != null || scale.price != null)).map((scale: any) => ({ min_qty: Number(scale.qty), unit_price: Number(scale.pvp ?? scale.price) })),
+      optionPrices: (product.priceScales || []).filter((scale: any) => scale.option != null && scale.price != null).map((scale: any) => ({ label: String(scale.option), price: Number(scale.price) })),
+      unit: product.calcType === 'm2' ? 'm²' : 'unidad',
+      price: Number(product.price) || 0,
+      installPrice: product.installPrice == null ? null : Number(product.installPrice),
+      corporatePrice: product.corporatePrice == null ? null : Number(product.corporatePrice),
+      image: product.image || '',
+      images: product.images || [],
+      confirmed: product.published === true && Number(product.price) > 0,
+      published: product.published === true,
+      description: product.description || '',
+      source: 'Supabase · estebanico.com',
+      updatedAt: product.updatedAt,
+    };
+    const images = catalogImagesForProduct(normalized);
+    return { ...normalized, image: images[0] || normalized.image, images: images.length ? images : [normalized.image].filter(Boolean) };
+  });
+}
+
+let cachedSnapshotCatalog: ReturnType<typeof mapSnapshotCatalog> | null = null;
+let snapshotCatalogPromise: Promise<ReturnType<typeof mapSnapshotCatalog>> | null = null;
+
+async function loadSnapshotCatalog() {
+  if (cachedSnapshotCatalog) return cachedSnapshotCatalog;
+  if (!snapshotCatalogPromise) {
+    snapshotCatalogPromise = import('../data/estebanicoSupabaseCatalog.snapshot.json')
+      .then((module) => {
+        const payload = (module as { default?: SnapshotCatalogPayload }).default ?? (module as SnapshotCatalogPayload);
+        const mapped = mapSnapshotCatalog(payload || {});
+        cachedSnapshotCatalog = mapped;
+        return mapped;
+      })
+      .catch((error) => {
+        snapshotCatalogPromise = null;
+        throw error;
+      });
+  }
+  return snapshotCatalogPromise;
+}
+
+function mergeSnapshotCatalog(seedCatalog: any[], storedCatalog: any[]) {
+  const seedById = new Map(seedCatalog.map((item) => [item.id, item]));
+  const storedById = new Map<string, any>(storedCatalog.map((item) => [String(item.id), item]));
+  const catalogWithEdits = seedCatalog.map((seed) => {
+    const item = storedById.get(seed.id);
+    return item ? { ...seed, ...item, tiers: seed.tiers, optionPrices: seed.optionPrices, installPrice: seed.installPrice, corporatePrice: seed.corporatePrice, image: seed.image } : seed;
+  });
+  const legacyCatalog = storedCatalog.filter((item) => !seedById.has(item.id));
+  return { catalog: catalogWithEdits, legacyCatalog };
+}
 
 export function mapRemoteCatalogProduct(row: any) {
   const standardDetails = row.custom_options?.standard_details || {};
@@ -136,7 +173,7 @@ function createInitialState() {
       tiktok: '@visualcorpmilagro',
     },
     services: defaultServices,
-    catalog,
+    catalog: cachedSnapshotCatalog ?? [],
     legacyCatalog: [],
     customers: [],
     inventoryMovements: [],
@@ -154,13 +191,10 @@ function readState() {
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
     if (!saved || saved.schemaVersion !== 1) return initial;
-    const seedById = new Map(initial.catalog.map((item)=>[item.id,item]));
-    const storedById = new Map<string, any>((Array.isArray(saved.catalog) ? saved.catalog : []).map((item) => [String(item.id), item]));
-    const catalogWithEdits = initial.catalog.map((seed) => {
-      const item = storedById.get(seed.id);
-      return item ? { ...seed, ...item, tiers: seed.tiers, optionPrices: seed.optionPrices, installPrice: seed.installPrice, corporatePrice: seed.corporatePrice, image: seed.image } : seed;
-    });
-    const legacyCatalog = (Array.isArray(saved.catalog) ? saved.catalog : []).filter((item) => !seedById.has(item.id));
+    const savedCatalog = Array.isArray(saved.catalog) ? saved.catalog : [];
+    const { catalog: catalogWithEdits, legacyCatalog } = cachedSnapshotCatalog
+      ? mergeSnapshotCatalog(cachedSnapshotCatalog, savedCatalog)
+      : { catalog: supabaseConfigured ? [] : savedCatalog, legacyCatalog: [] };
     const storedInventory = Array.isArray(saved.inventory) ? saved.inventory : initial.inventory;
     const storedMovements = Array.isArray(saved.inventoryMovements) ? saved.inventoryMovements : initial.inventoryMovements;
     const storedCustomers = Array.isArray(saved.customers) ? saved.customers : initial.customers;
@@ -209,18 +243,49 @@ export function WorkspaceProvider({ children }) {
     }
     : data;
   useEffect(() => {
-    if (!supabaseConfigured) return;
     let active = true;
+    const applySnapshotFallback = async () => {
+      try {
+        const snapshotCatalog = await loadSnapshotCatalog();
+        if (!active) return;
+        setData((current) => {
+          const existingStored = current.legacyCatalog.length
+            ? [...current.catalog, ...current.legacyCatalog]
+            : current.catalog;
+          if (!supabaseConfigured) {
+            const merged = mergeSnapshotCatalog(snapshotCatalog, existingStored);
+            return { ...current, catalog: merged.catalog, legacyCatalog: merged.legacyCatalog };
+          }
+          if (current.catalog.length > 0) return current;
+          return { ...current, catalog: snapshotCatalog };
+        });
+      } catch {
+        // Ignore snapshot fallback load failure if remote data arrives or offline asset is unavailable.
+      }
+    };
+
+    if (!supabaseConfigured) {
+      if (!cachedSnapshotCatalog) void applySnapshotFallback();
+      return () => { active = false; };
+    }
+
     const hydrate = async () => {
       const [settingsResult, servicesResult, catalogResult] = await Promise.all([
         supabase.from('site_settings').select('*').eq('id', 'main').maybeSingle(),
         supabase.from('services').select('*').order('sort_order'),
         supabase.from('public_quote_catalog_products').select('*').order('sort_order'),
       ]);
-      if (!active || settingsResult.error || servicesResult.error || catalogResult.error) return;
+      if (!active) return;
+      if (settingsResult.error || servicesResult.error || catalogResult.error) {
+        if (catalogResult.error) void applySnapshotFallback();
+        return;
+      }
       const settings = settingsResult.data;
       const services = (servicesResult.data || []).map((row) => ({ id: row.id, name: row.name, description: row.short || row.detail || '', enabled: row.is_published }));
       const remoteCatalog = (catalogResult.data || []).map(mapRemoteCatalogProduct);
+      if (remoteCatalog.length === 0) {
+        void applySnapshotFallback();
+      }
       setData((current) => ({ ...current,
         settings: settings ? { ...current.settings, name: settings.brand, location: settings.address, heroEyebrow: settings.hero_kicker, heroTitle: settings.hero_title, heroText: settings.hero_text, contactPhone: settings.phone || settings.whatsapp, whatsappSecondary: settings.whatsapp_secondary ?? current.settings.whatsappSecondary, instagram: settings.instagram ?? current.settings.instagram, facebook: settings.facebook ?? current.settings.facebook, tiktok: settings.tiktok ?? current.settings.tiktok, email: settings.email } : current.settings,
         services: servicesResult.data ? services : current.services,

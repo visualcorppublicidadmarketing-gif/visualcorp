@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, Boxes, CalendarDays, ChevronLeft, ChevronRight, CircleAlert, ClipboardList, ClipboardCheck, Disc, DollarSign, Droplets, Eye, FileSpreadsheet, Flame, FolderHeart, Image as ImageIcon, Layers, LayoutGrid, List, MapPin, PackageCheck, Plus, Ruler, Search, ShoppingCart, SlidersHorizontal, Trash2, X } from 'lucide-react';
 import { useWorkspace, formatDate, formatMoney } from '../app/workspace';
 import { PageHeading } from '../app/layout';
@@ -16,13 +16,13 @@ import { InventorySpecificationFields, type InventorySpecificationDraft } from '
 import { InventoryLonaCutPanel } from './InventoryLonaCutPanel';
 import { InventoryMaterialCatalogSetup } from './InventoryMaterialCatalogSetup';
 import { InventoryOptionPicker } from './InventoryOptionPicker';
-import { StandardCustomProducts } from '../pages/admin/StandardCustomProducts';
+const StandardCustomProducts = lazy(() => import('../pages/admin/StandardCustomProducts').then((module) => ({ default: module.StandardCustomProducts })));
 import { InventoryProductImageGallery } from './InventoryProductImageGallery';
-import { InventoryOperationsCalendar } from './InventoryOperationsCalendar';
+const InventoryOperationsCalendar = lazy(() => import('./InventoryOperationsCalendar').then((module) => ({ default: module.InventoryOperationsCalendar })));
 import { InventoryRollBook } from './InventoryRollBook';
-import { InventoryLiveInkMonitor } from './InventoryLiveInkMonitor';
+const InventoryLiveInkMonitor = lazy(() => import('./InventoryLiveInkMonitor').then((module) => ({ default: module.InventoryLiveInkMonitor })));
 import { InventoryCmykBatchModal } from './InventoryCmykBatchModal';
-import { InventoryQuickMobilePad } from './InventoryQuickMobilePad';
+const InventoryQuickMobilePad = lazy(() => import('./InventoryQuickMobilePad').then((module) => ({ default: module.InventoryQuickMobilePad })));
 import { InventoryWorkshopHome } from './InventoryWorkshopHome';
 import { InventoryMovementReceipt } from './InventoryMovementReceipt';
 import { INVENTORY_REFERENCE_BUCKET, INVENTORY_REFERENCE_PREFIX, inventoryReferenceObjectPath, prepareInventoryReferenceImage, type InventoryGalleryImage } from './inventoryImageUtils';
@@ -1826,7 +1826,7 @@ export function InventoryWorkspace() {
       </a>
     </nav>
     {activeSection==='groups'&&<>{navidadGroup&&<section className="inventory-seasonal-import"><div><span className="eyebrow">CARGA DESDE INVENTARIO NAVIDEÑO</span><h3>{navidadImportedCount>=24?'Inventario de Navidad cargado':'Completa la carga de Navidad'}</h3><p>{navidadImportedCount>=24?`Ya hay ${navidadImportedCount} de 24 artículos en la colección. Sus cantidades de origen y condiciones se conservan como referencia; el saldo sigue pendiente de conteo físico.`:`Hay ${navidadImportedCount} de 24 artículos en la colección. Puedes completar los que falten; las cantidades fuente no se convierten en existencias.`}{navidadImportMessage&&<small role="status">{navidadImportMessage}</small>}</p></div><div className="inventory-seasonal-import-actions">{navidadImportedCount<24&&canManageSharedInventory&&<button type="button" className="button button-dark" onClick={()=>void importNavidadInventory()} disabled={navidadImportBusy}>{navidadImportBusy?'Importando…':'Completar importación'}</button>}<button type="button" className={navidadImportedCount>=24?'button button-dark':'button button-outline'} onClick={()=>openInventoryGroup(navidadGroup.id)}>Ver artículos</button></div></section>}<InventoryGroupsPanel groups={inventoryGroups} items={items} canEdit={canManageSharedInventory} canArchive={canArchiveInventory} saving={groupSaving} onCreate={createInventoryGroup} onUpdate={updateInventoryGroup} onArchive={archiveInventoryGroup} onOpen={openInventoryGroup} onPrepareAssignment={(id)=>{setScopeForInventoryGroup(id);const remoteItemIds=[...new Set<string>(items.filter(item=>item.inventoryGroupId===id&&!item.archived&&!item.branchId&&item.variantId&&item.remoteItemId).map(item=>String(item.remoteItemId)))];setCollectionFilter(id);setActiveSection('catalog');setArea('Todas');setBranch('Todas');setCategory('Todas');setTypeFilter('Todos');setStatusFilter('Todos');setTagFilter('Todos');setTerm('');setInventoryAssignmentRequest(current=>({groupId:id,sequence:(current?.sequence||0)+1,remoteItemIds}));flash(remoteItemIds.length?`Colección abierta con ${remoteItemIds.length} artículos sin sucursal seleccionados. Elige la sucursal para preparar el conteo físico; no se cambia el saldo.`:'Esta colección no tiene artículos sin sucursal pendientes de asignación.');}}/></>}
-    {activeSection==='calendar'&&<InventoryOperationsCalendar organizationId={organizationId} branches={visibleBranches} locations={data.inventoryLocations||[]} items={items} brandScope={inventoryBrandScope} canManageInventory={canManageInventory} canViewPurchases={hasPermission('purchases','view')} onNotice={flash} onStartCount={startScheduledCount}/>}
+    {activeSection==='calendar'&&<Suspense fallback={<div className="panel" role="status">Cargando calendario operativo…</div>}><InventoryOperationsCalendar organizationId={organizationId} branches={visibleBranches} locations={data.inventoryLocations||[]} items={items} brandScope={inventoryBrandScope} canManageInventory={canManageInventory} canViewPurchases={hasPermission('purchases','view')} onNotice={flash} onStartCount={startScheduledCount}/></Suspense>}
     <div className="inventory-stats" hidden={activeSection==='calendar'}>
       <article className={`inv-stat-card${activeSection==='catalog'?' is-stat-selected':''}`} role="button" tabIndex={0} onClick={()=>setActiveSection('catalog')} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();setActiveSection('catalog');}}} title="Ir a artículos en catálogo">
         <div className="inv-stat-icon is-purple"><Boxes size={22}/></div>
@@ -1882,12 +1882,12 @@ export function InventoryWorkspace() {
       </article>
     </div>
       {activeSection==='live-rolls'&&<div id="inventory-live-rolls" tabIndex={-1}><InventoryRollBook organizationId={organizationId} branches={visibleBranches} canEdit={canManageInventory} onNotice={flash} operatorDefaultName={user?.email?.split('@')[0]||'Taller'} inventoryItems={items} rollGroupId={rollInventoryGroupId} onRefreshInventory={refreshRemote} /></div>}
-      {activeSection==='live-inks'&&<div id="inventory-live-inks" tabIndex={-1}><InventoryLiveInkMonitor organizationId={organizationId} branches={visibleBranches} canEdit={canManageInventory} onNotice={flash} operatorDefaultName={user?.email?.split('@')[0]||'Taller'} inventoryItems={items} onRefreshInventory={refreshRemote} categories={data.inventoryCategories||[]} areas={data.areas||[]} /></div>}
+      {activeSection==='live-inks'&&<div id="inventory-live-inks" tabIndex={-1}><Suspense fallback={<div className="panel" role="status">Cargando monitor de tintas…</div>}><InventoryLiveInkMonitor organizationId={organizationId} branches={visibleBranches} canEdit={canManageInventory} onNotice={flash} operatorDefaultName={user?.email?.split('@')[0]||'Taller'} inventoryItems={items} onRefreshInventory={refreshRemote} categories={data.inventoryCategories||[]} areas={data.areas||[]} /></Suspense></div>}
     {activeSection==='catalog'&&catalogIntegrityStatus==='loading'&&<section className="inventory-catalog-integrity is-loading" role="status">Comprobando que cada ficha tenga al menos una variante activa…</section>}
     {activeSection==='catalog'&&catalogIntegrityStatus==='error'&&<section className="inventory-catalog-integrity is-error" role="status"><CircleAlert size={17}/><span>No se pudo comprobar si hay fichas incompletas. Actualiza la página para reintentar.</span></section>}
     {activeSection==='catalog'&&catalogIntegrityStatus==='ready'&&visibleCatalogIntegrityRows.length>0&&<section className="inventory-catalog-integrity" aria-labelledby="inventory-catalog-integrity-title"><div className="inventory-catalog-integrity-heading"><div><span className="eyebrow">CALIDAD DEL CATÁLOGO</span><h3 id="inventory-catalog-integrity-title">{visibleCatalogIntegrityRows.length} ficha{visibleCatalogIntegrityRows.length===1?'':'s'} sin variante activa</h3><p>No aparecen en existencias ni pueden incluirse en un conteo hasta completar la ficha.</p></div><span className="inventory-catalog-integrity-count">{visibleCatalogIntegrityRows.length}</span></div><div className="inventory-catalog-integrity-list">{visibleCatalogIntegrityRows.map(row=><article key={row.id}><span className="inventory-catalog-integrity-icon"><Boxes size={17}/></span><div className="inventory-catalog-integrity-copy"><b>{row.name}</b><small>{row.sku} · {row.base_unit||'unidad'} · {row.inventory_group_id?inventoryGroups.find(group=>group.id===row.inventory_group_id)?.name||'Colección':''}</small></div>{canManageSharedInventory&&<button type="button" className="button button-outline" onClick={()=>openVariantRepair(row)}>Completar variante</button>}</article>)}</div><p className="inventory-catalog-integrity-note">Completar una ficha no crea existencias. El saldo solo cambia después de registrar un conteo físico.</p></section>}
     <InventoryInsights key={`inventory-catalog-${collectionFilter}`} id="inventory-catalog" hidden={activeSection!=='catalog'} items={mainScopedItems} optionSourceItems={items} inventoryGroups={inventoryGroups} canSeeCosts={canSeeCosts} canViewCost={item=>canViewCost(item.branchId??null)} canEditCosts={canEditCosts} canEdit={canManageSharedInventory} canArchive={canArchiveInventory} canReserve={item=>Boolean(item.branchId&&canEditInventory(item.branchId))} canMove={item=>Boolean(item.branchId&&canEditInventory(item.branchId))} canRequestTransfer={false} assignmentRequest={inventoryAssignmentRequest?.groupId===collectionFilter?inventoryAssignmentRequest:null} onInspect={item=>setDetailItemId(item.id)} onTransfer={(item,branchName)=>item.branchId?openTransferRequest(item,branchName||branches.find(value=>value!==item.branch)):flash('Asigna una sucursal antes de solicitar un traspaso.')} onEdit={(item)=>{const productImages=Array.isArray(item.productImages)&&item.productImages.length?item.productImages.map((image,index)=>({key:`stored-${item.remoteItemId}-${index}`,src:image.url,path:image.path,label:image.label})):item.referenceImageUrl?[{key:`legacy-${item.remoteItemId}`,src:item.referenceImageUrl,path:item.referenceImageStoragePath||item.referenceImageUrl,label:'Imagen de referencia'}]:[];setMetadataEdit({remoteItemId:item.remoteItemId,variantId:item.variantId,name:String(item.name||""),category:String(item.category||""),variant:String(item.variant||""),minimum:String(item.minimum??0),minimumConfigured:Boolean(item.minimumConfigured??Number(item.minimum??0)>0),itemType:item.itemType||'',tags:(item.tags||[]).join(', '),referenceImageUrl:item.referenceImageUrl||'',productImages,customFields:item.customFields||{},brandScope:brandOf(item),inventoryGroupId:item.inventoryGroupId||'',variantAttributes:inventoryVariantSpecificationValues(item.variantAttributes,item.customFields),description:item.description||'',sourceItem:item});}} onReserve={(item)=>item.branchId?setReservationEdit({itemId:item.id,quantity:String(item.reservedQuantity||0),note:''}):flash('Asigna una sucursal antes de reservar existencias.')} onMovement={openItemMovement} onCost={openCostEditor} onArchive={removeItem} onArchiveMany={removeItems} branchOptions={editableBranchNames} onAssignBranch={canManageSharedInventory?assignInventoryBranch:undefined} onAssignBranchMany={canManageSharedInventory?assignInventoryBranchMany:undefined} onDuplicate={duplicateItem} formatDate={formatDate} formatMoney={formatMoney} metadataEdit={metadataEdit} setMetadataEdit={setMetadataEdit} reservationEdit={reservationEdit} setReservationEdit={setReservationEdit} onSaveMetadata={saveMetadata} onSaveReservation={saveReservation} metadataSaveBusy={metadataSaveBusy} reservationSaveBusy={reservationBusy}/>
-    {activeSection==='standard-products'&&canViewStandardProducts&&<div className="inventory-standard-products"><div className="inventory-standard-products-note"><Boxes size={16}/><span><b>Plantillas para vender, separadas del stock físico</b><small>Define modelos, precios, materiales, colores, medidas y datos que cambiarán en cada pedido. Crear una plantilla no suma existencias.</small></span></div><StandardCustomProducts editable={canEditStandardProducts} editablePrices={canEditStandardPrices}/></div>}
+    {activeSection==='standard-products'&&canViewStandardProducts&&<div className="inventory-standard-products"><div className="inventory-standard-products-note"><Boxes size={16}/><span><b>Plantillas para vender, separadas del stock físico</b><small>Define modelos, precios, materiales, colores, medidas y datos que cambiarán en cada pedido. Crear una plantilla no suma existencias.</small></span></div><Suspense fallback={<div className="panel" role="status">Cargando plantillas de catálogo…</div>}><StandardCustomProducts editable={canEditStandardProducts} editablePrices={canEditStandardPrices}/></Suspense></div>}
     {activeSection==='replenishment'&&<InventoryReplenishment
       items={mainScopedItems}
       onInspect={item=>setDetailItemId(item.id)}
@@ -2112,16 +2112,20 @@ export function InventoryWorkspace() {
         setMovementReceipt(null);
       }}
     />}
-    {canManageInventory && quickMode && <InventoryQuickMobilePad
-      initialMode={quickMode}
-      items={scopedItems.filter(item => item.branchId && canEditInventory(item.branchId) && item.variantId && !item.archived
-        && item.customFields?.inventory_model !== 'roll' && (branch === 'Todas' || item.branch === branch))}
-      onClose={() => setQuickMode(null)}
-      onSelect={(item, type) => {
-        setQuickMode(null);
-        openItemMovement(item, type);
-      }}
-    />}
+    {canManageInventory && quickMode && (
+      <Suspense fallback={null}>
+        <InventoryQuickMobilePad
+          initialMode={quickMode}
+          items={scopedItems.filter(item => item.branchId && canEditInventory(item.branchId) && item.variantId && !item.archived
+            && item.customFields?.inventory_model !== 'roll' && (branch === 'Todas' || item.branch === branch))}
+          onClose={() => setQuickMode(null)}
+          onSelect={(item, type) => {
+            setQuickMode(null);
+            openItemMovement(item, type);
+          }}
+        />
+      </Suspense>
+    )}
     {showCmykBatchModal && (
       <InventoryCmykBatchModal
         open={showCmykBatchModal}

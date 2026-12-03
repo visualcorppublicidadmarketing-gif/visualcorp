@@ -1,0 +1,544 @@
+/* Visual Corp Suite — ResilienceKit UI styles (light/dark AA, responsive, reduced-motion). */
+
+.vc-resilience-banner {
+  position: sticky;
+  top: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 10px 16px;
+  border-bottom: 1px solid #f0cfa0;
+  background: #fff8eb;
+  color: #713f12;
+  font-family: var(--vc-font-sans, Inter, ui-sans-serif, system-ui, sans-serif);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-align: center;
+}
+
+.vc-resilience-banner.is-online {
+  border-bottom-color: #a7e3c5;
+  background: #ecfdf5;
+  color: #065f46;
+}
+
+.vc-resilience-banner-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+
+.vc-resilience-banner-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+:root[data-theme='dark'] .vc-resilience-banner,
+:root[data-vc-theme='dark'] .vc-resilience-banner,
+body[data-theme='dark'] .vc-resilience-banner,
+body[data-vc-theme='dark'] .vc-resilience-banner,
+.work-app.theme-dark .vc-resilience-banner {
+  border-bottom-color: #5c4119;
+  background: #271b0b;
+  color: #fde68a;
+}
+
+:root[data-theme='dark'] .vc-resilience-banner.is-online,
+:root[data-vc-theme='dark'] .vc-resilience-banner.is-online,
+body[data-theme='dark'] .vc-resilience-banner.is-online,
+body[data-vc-theme='dark'] .vc-resilience-banner.is-online,
+.work-app.theme-dark .vc-resilience-banner.is-online {
+  border-bottom-color: #165941;
+  background: #0b261d;
+  color: #a7f3d0;
+}
+
+.vc-resilience-screen {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 100vh;
+  min-height: 100dvh;
+  box-sizing: border-box;
+  padding: clamp(16px, 4vw, 32px);
+  background: var(--vc-canvas, #f7f6fa);
+  color: var(--vc-ink, #191522);
+  font-family: var(--vc-font-sans, Inter, ui-sans-serif, system-ui, sans-serif);
+}
+
+.vc-resilience-card {
+  display: grid;
+  gap: 16px;
+  width: min(100%, 540px);
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: clamp(22px, 4vw, 34px);
+  border: 1px solid var(--vc-line, #e5e0ea);
+  border-radius: var(--vc-radius-panel, 17px);
+  background: var(--vc-surface, #ffffff);
+  color: var(--vc-ink, #191522);
+  box-shadow: var(--vc-elevation-2, 0 14px 38px rgb(34 23 47 / 10%));
+}
+
+.vc-resilience-card.is-loading {
+  width: min(100%, 420px);
+  justify-items: center;
+  text-align: center;
+  padding: clamp(24px, 4vw, 36px);
+}
+
+.vc-resilience-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  min-width: 0;
+}
+
+.vc-resilience-badge-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 42px;
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: var(--vc-brand-soft, #f5eefa);
+  color: var(--vc-brand-strong, #7e1977);
+}
+
+.vc-resilience-badge-icon.is-danger {
+  background: #fef1f3;
+  color: #b42338;
+}
+
+.vc-resilience-copy {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+
+.vc-resilience-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--vc-brand-strong, #7e1977);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.vc-resilience-title {
+  margin: 0;
+  color: var(--vc-ink, #191522);
+  font-size: clamp(20px, 3vw, 26px);
+  font-weight: 750;
+  letter-spacing: -0.03em;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.vc-resilience-description {
+  margin: 0;
+  color: var(--vc-muted, #5e566b);
+  font-size: 14px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.vc-resilience-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.vc-resilience-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 42px;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 9px 16px;
+  border: 1px solid var(--vc-line, #e5e0ea);
+  border-radius: var(--vc-radius-control, 11px);
+  background: var(--vc-surface, #ffffff);
+  color: var(--vc-ink, #191522);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: background-color 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
+}
+
+.vc-resilience-btn:hover {
+  border-color: var(--vc-brand, #a51091);
+  background: var(--vc-surface-soft, #fcfbfe);
+  transform: translateY(-1px);
+}
+
+.vc-resilience-btn.is-primary {
+  border-color: transparent;
+  background: var(--vc-brand-action, #a51091);
+  color: #ffffff;
+}
+
+.vc-resilience-btn.is-primary:hover {
+  background: var(--vc-brand-action-hover, #7e1977);
+  border-color: transparent;
+}
+
+.vc-resilience-btn.is-compact {
+  min-height: 36px;
+  padding: 7px 13px;
+  font-size: 12px;
+}
+
+.vc-resilience-btn:focus-visible,
+.vc-resilience-details summary:focus-visible {
+  outline: 3px solid var(--vc-focus, #a51091);
+  outline-offset: 2px;
+}
+
+.vc-resilience-details {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--vc-line, #e5e0ea);
+  border-radius: var(--vc-radius-control, 11px);
+  background: var(--vc-surface-soft, #fcfbfe);
+  padding: 10px 12px;
+}
+
+.vc-resilience-details summary {
+  cursor: pointer;
+  color: var(--vc-muted, #5e566b);
+  font-size: 12px;
+  font-weight: 700;
+  user-select: none;
+}
+
+.vc-resilience-pre {
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--vc-line, #e5e0ea);
+  background: var(--vc-surface, #ffffff);
+  color: var(--vc-ink, #191522);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow-x: auto;
+  max-width: 100%;
+  max-height: 220px;
+  box-sizing: border-box;
+}
+
+/* Compact WidgetErrorBoundary card */
+.vc-resilience-widget-card {
+  display: grid;
+  gap: 12px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 16px;
+  border: 1px solid var(--vc-line, #e5e0ea);
+  border-radius: var(--vc-radius-panel, 17px);
+  background: var(--vc-surface, #ffffff);
+  color: var(--vc-ink, #191522);
+  box-shadow: var(--vc-elevation-1, 0 2px 8px rgb(34 23 47 / 5%));
+}
+
+.vc-resilience-widget-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.vc-resilience-widget-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: #fef1f3;
+  color: #b42338;
+}
+
+.vc-resilience-widget-title {
+  margin: 0;
+  min-width: 0;
+  color: var(--vc-ink, #191522);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.vc-resilience-widget-message {
+  margin: 0;
+  color: var(--vc-muted, #5e566b);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+/* RouteLoadingFallback indicator */
+.vc-resilience-loader {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+}
+
+.vc-resilience-spinner {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 3px solid var(--vc-line, #e5e0ea);
+  border-top-color: var(--vc-brand, #a51091);
+  border-right-color: var(--vc-blue, #069cdb);
+  box-sizing: border-box;
+  animation: vc-resilience-spin 0.85s linear infinite;
+}
+
+.vc-resilience-loading-label {
+  margin: 0;
+  color: var(--vc-ink, #191522);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.vc-resilience-loading-sub {
+  margin: 0;
+  color: var(--vc-muted, #5e566b);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+@keyframes vc-resilience-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Dark theme overrides */
+:root[data-theme='dark'] .vc-resilience-screen,
+:root[data-vc-theme='dark'] .vc-resilience-screen,
+body[data-theme='dark'] .vc-resilience-screen,
+body[data-vc-theme='dark'] .vc-resilience-screen,
+.work-app.theme-dark .vc-resilience-screen {
+  background: var(--vc-canvas, #0d0e15);
+  color: var(--vc-ink, #f1f3f8);
+}
+
+:root[data-theme='dark'] .vc-resilience-card,
+:root[data-vc-theme='dark'] .vc-resilience-card,
+body[data-theme='dark'] .vc-resilience-card,
+body[data-vc-theme='dark'] .vc-resilience-card,
+.work-app.theme-dark .vc-resilience-card,
+:root[data-theme='dark'] .vc-resilience-widget-card,
+:root[data-vc-theme='dark'] .vc-resilience-widget-card,
+body[data-theme='dark'] .vc-resilience-widget-card,
+body[data-vc-theme='dark'] .vc-resilience-widget-card,
+.work-app.theme-dark .vc-resilience-widget-card {
+  border-color: var(--vc-line, #303447);
+  background: var(--vc-surface, #171a25);
+  color: var(--vc-ink, #f1f3f8);
+}
+
+:root[data-theme='dark'] .vc-resilience-title,
+:root[data-vc-theme='dark'] .vc-resilience-title,
+body[data-theme='dark'] .vc-resilience-title,
+body[data-vc-theme='dark'] .vc-resilience-title,
+.work-app.theme-dark .vc-resilience-title,
+:root[data-theme='dark'] .vc-resilience-widget-title,
+:root[data-vc-theme='dark'] .vc-resilience-widget-title,
+body[data-theme='dark'] .vc-resilience-widget-title,
+body[data-vc-theme='dark'] .vc-resilience-widget-title,
+.work-app.theme-dark .vc-resilience-widget-title,
+:root[data-theme='dark'] .vc-resilience-loading-label,
+:root[data-vc-theme='dark'] .vc-resilience-loading-label,
+body[data-theme='dark'] .vc-resilience-loading-label,
+body[data-vc-theme='dark'] .vc-resilience-loading-label,
+.work-app.theme-dark .vc-resilience-loading-label {
+  color: var(--vc-ink, #f1f3f8);
+}
+
+:root[data-theme='dark'] .vc-resilience-description,
+:root[data-vc-theme='dark'] .vc-resilience-description,
+body[data-theme='dark'] .vc-resilience-description,
+body[data-vc-theme='dark'] .vc-resilience-description,
+.work-app.theme-dark .vc-resilience-description,
+:root[data-theme='dark'] .vc-resilience-widget-message,
+:root[data-vc-theme='dark'] .vc-resilience-widget-message,
+body[data-theme='dark'] .vc-resilience-widget-message,
+body[data-vc-theme='dark'] .vc-resilience-widget-message,
+.work-app.theme-dark .vc-resilience-widget-message,
+:root[data-theme='dark'] .vc-resilience-loading-sub,
+:root[data-vc-theme='dark'] .vc-resilience-loading-sub,
+body[data-theme='dark'] .vc-resilience-loading-sub,
+body[data-vc-theme='dark'] .vc-resilience-loading-sub,
+.work-app.theme-dark .vc-resilience-loading-sub,
+:root[data-theme='dark'] .vc-resilience-details summary,
+:root[data-vc-theme='dark'] .vc-resilience-details summary,
+body[data-theme='dark'] .vc-resilience-details summary,
+body[data-vc-theme='dark'] .vc-resilience-details summary,
+.work-app.theme-dark .vc-resilience-details summary {
+  color: var(--vc-muted, #b2b8c8);
+}
+
+:root[data-theme='dark'] .vc-resilience-eyebrow,
+:root[data-vc-theme='dark'] .vc-resilience-eyebrow,
+body[data-theme='dark'] .vc-resilience-eyebrow,
+body[data-vc-theme='dark'] .vc-resilience-eyebrow,
+.work-app.theme-dark .vc-resilience-eyebrow {
+  color: var(--vc-brand-strong, #e3bcff);
+}
+
+:root[data-theme='dark'] .vc-resilience-badge-icon,
+:root[data-vc-theme='dark'] .vc-resilience-badge-icon,
+body[data-theme='dark'] .vc-resilience-badge-icon,
+body[data-vc-theme='dark'] .vc-resilience-badge-icon,
+.work-app.theme-dark .vc-resilience-badge-icon {
+  background: var(--vc-brand-soft, #30223d);
+  color: var(--vc-brand-strong, #e3bcff);
+}
+
+:root[data-theme='dark'] .vc-resilience-badge-icon.is-danger,
+:root[data-vc-theme='dark'] .vc-resilience-badge-icon.is-danger,
+body[data-theme='dark'] .vc-resilience-badge-icon.is-danger,
+body[data-vc-theme='dark'] .vc-resilience-badge-icon.is-danger,
+.work-app.theme-dark .vc-resilience-badge-icon.is-danger,
+:root[data-theme='dark'] .vc-resilience-widget-icon,
+:root[data-vc-theme='dark'] .vc-resilience-widget-icon,
+body[data-theme='dark'] .vc-resilience-widget-icon,
+body[data-vc-theme='dark'] .vc-resilience-widget-icon,
+.work-app.theme-dark .vc-resilience-widget-icon {
+  background: #3a1922;
+  color: #ff9ba6;
+}
+
+:root[data-theme='dark'] .vc-resilience-btn,
+:root[data-vc-theme='dark'] .vc-resilience-btn,
+body[data-theme='dark'] .vc-resilience-btn,
+body[data-vc-theme='dark'] .vc-resilience-btn,
+.work-app.theme-dark .vc-resilience-btn {
+  border-color: var(--vc-line, #303447);
+  background: var(--vc-surface-raised, #1e2230);
+  color: var(--vc-ink, #f1f3f8);
+}
+
+:root[data-theme='dark'] .vc-resilience-btn:hover,
+:root[data-vc-theme='dark'] .vc-resilience-btn:hover,
+body[data-theme='dark'] .vc-resilience-btn:hover,
+body[data-vc-theme='dark'] .vc-resilience-btn:hover,
+.work-app.theme-dark .vc-resilience-btn:hover {
+  border-color: var(--vc-brand, #d093f0);
+  background: #262b3d;
+}
+
+:root[data-theme='dark'] .vc-resilience-btn.is-primary,
+:root[data-vc-theme='dark'] .vc-resilience-btn.is-primary,
+body[data-theme='dark'] .vc-resilience-btn.is-primary,
+body[data-vc-theme='dark'] .vc-resilience-btn.is-primary,
+.work-app.theme-dark .vc-resilience-btn.is-primary {
+  border-color: transparent;
+  background: var(--vc-brand-action, #78408e);
+  color: #ffffff;
+}
+
+:root[data-theme='dark'] .vc-resilience-btn.is-primary:hover,
+:root[data-vc-theme='dark'] .vc-resilience-btn.is-primary:hover,
+body[data-theme='dark'] .vc-resilience-btn.is-primary:hover,
+body[data-vc-theme='dark'] .vc-resilience-btn.is-primary:hover,
+.work-app.theme-dark .vc-resilience-btn.is-primary:hover {
+  background: var(--vc-brand-action-hover, #603477);
+}
+
+:root[data-theme='dark'] .vc-resilience-details,
+:root[data-vc-theme='dark'] .vc-resilience-details,
+body[data-theme='dark'] .vc-resilience-details,
+body[data-vc-theme='dark'] .vc-resilience-details,
+.work-app.theme-dark .vc-resilience-details {
+  border-color: var(--vc-line, #303447);
+  background: var(--vc-surface-soft, #12151e);
+}
+
+:root[data-theme='dark'] .vc-resilience-pre,
+:root[data-vc-theme='dark'] .vc-resilience-pre,
+body[data-theme='dark'] .vc-resilience-pre,
+body[data-vc-theme='dark'] .vc-resilience-pre,
+.work-app.theme-dark .vc-resilience-pre {
+  border-color: var(--vc-line, #303447);
+  background: var(--vc-surface, #171a25);
+  color: var(--vc-ink, #f1f3f8);
+}
+
+:root[data-theme='dark'] .vc-resilience-spinner,
+:root[data-vc-theme='dark'] .vc-resilience-spinner,
+body[data-theme='dark'] .vc-resilience-spinner,
+body[data-vc-theme='dark'] .vc-resilience-spinner,
+.work-app.theme-dark .vc-resilience-spinner {
+  border-color: var(--vc-line, #303447);
+  border-top-color: var(--vc-brand, #d093f0);
+  border-right-color: var(--vc-blue, #62c8f0);
+}
+
+@media (max-width: 520px) {
+  .vc-resilience-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .vc-resilience-btn {
+    width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vc-resilience-btn {
+    transition: none;
+  }
+
+  .vc-resilience-btn:hover {
+    transform: none;
+  }
+
+  .vc-resilience-spinner {
+    animation: none;
+    border-color: var(--vc-brand, #a51091);
+    border-style: dashed;
+  }
+}
+
+@media (forced-colors: active) {
+  .vc-resilience-btn:focus-visible,
+  .vc-resilience-details summary:focus-visible {
+    outline-color: Highlight;
+  }
+}
