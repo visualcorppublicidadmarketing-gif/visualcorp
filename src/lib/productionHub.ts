@@ -6,6 +6,7 @@
  * permisos y sincronización de eventos de producción.
  */
 
+import { loadCommercialAssets } from './commercialAssets';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import {
@@ -88,7 +89,41 @@ export interface ProductionAreaRow {
   created_at?: string;
 }
 
-export interface ProductionJob {
+export const DESIGN_STATUS_LABELS = ['En cola', 'En proceso', 'Finalizado', 'Aprobado', 'Enviado'] as const;
+export type DesignStatus = 0 | 1 | 2 | 3 | 4;
+
+export interface DesignWorkflowJob {
+  id: string;
+  branch_id: string;
+  design_group_id: string | null;
+  design_group_name?: string | null;
+  design_entered_at: string | null;
+  design_status: DesignStatus;
+  design_revision: number;
+}
+
+export async function changeDesignWorkflow(
+  jobId: string, revision: number, status?: DesignStatus, reason = '', undo = false
+): Promise<{ status: DesignStatus; revision: number }> {
+  if (!supabase) throw new Error('La conexión a Supabase no está configurada.');
+  const { data, error } = await supabase.rpc('design_workflow_action', {
+    p_job: jobId, p_revision: revision, p_status: status ?? null, p_reason: reason, p_undo: undo,
+  });
+  if (error) throw new Error(error.message);
+  emitProductionChanged();
+  return data;
+}
+
+export async function fetchDesignSaleBrief(jobId: string) {
+  if (!supabase) throw new Error('La conexión a Supabase no está configurada.');
+  const { data, error } = await supabase.rpc('design_sale_brief', { p_job: jobId });
+  if (error) throw new Error(error.message);
+  if (!data) return null;
+  const assets = await loadCommercialAssets('sale', data.sale_id);
+  return { html: String(data.brief_html || ''), assetStatus: String(data.asset_sync_status || ''), assets };
+}
+
+export interface ProductionJob extends DesignWorkflowJob {
   id: string;
   organization_id: string;
   branch_id: string;
@@ -537,6 +572,8 @@ export const HANDOFF_FIELDS: Record<AreaCode, Array<[string, string]>> = {
 };
 
 export const EVENT_TITLE_LABELS: Record<string, string> = {
+  design_status_changed: 'Estado de Diseño actualizado',
+  design_information_missing: 'Falta información',
   job_created: 'Trabajo creado',
   workflow_selected: 'Ruta definida',
   step_take: 'Tarea tomada',
@@ -919,6 +956,31 @@ export function emitProductionChanged(): void {
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new Event(PRODUCTION_CHANGED_EVENT));
   }
+}
+
+export function useDesignQueueUpdates(organizationId: string | null, onChange: () => void) {
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+  useEffect(() => {
+    const client = supabase;
+    if (!client || !organizationId) return;
+    let timer: number | undefined;
+    const schedule = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => onChangeRef.current(), 180);
+    };
+    const channel = client.channel(`design-queue:${organizationId}:${crypto.randomUUID()}`)
+      .on('postgres_changes', {
+        event: 'UPDATE', schema: 'public', table: 'production_jobs',
+        filter: `organization_id=eq.${organizationId}`,
+      }, payload => {
+        if (payload.new.design_entered_at) schedule();
+      }).subscribe();
+    return () => {
+      window.clearTimeout(timer);
+      void client.removeChannel(channel);
+    };
+  }, [organizationId]);
 }
 
 export interface UseProductionSyncOptions {

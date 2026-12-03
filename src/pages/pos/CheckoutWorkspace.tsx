@@ -2284,6 +2284,7 @@ export function PosPage() {
         throw error;
       }
       paymentAccepted=true;
+      window.dispatchEvent(new Event('visualcorp:production-changed'));
       let recoveryCleared=true;
       try{clearPendingPOSBalancePayment(organizationId,user.id,sale.id);}
       catch{recoveryCleared=false;}

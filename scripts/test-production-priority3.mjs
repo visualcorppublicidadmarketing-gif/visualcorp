@@ -9,7 +9,7 @@ const raw = readFileSync(new URL('../src/lib/productionHub.ts', import.meta.url)
 const stubbed = `const ClipboardList=()=>{}, PenTool=()=>{}, Printer=()=>{}, Shirt=()=>{}, ScanLine=()=>{}, Hammer=()=>{}; const supabase=null;\n${raw}`;
 const ui = await import(`data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(stubbed)).toString('base64')}`);
 const uuid = (n) => `10000000-0000-0000-0000-${String(n).padStart(12,'0')}`;
-const org=uuid(1), otherOrg=uuid(2), branch=uuid(3), otherBranch=uuid(4), editor=uuid(5), viewer=uuid(6), outsider=uuid(7), job=uuid(8), otherJob=uuid(9), line=uuid(10), area=uuid(11), step=uuid(12), order=uuid(13);
+const org=uuid(1), otherOrg=uuid(2), branch=uuid(3), otherBranch=uuid(4), editor=uuid(5), viewer=uuid(6), outsider=uuid(7), job=uuid(8), otherJob=uuid(9), line=uuid(10), area=uuid(11), step=uuid(12), order=uuid(13), adminProfile=uuid(14);
 let db;
 before(async () => {
  db = new PGlite();
@@ -21,6 +21,8 @@ before(async () => {
  create function app_private.has_visualcorp_access(o uuid,m text,a text,b uuid default null) returns boolean language sql stable security definer as $$
    select exists(select 1 from public.test_permissions p where p.user_id=auth.uid() and p.organization_id=o and p.module=m and (p.action=a or (a='view' and p.action='edit')) and (b is null or p.branch_id is null or p.branch_id=b)); $$;
  create table public.branches(id uuid primary key, organization_id uuid);
+ create table public.access_profiles(id uuid primary key,organization_id uuid,profile_key text,active boolean);
+ create table public.organization_memberships(organization_id uuid,branch_id uuid,user_id uuid,active boolean,profile_id uuid,role text);
  create table public.profiles(user_id uuid primary key,full_name text);
  create table public.production_jobs(id uuid primary key, organization_id uuid,branch_id uuid,sale_id uuid,sale_line_id uuid,sale_code text,title text,workflow_code text,status text,due_at timestamptz,updated_at timestamptz,created_at timestamptz,fulfillment_status text,fulfillment_due_at timestamptz,approval_required boolean,artwork_review_status text,artwork_reference text,customer_name text,advisor_id uuid,specifications jsonb);
  create table public.areas(id uuid primary key,organization_id uuid,code text,name text);
@@ -37,6 +39,8 @@ before(async () => {
  grant select,insert,delete on storage.objects to authenticated;
  insert into public.branches values('${branch}','${org}'),('${otherBranch}','${org}');
  insert into public.profiles values('${editor}','Responsable real');
+ insert into public.access_profiles values('${adminProfile}','${org}','admin',true);
+ insert into public.organization_memberships values('${org}','${branch}','${editor}',true,'${adminProfile}','admin');
  insert into public.test_permissions values('${editor}','${org}','${branch}','workshop','edit'),('${viewer}','${org}','${branch}','workshop','view');
  insert into public.production_jobs(id,organization_id,branch_id,sale_id,sale_line_id,sale_code,title,workflow_code,status,due_at,updated_at,created_at,approval_required,artwork_review_status,artwork_reference,customer_name,advisor_id,specifications)
  values('${job}','${org}','${branch}','${uuid(20)}','${line}','OT-100','Trabajo A','print','open','2026-11-01T12:00:00Z',now(),now(),true,'awaiting_art','','Cliente exacto','${editor}','{"description":"Instrucción del cliente"}'),
@@ -85,11 +89,11 @@ test('batch metadata does not expose another branch, organization, or unauthenti
  await assert.rejects(db.query(`select public.production_coordination_metadata('${org}',array['${job}']::uuid[])`),/Inicia sesión/);
 });
 
-test('coordination permission is modular and scoped, never profile-key based', async () => {
+test('global coordination requires a coordinating role and scoped permission', async () => {
  await db.exec(`select set_config('test.uid','${editor}',false)`);
  assert.equal(await scalar(`select app_private.can_coordinate_production('${org}','${branch}','${editor}') as value`),true);
  assert.equal(await scalar(`select app_private.can_coordinate_production('${org}','${otherBranch}','${editor}') as value`),false);
- assert.equal(ui.resolveProductionPermissions({profiles:[{key:'new-custom-profile'}],hasPermission:(m,a)=>m==='workshop'&&['edit','view'].includes(a)}).canCoordinate,true);
+ assert.equal(ui.resolveProductionPermissions({profiles:[{key:'new-custom-profile'}],hasPermission:(m,a)=>m==='workshop'&&['edit','view'].includes(a)}).canCoordinate,false);
  assert.equal(ui.resolveProductionPermissions({profiles:[{key:'admin'}],roles:['admin'],hasPermission:()=>false}).canCoordinate,false);
 });
 

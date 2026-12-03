@@ -41,3 +41,51 @@
 @media(max-width:800px){.advisor-job{grid-template-columns:1fr}.advisor-job-progress{grid-template-columns:repeat(3,minmax(0,1fr))}.advisor-job-progress>div+div{padding-top:0;padding-left:9px;border-top:0;border-left:1px solid var(--line)}}
 @media(max-width:560px){.advisor-jobs{padding:14px}.advisor-jobs-head{flex-direction:column}.advisor-jobs-head .button{align-self:flex-start}.advisor-jobs-toolbar>small{width:100%}.advisor-jobs-filters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:100%}.advisor-jobs-filters button{justify-content:center;padding:7px 5px;font-size:.68rem}.advisor-job{padding:13px}.advisor-job-progress{grid-template-columns:1fr}.advisor-job-progress>div+div{padding-top:7px;padding-left:0;border-left:0;border-top:1px solid var(--line)}.advisor-job-actions .button{flex:1;justify-content:center}.advisor-job-editor-actions .button{flex:1;justify-content:center}}
 @media(prefers-reduced-motion:reduce){.advisor-jobs *{scroll-behavior:auto}}
+
+/* Semantic colors inherit the Suite's light/dark tokens, including dialog portals. */
+.advisor-job-overdue,
+.advisor-job-progress b.is-overdue {
+  color: var(--vc-state-warning, #9a5608);
+}
+.advisor-job-overdue {
+  background: color-mix(in srgb, var(--vc-state-warning, #9a5608) 14%, var(--vc-surface, var(--panel, #fff)));
+}
+.advisor-jobs-alert {
+  border-style: solid;
+  border-color: color-mix(in srgb, var(--vc-state-danger, #bd4052) 38%, var(--vc-line, var(--line, #e5e0ea)));
+  background: color-mix(in srgb, var(--vc-state-danger, #bd4052) 10%, var(--vc-surface, var(--panel, #fff)));
+  color: var(--vc-state-danger, #bd4052);
+  overflow-wrap: anywhere;
+}
+.advisor-jobs-alert ul { margin: 0; }
+ul.advisor-jobs-alert {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 12px 12px 12px 30px;
+  list-style: disc;
+}
+.advisor-jobs-alert li { min-width: 0; overflow-wrap: anywhere; }
+.advisor-jobs-alert a,
+.advisor-jobs-alert button {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.advisor-jobs-notice {
+  border-style: solid;
+  border-color: color-mix(in srgb, var(--vc-state-success, #16805d) 38%, var(--vc-line, var(--line, #e5e0ea)));
+  background: color-mix(in srgb, var(--vc-state-success, #16805d) 10%, var(--vc-surface, var(--panel, #fff)));
+  color: var(--vc-state-success-strong, var(--vc-state-success, #16805d));
+}
+.advisor-jobs-toolbar > button[aria-pressed="true"] {
+  border-color: var(--vc-brand, #a51091);
+  background: var(--vc-brand-soft, #f5eefa);
+  color: var(--vc-brand-strong, #7e1977);
+}
+.advisor-jobs button:focus-visible,
+.advisor-jobs a:focus-visible,
+.advisor-jobs textarea:focus-visible {
+  outline: 3px solid var(--vc-focus, #a51091);
+  outline-offset: 2px;
+}

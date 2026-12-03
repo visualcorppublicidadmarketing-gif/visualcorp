@@ -46,6 +46,7 @@ export type ProductionQueueViewItem<T = unknown> = {
   dueKey: string;
   status: string;
   statusLabel: string;
+  designStatusLabel?: string;
   ownerLabel: string;
   overdue: boolean;
   original: T;
@@ -91,6 +92,14 @@ export type ProductionQueueViewsProps<T = unknown> = {
 };
 
 export type Props<T = unknown> = ProductionQueueViewsProps<T>;
+
+function DesignStatusBadge({ label }: { label?: string }) {
+  return label ? (
+    <span className="pj-design-status" aria-label={`Estado de Diseño: ${label}`}>
+      Diseño: {label}
+    </span>
+  ) : null;
+}
 
 const TIME_ZONE = 'America/Guayaquil';
 
@@ -366,7 +375,7 @@ function DefaultQueueCard<T>({
       <div className="pj-card-main">
         <div className="pj-card-top">
           <span className="pj-card-code">{item.code}</span>
-          <span className="pj-status" data-state={item.status}>
+          <span className="pj-status" data-state={item.status} aria-label={`Estado de la etapa: ${item.statusLabel}`}>
             {item.status === 'blocked' ? (
               <CircleAlert size={12} />
             ) : item.status === 'completed' ? (
@@ -376,6 +385,7 @@ function DefaultQueueCard<T>({
             )}{' '}
             {item.statusLabel}
           </span>
+          <DesignStatusBadge label={item.designStatusLabel} />
           {priority.score > 0 && (
             <span
               className="pj-priority"
@@ -837,9 +847,12 @@ export function ProductionQueueViews<T>({
                       <span>{item.customer}</span>
                       <small>{extractAreaName(item, areaName)}</small>
                     </div>
-                    <span className="pj-status" data-state={item.status}>
-                      {item.statusLabel}
-                    </span>
+                    <div className="pj-status-stack pj-list-view-status-stack" aria-label="Estados del trabajo">
+                      <span className="pj-status" data-state={item.status} aria-label={`Etapa: ${item.statusLabel}`}>
+                        {item.statusLabel}
+                      </span>
+                      <DesignStatusBadge label={item.designStatusLabel} />
+                    </div>
                     <span className="pj-list-view-owner">{item.ownerLabel}</span>
                     <span className={`pj-list-view-due${item.overdue ? ' is-late' : ''}`}>
                       {item.dueKey ? (
@@ -944,9 +957,12 @@ export function ProductionQueueViews<T>({
                           <QueueSignals item={item} />
                         </td>
                         <td>
-                          <span className="pj-status" data-state={item.status}>
-                            {item.statusLabel}
-                          </span>
+                          <div className="pj-status-stack" aria-label="Estados del trabajo">
+                            <span className="pj-status" data-state={item.status} aria-label={`Etapa: ${item.statusLabel}`}>
+                              {item.statusLabel}
+                            </span>
+                            <DesignStatusBadge label={item.designStatusLabel} />
+                          </div>
                         </td>
                         <td className={item.overdue ? 'is-late' : ''}>
                           {item.dueKey ? (
@@ -1185,7 +1201,7 @@ export function ProductionQueueViews<T>({
                                 <span className="pj-agenda-item-copy">
                                   <b>{item.title}</b>
                                   <small>
-                                    {item.code} · {item.customer}
+                                    {item.code} · {item.customer}{item.designStatusLabel ? ` · Diseño: ${item.designStatusLabel}` : ''}
                                   </small>
                                 </span>
                                 <span className="pj-agenda-item-meta">
