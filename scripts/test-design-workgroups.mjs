@@ -119,7 +119,7 @@ test('design admission, branch/group access, revisions, notifications and revoca
     const previousWorkflow = sql('20261029160342_production_job_workflows.sql');
     await db.exec(previousWorkflow.slice(previousWorkflow.indexOf('create or replace function app_private.review_production_artwork'),
       previousWorkflow.indexOf('revoke all on function app_private.review_production_artwork')));
-    const migration = sql('20261203180000_design_workgroups.sql');
+    const migration = sql('20261203175651_design_workgroups.sql');
     try {
       await db.exec(migration);
     } catch (error) {
