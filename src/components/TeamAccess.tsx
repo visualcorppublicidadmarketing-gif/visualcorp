@@ -79,9 +79,7 @@ const ROLE_PRESETS: RolePreset[] = [
       'quotes.edit',
       'cash.view',
       'cash.edit',
-      'catalog_admin.view',
       'workshop.view',
-      'inventory.view',
     ],
   },
   {
@@ -1384,7 +1382,7 @@ export function TeamAccess() {
                         const canSellPos = account.isOwner || account.effectivePerms.has('sales.edit');
                         const canSettleRefund = account.isOwner || account.effectivePerms.has('sales.settle_refund');
                         const canManageSalaries = account.isOwner || account.effectivePerms.has('personnel.edit_compensation');
-                        const canEditPrices = account.isOwner || account.effectivePerms.has('catalog_admin.edit_prices');
+                        const canEditPrices = account.effectivePerms.has('catalog_admin.edit_prices');
 
                         const inlineBranchValue = canManageOrgWideMembers
                           ? inlineBranchByEmail[account.email] ?? ''
@@ -2323,7 +2321,7 @@ export function TeamAccess() {
                               checked={Boolean(matrix['catalog_admin.edit_prices'])}
                               disabled={
                                 !isOwner &&
-                                (!hasPermission('catalog_admin', 'edit_prices', null) || !hasPermission('catalog_admin', 'edit', null))
+                                !hasPermission('catalog_admin', 'edit_prices', null)
                               }
                               onChange={(e) => setPermission('catalog_admin.edit_prices', e.target.checked)}
                             />
@@ -2404,7 +2402,7 @@ export function TeamAccess() {
                   </div>
 
                   <p className="team-permissions-help">
-                    Activa solo lo que este perfil necesita. Permitir editar habilita también la consulta de ese módulo. El perfil Propietario está protegido.
+                    Activa solo lo que este perfil necesita. Asigna el perfil por sucursal en Usuarios para limitar el acceso a stock, movimientos y recetas. Los productos y precios compartidos se editan con una asignación en toda la organización.
                   </p>
 
                   <div className="table-wrap team-matrix-wrap">
@@ -2470,7 +2468,7 @@ export function TeamAccess() {
                   <details className="team-advanced-permissions" open>
                     <summary>
                       <span>Acciones especiales ({activeMatrixSummary.specialCount} activas)</span>
-                      <small>Permisos concretos para descuentos, devoluciones, costos, salarios, taller y administración</small>
+                      <small>Incluye tarifas de catálogo y costos de inventario. Cada permiso se asigna por separado.</small>
                     </summary>
                     <div className="team-special-grid">
                       {specialActions.map(({ module, action, label }) => (

@@ -144,19 +144,19 @@
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.15);
 }
 .inventory-movement-tab.tab-consumo.is-active {
-  background: linear-gradient(135deg, #7c3aed, #9333ea);
+  background: linear-gradient(135deg, #6d28d9, #7e22ce);
 }
 .inventory-movement-tab.tab-entrada.is-active {
-  background: linear-gradient(135deg, #10b981, #059669);
+  background: linear-gradient(135deg, #047857, #065f46);
 }
 .inventory-movement-tab.tab-ajuste.is-active {
-  background: linear-gradient(135deg, #0284c7, #0369a1);
+  background: linear-gradient(135deg, #0369a1, #075985);
 }
 .inventory-movement-tab.tab-merma.is-active {
-  background: linear-gradient(135deg, #f59e0b, #d97706);
+  background: linear-gradient(135deg, #b45309, #92400e);
 }
 .inventory-movement-tab.tab-transferencia.is-active {
-  background: linear-gradient(135deg, #6366f1, #4f46e5);
+  background: linear-gradient(135deg, #4f46e5, #4338ca);
 }
 
 /* Stepper wrapper and buttons */

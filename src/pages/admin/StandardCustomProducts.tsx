@@ -12,7 +12,7 @@ const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 type DraftImage = { id: string; src: string; file?: File };
 type PriceTierDraft = { qty: string; price: string };
 type ProductDraft = {
-  id: string; sku: string; name: string; category: string; description: string; calcType: 'unit' | 'm2';
+  id: string; updatedAt?: string; sku: string; name: string; category: string; description: string; calcType: 'unit' | 'm2';
   priceModel: 'fixed' | 'quantity'; price: string; priceTiers: PriceTierDraft[];
   materials: string; colors: string; dimensions: string; personalization: string;
   published: boolean; route: string; images: DraftImage[]; existingOptions: Record<string, any>; existingFeatures: string[];
@@ -75,6 +75,18 @@ function emptyDraft(): ProductDraft {
   return { id: '', sku: '', name: '', category: 'Personalizados estándar', description: '', calcType: 'unit', priceModel: 'fixed', price: '', priceTiers: [{ qty: '1', price: '' }], materials: '', colors: '', dimensions: '', personalization: '', published: false, route: '', images: [], existingOptions: {}, existingFeatures: [] };
 }
 
+function readPricing(product: any): Pick<ProductDraft, 'price' | 'priceModel' | 'priceTiers'> {
+  const scales = Array.isArray(product.price_scales) ? product.price_scales : [];
+  const priceTiers = scales.filter((scale: any) => scale && scale.option == null && scale.qty != null && (scale.pvp != null || scale.price != null))
+    .map((scale: any) => ({ qty: String(scale.qty), price: String(scale.pvp ?? scale.price) }));
+  const price = Number(product.price) > 0 ? String(product.price) : '';
+  return {
+    price,
+    priceModel: product.custom_options?.standard_details?.price_model === 'quantity' || priceTiers.length ? 'quantity' : 'fixed',
+    priceTiers: priceTiers.length ? priceTiers : [{ qty: '1', price }],
+  };
+}
+
 export function StandardCustomProducts({ editable, editablePrices }: { editable: boolean; editablePrices: boolean }) {
   const { organizationId, hasPermission } = useAuth();
   const { refreshRemote } = useWorkspace();
@@ -88,7 +100,9 @@ export function StandardCustomProducts({ editable, editablePrices }: { editable:
   const [detailProduct, setDetailProduct] = useState<any | null>(null);
   const [draft, setDraft] = useState<ProductDraft | null>(null); const [busy, setBusy] = useState(false); const [loadingProducts, setLoadingProducts] = useState(true); const [productsLoadError, setProductsLoadError] = useState(''); const [draggingImages, setDraggingImages] = useState(false); const [error, setError] = useState(''); const [notice, setNotice] = useState(''); const [query, setQuery] = useState(''); const [imageMessage, setImageMessage] = useState('');
   const [templateName, setTemplateName] = useState(''); const [steps, setSteps] = useState<Array<{ area: string; title: string }>>([{ area: 'DIS', title: 'Preparar el arte' }, { area: 'IMP', title: 'Imprimir la imagen' }, { area: 'LAS', title: 'Grabar nombres y cortar el diseño' }, { area: 'TAL', title: 'Revisar y entregar' }]);
-  const canEdit = editable;
+  const canEdit = editable && hasPermission('catalog_admin', 'edit', null);
+  const canEditPrices = editablePrices && hasPermission('catalog_admin', 'edit_prices', null);
+  const canPublish = hasPermission('website', 'publish_content', null);
   const editorOpen = draft !== null;
   draftDirtyRef.current = Boolean(draft && editorBaselineRef.current && draftSignature(draft) !== editorBaselineRef.current);
   busyRef.current = busy;
@@ -116,7 +130,7 @@ export function StandardCustomProducts({ editable, editablePrices }: { editable:
     setProductsLoadError('');
     try {
       const [p, t, r] = await Promise.all([
-        supabase.from('catalog_products').select('id,sku,name,slug,description,category_id,subcategory,calc_type,price,price_scales,is_published,image_url,images,custom_options,features,product_kind').eq('organization_id', organizationId).eq('product_kind', 'standard_custom').order('name'),
+        supabase.from('catalog_products').select('id,sku,name,slug,description,category_id,subcategory,calc_type,price,price_scales,is_published,image_url,images,custom_options,features,product_kind,updated_at').eq('organization_id', organizationId).eq('product_kind', 'standard_custom').order('name'),
         supabase.from('production_workflow_templates').select('code,name,required_fields,steps').eq('organization_id', organizationId).eq('active', true).order('name'),
         supabase.from('catalog_product_workflow_routes').select('catalog_product_id,workflow_code').eq('organization_id', organizationId).eq('active', true),
       ]);
@@ -152,17 +166,14 @@ export function StandardCustomProducts({ editable, editablePrices }: { editable:
   const draftCount = products.length - publishedCount;
 
   const openEdit = (product?: any) => {
+    if (!canEdit && (!product || !canEditPrices)) return;
     setError(''); setNotice(''); setImageMessage('');
     if (!product) { const nextDraft = emptyDraft(); editorBaselineRef.current = draftSignature(nextDraft); setDraft(nextDraft); return; }
     const options = product.custom_options && typeof product.custom_options === 'object' && !Array.isArray(product.custom_options) ? product.custom_options : {};
     const details = options.standard_details && typeof options.standard_details === 'object' ? options.standard_details : {};
-    const scales = (Array.isArray(product.price_scales) ? product.price_scales : []).filter((scale: any) => scale && scale.option == null && scale.qty != null && (scale.pvp != null || scale.price != null));
-    const priceTiers = scales.map((scale: any) => ({ qty: String(scale.qty), price: String(scale.pvp ?? scale.price) }));
-    const priceModel = details.price_model === 'quantity' || priceTiers.length ? 'quantity' : 'fixed';
     const nextDraft: ProductDraft = {
-      id: product.id, sku: product.sku || product.id, name: product.name || '', category: product.subcategory || product.category_id || 'Personalizados estándar', description: product.description || '',
-      calcType: product.calc_type === 'm2' ? 'm2' : 'unit', priceModel, price: Number(product.price) > 0 ? String(product.price) : '',
-      priceTiers: priceTiers.length ? priceTiers : [{ qty: '1', price: Number(product.price) > 0 ? String(product.price) : '' }],
+      id: product.id, updatedAt: product.updated_at, sku: product.sku || product.id, name: product.name || '', category: product.subcategory || product.category_id || 'Personalizados estándar', description: product.description || '',
+      calcType: product.calc_type === 'm2' ? 'm2' : 'unit', ...readPricing(product),
       materials: details.materials || '', colors: details.colors || '', dimensions: details.dimensions || '', personalization: details.personalization || '',
       published: product.is_published, route: routes[product.id] || '', images: (Array.isArray(product.images) && product.images.length ? product.images : [product.image_url]).filter(Boolean).map((src: string, i: number) => ({ id: product.id + '-' + i, src })), existingOptions: options, existingFeatures: Array.isArray(product.features) ? product.features.filter((feature: unknown): feature is string => typeof feature === 'string') : [],
     };
@@ -171,18 +182,16 @@ export function StandardCustomProducts({ editable, editablePrices }: { editable:
   };
 
   const duplicateProduct = (product: any) => {
-    openEdit(product);
+    if (!canEdit) return;
+    setError(''); setNotice(''); setImageMessage('');
     const options = product.custom_options && typeof product.custom_options === 'object' && !Array.isArray(product.custom_options) ? product.custom_options : {};
     const details = options.standard_details && typeof options.standard_details === 'object' ? options.standard_details : {};
-    const scales = (Array.isArray(product.price_scales) ? product.price_scales : []).filter((scale: any) => scale && scale.option == null && scale.qty != null && (scale.pvp != null || scale.price != null));
-    const priceTiers = scales.map((scale: any) => ({ qty: String(scale.qty), price: String(scale.pvp ?? scale.price) }));
     const nextDraft: ProductDraft = {
       ...emptyDraft(), sku: '', name: `${product.name || 'Producto'} (copia)`, category: product.subcategory || product.category_id || 'Personalizados estándar',
       description: product.description || '', calcType: product.calc_type === 'm2' ? 'm2' : 'unit',
-      priceModel: details.price_model === 'quantity' || priceTiers.length ? 'quantity' : 'fixed', price: Number(product.price) > 0 ? String(product.price) : '',
-      priceTiers: priceTiers.length ? priceTiers : [{ qty: '1', price: Number(product.price) > 0 ? String(product.price) : '' }],
+      ...(canEditPrices ? readPricing(product) : {}),
       materials: details.materials || '', colors: details.colors || '', dimensions: details.dimensions || '', personalization: details.personalization || '',
-      route: routes[product.id] || '', existingOptions: options, existingFeatures: Array.isArray(product.features) ? product.features.filter((feature: unknown): feature is string => typeof feature === 'string') : [],
+      route: routes[product.id] || '', existingOptions: canEditPrices ? options : {}, existingFeatures: Array.isArray(product.features) ? product.features.filter((feature: unknown): feature is string => typeof feature === 'string') : [],
     };
     editorBaselineRef.current = draftSignature(emptyDraft());
     setDraft(nextDraft);
@@ -190,7 +199,7 @@ export function StandardCustomProducts({ editable, editablePrices }: { editable:
   };
 
   const addFiles = (files: FileList | File[]) => {
-    if (busy || !draft) return;
+    if (busy || !draft || !canEdit) return;
     const allFiles = Array.from(files);
     const incoming = allFiles.filter((file) => IMAGE_TYPES.has(file.type));
     if (!incoming.length) { setImageMessage('No se añadieron archivos. Elige imágenes PNG, JPG o WebP.'); return; }
@@ -205,14 +214,14 @@ export function StandardCustomProducts({ editable, editablePrices }: { editable:
     setError('');
   };
   const paste = (event: React.ClipboardEvent) => {
-    if (busy) return;
+    if (busy || !canEdit) return;
     const target = event.target as HTMLElement | null;
     if (target?.closest('input, textarea, select, [contenteditable="true"], [role="textbox"]')) return;
     const files = filesFromClipboard(event);
     if (files.length) { event.preventDefault(); event.stopPropagation(); addFiles(files); }
   };
   const pasteFromSystemClipboard = async () => {
-    if (busy) return;
+    if (busy || !canEdit) return;
     setImageMessage('');
     const files = await readClipboardImages();
     if (files.length) { addFiles(files); return; }
@@ -231,33 +240,54 @@ export function StandardCustomProducts({ editable, editablePrices }: { editable:
   };
 
   const save = async (event: React.FormEvent) => {
-    event.preventDefault(); if (!supabase || !organizationId || !draft) return;
-    if (!draft.name.trim()) { setError('Escribe el nombre del producto.'); return; }
-    if (draft.id && !editablePrices && Number(draft.price) !== Number(products.find((product) => product.id === draft.id)?.price || 0)) { setError('Tu perfil no puede cambiar tarifas del catálogo.'); return; }
+    event.preventDefault();
+    if (!supabase || !organizationId || !draft || busy || (!canEdit && (!draft.id || !canEditPrices))) return;
+    const original = products.find((product) => product.id === draft.id);
+    if (draft.id && (!original || original.updated_at !== draft.updatedAt)) {
+      setError('El producto cambió. Cierra esta ficha y vuelve a abrirla para revisar los cambios.');
+      return;
+    }
+    const existingPricing = original && readPricing(original);
+    const pricesChanged = canEditPrices && (!existingPricing ||
+      existingPricing.price !== draft.price || existingPricing.priceModel !== draft.priceModel ||
+      JSON.stringify(existingPricing.priceTiers) !== JSON.stringify(draft.priceTiers));
+    const calcTypeChanged = canEditPrices && original?.calc_type !== draft.calcType;
+    const isPublished = canEdit ? ((canPublish || original?.is_published) && draft.published) : Boolean(original?.is_published);
+    const publishing = isPublished && !original?.is_published;
+    if (!canEdit && !pricesChanged && !calcTypeChanged) { closeDraft(true); return; }
+    if (canEdit && !draft.name.trim()) { setError('Escribe el nombre del producto.'); return; }
     const tierRows = draft.priceModel === 'quantity' ? draft.priceTiers : [];
-    if (!draft.published && tierRows.some((tier) => Boolean(tier.qty.trim()) !== Boolean(tier.price.trim()))) { setError('Completa ambas celdas de cada escala de precio o elimina la fila vacía.'); return; }
+    if (pricesChanged && !isPublished && tierRows.some((tier) => Boolean(tier.qty.trim()) !== Boolean(tier.price.trim()))) { setError('Completa ambas celdas de cada escala de precio o elimina la fila vacía.'); return; }
     const tiers = tierRows.filter((tier) => tier.qty.trim() && tier.price.trim()).map((tier) => ({ qty: Number(tier.qty), pvp: Number(tier.price) }));
-    if (draft.priceModel === 'quantity') {
+    if ((pricesChanged || calcTypeChanged || publishing) && draft.priceModel === 'quantity') {
       const validRows = tiers.every((tier) => Number.isFinite(tier.qty) && tier.qty > 0 && (draft.calcType === 'm2' || Number.isInteger(tier.qty)) && Number.isFinite(tier.pvp) && tier.pvp > 0);
       const sorted = [...tiers].sort((a, b) => a.qty - b.qty);
       const distinct = new Set(sorted.map((tier) => tier.qty)).size === sorted.length;
       const startsAtOne = sorted[0]?.qty === 1;
-      if (!validRows || !distinct || (draft.published && (!tiers.length || !startsAtOne))) { setError('Cada escala necesita una cantidad mínima y un precio mayor que cero; para publicar, inicia en 1 y usa cantidades distintas.'); return; }
+      if (!validRows || !distinct || (isPublished && (!tiers.length || !startsAtOne))) { setError('Cada escala necesita una cantidad mínima y un precio mayor que cero; para publicar, inicia en 1 y usa cantidades distintas.'); return; }
     }
     const basePrice = draft.priceModel === 'quantity' ? Number(tiers.find((tier) => tier.qty === 1)?.pvp || draft.price) : Number(draft.price);
-    if (draft.published && !(basePrice > 0)) { setError('Configura una tarifa mayor que cero antes de publicar en la web y el cotizador.'); return; }
-    if (draft.published && !products.find((product) => product.id === draft.id)?.is_published && draft.images.length < 4) { setError('Agrega al menos 4 imágenes de referencia antes de publicar. Puedes guardar el borrador y completar la galería después.'); return; }
-    if (draft.published && !hasPermission('website', 'publish_content')) { setError('Tu perfil necesita permiso de publicación web para mostrar este producto públicamente.'); return; }
+    if (isPublished && (pricesChanged || publishing) && !((pricesChanged ? basePrice : Number(original?.price)) > 0)) { setError('Configura una tarifa mayor que cero antes de publicar en la web y el cotizador.'); return; }
+    if (publishing && draft.images.length < 4) { setError('Agrega al menos 4 imágenes de referencia antes de publicar. Puedes guardar el borrador y completar la galería después.'); return; }
     setBusy(true); setError(''); setNotice('');
     let uploadedPaths: string[] = [];
     let productPersisted = false;
     try {
-      const images = await uploadImages(draft.images, (path) => uploadedPaths.push(path));
+      const images = canEdit ? await uploadImages(draft.images, (path) => uploadedPaths.push(path)) : draft.images.map((image) => image.src);
       const nameCode = slugify(draft.name).replace(/-/g, '').slice(0, 14).toUpperCase() || 'PRODUCTO';
       const id = draft.id || `VC-STD-${nameCode}-${crypto.randomUUID().replace(/-/g, '').slice(0, 8).toUpperCase()}`;
       const slug = (slugify(draft.name) || 'producto') + '-' + id.slice(-8).toLowerCase();
-      const details = { materials: draft.materials.trim(), colors: draft.colors.trim(), dimensions: draft.dimensions.trim(), personalization: draft.personalization.trim(), price_model: draft.priceModel };
-      const customOptions = { ...draft.existingOptions, standard_custom: true, configuration: draft.description.trim(), standard_details: details };
+      const details = { materials: draft.materials.trim(), colors: draft.colors.trim(), dimensions: draft.dimensions.trim(), personalization: draft.personalization.trim() };
+      const originalOptions = original?.custom_options || draft.existingOptions;
+      const customOptions = {
+        ...originalOptions,
+        ...(canEdit ? { standard_custom: true, configuration: draft.description.trim() } : {}),
+        standard_details: {
+          ...originalOptions.standard_details,
+          ...(canEdit ? details : {}),
+          ...(pricesChanged ? { price_model: draft.priceModel } : {}),
+        },
+      };
       const detailFeatures = [
         ...splitList(details.materials).map((value) => 'Material: ' + value),
         ...splitList(details.colors).map((value) => 'Color: ' + value),
@@ -266,13 +296,37 @@ export function StandardCustomProducts({ editable, editablePrices }: { editable:
       ];
       const preservedFeatures = draft.existingFeatures.filter((feature) => !/^(material|color|medidas|personalizaci[oó]n):/i.test(feature));
       const features = [...new Set([...preservedFeatures, ...detailFeatures])];
-      const row = { id, organization_id: organizationId, name: draft.name.trim(), slug, description: draft.description.trim(), product_type: 'unit', category_id: 'Personalizados estándar', subcategory: draft.category.trim() || 'Personalizados estándar', calc_type: draft.calcType, price: basePrice || 0, price_inst: null, price_corp: null, price_scales: tiers.sort((a, b) => a.qty - b.qty), custom_options: customOptions, features, is_published: draft.published, image_url: images[0] || null, images, product_kind: 'standard_custom', updated_at: new Date().toISOString() };
-      const result = draft.id ? await supabase.from('catalog_products').update(row).eq('id', id).eq('organization_id', organizationId).select('id,sku').maybeSingle() : await supabase.from('catalog_products').insert(row).select('id,sku').maybeSingle();
-      if (result.error) throw new Error(result.error.message); if (!result.data) throw new Error('No tienes permiso para crear o modificar productos del catálogo.');
+      const originalScales: any[] = Array.isArray(original?.price_scales) ? original.price_scales : [];
+      const scaledPrices = new Map(tiers.map((tier) => [tier.qty, tier.pvp]));
+      const priceScales = originalScales.flatMap((scale) => {
+        if (!scale || scale.option != null || scale.qty == null) return [scale];
+        const qty = Number(scale.qty);
+        const price = scaledPrices.get(qty);
+        scaledPrices.delete(qty);
+        if (price !== undefined) return [{ ...scale, pvp: price, ...(Object.hasOwn(scale, 'price') ? { price } : {}) }];
+        if (scale.pvp == null && scale.price == null) return [scale];
+        const { pvp: _pvp, price: _price, ...otherRates } = scale;
+        return otherRates.price_inst != null || otherRates.price_corp != null || otherRates.option_prices?.length ? [otherRates] : [];
+      });
+      priceScales.push(...Array.from(scaledPrices, ([qty, pvp]) => ({ qty, pvp })));
+      const metadata = { name: draft.name.trim(), slug, description: draft.description.trim(), category_id: 'Personalizados estándar', subcategory: draft.category.trim() || 'Personalizados estándar', features, is_published: isPublished, image_url: images[0] || null, images };
+      const pricing = { price: basePrice || 0, price_scales: priceScales };
+      const row = { ...(canEdit || pricesChanged ? { custom_options: customOptions } : {}), updated_at: new Date().toISOString() };
+      const table = supabase.from('catalog_products');
+      const result = draft.id
+        ? await table.update({ ...row, ...(canEdit ? metadata : {}), ...(pricesChanged ? pricing : {}), ...(calcTypeChanged ? { calc_type: draft.calcType } : {}) })
+          .eq('id', id).eq('organization_id', organizationId).eq('product_kind', 'standard_custom').eq('updated_at', draft.updatedAt).select('id,sku,updated_at').maybeSingle()
+        : await table.insert({ ...row, ...metadata, ...(pricesChanged ? pricing : { price: 0, price_scales: [] }), id, organization_id: organizationId, calc_type: canEditPrices ? draft.calcType : 'unit', product_type: 'unit', product_kind: 'standard_custom' }).select('id,sku,updated_at').maybeSingle();
+      if (result.error) throw new Error(result.error.message);
+      if (!result.data) {
+        await refresh();
+        throw new Error('No se guardó el producto. Comprueba tus permisos y si alguien actualizó la ficha.');
+      }
       productPersisted = true;
       const persistedDraft: ProductDraft = {
         ...draft,
         id,
+        updatedAt: result.data.updated_at,
         sku: String(result.data.sku || draft.sku || ''),
         images: images.map((src, index) => ({ id: draft.images[index]?.id || `${id}-${index}`, src })),
       };
@@ -280,16 +334,17 @@ export function StandardCustomProducts({ editable, editablePrices }: { editable:
       editorBaselineRef.current = draftSignature({ ...persistedDraft, route: routes[id] || '' });
       setDraft(persistedDraft);
       uploadedPaths = [];
-      if (canManageRoutes && draft.route) { const { error: routeError } = await supabase.from('catalog_product_workflow_routes').upsert({ organization_id: organizationId, catalog_product_id: id, workflow_code: draft.route, active: true, updated_at: new Date().toISOString() }, { onConflict: 'organization_id,catalog_product_id' }); if (routeError) throw new Error('Producto guardado, pero no se guardó su ruta: ' + routeError.message); }
-      else if (canManageRoutes && draft.id && routes[id]) {
+      if (canEdit && canManageRoutes && draft.route && draft.route !== routes[id]) { const { error: routeError } = await supabase.from('catalog_product_workflow_routes').upsert({ organization_id: organizationId, catalog_product_id: id, workflow_code: draft.route, active: true, updated_at: new Date().toISOString() }, { onConflict: 'organization_id,catalog_product_id' }); if (routeError) throw new Error('Producto guardado, pero no se guardó su ruta: ' + routeError.message); }
+      else if (canEdit && canManageRoutes && !draft.route && draft.id && routes[id]) {
         const { error: routeError } = await supabase.from('catalog_product_workflow_routes').update({ active: false, updated_at: new Date().toISOString() }).eq('organization_id', organizationId).eq('catalog_product_id', id);
         if (routeError) throw new Error('Producto guardado, pero no se desactivó su ruta: ' + routeError.message);
       }
       const previous = products.find((product) => product.id === id)?.images || [];
       const removedPaths = previous.map((url: string) => url.split('/storage/v1/object/public/' + BUCKET + '/')[1]).filter((path: string | undefined): path is string => Boolean(path)).map(decodeURIComponent).filter((path: string) => !images.some((url) => url.endsWith(path)));
-      if (removedPaths.length) await supabase.storage.from(BUCKET).remove(removedPaths);
+      if (canEdit && removedPaths.length) await supabase.storage.from(BUCKET).remove(removedPaths);
       uploadedPaths = [];
-      setNotice(draft.published ? 'Producto actualizado y visible en la web y el cotizador.' : 'Borrador guardado. Aún no aparece en canales públicos.'); closeDraft(true); await refresh(); await refreshRemote();
+      setNotice(canEdit ? (isPublished ? 'Producto actualizado y visible en la web y el cotizador.' : 'Borrador guardado. Aún no aparece en canales públicos.') : 'Tarifas del producto guardadas.');
+      closeDraft(true); await refresh(); await refreshRemote();
     } catch (saveError: any) {
       if (uploadedPaths.length) await supabase.storage.from(BUCKET).remove(uploadedPaths);
       if (productPersisted) {
@@ -302,9 +357,9 @@ export function StandardCustomProducts({ editable, editablePrices }: { editable:
 
   const retireProduct = async (product: any) => {
     if (!canEdit || !supabase || !organizationId || !window.confirm(`¿Retirar “${product.name}” de la publicación? El registro se conservará para proteger ventas y operaciones anteriores.`)) return;
-    const { data, error: retireError } = await supabase.from('catalog_products').update({ is_published: false, updated_at: new Date().toISOString() }).eq('organization_id', organizationId).eq('id', product.id).select('id').maybeSingle();
+    const { data, error: retireError } = await supabase.from('catalog_products').update({ is_published: false, updated_at: new Date().toISOString() }).eq('organization_id', organizationId).eq('id', product.id).select('id,updated_at').maybeSingle();
     if (retireError || !data) { setError(`No se pudo retirar el producto. ${retireError?.message || 'Verifica tus permisos.'}`); return; }
-    setProducts((current) => current.map((row) => row.id === product.id ? { ...row, is_published: false } : row)); setNotice('Producto retirado de publicación. El historial se conserva.'); await refreshRemote();
+    setProducts((current) => current.map((row) => row.id === product.id ? { ...row, is_published: false, updated_at: data.updated_at } : row)); setNotice('Producto retirado de publicación. El historial se conserva.'); await refreshRemote();
   };
 
   const saveTemplate = async (event: React.FormEvent) => {
@@ -399,7 +454,7 @@ export function StandardCustomProducts({ editable, editablePrices }: { editable:
           </div>
           <div className="standard-product-actions">
             <button className="button button-outline" type="button" onClick={() => setDetailProduct({ ...product, family: product.subcategory || product.category_id, workflowRoute })}><FileText size={14}/> Ficha</button>
-            {canEdit && <button className="button button-outline" type="button" onClick={() => openEdit(product)}><Pencil size={14}/> Editar</button>}
+            {(canEdit || canEditPrices) && <button className="button button-outline" type="button" onClick={() => openEdit(product)}><Pencil size={14}/> {canEdit ? 'Editar' : 'Editar tarifas'}</button>}
             {canEdit && <button className="button button-outline" type="button" aria-label={'Duplicar ' + product.name} title="Crear una copia en borrador" onClick={() => duplicateProduct(product)}><Copy size={14}/></button>}
             {canEdit && product.is_published && <button className="button button-outline" type="button" aria-label={'Retirar ' + product.name} title="Retirar de publicación" onClick={() => void retireProduct(product)}><EyeOff size={14}/></button>}
           </div>
@@ -408,16 +463,17 @@ export function StandardCustomProducts({ editable, editablePrices }: { editable:
     })}{!loadingProducts && !visible.length && <div className="standard-products-empty-state"><PackagePlus size={21}/><b>{products.length ? 'No encontramos coincidencias' : 'Aún no hay modelos estándar'}</b><span>{products.length ? 'Prueba otra búsqueda o cambia la categoría seleccionada.' : 'Crea un borrador con los datos confirmados del modelo; podrás completar la galería antes de publicarlo.'}</span>{products.length > 0 && <button className="button button-outline" type="button" onClick={() => { setQuery(''); setSelectedCategory('Todas'); }}>Limpiar filtros</button>}</div>}</div>
     {canManageRoutes && <details className="standard-workflow-builder"><summary><Plus size={15}/> Crear ruta de producción por áreas</summary><p>Estas etapas se copian al trabajo que se genere desde cada venta; las tareas ya creadas conservan su secuencia.</p><form onSubmit={saveTemplate}><label>Nombre de la ruta<input required minLength={3} maxLength={100} value={templateName} onChange={(event) => setTemplateName(event.target.value)} placeholder="Recuerdo de acrílico personalizado"/></label><div className="standard-workflow-steps">{steps.map((step, index) => <div key={index}><select aria-label={'Área de etapa ' + (index + 1)} value={step.area} onChange={(event) => setSteps((old) => old.map((row, rowIndex) => rowIndex === index ? { ...row, area: event.target.value } : row))}>{AREAS.map((area) => <option key={area.code} value={area.code}>{area.name}</option>)}</select><input aria-label={'Nombre de etapa ' + (index + 1)} value={step.title} maxLength={140} onChange={(event) => setSteps((old) => old.map((row, rowIndex) => rowIndex === index ? { ...row, title: event.target.value } : row))}/><button type="button" aria-label={'Eliminar etapa ' + (index + 1)} disabled={steps.length === 1} onClick={() => setSteps((old) => old.filter((_, rowIndex) => rowIndex !== index))}><Trash2 size={14}/></button></div>)}</div><div className="standard-workflow-actions"><button className="button button-outline" type="button" disabled={steps.length >= 16} onClick={() => setSteps((old) => [...old, { area: 'TAL', title: '' }])}><Plus size={14}/> Añadir etapa</button><button className="button button-dark" type="submit" disabled={busy}><Save size={14}/> Guardar ruta</button></div></form></details>}
 
-    <CatalogProductDetailDialog product={detailProduct} onClose={() => setDetailProduct(null)} onEdit={canEdit ? () => { const product = detailProduct; setDetailProduct(null); if (product) openEdit(product); } : undefined} onDuplicate={canEdit ? () => { const product = detailProduct; setDetailProduct(null); if (product) duplicateProduct(product); } : undefined}/>
-    {draft && <div className="standard-product-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) closeDraft(); }}><form ref={editorRef} className="standard-product-editor" role="dialog" aria-modal="true" onSubmit={save} onPaste={paste} aria-labelledby="standard-product-editor-title" aria-describedby="standard-product-editor-description">
-      <header><div><span className="eyebrow">PRODUCTO REUTILIZABLE · SIN STOCK FÍSICO</span><h3 id="standard-product-editor-title">{draft.id ? 'Editar producto estándar' : 'Nuevo producto estándar'}</h3><p id="standard-product-editor-description">Define el modelo base y los datos que podrán cambiar en cada pedido.</p></div><button type="button" aria-label="Cerrar editor de producto" disabled={busy} onClick={() => closeDraft()}><X size={18}/></button></header>
-      <nav className="standard-editor-nav" aria-label="Secciones de la ficha">
+    <CatalogProductDetailDialog product={detailProduct} onClose={() => setDetailProduct(null)} onEdit={canEdit || canEditPrices ? () => { const product = detailProduct; setDetailProduct(null); if (product) openEdit(product); } : undefined} onDuplicate={canEdit ? () => { const product = detailProduct; setDetailProduct(null); if (product) duplicateProduct(product); } : undefined}/>
+    {draft && (canEdit || (draft.id && canEditPrices)) && <div className="standard-product-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) closeDraft(); }}><form ref={editorRef} className="standard-product-editor" role="dialog" aria-modal="true" onSubmit={save} onPaste={paste} aria-labelledby="standard-product-editor-title" aria-describedby="standard-product-editor-description">
+      <header><div><span className="eyebrow">PRODUCTO REUTILIZABLE · SIN STOCK FÍSICO</span><h3 id="standard-product-editor-title">{draft.id ? (canEdit ? 'Editar producto estándar' : 'Editar tarifas del producto') : 'Nuevo producto estándar'}</h3><p id="standard-product-editor-description">Define el modelo base y los datos que podrán cambiar en cada pedido.</p></div><button type="button" aria-label="Cerrar editor de producto" disabled={busy} onClick={() => closeDraft()}><X size={18}/></button></header>
+      {canEdit && <nav className="standard-editor-nav" aria-label="Secciones de la ficha">
         <button type="button" onClick={() => jumpToSection('standard-identity-fields', 'standard-identity-title')}><span>01</span> Identidad</button>
         <button type="button" onClick={() => jumpToSection('standard-spec-fields', 'standard-specs-title')}><span>02</span> Detalles</button>
         <button type="button" onClick={() => jumpToSection('standard-sales-fields', 'standard-sales-title')}><span>03</span> Venta y precio</button>
         <button type="button" onClick={() => jumpToSection('standard-publication-fields', 'standard-publication-title')}><span>04</span> Producción</button>
         <button type="button" onClick={() => jumpToSection('standard-gallery', 'standard-gallery-title')}><span>05</span> Galería</button>
-      </nav>
+      </nav>}
+      {canEdit && <>
       <section className="standard-editor-section" id="standard-identity-fields" aria-labelledby="standard-identity-title"><header><span>01</span><div><h4 id="standard-identity-title" tabIndex={-1}>Identidad del producto</h4><p>Nombre, clasificación y código que usarán el catálogo, POS y cotizador.</p></div></header><div className="standard-product-fields">
         <label>SKU / código de identificación<input readOnly value={draft.sku} placeholder="Se asignará al guardar"/><small>El código queda fijo y sirve como ID en el catálogo, el sitio web, el cotizador y las operaciones.</small>{draft.sku ? <CatalogProductBarcodePreview sku={draft.sku}/> : <small>Al guardar, el catálogo asignará el SKU y generará su código de barras automáticamente.</small>}</label>
         <label>Nombre del modelo <span className="standard-required-label">Requerido</span><input required maxLength={140} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} placeholder="Lámpara personalizada de acrílico"/></label>
@@ -430,20 +486,23 @@ export function StandardCustomProducts({ editable, editablePrices }: { editable:
         <label>Medidas<input maxLength={300} value={draft.dimensions} onChange={(event) => setDraft({ ...draft, dimensions: event.target.value })} placeholder="20 × 15 cm · base de 12 cm"/></label>
         <label>Personalización por pedido<input maxLength={300} value={draft.personalization} onChange={(event) => setDraft({ ...draft, personalization: event.target.value })} placeholder="Nombres de la pareja para grabar"/><small>Describe qué datos deben cambiar al preparar cada venta.</small></label>
       </div></section>
+      </>}
       <section className="standard-editor-section" id="standard-sales-fields" aria-labelledby="standard-sales-title"><header><span>03</span><div><h4 id="standard-sales-title" tabIndex={-1}>Venta y precio</h4><p>Estos valores alimentan los cálculos existentes de cotizador y POS.</p></div></header><div className="standard-product-fields">
-        <label>Tipo de cálculo<select value={draft.calcType} onChange={(event) => setDraft({ ...draft, calcType: event.target.value as ProductDraft['calcType'] })}><option value="unit">Por unidad / cantidad</option><option value="m2">Por m²</option></select></label>
-        <label>Modelo de precio<select disabled={Boolean(draft.id && !editablePrices)} value={draft.priceModel} onChange={(event) => setDraft((current) => { if (!current) return current; const priceModel = event.target.value as ProductDraft['priceModel']; const firstPrice = current.priceTiers[0]?.price || current.price; return { ...current, priceModel, price: priceModel === 'fixed' ? (current.price || firstPrice) : current.price, priceTiers: priceModel === 'quantity' && !current.priceTiers[0]?.price ? [{ ...current.priceTiers[0], price: current.price }, ...current.priceTiers.slice(1)] : current.priceTiers }; })}><option value="fixed">Precio fijo</option><option value="quantity">Precio variable por cantidad</option></select><small>Usa el mismo cálculo que ya leen el cotizador y el POS.</small></label>
-        {draft.priceModel === 'fixed' ? <label>Precio fijo {draft.calcType === 'm2' ? 'por m²' : 'por unidad'} · USD<input type="number" min="0" step="0.01" required={draft.published} disabled={Boolean(draft.id && !editablePrices)} value={draft.price} onChange={(event) => setDraft({ ...draft, price: event.target.value })} placeholder="Configura antes de publicar"/><small>Necesitas una tarifa mayor que cero para publicar.</small></label> : <div className="standard-price-tiers wide"><div className="standard-price-tiers-heading"><div><b>Precios por cantidad</b><small>Define el precio que se aplica desde cada cantidad indicada.</small></div><button type="button" className="button button-outline" disabled={Boolean(draft.id && !editablePrices)} onClick={() => setDraft((current) => current ? { ...current, priceTiers: [...current.priceTiers, { qty: '', price: '' }] } : current)}><Plus size={14}/> Añadir escala</button></div><div className="standard-price-tier-list">{draft.priceTiers.map((tier, index) => <div className="standard-price-tier-row" key={index}><label>{draft.calcType === 'm2' ? 'Desde m²' : 'Desde unidades'}<input type="number" min={draft.calcType === 'm2' ? '0.01' : '1'} step={draft.calcType === 'm2' ? '0.01' : '1'} required={draft.published} disabled={Boolean(draft.id && !editablePrices)} value={tier.qty} onChange={(event) => updateTier(index, 'qty', event.target.value)}/></label><label>{draft.calcType === 'm2' ? 'Precio por m² · USD' : 'Precio por unidad · USD'}<input type="number" min="0" step="0.01" required={draft.published} disabled={Boolean(draft.id && !editablePrices)} value={tier.price} onChange={(event) => updateTier(index, 'price', event.target.value)}/></label><button type="button" aria-label={'Eliminar escala ' + (index + 1)} disabled={draft.priceTiers.length <= 1 || Boolean(draft.id && !editablePrices)} onClick={() => setDraft((current) => current ? { ...current, priceTiers: current.priceTiers.filter((_, rowIndex) => rowIndex !== index) } : current)}><Trash2 size={14}/></button></div>)}</div><p>La primera escala debe empezar en 1. Para cambiar de precio, agrega otra cantidad mínima; el cotizador tomará la escala correspondiente.</p></div>}
+        <label>Tipo de cálculo<select disabled={!canEditPrices} value={draft.calcType} onChange={(event) => setDraft({ ...draft, calcType: event.target.value as ProductDraft['calcType'] })}><option value="unit">Por unidad / cantidad</option><option value="m2">Por m²</option></select></label>
+        <label>Modelo de precio<select disabled={!canEditPrices} value={draft.priceModel} onChange={(event) => setDraft((current) => { if (!current) return current; const priceModel = event.target.value as ProductDraft['priceModel']; const firstPrice = current.priceTiers[0]?.price || current.price; return { ...current, priceModel, price: priceModel === 'fixed' ? (current.price || firstPrice) : current.price, priceTiers: priceModel === 'quantity' && !current.priceTiers[0]?.price ? [{ ...current.priceTiers[0], price: current.price }, ...current.priceTiers.slice(1)] : current.priceTiers }; })}><option value="fixed">Precio fijo</option><option value="quantity">Precio variable por cantidad</option></select><small>Usa el mismo cálculo que ya leen el cotizador y el POS.</small></label>
+        {draft.priceModel === 'fixed' ? <label>Precio fijo {draft.calcType === 'm2' ? 'por m²' : 'por unidad'} · USD<input type="number" min="0" step="0.01" required={draft.published && canEditPrices} disabled={!canEditPrices} value={draft.price} onChange={(event) => setDraft({ ...draft, price: event.target.value })} placeholder="Configura antes de publicar"/><small>Necesitas una tarifa mayor que cero para publicar.</small></label> : <div className="standard-price-tiers wide"><div className="standard-price-tiers-heading"><div><b>Precios por cantidad</b><small>Define el precio que se aplica desde cada cantidad indicada.</small></div><button type="button" className="button button-outline" disabled={!canEditPrices} onClick={() => setDraft((current) => current ? { ...current, priceTiers: [...current.priceTiers, { qty: '', price: '' }] } : current)}><Plus size={14}/> Añadir escala</button></div><div className="standard-price-tier-list">{draft.priceTiers.map((tier, index) => <div className="standard-price-tier-row" key={index}><label>{draft.calcType === 'm2' ? 'Desde m²' : 'Desde unidades'}<input type="number" min={draft.calcType === 'm2' ? '0.01' : '1'} step={draft.calcType === 'm2' ? '0.01' : '1'} required={draft.published && canEditPrices} disabled={!canEditPrices} value={tier.qty} onChange={(event) => updateTier(index, 'qty', event.target.value)}/></label><label>{draft.calcType === 'm2' ? 'Precio por m² · USD' : 'Precio por unidad · USD'}<input type="number" min="0" step="0.01" required={draft.published && canEditPrices} disabled={!canEditPrices} value={tier.price} onChange={(event) => updateTier(index, 'price', event.target.value)}/></label><button type="button" aria-label={'Eliminar escala ' + (index + 1)} disabled={draft.priceTiers.length <= 1 || !canEditPrices} onClick={() => setDraft((current) => current ? { ...current, priceTiers: current.priceTiers.filter((_, rowIndex) => rowIndex !== index) } : current)}><Trash2 size={14}/></button></div>)}</div><p>La primera escala debe empezar en 1. Para cambiar de precio, agrega otra cantidad mínima; el cotizador tomará la escala correspondiente.</p></div>}
       </div></section>
+      {canEdit && <>
       <section className="standard-editor-section" id="standard-publication-fields" aria-labelledby="standard-publication-title"><header><span>04</span><div><h4 id="standard-publication-title" tabIndex={-1}>Producción y publicación</h4><p>Define la ruta sugerida y el estado visible del modelo.</p></div></header><div className="standard-product-fields">
         <label>Ruta predeterminada<select disabled={!canManageRoutes} value={draft.route} onChange={(event) => setDraft({ ...draft, route: event.target.value })}><option value="">Asesoría define la ruta</option>{templates.map((template) => <option key={template.code} value={template.code}>{template.name}</option>)}</select><small>Para asignar rutas necesitas permisos de Ventas y Taller.</small></label>
-        <label className="standard-publish"><input type="checkbox" checked={draft.published} onChange={(event) => setDraft({ ...draft, published: event.target.checked })}/><span><b>Publicar en sitio web y cotizador</b><small>Al publicarlo, el precio y la descripción estarán disponibles en canales públicos.</small></span></label>
+        <label className="standard-publish"><input type="checkbox" disabled={!canPublish && !products.some((product) => product.id === draft.id && product.is_published)} checked={draft.published} onChange={(event) => setDraft({ ...draft, published: event.target.checked })}/><span><b>Publicar en sitio web y cotizador</b><small>Al publicarlo, el precio y la descripción estarán disponibles en canales públicos.</small></span></label>
       </div></section>
       <div id="standard-gallery" className={`standard-image-drop${draggingImages ? ' is-dragging' : ''}`} tabIndex={0} onPaste={paste} onDragOver={(event) => { event.preventDefault(); if (!busy) setDraggingImages(true); }} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDraggingImages(false); }} onDrop={(event) => { event.preventDefault(); setDraggingImages(false); if (!busy) addFiles(event.dataTransfer.files); }} onClick={() => { if (!busy) document.getElementById('standard-product-file-input')?.click(); }}><ImagePlus size={19}/><b id="standard-gallery-title" tabIndex={-1}>Portada y galería</b><span><ClipboardPaste size={13}/> Pega con Ctrl + V, arrastra o selecciona archivos</span><small className="standard-image-guidance">{draft.images.length}/10 imágenes · Agrega 4 antes de publicar por primera vez.</small><div className="standard-image-actions"><button type="button" className="button button-outline" disabled={busy} onClick={(event) => { event.stopPropagation(); void pasteFromSystemClipboard(); }}><ClipboardPaste size={14}/> Pegar imagen</button><button type="button" className="button button-outline" disabled={busy} onClick={(event) => { event.stopPropagation(); document.getElementById('standard-product-file-input')?.click(); }}><Upload size={14}/> Subir imagen</button></div><input id="standard-product-file-input" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden disabled={busy} onClick={(event) => event.stopPropagation()} onChange={(event) => { if (event.target.files) addFiles(event.target.files); event.currentTarget.value = ''; }}/></div>
       {imageMessage && <p className="standard-products-notice" role="status">{imageMessage}</p>}
       <div className="standard-image-grid">{draft.images.map((image, index) => <figure key={image.id} className={index === 0 ? 'is-cover' : ''}><img src={image.src} alt={'Imagen ' + (index + 1)}/><figcaption><span>{index === 0 ? 'Portada' : `Imagen ${index + 1}`}</span><div><button type="button" disabled={busy || index === 0} aria-label={'Mover imagen ' + (index + 1) + ' antes'} title="Mover antes" onClick={() => setDraft((current) => { if (!current || index === 0) return current; const images = [...current.images]; [images[index - 1], images[index]] = [images[index], images[index - 1]]; return { ...current, images }; })}><ArrowUp size={13}/></button><button type="button" disabled={busy || index === draft.images.length - 1} aria-label={'Mover imagen ' + (index + 1) + ' después'} title="Mover después" onClick={() => setDraft((current) => { if (!current || index >= current.images.length - 1) return current; const images = [...current.images]; [images[index], images[index + 1]] = [images[index + 1], images[index]]; return { ...current, images }; })}><ArrowDown size={13}/></button><button type="button" disabled={busy} className={index === 0 ? 'cover' : ''} onClick={() => setDraft((current) => current ? { ...current, images: [image, ...current.images.filter((row) => row.id !== image.id)] } : current)}>{index === 0 ? 'Portada' : 'Elegir portada'}</button><button type="button" disabled={busy} aria-label={'Quitar imagen ' + (index + 1)} onClick={() => removeImage(image.id)}><Trash2 size={13}/></button></div></figcaption></figure>)}</div>
+      </>}
       {error && <p className="standard-products-error" role="alert">{error}</p>}
-      <footer><span className="standard-editor-footer-note" aria-live="polite"><Upload size={13}/><span>{draft.images.length}/10 imágenes · Se comprimen y guardan en la biblioteca del catálogo.</span></span><button className="button button-dark" type="submit" disabled={busy}><Save size={15}/>{busy ? 'Guardando…' : draft.published ? 'Guardar y publicar' : 'Guardar borrador'}</button></footer>
+      <footer><span className="standard-editor-footer-note" aria-live="polite"><Upload size={13}/><span>{draft.images.length}/10 imágenes · Se comprimen y guardan en la biblioteca del catálogo.</span></span><button className="button button-dark" type="submit" disabled={busy}><Save size={15}/>{busy ? 'Guardando…' : !canEdit ? 'Guardar tarifas' : draft.published ? 'Guardar y publicar' : 'Guardar borrador'}</button></footer>
     </form></div>}
   </section>;
 }

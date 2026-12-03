@@ -53,7 +53,10 @@ export type AuthContextValue = {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+const hasExplicitModuleAccess = (module: string) => ['inventory', 'inventory_costs', 'catalog_admin'].includes(module);
+
 function scopeGrantsPermission(scope: BranchScope, module: string, action: string): boolean {
+  if (hasExplicitModuleAccess(module)) return scope.permissions?.[module]?.[action] === true;
   if (scope.role === 'owner') return true;
   if (scope.permissions?.[module]?.[action] === true) return true;
   return action === 'view' && scope.permissions?.[module]?.edit === true;
@@ -235,6 +238,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         (scope) => (scope.branch_id === null || scope.branch_id === branchId) && scopeGrantsPermission(scope, module, action),
       );
     }
+    if (hasExplicitModuleAccess(module)) return false;
     return roles.includes('owner') || permissions?.[module]?.[action] === true || (action === 'view' && permissions?.[module]?.edit === true);
   }, [hasScopePayload, branchScopes, roles, permissions]);
 
@@ -248,6 +252,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         .map((scope) => scope.branch_id as string);
       return [...new Set(ids)];
     }
+    if (hasExplicitModuleAccess(module)) return [];
     const allowed = roles.includes('owner') || permissions?.[module]?.[action] === true || (action === 'view' && permissions?.[module]?.edit === true);
     return allowed ? null : [];
   }, [hasScopePayload, branchScopes, roles, permissions]);

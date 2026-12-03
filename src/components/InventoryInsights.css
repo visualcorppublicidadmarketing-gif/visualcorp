@@ -1849,3 +1849,31 @@
   .inventory-product-image img { transition: none; }
   .inventory-product-image:not(:disabled):hover img { transform: none; }
 }
+
+[data-theme='dark'] .inventory-product-main .inventory-condition-chip,
+.work-app.theme-dark .inventory-product-main .inventory-condition-chip {
+  border-color: #514564 !important;
+  background: #292335 !important;
+  color: #e4d9f5 !important;
+}
+
+[data-theme='dark'] .inventory-product-main .inventory-condition-chip.is-mal-estado,
+.work-app.theme-dark .inventory-product-main .inventory-condition-chip.is-mal-estado {
+  border-color: #75404b !important;
+  background: #3a2028 !important;
+  color: #ffc1c8 !important;
+}
+
+[data-theme='dark'] .inventory-product-main .inventory-condition-chip.is-regular,
+.work-app.theme-dark .inventory-product-main .inventory-condition-chip.is-regular {
+  border-color: #70582f !important;
+  background: #3d321e !important;
+  color: #ffdb93 !important;
+}
+
+[data-theme='dark'] .inventory-product-main .inventory-condition-chip.is-buen-estado,
+.work-app.theme-dark .inventory-product-main .inventory-condition-chip.is-buen-estado {
+  border-color: #31674e !important;
+  background: #17372b !important;
+  color: #a4e4c4 !important;
+}

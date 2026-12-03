@@ -22,7 +22,7 @@ import {
   X,
 } from 'lucide-react';
 import { AppFrame, PageHeading } from '../../app/layout';
-import { formatMoney, useWorkspace } from '../../app/workspace';
+import { formatMoney, mapRemoteCatalogProduct, useWorkspace } from '../../app/workspace';
 import { useAuth } from '../../auth/AuthProvider';
 import { NumberTicker } from '../../components/ui/MagicComponents';
 import { supabase } from '../../lib/supabaseClient';
@@ -91,6 +91,7 @@ export function CatalogPricingEditor({ item, editable, onSave }: { item: any; ed
     setSaved(false); setError('');
   };
   const save = async () => {
+    if (!editable || saving) return;
     if (!validBase || invalidTier) { setError(invalidTier ? 'Revisa los umbrales y tarifas: deben ser mayores que cero, únicos; deja vacías las modalidades que heredan el precio base.' : 'El precio normal debe ser mayor que cero; las otras modalidades pueden quedar vacías o ser mayores que cero.'); return; }
     setSaving(true); setError('');
     try { const ok = await onSave(draft); if (ok) setSaved(true); }
@@ -131,7 +132,7 @@ export function CatalogPricingEditor({ item, editable, onSave }: { item: any; ed
 
 export function CatalogPage() {
   const { data, update, setData } = useWorkspace();
-  const { organizationId, hasPermission, roles } = useAuth();
+  const { organizationId, hasPermission } = useAuth();
   const [search, setSearch] = useState('');
   const [selectedFamily, setSelectedFamily] = useState<string | null>(null);
   const [sortBy, setSortBy] = useState('name');
@@ -141,15 +142,44 @@ export function CatalogPage() {
   const [legacySkuCount, setLegacySkuCount] = useState(0);
   const [skuStatusMessage, setSkuStatusMessage] = useState('');
   const [standardProductsRevision, setStandardProductsRevision] = useState(0);
+  const [internalCatalog, setInternalCatalog] = useState<{ organizationId: string; items: ReturnType<typeof mapRemoteCatalogProduct>[]; error?: string } | null>(null);
   const [view, setView] = useState<CatalogView>(() => {
     try { const saved = window.localStorage.getItem('visualcorp.catalog.view.v1'); return catalogViewOptions.some((option) => option.id === saved) ? saved as CatalogView : 'table'; }
     catch { return 'table'; }
   });
-  const canManageCatalog = roles.includes('owner') || roles.includes('admin');
-  const canEditPrices = canManageCatalog && hasPermission('catalog_admin', 'edit_prices');
-  const canEditProducts = canManageCatalog;
-  const productCatalog = useMemo(() => data.catalog.filter((item) => item.productKind !== 'service'), [data.catalog]);
-  const serviceCount = data.catalog.filter((item) => item.productKind === 'service').length;
+  const canEditPrices = hasPermission('catalog_admin', 'edit_prices', null);
+  const canEditProducts = hasPermission('catalog_admin', 'edit', null);
+  const canDeleteProducts = hasPermission('catalog_admin', 'delete_records', null);
+  const canViewCatalog = hasPermission('catalog_admin', 'view');
+  const currentCatalog = internalCatalog?.organizationId === organizationId ? internalCatalog : null;
+  const catalog = currentCatalog?.items ?? data.catalog;
+  const productCatalog = useMemo(() => catalog.filter((item) => item.productKind !== 'service'), [catalog]);
+  const serviceCount = catalog.filter((item) => item.productKind === 'service' && item.published).length;
+
+  useEffect(() => {
+    if (!supabase || !organizationId || !canViewCatalog) return;
+    const controller = new AbortController();
+    void supabase.from('catalog_products')
+      .select('id,sku,name,slug,description,product_type,category_id,subcategory,calc_type,price,price_inst,price_corp,price_scales,custom_options,is_published,image_url,images,features,product_kind,updated_at')
+      .eq('organization_id', organizationId).order('id').abortSignal(controller.signal)
+      .then(({ data: rows, error }) => {
+        if (controller.signal.aborted) return;
+        if (error) {
+          setInternalCatalog({ organizationId, items: [], error: 'No se pudieron cargar las fichas del catálogo.' });
+          return;
+        }
+        setInternalCatalog({
+          organizationId,
+          items: (rows || []).map((row) => ({
+            ...mapRemoteCatalogProduct({ ...row, category: row.subcategory || row.category_id, image: row.image_url }),
+            published: row.is_published,
+            confirmed: row.is_published && Number(row.price) > 0,
+            updatedAt: row.updated_at,
+          })),
+        });
+      });
+    return () => controller.abort();
+  }, [organizationId, canViewCatalog, data.catalog]);
 
   useEffect(() => {
     let active = true;
@@ -268,16 +298,31 @@ export function CatalogPage() {
     }).sort((a, b) => a.qty - b.qty);
     const preservedScales = originalScales.filter((scale) => scale.qty == null || scale.option != null);
     const priceScales = [...tierRows, ...preservedScales];
-    const { data: savedRow, error } = await supabase.from('catalog_products').update({ price, price_inst: installPrice, price_corp: corporatePrice, price_scales: priceScales, updated_at: new Date().toISOString() }).eq('id', item.id).eq('organization_id', organizationId).select('id').maybeSingle();
+    let request = supabase.from('catalog_products').update({ price, price_inst: installPrice, price_corp: corporatePrice, price_scales: priceScales, updated_at: new Date().toISOString() }).eq('id', item.id).eq('organization_id', organizationId);
+    if (item.updatedAt) request = request.eq('updated_at', item.updatedAt);
+    const { data: savedRow, error } = await request.select('id').maybeSingle();
     if (error) throw new Error(`No se guardó la tarifa: ${error.message}`);
-    if (!savedRow) throw new Error('La base de datos no aceptó el cambio. Comprueba que tu perfil tenga permiso para editar precios.');
+    if (!savedRow) throw new Error('No se guardó la tarifa. Revisa tus permisos o vuelve a cargar el catálogo si la ficha cambió.');
 
     update('catalog', item.id, {
       price, installPrice, corporatePrice, priceScales,
       tiers: tierRows.map((tier) => ({ min_qty: tier.qty, unit_price: tier.pvp, install_unit_price: tier.price_inst, corporate_unit_price: tier.price_corp })),
-      confirmed: true,
+      confirmed: item.published !== false,
     });
     return true;
+  };
+
+  const deleteProduct = async (item: { id: string; name: string }) => {
+    if (!canDeleteProducts || !supabase || !organizationId) return;
+    if (!window.confirm(`¿Eliminar “${item.name}” del catálogo? Si tiene ventas o vínculos, la base conservará su historial.`)) return;
+    const { data: deleted, error } = await supabase.from('catalog_products')
+      .delete().eq('id', item.id).eq('organization_id', organizationId).select('id').maybeSingle();
+    if (error || !deleted) {
+      window.alert(`No se pudo eliminar el artículo: ${error?.message || 'comprueba tus permisos.'}`);
+      return;
+    }
+    setData((current) => ({ ...current, catalog: current.catalog.filter((row) => row.id !== item.id) }));
+    setStandardProductsRevision((revision) => revision + 1);
   };
 
   return <AppFrame area="operations">
@@ -285,9 +330,10 @@ export function CatalogPage() {
       <PageHeading
         eyebrow="CATÁLOGO DE OPERACIONES"
         title="Catálogo de productos y artículos"
-        description="Organiza artículos por familia y administra sus tarifas. El catálogo de servicios tiene su propia página, con paquetes y condiciones comerciales. Solo administración puede crear o modificar fichas y precios."
+        description="Consulta artículos por familia y administra las fichas y tarifas según los permisos de tu perfil."
         action={<div className="catalog-heading-actions"><span className="rate-pending"><BadgeCheck size={15}/> {productCatalog.length} productos · {serviceCount} servicios publicados</span><Link className="button button-outline" to="/operaciones/servicios"><BriefcaseBusiness size={15}/> Abrir servicios</Link></div>}
       />
+      {currentCatalog?.error && <p role="alert">{currentCatalog.error}</p>}
 
       <section className="catalog-overview" aria-label="Resumen del catálogo">
         <article className="panel"><span><Layers3 size={17}/></span><div><small>FAMILIAS DISPONIBLES</small><b><NumberTicker value={families.length}/></b><small>Categorías organizadas</small></div></article>
@@ -295,7 +341,7 @@ export function CatalogPage() {
         <article className="panel catalog-service-overview"><span><BriefcaseBusiness size={17}/></span><div><small>SERVICIOS PUBLICADOS</small><b><NumberTicker value={serviceCount}/></b><small>Paquetes conectados con POS</small></div><Link to="/operaciones/servicios" aria-label="Administrar catálogo de servicios"><ArrowRight size={15}/></Link></article>
       </section>
 
-      {skuStatus !== 'hidden' && <section className={`catalog-sku-panel panel${legacySkuCount ? ' has-pending' : ''}`} aria-label="Códigos de identificación del catálogo">
+      {canEditProducts && skuStatus !== 'hidden' && <section className={`catalog-sku-panel panel${legacySkuCount ? ' has-pending' : ''}`} aria-label="Códigos de identificación del catálogo">
         <span className="catalog-sku-panel-icon"><ScanLine size={18}/></span>
         <div className="catalog-sku-panel-copy">
           <b>{skuStatus === 'loading' ? 'Comprobando códigos del catálogo…' : skuStatus === 'saving' ? 'Asignando códigos cortos…' : legacySkuCount ? `${legacySkuCount} productos necesitan un código corto` : 'Códigos de producto listos para buscar y escanear'}</b>
@@ -493,6 +539,7 @@ export function CatalogPage() {
                         <b>{item.name}</b>
                         <small>
                           {item.mode === 'area' ? 'Tarifa por m²' : `Tarifa por ${item.unit || 'unidad'}`}
+                          {item.published === false ? ' · Borrador' : ''}
                           {item.description ? ` · ${item.description}` : ''}
                         </small>
                         <span className="catalog-product-row-actions">
@@ -504,12 +551,7 @@ export function CatalogPage() {
                           >
                             <FileText size={13}/> Ver ficha
                           </button>
-                          {canManageCatalog && <button className="catalog-product-details-button" type="button" onClick={() => void (async () => {
-                            if (!supabase || !organizationId || !window.confirm(`¿Eliminar “${item.name}” del catálogo? Si tiene ventas o vínculos, la base conservará su historial.`)) return;
-                            const { error } = await supabase.from('catalog_products').delete().eq('id', item.id).eq('organization_id', organizationId);
-                            if (error) { window.alert(`No se pudo eliminar el artículo: ${error.message}`); return; }
-                            setData((current) => ({ ...current, catalog: current.catalog.filter((row) => row.id !== item.id) }));
-                          })()} aria-label={`Eliminar ${item.name}`} title="Eliminar artículo"><Trash2 size={13}/></button>}
+                          {canDeleteProducts && <button className="catalog-product-details-button" type="button" onClick={() => void deleteProduct(item)} aria-label={`Eliminar ${item.name}`} title="Eliminar artículo"><Trash2 size={13}/></button>}
                         </span>
                       </div>
                     </div>
@@ -535,13 +577,13 @@ export function CatalogPage() {
         </>
       )}
 
-      <div className="notice-box">
+      {canEditPrices && <div className="notice-box">
         <span><CircleHelp size={17}/></span>
         <div>
           <b>Cómo editar tarifas y modalidades</b>
           <p>Escribe el precio base normal, con instalación o corporativo y pulsa “Guardar tarifas”. En “Editar escalas” añade umbrales de cantidad o m²; deja en blanco una modalidad de la escala para que herede el precio base. Ningún cambio afecta al cotizador hasta que guardes.</p>
         </div>
-      </div>
+      </div>}
 
       <CatalogProductDetailDialog product={selectedProduct} onClose={() => setSelectedProduct(null)}/>
     </div>

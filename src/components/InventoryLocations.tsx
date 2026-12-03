@@ -4,6 +4,7 @@ import { useWorkspace } from '../app/workspace';
 import { useAuth } from '../auth/AuthProvider';
 import { supabase } from '../lib/supabaseClient';
 import { useConfirm } from './ui/OperationalKit';
+import './InventoryLocations.css';
 
 const locationTypes = [
   ['storage', 'Almacenamiento'],
@@ -18,10 +19,13 @@ const blankDraft = { branchId: '', parentId: '', code: '', name: '', type: 'stor
 
 export function InventoryLocations({ id, hidden, canManage, catalogLinks = [] }) {
   const { data, refreshRemote, flash } = useWorkspace();
-  const { organizationId, user } = useAuth();
+  const { organizationId, user, hasPermission } = useAuth();
   const confirm = useConfirm();
-  const locations = data.inventoryLocations || [];
-  const branches = data.branches || [];
+  const canEditBranch = (branchId: string) => canManage && hasPermission('inventory', 'edit', branchId);
+  const locations = useMemo(() => (data.inventoryLocations || []).filter(row => hasPermission('inventory', 'view', row.branchId)), [data.inventoryLocations, hasPermission]);
+  const branches = (data.branches || []).filter(row => hasPermission('inventory', 'view', row.id));
+  const editableBranches = branches.filter(row => row.active !== false && canEditBranch(row.id));
+  const defaultBranchId = editableBranches[0]?.id || '';
   const [draft, setDraft] = useState<any>(blankDraft);
   const [busy, setBusy] = useState(false);
   const [branchFilter, setBranchFilter] = useState('Todas');
@@ -29,8 +33,8 @@ export function InventoryLocations({ id, hidden, canManage, catalogLinks = [] })
   const [searchQuery, setSearchQuery] = useState('');
 
   useEffect(() => {
-    if (!draft.branchId && branches[0]?.id) setDraft((current) => ({ ...current, branchId: branches[0].id }));
-  }, [branches, draft.branchId]);
+    if (!draft.branchId && defaultBranchId) setDraft((current) => ({ ...current, branchId: defaultBranchId }));
+  }, [defaultBranchId, draft.branchId]);
 
   const itemCountByLocation = useMemo(() => {
     const map = new Map<string, number>();
@@ -69,7 +73,7 @@ export function InventoryLocations({ id, hidden, canManage, catalogLinks = [] })
 
   const saveLocation = async (event) => {
     event.preventDefault();
-    if (!canManage || !supabase || !organizationId || !user) return;
+    if (!editableBranches.some(row => row.id === draft.branchId) || !supabase || !organizationId || !user) return;
     const code = draft.code.trim().toUpperCase();
     if (!/^[A-Z0-9][A-Z0-9._-]{0,39}$/.test(code)) {
       flash('Usa un código breve sin espacios; puedes separar palabras con guion.');
@@ -97,7 +101,7 @@ export function InventoryLocations({ id, hidden, canManage, catalogLinks = [] })
   };
 
   const setLocationActive = async (location, active) => {
-    if (!canManage || location.isSystem || !supabase) return;
+    if (!canEditBranch(location.branchId) || location.isSystem || !supabase) return;
     if (!active) {
       const hasStock = (data.inventory || []).some((item) => item.branchId === location.branchId && item.location === location.code && !item.archived && Number(item.quantity) > 0);
       const hasCatalogLink = catalogLinks.some((link) => link.active && link.branch_id === location.branchId && link.location_code === location.code);
@@ -138,13 +142,13 @@ export function InventoryLocations({ id, hidden, canManage, catalogLinks = [] })
       <MapPin size={19}/>
     </div>
     <div className="inventory-location-note"><LockKeyhole size={15}/><span>“MAIN · Ubicación principal” es una ubicación lógica del sistema. Crear ubicaciones no agrega existencias ni confirma un conteo físico.</span></div>
-    {canManage && <form className="inventory-location-form" onSubmit={saveLocation}>
-      <label>Sucursal<select required value={draft.branchId} onChange={(event) => setDraft({ ...draft, branchId: event.target.value, parentId: '' })}><option value="">Selecciona sucursal</option>{branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select></label>
+    {editableBranches.length > 0 && <form className="inventory-location-form" onSubmit={saveLocation}>
+      <label>Sucursal<select required value={draft.branchId} onChange={(event) => setDraft({ ...draft, branchId: event.target.value, parentId: '' })}><option value="">Selecciona sucursal</option>{editableBranches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select></label>
       <label>Ubicación superior<select value={draft.parentId} onChange={(event) => setDraft({ ...draft, parentId: event.target.value })}><option value="">Sin ubicación superior</option>{parentOptions.map((location) => <option key={location.id} value={location.id}>{location.code} · {location.name}</option>)}</select></label>
       <label>Código<input required maxLength={40} value={draft.code} onChange={(event) => setDraft({ ...draft, code: event.target.value.toUpperCase().replace(/\s+/g, '-') })} placeholder="BOD-01, EST-A1"/></label>
       <label>Nombre<input required maxLength={120} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} placeholder="Estante de viniles"/></label>
       <label>Uso<select value={draft.type} onChange={(event) => setDraft({ ...draft, type: event.target.value })}>{locationTypes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
-      <button className="button button-dark" disabled={busy || !draft.branchId}><Plus size={15}/>{busy ? 'Guardando…' : 'Añadir ubicación'}</button>
+      <button className="button button-dark" disabled={busy || !canEditBranch(draft.branchId)}><Plus size={15}/>{busy ? 'Guardando…' : 'Añadir ubicación'}</button>
     </form>}
     <div className="inventory-location-toolbar">
       <div className="inventory-location-filters">
@@ -209,7 +213,7 @@ export function InventoryLocations({ id, hidden, canManage, catalogLinks = [] })
                 </span>
               </div>
             </div>
-            {canManage && !location.isSystem && (
+            {canEditBranch(location.branchId) && !location.isSystem && (
               <button
                 className="button button-quiet"
                 type="button"
