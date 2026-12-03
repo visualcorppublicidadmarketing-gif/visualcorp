@@ -191,7 +191,7 @@ const productBases: ProductBase[] = [
     defaultX: 50,
     defaultY: 48,
     defaultSize: 24,
-    defaultColor: '#f5f5f7',
+    defaultColor: '#e6e9ee',
     defaultAccentColor: '#bfc4cc',
     defaultFinish: 'satin',
     defaultWarp: 'flat',
@@ -232,7 +232,8 @@ const PRODUCT_SURFACE_PROFILES: Record<string, ProductSurfaceProfile> = {
   bolsa: { kind: 'flat', aspectRatio: 52 / 38 },
   rotulo: { kind: 'perspective', aspectRatio: 54 / 82 },
   rollup: { kind: 'flat', aspectRatio: 34 / 82 },
-  'banner-arana': { kind: 'perspective', aspectRatio: 32 / 82 },
+  // Matches the imported GLB's front-panel UV ratio so print artwork is not squeezed.
+  'banner-arana': { kind: 'perspective', aspectRatio: 0.347 },
   'banner-en-a': { kind: 'perspective', aspectRatio: 54 / 77 },
 };
 
