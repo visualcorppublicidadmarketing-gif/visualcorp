@@ -72,6 +72,7 @@ const OPERATIONS_AREA_MODULES = new Set([
   'finance',
   'cash',
   'workshop',
+  'printer_remote',
   'inventory',
   'inventory_costs',
   'purchases',

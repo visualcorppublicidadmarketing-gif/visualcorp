@@ -661,7 +661,7 @@ async function copyText(value: string): Promise<boolean> {
 export function PrinterFleetWorkspace() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { organizationId, user, roles, branchScopes, hasPermission } = useAuth();
+  const { organizationId, user, hasPermission } = useAuth();
   const [branches, setBranches] = useState<Branch[]>([]);
   const [branchId, setBranchId] = useState('');
   const [tab, setTab] = useState<PageTab>('control');
@@ -744,20 +744,23 @@ export function PrinterFleetWorkspace() {
   const [profileForm, setProfileForm] = useState({ name: '', programKey: '', processName: '', windowTitle: '', executablePath: '' });
   const [triggerForm, setTriggerForm] = useState({ profileId: '', key: '', action: 'play', payload: '{}', requiresConfirmation: false });
 
+  const canViewBranch = useCallback(
+    (targetBranchId: string) => {
+      if (!targetBranchId) return false;
+      return hasPermission('printer_remote', 'view', targetBranchId);
+    },
+    [hasPermission],
+  );
+
   const canManageBranch = useCallback(
     (targetBranchId: string) => {
       if (!targetBranchId) return false;
-      const elevated = roles.some((role) => ['owner', 'admin', 'manager'].includes(role));
-      const scoped = branchScopes.some(
-        (scope) =>
-          (!scope.branch_id || scope.branch_id === targetBranchId) &&
-          (['owner', 'admin', 'manager'].includes(scope.role) || scope.permissions?.printer_remote?.edit === true),
-      );
-      return elevated || scoped || hasPermission('printer_remote', 'edit', targetBranchId);
+      return hasPermission('printer_remote', 'manage', targetBranchId);
     },
-    [branchScopes, hasPermission, roles],
+    [hasPermission],
   );
 
+  const canView = useMemo(() => canViewBranch(branchId), [branchId, canViewBranch]);
   const canManage = useMemo(() => canManageBranch(branchId), [branchId, canManageBranch]);
   const canManageApproveBranch = useMemo(
     () => canManageBranch(approveBranchId),
@@ -766,14 +769,13 @@ export function PrinterFleetWorkspace() {
 
   const canControl = useMemo(() => {
     if (!branchId) return false;
-    const elevated = roles.some((role) => ['owner', 'admin', 'manager', 'production'].includes(role));
-    const scoped = branchScopes.some(
-      (scope) =>
-        (!scope.branch_id || scope.branch_id === branchId) &&
-        (['owner', 'admin', 'manager', 'production'].includes(scope.role) || scope.permissions?.printer_remote?.edit === true),
-    );
-    return elevated || scoped || hasPermission('printer_remote', 'edit', branchId);
-  }, [branchId, branchScopes, hasPermission, roles]);
+    return hasPermission('printer_remote', 'edit', branchId);
+  }, [branchId, hasPermission]);
+
+  const viewableBranches = useMemo(
+    () => branches.filter((branch) => canViewBranch(branch.id)),
+    [branches, canViewBranch],
+  );
 
   const activeAssets = useMemo(() => assets.filter((asset) => asset.status !== 'Retirado'), [assets]);
   const selectedAsset = useMemo(() => activeAssets.find((asset) => asset.id === selectedPrinterId) ?? null, [activeAssets, selectedPrinterId]);
@@ -994,11 +996,13 @@ export function PrinterFleetWorkspace() {
       return (a.name ?? '').localeCompare(b.name ?? '', 'es', { sensitivity: 'base' });
     });
     setBranches(rows);
-    setBranchId((current) => (rows.some((row) => row.id === current) ? current : rows[0]?.id ?? ''));
-  }, [organizationId]);
+    const accessibleRows = rows.filter((row) => canViewBranch(row.id));
+    const preferredRows = accessibleRows.length > 0 ? accessibleRows : rows;
+    setBranchId((current) => (preferredRows.some((row) => row.id === current) ? current : preferredRows[0]?.id ?? ''));
+  }, [canViewBranch, organizationId]);
 
   const refreshWorkspace = useCallback(async () => {
-    if (!supabase || !organizationId || !branchId) return;
+    if (!supabase || !organizationId || !branchId || !canView) return;
     setRefreshing(true);
     setError('');
     try {
@@ -1211,7 +1215,7 @@ export function PrinterFleetWorkspace() {
     } finally {
       setRefreshing(false);
     }
-  }, [branchId, organizationId]);
+  }, [branchId, canView, organizationId]);
 
   useEffect(() => {
     let alive = true;
@@ -1327,7 +1331,7 @@ export function PrinterFleetWorkspace() {
 
   const saveAsset = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!supabase || !organizationId || !branchId || !user?.id || !assetForm.assetCode.trim() || !assetForm.name.trim()) return;
+    if (!supabase || !organizationId || !branchId || !user?.id || !canManage || !assetForm.assetCode.trim() || !assetForm.name.trim()) return;
     if (editingAssetId && !assets.some((asset) => asset.id === editingAssetId && asset.branch_id === branchId)) {
       setError('La impresora que editabas ya no pertenece a la sucursal activa. Vuelve a seleccionarla antes de guardar.');
       cancelAssetEdit();
@@ -1463,7 +1467,7 @@ export function PrinterFleetWorkspace() {
   };
 
   const revokePairing = async (pairing: PairingCode) => {
-    if (!supabase) return;
+    if (!supabase || !canManage) return;
     const { error: updateError } = await supabase.from('printer_pairing_codes').update({ revoked_at: new Date().toISOString() }).eq('id', pairing.id);
     if (updateError) {
       setError(updateError.message);
@@ -1473,7 +1477,7 @@ export function PrinterFleetWorkspace() {
   };
 
   const revokeDevice = async (device: Device) => {
-    if (!supabase) return;
+    if (!supabase || !canManage) return;
     const { error: updateError } = await supabase
       .from('printer_controller_devices')
       .update({ status: 'revoked', revoked_at: new Date().toISOString() })
@@ -1513,7 +1517,7 @@ export function PrinterFleetWorkspace() {
   };
 
   const deleteDevice = async (device: Device) => {
-    if (!supabase) return;
+    if (!supabase || !canManage) return;
     setError('');
     const deleteError = await invokeDeleteDevice(device.id);
     if (deleteError) {
@@ -1527,7 +1531,7 @@ export function PrinterFleetWorkspace() {
   };
 
   const deleteAllRevokedDevices = async () => {
-    if (!supabase || revokedDevices.length === 0) return;
+    if (!supabase || !canManage || revokedDevices.length === 0) return;
     setError('');
     const targetsToDelete = [...revokedDevices];
     for (const device of targetsToDelete) {
@@ -1615,7 +1619,7 @@ export function PrinterFleetWorkspace() {
   };
 
   const releaseBridge = async (target: Target) => {
-    if (!supabase || !target.bridge_device_id) return;
+    if (!supabase || !canManage || !target.bridge_device_id) return;
     const { error: updateError } = await supabase.from('printer_control_targets').update({ bridge_device_id: null }).eq('id', target.id);
     if (updateError) {
       setError(updateError.message);
@@ -1627,7 +1631,7 @@ export function PrinterFleetWorkspace() {
 
   const createProfile = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!supabase || !organizationId || !branchId || !user?.id || !selectedPrinterId || !profileForm.name.trim() || !profileForm.programKey.trim()) return;
+    if (!supabase || !organizationId || !branchId || !user?.id || !canManage || !selectedPrinterId || !profileForm.name.trim() || !profileForm.programKey.trim()) return;
     setBusy(true);
     setError('');
     const profileKey = safeProfileKey(profileForm.programKey);
@@ -1670,7 +1674,7 @@ export function PrinterFleetWorkspace() {
   const createTrigger = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const triggerProfileId = selectedTriggerProfileId;
-    if (!supabase || !organizationId || !branchId || !user?.id || !selectedPrinterId || !triggerProfileId || !triggerForm.key.trim()) return;
+    if (!supabase || !organizationId || !branchId || !user?.id || !canManage || !selectedPrinterId || !triggerProfileId || !triggerForm.key.trim()) return;
     let actionPayload: Record<string, unknown>;
     try {
       const parsed = JSON.parse(triggerForm.payload) as unknown;
@@ -1758,7 +1762,7 @@ export function PrinterFleetWorkspace() {
   };
 
   const disableTrigger = async (trigger: TriggerBinding) => {
-    if (!supabase) return;
+    if (!supabase || !canManage) return;
     const { error: updateError } = await supabase.from('printer_trigger_bindings').update({ enabled: false }).eq('id', trigger.id);
     if (updateError) {
       setError(updateError.message);
@@ -2467,9 +2471,9 @@ export function PrinterFleetWorkspace() {
               setPairingPrinterId('');
               cancelAssetEdit();
             }}
-            disabled={!branches.length}
+            disabled={!viewableBranches.length}
           >
-            {branches.map((branch) => (
+            {viewableBranches.map((branch) => (
               <option key={branch.id} value={branch.id}>
                 {branch.name} · {branch.code}
               </option>
@@ -2487,9 +2491,16 @@ export function PrinterFleetWorkspace() {
           </button>
         </div>
       )}
-      {!canManage && branchId && (
+      {branchId && !canView && (
         <div className="vc-pr-fleet-alert is-info">
-          Tu perfil puede consultar esta sucursal, pero no administrar activos, emparejamientos ni perfiles.
+          Tu perfil no tiene permiso para consultar el control de impresión en esta sucursal.
+        </div>
+      )}
+      {canView && !canManage && branchId && (
+        <div className="vc-pr-fleet-alert is-info">
+          {canControl
+            ? 'Tu perfil permite operar e imprimir en esta sucursal, pero no administrar activos, emparejamientos ni perfiles.'
+            : 'Tu perfil puede consultar esta sucursal, pero no operar equipos ni administrar activos, emparejamientos ni perfiles.'}
         </div>
       )}
 
@@ -2966,7 +2977,7 @@ export function PrinterFleetWorkspace() {
                       · {timeLabel(pairing.created_at)}
                     </small>
                     {!pairing.consumed_at && !pairing.revoked_at && new Date(pairing.expires_at).getTime() > Date.now() && (
-                      <button type="button" onClick={() => void revokePairing(pairing)}>
+                      <button type="button" onClick={() => void revokePairing(pairing)} disabled={!canManage || busy}>
                         Revocar código
                       </button>
                     )}
@@ -2982,6 +2993,7 @@ export function PrinterFleetWorkspace() {
                   </span>
                   <button
                     type="button"
+                    disabled={!canManage || busy}
                     onClick={() =>
                       setConfirm({
                         title: 'Liberar el puente asignado',

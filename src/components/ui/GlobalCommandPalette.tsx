@@ -1,4 +1,6 @@
 import React, {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -39,7 +41,7 @@ import { useWorkspace, formatMoney } from '../../app/workspace';
 import { useAuth } from '../../auth/AuthProvider';
 import { canViewNavigationItem, workspaceNavigation, workspaceNavGroups } from '../../app/navigation';
 import { useTheme } from '../../app/ThemeProvider';
-import { ChatterDrawer360 } from './ChatterDrawer360';
+const ChatterDrawer360 = lazy(() => import('./ChatterDrawer360').then((module) => ({ default: module.ChatterDrawer360 })));
 import './global-command-palette.css';
 
 const GLOBAL_COMMAND_PALETTE_OPEN_EVENT = 'vc-open-global-command-palette';
@@ -1370,15 +1372,17 @@ export function GlobalCommandPalette({
 
       {/* Drawer de Chatter 360° si se selecciona un cliente */}
       {chatterCustomer && (
-        <ChatterDrawer360
-          open={Boolean(chatterCustomer)}
-          onClose={() => setChatterCustomer(null)}
-          recordType="customer"
-          recordId={chatterCustomer.id}
-          recordTitle={chatterCustomer.name}
-          recordSubtitle={chatterCustomer.documentReference || chatterCustomer.phone || 'Cliente Visual Corp'}
-          recordPhone={chatterCustomer.phone}
-        />
+        <Suspense fallback={null}>
+          <ChatterDrawer360
+            open={Boolean(chatterCustomer)}
+            onClose={() => setChatterCustomer(null)}
+            recordType="customer"
+            recordId={chatterCustomer.id}
+            recordTitle={chatterCustomer.name}
+            recordSubtitle={chatterCustomer.documentReference || chatterCustomer.phone || 'Cliente Visual Corp'}
+            recordPhone={chatterCustomer.phone}
+          />
+        </Suspense>
       )}
     </>
   );
