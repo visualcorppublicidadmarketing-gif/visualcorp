@@ -1825,17 +1825,18 @@ export const ThreeDProductPreview = forwardRef<ThreeDPreviewHandle, ThreeDProduc
       if (hits.length === 0 || !hits[0].uv) return;
       const area = productRef.current.printArea;
       const pointX = hits[0].uv.x;
-      const pointY = 1 - hits[0].uv.y;
+      // The imported Banner X GLB uses v=0 at the top; the other built-in meshes use bottom-origin UVs.
+      const pointY = productRef.current.id === 'banner-arana'
+        ? hits[0].uv.y
+        : 1 - hits[0].uv.y;
       const localX = dragUsesProductUv ? (pointX * 100 - area.x) / area.width : pointX;
       const localY = dragUsesProductUv ? (pointY * 100 - area.y) / area.height : pointY;
-      const paddingX = Math.min(layer.size / 2, area.width * 0.45);
-      const paddingY = Math.min(layer.size * 0.35, area.height * 0.45);
       const x = area.x + localX * area.width;
       const y = area.y + localY * area.height;
       onMove(
         layer.id,
-        THREE.MathUtils.clamp(x, area.x + paddingX, area.x + area.width - paddingX),
-        THREE.MathUtils.clamp(y, area.y + paddingY, area.y + area.height - paddingY),
+        THREE.MathUtils.clamp(x, area.x, area.x + area.width),
+        THREE.MathUtils.clamp(y, area.y, area.y + area.height),
       );
       event.preventDefault();
       event.stopImmediatePropagation();
