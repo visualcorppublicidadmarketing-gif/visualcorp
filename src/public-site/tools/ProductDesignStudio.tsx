@@ -93,6 +93,9 @@ import './product-design/product-design.css';
 const ProductDesignCanvas = lazy(() =>
   import('./product-design/ProductDesignCanvas').then((module) => ({ default: module.ProductDesignCanvas })),
 );
+
+const BANNER_X_STUDIO_BACKGROUND: SceneBackground =
+  SCENE_BACKGROUND_PRESETS.find((preset) => preset.id === 'studio-dark')?.value || DEFAULT_SCENE_BACKGROUND;
 const ThreeDProductPreview = lazy(() =>
   import('./product-design/ThreeDProductPreview').then((module) => ({ default: module.ThreeDProductPreview })),
 );
@@ -281,8 +284,21 @@ export function ProductDesignStudio({ initialBaseId, quotePath = '/cotizador', f
     ? SCENE_BACKGROUND_PRESETS.find((preset) => preset.id === 'visual-gradient')?.value || DEFAULT_SCENE_BACKGROUND
     : initialBase.id === 'sudadera'
       ? { kind: 'gradient', color: '#1b1133', color2: '#8a0f5c', angle: 135 }
-      : DEFAULT_SCENE_BACKGROUND;
+      : initialBase.id === 'banner-arana'
+        ? BANNER_X_STUDIO_BACKGROUND
+        : DEFAULT_SCENE_BACKGROUND;
   const [background, setBackground] = useState<SceneBackground>(initialSceneBackground);
+  const backgroundUserChoiceRef = useRef(false);
+  const bannerAutoBackgroundRef = useRef(initialBase.id === 'banner-arana');
+  const backgroundBeforeBannerRef = useRef<SceneBackground | null>(
+    initialBase.id === 'banner-arana' ? DEFAULT_SCENE_BACKGROUND : null,
+  );
+  const updateUserBackground = (next: SceneBackground | ((previous: SceneBackground) => SceneBackground)) => {
+    backgroundUserChoiceRef.current = true;
+    bannerAutoBackgroundRef.current = false;
+    backgroundBeforeBannerRef.current = null;
+    setBackground(next);
+  };
   const [customModelsByBaseId, setCustomModelsByBaseId] = useState<Record<string, Custom3DModelState>>({});
   const [viewMode, setViewMode] = useState<ViewMode>(focusedEntry ? '3d' : '2d');
   const [canvasMode, setCanvasMode] = useState<CanvasMode>('mockup');
@@ -530,6 +546,17 @@ export function ProductDesignStudio({ initialBaseId, quotePath = '/cotizador', f
 
   const selectProduct = (product: ProductBase) => {
     if (exporting || projectAction) return;
+    if (product.id === 'banner-arana' && baseId !== 'banner-arana' && !backgroundUserChoiceRef.current) {
+      backgroundBeforeBannerRef.current = background;
+      bannerAutoBackgroundRef.current = true;
+      setBackground(BANNER_X_STUDIO_BACKGROUND);
+    } else if (baseId === 'banner-arana' && product.id !== 'banner-arana' && bannerAutoBackgroundRef.current) {
+      if (!backgroundUserChoiceRef.current && backgroundBeforeBannerRef.current) {
+        setBackground(backgroundBeforeBannerRef.current);
+      }
+      bannerAutoBackgroundRef.current = false;
+      backgroundBeforeBannerRef.current = null;
+    }
     draftsRef.current[baseId] = { layers: layersRef.current, appearance };
     setBaseId(product.id);
     const savedDraft = draftsRef.current[product.id];
@@ -889,7 +916,7 @@ export function ProductDesignStudio({ initialBaseId, quotePath = '/cotizador', f
       setMessage(error instanceof Error ? error.message : 'No se pudo validar la imagen.');
       return;
     }
-    setBackground((prev) => ({ ...prev, kind: 'image', imageSrc: src, imageName: file.name.slice(0, 60) }));
+    updateUserBackground((prev) => ({ ...prev, kind: 'image', imageSrc: src, imageName: file.name.slice(0, 60) }));
     setMessage('Fondo fotográfico aplicado a la escena 2D y 3D.');
   };
 
@@ -950,7 +977,7 @@ export function ProductDesignStudio({ initialBaseId, quotePath = '/cotizador', f
       );
       setBaseId(product.id);
       setAppearance(restored.appearance);
-      setBackground(restored.background);
+      updateUserBackground(restored.background);
       layersRef.current = restored.layers;
       setLayers(restored.layers);
       draftsRef.current[product.id] = { layers: restored.layers, appearance: restored.appearance };
@@ -978,7 +1005,7 @@ export function ProductDesignStudio({ initialBaseId, quotePath = '/cotizador', f
       setProducts((current) => product.isCustom ? [...current, product] : current.map((item) => item.id === product.id ? product : item));
       setBaseId(product.id);
       setAppearance(restored.appearance);
-      setBackground(restored.background);
+      updateUserBackground(restored.background);
       layersRef.current = restored.layers;
       setLayers(restored.layers);
       draftsRef.current[product.id] = { layers: restored.layers, appearance: restored.appearance };
@@ -1492,7 +1519,9 @@ export function ProductDesignStudio({ initialBaseId, quotePath = '/cotizador', f
               {activeBase.isCustom3D
                 ? 'Edita tus capas en 2D y proyecta en vivo sobre tu modelo 3D (Decal curvo o UV directo).'
                 : viewMode === '3d'
-                  ? 'Render frontal fotorrealista integrado al modelo 3D; usa los controles para revisar otros ángulos.'
+                  ? activeBase.id === 'banner-arana'
+                    ? 'La cara frontal real del Banner X recibe tu diseño; gira para revisar la lona y la estructura.'
+                    : 'Render frontal fotorrealista integrado al modelo 3D; usa los controles para revisar otros ángulos.'
                   : canvasMode === 'surface'
                     ? `Mapa UV desplegado ${surfaceAspectLabel} · las guías muestran el perímetro imprimible${activeBase.surfaceProfile?.keepOutAreas?.length ? ' y las zonas ámbar libres junto al asa' : ''} de ${activeBase.name}.`
                     : canvasMode === 'mug-front'
@@ -2267,7 +2296,7 @@ export function ProductDesignStudio({ initialBaseId, quotePath = '/cotizador', f
                         type="button"
                         className={`vc-product-bg-preset${isActive ? ' is-active' : ''}`}
                         aria-pressed={isActive}
-                        onClick={() => setBackground({ ...preset.value })}
+                        onClick={() => updateUserBackground({ ...preset.value })}
                       >
                         <span className={`vc-product-bg-thumb${preset.value.kind === 'transparent' ? ' is-alpha' : ''}`} style={previewStyle} />
                         <span>{preset.label}</span>
@@ -2286,7 +2315,7 @@ export function ProductDesignStudio({ initialBaseId, quotePath = '/cotizador', f
                       type="color"
                       value={background.color}
                       onChange={(event) =>
-                        setBackground((prev) => ({
+                        updateUserBackground((prev) => ({
                           ...prev,
                           kind: prev.kind === 'solid' ? 'solid' : 'gradient',
                           color: event.target.value,
@@ -2300,7 +2329,7 @@ export function ProductDesignStudio({ initialBaseId, quotePath = '/cotizador', f
                       type="color"
                       value={background.color2}
                       onChange={(event) =>
-                        setBackground((prev) => ({
+                        updateUserBackground((prev) => ({
                           ...prev,
                           kind: 'gradient',
                           color2: event.target.value,
@@ -2319,7 +2348,7 @@ export function ProductDesignStudio({ initialBaseId, quotePath = '/cotizador', f
                       min="0"
                       max="360"
                       value={background.angle}
-                      onChange={(event) => setBackground((prev) => ({ ...prev, angle: Number(event.target.value) }))}
+                      onChange={(event) => updateUserBackground((prev) => ({ ...prev, angle: Number(event.target.value) }))}
                     />
                   </label>
                 )}
@@ -2334,7 +2363,7 @@ export function ProductDesignStudio({ initialBaseId, quotePath = '/cotizador', f
                     <button
                       type="button"
                       className="vc-product-option-chip"
-                      onClick={() => setBackground({ ...DEFAULT_SCENE_BACKGROUND })}
+                      onClick={() => updateUserBackground({ ...DEFAULT_SCENE_BACKGROUND })}
                     >
                       Quitar
                     </button>
