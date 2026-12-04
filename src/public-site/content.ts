@@ -232,7 +232,7 @@ export const multiProductQuoteService = 'Varios productos de la tienda';
 export const serviceProjectPrompts: Record<PublicServiceId, string> = {
   impresion: 'Cuéntanos qué pieza impresa necesitas, la cantidad aproximada y si ya tienes un diseño.',
   'gran-formato': 'Comparte dónde se verá la pieza, las medidas aproximadas y el mensaje que quieres comunicar.',
-  rotulos: 'Envíanos una foto del espacio, medidas aproximadas y la idea que tienes para tu marca.',
+  rotulos: 'Envíanos una foto del espacio, las medidas aproximadas, tu logotipo o texto y la fecha ideal. Revisaremos contigo qué información hace falta para orientar la propuesta.',
   textil: 'Indícanos el tipo de pieza, la cantidad aproximada y si tienes un arte o referencia.',
   corte: 'Descríbenos la pieza, las medidas aproximadas y el material que tienes en mente.',
   eventos: 'Cuéntanos el tipo de evento, el espacio disponible y las piezas visuales que imaginas.',
@@ -264,11 +264,11 @@ export const serviceDetailContent: Record<PublicServiceId, {
     relatedServices: ['rotulos', 'impresion', 'eventos'],
   },
   rotulos: {
-    headline: 'Tu fachada es parte de la primera impresión.',
-    introduction: 'Un rótulo reúne el nombre de tu negocio, la fachada y la manera en que quieres que las personas lo reconozcan. Empezamos por revisar el espacio y el objetivo de la pieza.',
-    situations: ['Identificar un local o espacio de atención', 'Organizar la lectura de una fachada', 'Dar continuidad a la imagen entre exterior e interior'],
-    checklist: ['Una foto frontal y, si puedes, otra desde donde se verá', 'Las medidas aproximadas y dónde va la pieza', 'Tu logotipo o referencia de cómo quieres que se vea'],
-    preparation: 'Comparte también si deseas consultar por instalación. Materiales, alcance, disponibilidad, valores y tiempos se revisan para cada solicitud.',
+    headline: 'Rótulos luminosos y letras corpóreas en Milagro.',
+    introduction: 'Diseñamos rótulos para que la identidad de tu negocio se lea en el espacio donde atiendes. Una foto, medidas aproximadas y el mensaje que quieres mostrar ayudan a orientar la conversación.',
+    situations: ['Letras corpóreas para dar relieve al nombre de tu negocio', 'Rótulos luminosos para puntos de venta y fachadas', 'Una identidad visual que se reconozca desde distintos ángulos'],
+    checklist: ['Una foto frontal y otra desde el ángulo de lectura, si es posible', 'Las medidas aproximadas y el lugar donde irá la pieza', 'Tu logotipo o texto y la fecha ideal para el proyecto'],
+    preparation: 'Si aún no has definido el material, cuéntanos dónde irá el rótulo y qué quieres comunicar. El formato, alcance, valores y tiempos se confirman al revisar el proyecto.',
     relatedServices: ['corte', 'gran-formato', 'impresion'],
   },
   textil: {
