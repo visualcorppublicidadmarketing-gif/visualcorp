@@ -24,6 +24,7 @@ import {
   Users,
 } from 'lucide-react';
 import { useAuth } from '../auth/AuthProvider';
+import { DesignWorkgroupsManager } from './DesignWorkgroupsManager';
 import { Avatar } from './ui/Avatar';
 import { useConfirm } from './ui/OperationalKit';
 import { supabase } from '../lib/supabaseClient';
@@ -297,6 +298,7 @@ export function TeamAccess() {
   const canManageProfiles = hasPermission('team', 'manage_profiles', null);
   const canManageMembers = hasPermission('team', 'manage_members');
   const canManageOrgWideMembers = isOwner || hasPermission('team', 'manage_members', null);
+  const canManageDesignGroups = canManageOrgWideMembers || hasPermission('workshop', 'edit');
 
   const [profiles, setProfiles] = useState<any[]>([]);
   const [permissionRows, setPermissionRows] = useState<any[]>([]);
@@ -1999,6 +2001,24 @@ export function TeamAccess() {
                         </ul>
                       )}
                     </section>
+                  )}
+
+                  {organizationId && (
+                    <DesignWorkgroupsManager
+                      organizationId={organizationId}
+                      branches={branches}
+                      accounts={accountDirectory.map((account: any) => ({
+                        user_id: account.user_id,
+                        full_name: account.full_name || '',
+                        email: account.email || '',
+                        profileKeys: (account.memberships || [])
+                          .filter((m: any) => m.active)
+                          .map((m: any) => m.access_profiles?.profile_key || m.access_profile_key || '')
+                          .filter(Boolean),
+                      }))}
+                      canManage={canManageDesignGroups}
+                      onChanged={refreshAccess}
+                    />
                   )}
 
                   <section className="panel team-governance-card" aria-label="Resumen de reglas de descuentos y salarios">

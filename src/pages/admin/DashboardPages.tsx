@@ -263,6 +263,11 @@ export function UnifiedHome() {
   const [refreshKey, setRefreshKey] = useState(0);
 
   const resolvedProfiles = useMemo(() => resolveHomeProfiles(profiles, roles), [profiles, roles]);
+  const canPreviewAllProfiles = resolvedProfiles.includes('admin') || roles.includes('owner') || roles.includes('admin');
+  const availableProfiles = useMemo<HomeProfileKey[]>(
+    () => (canPreviewAllProfiles ? ['admin', 'impresor', 'disenador_grafico', 'asesoras', 'inventario'] : resolvedProfiles),
+    [canPreviewAllProfiles, resolvedProfiles],
+  );
   const profileStorageKey = `${HOME_PROFILE_STORAGE_PREFIX}${user?.id || 'anonymous'}`;
   const [selectedProfile, setSelectedProfile] = useState<HomeProfileKey | null>(() => readStoredHomeProfile(profileStorageKey));
 
@@ -270,13 +275,13 @@ export function UnifiedHome() {
     setSelectedProfile(readStoredHomeProfile(profileStorageKey));
   }, [profileStorageKey]);
 
-  const activeProfileKey: HomeProfileKey = selectedProfile && resolvedProfiles.includes(selectedProfile)
+  const activeProfileKey: HomeProfileKey = selectedProfile && availableProfiles.includes(selectedProfile)
     ? selectedProfile
-    : (resolvedProfiles[0] ?? 'admin');
+    : (availableProfiles[0] ?? 'admin');
   const activePreset = HOME_PROFILE_PRESETS[activeProfileKey];
 
   const handleSelectProfile = (nextKey: HomeProfileKey) => {
-    if (!resolvedProfiles.includes(nextKey)) return;
+    if (!availableProfiles.includes(nextKey)) return;
     setSelectedProfile(nextKey);
     try {
       window.localStorage.setItem(profileStorageKey, nextKey);
@@ -546,11 +551,13 @@ export function UnifiedHome() {
             {primaryRole !== activePreset.label && <span>{primaryRole}</span>}
             <span><MapPin size={14} aria-hidden="true" />{data?.settings?.location || 'Milagro, Ecuador'}</span>
           </div>
-          {resolvedProfiles.length > 1 && (
+          {availableProfiles.length > 1 && (
             <div className="home-profile-switcher" role="group" aria-label="Perfil de inicio">
-              <span className="home-profile-switcher-label">Perfil de inicio</span>
+              <span className="home-profile-switcher-label">
+                {canPreviewAllProfiles && resolvedProfiles.length <= 1 ? 'Vista por perfil' : 'Perfil de inicio'}
+              </span>
               <div className="home-profile-switcher-chips">
-                {resolvedProfiles.map((profileKey) => {
+                {availableProfiles.map((profileKey) => {
                   const preset = HOME_PROFILE_PRESETS[profileKey];
                   const ProfileIcon = HOME_PROFILE_ICONS[profileKey];
                   const isActive = profileKey === activeProfileKey;
