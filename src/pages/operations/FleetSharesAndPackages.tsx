@@ -3,6 +3,7 @@ import {
   Activity,
   Ban,
   FolderKanban,
+  FolderOpen,
   HardDrive,
   Lock,
   MessageSquare,
@@ -12,6 +13,7 @@ import {
   RefreshCw,
   Send,
   ShieldCheck,
+  Sparkles,
   Trash2,
   Wifi,
 } from 'lucide-react';
@@ -45,7 +47,8 @@ type ApprovedPackageId =
   | 'rclone'
   | '7zip'
   | 'notepadpp'
-  | 'chrome';
+  | 'chrome'
+  | 'custom_app';
 
 type PackageRequestStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
 
@@ -73,6 +76,7 @@ interface FleetPackageRequestRow {
   branch_id: string;
   target_device_id: string;
   package_id: ApprovedPackageId;
+  custom_app_id: string | null;
   status: PackageRequestStatus;
   result_message: string | null;
   created_at: string;
@@ -93,6 +97,9 @@ interface FleetDeviceTelemetryRow {
   ram_percent: number;
   ram_used_mb: number;
   ram_total_mb: number;
+  disk_free_gb: number | null;
+  disk_total_gb: number | null;
+  disk_free_percent: number | null;
   uptime_seconds: number;
   bridge_version: string | null;
   mounted_drives: Array<{ letter?: string; uncPath?: string; status?: string }> | null;
@@ -112,8 +119,30 @@ interface FleetMessageRow {
   created_at: string;
 }
 
+interface FleetHotFolderEventRow {
+  id: string;
+  device_id: string;
+  folder_label: string;
+  file_name: string;
+  file_ext: string;
+  file_size_bytes: number;
+  status: 'detected' | 'printing' | 'done' | 'dismissed';
+  created_at: string;
+}
+
+interface FleetCustomAppRow {
+  id: string;
+  name: string;
+  version: string;
+  download_url: string;
+  sha256: string;
+  silent_args: string;
+  active: boolean;
+  created_at: string;
+}
+
 const APPROVED_PACKAGES: readonly {
-  id: ApprovedPackageId;
+  id: Exclude<ApprovedPackageId, 'custom_app'>;
   name: string;
   wingetId: string;
   category: string;
@@ -133,6 +162,7 @@ const APPROVED_PACKAGES: readonly {
 const DRIVE_LETTERS = Array.from({ length: 22 }, (_, i) => `${String.fromCharCode(69 + i)}:`);
 const HOST_PATTERN = /^[A-Za-z0-9._-]{1,120}$/;
 const SHARE_PATTERN = /^[A-Za-z0-9._ -]{1,80}(\\[A-Za-z0-9._ -]{1,80})*$/;
+const SHA256_PATTERN = /^[a-fA-F0-9]{64}$/;
 
 const STATUS_META: Record<PackageRequestStatus, { label: string; className: string }> = {
   queued: { label: 'En cola', className: 'status-queued' },
@@ -152,6 +182,13 @@ function formatDateTime(value: string | null): string {
     hour: '2-digit',
     minute: '2-digit',
   });
+}
+
+function formatFileSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '—';
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${bytes} B`;
 }
 
 function formatUptime(sec: number | null | undefined): string {
@@ -189,6 +226,8 @@ export function FleetSharesAndPackages({
   const [requests, setRequests] = useState<FleetPackageRequestRow[]>([]);
   const [telemetryRows, setTelemetryRows] = useState<FleetDeviceTelemetryRow[]>([]);
   const [messages, setMessages] = useState<FleetMessageRow[]>([]);
+  const [hotfolders, setHotfolders] = useState<FleetHotFolderEventRow[]>([]);
+  const [customApps, setCustomApps] = useState<FleetCustomAppRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
@@ -214,8 +253,16 @@ export function FleetSharesAndPackages({
     [windowsDevices],
   );
   const [targetDeviceId, setTargetDeviceId] = useState('');
-  const [selectedPackageId, setSelectedPackageId] = useState<ApprovedPackageId>('7zip');
+  const [selectedPackageId, setSelectedPackageId] = useState<Exclude<ApprovedPackageId, 'custom_app'>>('7zip');
   const [submittingPkg, setSubmittingPkg] = useState(false);
+
+  // Form state: Custom App (SHA-256)
+  const [appName, setAppName] = useState('');
+  const [appVersion, setAppVersion] = useState('1.0.0');
+  const [appUrl, setAppUrl] = useState('');
+  const [appSha256, setAppSha256] = useState('');
+  const [appSilentArgs, setAppSilentArgs] = useState('/S');
+  const [savingApp, setSavingApp] = useState(false);
 
   // Form state: Fleet Chat Message
   const [msgTargetDeviceId, setMsgTargetDeviceId] = useState('');
@@ -235,25 +282,25 @@ export function FleetSharesAndPackages({
 
   const deviceNameById = useMemo(() => {
     const map = new Map<string, string>();
-    for (const dev of windowsDevices) {
-      map.set(dev.id, dev.display_name);
-    }
+    for (const dev of windowsDevices) map.set(dev.id, dev.display_name);
     return map;
   }, [windowsDevices]);
 
   const telemetryByDeviceId = useMemo(() => {
     const map = new Map<string, FleetDeviceTelemetryRow>();
-    for (const row of telemetryRows) {
-      map.set(row.device_id, row);
-    }
+    for (const row of telemetryRows) map.set(row.device_id, row);
     return map;
   }, [telemetryRows]);
 
+  const customAppById = useMemo(() => {
+    const map = new Map<string, FleetCustomAppRow>();
+    for (const app of customApps) map.set(app.id, app);
+    return map;
+  }, [customApps]);
+
   const packageById = useMemo(() => {
-    const map = new Map<ApprovedPackageId, (typeof APPROVED_PACKAGES)[number]>();
-    for (const pkg of APPROVED_PACKAGES) {
-      map.set(pkg.id, pkg);
-    }
+    const map = new Map<Exclude<ApprovedPackageId, 'custom_app'>, (typeof APPROVED_PACKAGES)[number]>();
+    for (const pkg of APPROVED_PACKAGES) map.set(pkg.id, pkg);
     return map;
   }, []);
 
@@ -262,7 +309,7 @@ export function FleetSharesAndPackages({
     setLoading(true);
     setErrorMsg('');
     try {
-      const [sharesRes, reqsRes, telemetryRes, messagesRes] = await Promise.all([
+      const [sharesRes, reqsRes, telemetryRes, messagesRes, hotRes, appsRes] = await Promise.all([
         supabase
           .from('fleet_network_shares')
           .select('*')
@@ -290,17 +337,35 @@ export function FleetSharesAndPackages({
           .eq('branch_id', branchId)
           .order('created_at', { ascending: false })
           .limit(25),
+        supabase
+          .from('fleet_hotfolder_events')
+          .select('*')
+          .eq('organization_id', organizationId)
+          .eq('branch_id', branchId)
+          .neq('status', 'dismissed')
+          .order('created_at', { ascending: false })
+          .limit(20),
+        supabase
+          .from('fleet_custom_apps')
+          .select('*')
+          .eq('organization_id', organizationId)
+          .eq('branch_id', branchId)
+          .order('created_at', { ascending: false }),
       ]);
 
       if (sharesRes.error) throw sharesRes.error;
       if (reqsRes.error) throw reqsRes.error;
       if (telemetryRes.error) throw telemetryRes.error;
       if (messagesRes.error) throw messagesRes.error;
+      if (hotRes.error) throw hotRes.error;
+      if (appsRes.error) throw appsRes.error;
 
       setShares((sharesRes.data || []) as FleetNetworkShareRow[]);
       setRequests((reqsRes.data || []) as FleetPackageRequestRow[]);
       setTelemetryRows((telemetryRes.data || []) as FleetDeviceTelemetryRow[]);
       setMessages((messagesRes.data || []) as FleetMessageRow[]);
+      setHotfolders((hotRes.data || []) as FleetHotFolderEventRow[]);
+      setCustomApps((appsRes.data || []) as FleetCustomAppRow[]);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'No se pudo cargar Red y Paquetes.';
       setErrorMsg(msg);
@@ -464,6 +529,7 @@ export function FleetSharesAndPackages({
         branch_id: branchId,
         target_device_id: targetDeviceId,
         package_id: pkg.id,
+        custom_app_id: null,
         status: 'queued',
       });
       if (error) throw error;
@@ -474,6 +540,114 @@ export function FleetSharesAndPackages({
       toast.error(err instanceof Error ? err.message : 'No se pudo encolar el paquete.');
     } finally {
       setSubmittingPkg(false);
+    }
+  }
+
+  async function handleCreateCustomApp(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!supabase || !canManage) return;
+
+    const cleanName = appName.trim();
+    const cleanVer = appVersion.trim();
+    const cleanUrl = appUrl.trim();
+    const cleanSha = appSha256.trim().toLowerCase();
+    const cleanArgs = appSilentArgs.trim() || '/S';
+
+    if (!cleanName || !cleanVer) {
+      toast.error('Nombre y versión son obligatorios.');
+      return;
+    }
+    if (!cleanUrl.startsWith('https://')) {
+      toast.error('La URL del instalador debe usar HTTPS.');
+      return;
+    }
+    if (!SHA256_PATTERN.test(cleanSha)) {
+      toast.error('El SHA-256 debe tener exactamente 64 caracteres hexadecimales.');
+      return;
+    }
+
+    setSavingApp(true);
+    try {
+      const { error } = await supabase.from('fleet_custom_apps').insert({
+        organization_id: organizationId,
+        branch_id: branchId,
+        name: cleanName,
+        version: cleanVer,
+        download_url: cleanUrl,
+        sha256: cleanSha,
+        silent_args: cleanArgs,
+        active: true,
+      });
+      if (error) throw error;
+      toast.success(`App "${cleanName} v${cleanVer}" registrada con firma SHA-256.`);
+      setAppName('');
+      setAppUrl('');
+      setAppSha256('');
+      await loadData();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'No se pudo registrar la app propia.');
+    } finally {
+      setSavingApp(false);
+    }
+  }
+
+  async function deployCustomApp(appRow: FleetCustomAppRow) {
+    if (!supabase || !canManage || !targetDeviceId) {
+      toast.error('Selecciona una PC destino activa arriba en Despliegue de paquetes.');
+      return;
+    }
+    setBusyId(appRow.id);
+    try {
+      const { error } = await supabase.from('fleet_package_requests').insert({
+        organization_id: organizationId,
+        branch_id: branchId,
+        target_device_id: targetDeviceId,
+        package_id: 'custom_app',
+        custom_app_id: appRow.id,
+        status: 'queued',
+      });
+      if (error) throw error;
+      toast.success(`Instalador verificado "${appRow.name}" enviado a ${deviceNameById.get(targetDeviceId) || 'la PC'}.`);
+      await loadData();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'No se pudo encolar la app propia.');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function deleteCustomApp(appRow: FleetCustomAppRow) {
+    if (!supabase || !canManage) return;
+    setBusyId(appRow.id);
+    try {
+      const { error } = await supabase.from('fleet_custom_apps').delete().eq('id', appRow.id);
+      if (error) throw error;
+      toast.success(`App "${appRow.name}" eliminada.`);
+      await loadData();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'No se pudo eliminar la app.');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function updateHotfolderStatus(
+    row: FleetHotFolderEventRow,
+    status: 'printing' | 'done' | 'dismissed',
+  ) {
+    if (!supabase || (!canControl && !canManage)) return;
+    setBusyId(row.id);
+    try {
+      const { error } = await supabase
+        .from('fleet_hotfolder_events')
+        .update({ status })
+        .eq('id', row.id);
+      if (error) throw error;
+      await loadData();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'No se pudo actualizar el archivo.');
+    } finally {
+      setBusyId(null);
     }
   }
 
@@ -558,9 +732,9 @@ export function FleetSharesAndPackages({
       <div className="vc-pr-fleet-alert is-info">
         <ShieldCheck size={17} />
         <span>
-          <strong>Plano de control seguro:</strong> Supabase guarda únicamente rutas SMB, letras, métricas resumidas y
-          mensajería operativa (<code>RO</code> por defecto). Las contraseñas de Windows/SMB nunca se suben a la nube;
-          cada equipo las guarda en <strong>Windows Credential Manager</strong>.
+          <strong>Plano de control seguro:</strong> Supabase guarda únicamente rutas SMB, métricas resumidas, Hot Folders
+          y mensajería (<code>RO</code> por defecto). Las contraseñas SMB nunca suben a la nube y tus apps propias exigen{' '}
+          <code>HTTPS + SHA-256</code>.
         </span>
         <button
           type="button"
@@ -579,16 +753,16 @@ export function FleetSharesAndPackages({
         </div>
       )}
 
-      {/* BLOQUE SUPERIOR: MONITOR EN VIVO DE PCS (LAN / TAILSCALE / CPU / RAM) */}
+      {/* MONITOR EN VIVO DE PCS (LAN / TAILSCALE / CPU / RAM / DISCO C:) */}
       <section className="vc-pr-fleet-card">
         <div className="vc-pr-fleet-card-title vc-pr-fleet-card-title-row">
           <div className="vc-pr-fleet-card-title-main">
             <Activity size={19} />
             <div>
-              <h3>Monitor de red en vivo (LAN · Tailscale · CPU/RAM)</h3>
+              <h3>Monitor de red y disco en vivo (LAN · Tailscale · CPU/RAM · C:)</h3>
               <p>
-                Cada PC con Bridge <code>v2.10.0+</code> reporta su IP local, IP Tailscale, CPU, RAM y discos montados.
-                Usa <strong>«Usar como host SMB»</strong> para prellenar un recurso sin copiar IPs a mano.
+                Cada PC con Bridge reporta IP local, IP Tailscale, CPU, RAM, espacio libre en <code>C:</code> y discos
+                montados. Usa <strong>«Usar como host SMB»</strong> para evitar copiar IPs.
               </p>
             </div>
           </div>
@@ -601,6 +775,10 @@ export function FleetSharesAndPackages({
               const tel = telemetryByDeviceId.get(dev.id);
               const fresh = isFreshTelemetry(tel?.updated_at);
               const drives = Array.isArray(tel?.mounted_drives) ? tel.mounted_drives : [];
+              const lowDisk = typeof tel?.disk_free_percent === 'number' && tel.disk_free_percent < 15;
+              const diskUsedPercent =
+                typeof tel?.disk_free_percent === 'number' ? Math.max(0, Math.min(100, 100 - tel.disk_free_percent)) : null;
+
               return (
                 <article key={dev.id} className="vc-pr-fleet-live-card">
                   <div className="vc-pr-fleet-live-head">
@@ -611,7 +789,7 @@ export function FleetSharesAndPackages({
                     <div className="vc-pr-fleet-net-actions">
                       {tel?.bridge_version && <span className="vc-pr-fleet-pill is-web">v{tel.bridge_version}</span>}
                       <span className={`vc-pr-fleet-pill ${fresh ? 'is-online' : 'is-muted'}`}>
-                        {tel ? (fresh ? 'En línea' : 'Sin señal reciente') : 'Esperando v2.10.0'}
+                        {tel ? (fresh ? 'En línea' : 'Sin señal reciente') : 'Esperando v2.10+'}
                       </span>
                     </div>
                   </div>
@@ -651,13 +829,26 @@ export function FleetSharesAndPackages({
                             <span style={{ width: `${Math.min(100, Math.max(0, tel.ram_percent))}%` }} />
                           </div>
                         </div>
+                        {diskUsedPercent !== null && (
+                          <div className="vc-pr-fleet-bar-item">
+                            <div className="vc-pr-fleet-bar-label">
+                              <span>
+                                Disco C: {tel.disk_free_gb ?? '—'} GB libres ({tel.disk_free_percent}%)
+                              </span>
+                              <strong className={lowDisk ? 'is-low-disk' : ''}>
+                                {lowDisk ? 'Espacio bajo' : `${diskUsedPercent}% usado`}
+                              </strong>
+                            </div>
+                            <div className={`vc-pr-fleet-bar-track ${lowDisk ? 'is-disk-warn' : 'is-disk'}`}>
+                              <span style={{ width: `${diskUsedPercent}%` }} />
+                            </div>
+                          </div>
+                        )}
                       </div>
                       <div className="vc-pr-fleet-live-foot">
                         <small>
                           Uptime: {formatUptime(tel.uptime_seconds)} · Unidades:{' '}
-                          {drives.length
-                            ? drives.map((d) => d.letter || '?').join(', ')
-                            : 'ninguna montada'}
+                          {drives.length ? drives.map((d) => d.letter || '?').join(', ') : 'ninguna montada'}
                         </small>
                         {canManage && (tel.lan_ip || tel.tailscale_ip || tel.hostname) && (
                           <button
@@ -673,7 +864,7 @@ export function FleetSharesAndPackages({
                   ) : (
                     <p className="vc-pr-fleet-note">
                       Último heartbeat clásico: {formatDateTime(dev.last_seen_at)}. Actualiza este equipo a Bridge{' '}
-                      <code>v2.10.0</code> para ver IP Tailscale, CPU/RAM y auto-montaje.
+                      <code>v2.11.0</code> para ver IP Tailscale, CPU/RAM, Disco C: y Hot Folders.
                     </p>
                   )}
                 </article>
@@ -694,8 +885,7 @@ export function FleetSharesAndPackages({
               <div>
                 <h3>Discos compartidos SMB (Multi-PC · Oficina + Tailscale)</h3>
                 <p>
-                  Registra carpetas repartidas en varias PCs de la sucursal. Bridge intenta primero la ruta local{' '}
-                  <code>LAN</code> y cambia a <code>Tailscale</code> si estás fuera de la oficina.
+                  Bridge intenta primero la ruta local <code>LAN</code> y cambia a <code>Tailscale</code> en remoto.
                 </p>
               </div>
             </div>
@@ -751,7 +941,6 @@ export function FleetSharesAndPackages({
                             className="vc-pr-fleet-small"
                             disabled={!canManage || isBusy}
                             onClick={() => void toggleShareMode(share)}
-                            title="Alternar entre Solo lectura y Lectura/Escritura"
                           >
                             <Lock size={12} /> {share.access_mode.toUpperCase()}
                           </button>
@@ -769,7 +958,6 @@ export function FleetSharesAndPackages({
                             disabled={!canManage || isBusy}
                             onClick={() => setShareToDelete(share)}
                             aria-label={`Eliminar recurso ${share.name}`}
-                            title="Eliminar recurso"
                           >
                             <Trash2 size={14} />
                           </button>
@@ -851,7 +1039,7 @@ export function FleetSharesAndPackages({
                     maxLength={120}
                     value={tailscaleHost}
                     onChange={(e) => setTailscaleHost(e.target.value)}
-                    placeholder="Ej. 100.80.12.5 o diseno1.tailnet.ts.net"
+                    placeholder="Ej. 100.80.12.5"
                   />
                 </label>
                 <label>
@@ -890,16 +1078,16 @@ export function FleetSharesAndPackages({
           )}
         </section>
 
-        {/* TARJETA 2: DESPLIEGUE REMOTO DE PAQUETES APROBADOS */}
+        {/* TARJETA 2: DESPLIEGUE DE PAQUETES Y APPS PROPIAS SHA-256 */}
         <section className="vc-pr-fleet-card">
           <div className="vc-pr-fleet-card-title vc-pr-fleet-card-title-row">
             <div className="vc-pr-fleet-card-title-main">
               <Package size={19} />
               <div>
-                <h3>Despliegue de paquetes aprobados (WinGet)</h3>
+                <h3>Despliegue de paquetes (WinGet) y Apps Propias</h3>
                 <p>
-                  Envía instalaciones silenciosas a una PC conectada con Bridge <code>v2.9.0+</code> usando únicamente el
-                  catálogo verificado.
+                  Envía instalaciones silenciosas a una PC activa mediante WinGet o instaladores propios verificados por{' '}
+                  <code>SHA-256</code>.
                 </p>
               </div>
             </div>
@@ -926,11 +1114,13 @@ export function FleetSharesAndPackages({
                   </select>
                 </label>
                 <label>
-                  <span>Paquete aprobado *</span>
+                  <span>Paquete WinGet aprobado *</span>
                   <select
                     required
                     value={selectedPackageId}
-                    onChange={(e) => setSelectedPackageId(e.target.value as ApprovedPackageId)}
+                    onChange={(e) =>
+                      setSelectedPackageId(e.target.value as Exclude<ApprovedPackageId, 'custom_app'>)
+                    }
                   >
                     {APPROVED_PACKAGES.map((pkg) => (
                       <option key={pkg.id} value={pkg.id}>
@@ -940,22 +1130,18 @@ export function FleetSharesAndPackages({
                   </select>
                 </label>
               </div>
-              <p className="vc-pr-fleet-note">
-                {packageById.get(selectedPackageId)?.description} La PC puente validará localmente el ID{' '}
-                <code>{packageById.get(selectedPackageId)?.wingetId}</code> antes de ejecutar <code>winget</code>.
-              </p>
               <button
                 type="submit"
                 className="vc-pr-fleet-primary"
                 disabled={submittingPkg || !activeWindowsDevices.length}
               >
                 <Plus size={15} />
-                <span>{submittingPkg ? 'Enviando solicitud…' : 'Enviar solicitud de instalación'}</span>
+                <span>{submittingPkg ? 'Enviando solicitud…' : 'Enviar solicitud WinGet'}</span>
               </button>
             </form>
           ) : (
             <p className="vc-pr-fleet-note">
-              Necesitas permiso de administración en la sucursal para enviar solicitudes de instalación remota.
+              Necesitas permiso de administración en la sucursal para enviar instalaciones remotas.
             </p>
           )}
 
@@ -965,7 +1151,7 @@ export function FleetSharesAndPackages({
                 <tr>
                   <th>Fecha</th>
                   <th>PC destino</th>
-                  <th>Paquete</th>
+                  <th>Paquete / App</th>
                   <th>Estado</th>
                   <th>Resultado</th>
                   <th>Acción</th>
@@ -973,7 +1159,9 @@ export function FleetSharesAndPackages({
               </thead>
               <tbody>
                 {requests.map((reqRow) => {
-                  const pkgMeta = packageById.get(reqRow.package_id);
+                  const isCustom = reqRow.package_id === 'custom_app' && reqRow.custom_app_id;
+                  const customApp = isCustom ? customAppById.get(reqRow.custom_app_id!) : undefined;
+                  const pkgMeta = reqRow.package_id !== 'custom_app' ? packageById.get(reqRow.package_id) : undefined;
                   const statusMeta = STATUS_META[reqRow.status] || { label: reqRow.status, className: '' };
                   const isBusy = busyId === reqRow.id;
                   return (
@@ -983,8 +1171,8 @@ export function FleetSharesAndPackages({
                         <strong>{deviceNameById.get(reqRow.target_device_id) || reqRow.target_device_id.slice(0, 8)}</strong>
                       </td>
                       <td>
-                        <strong>{pkgMeta?.name || reqRow.package_id}</strong>
-                        <small>{pkgMeta?.wingetId || reqRow.package_id}</small>
+                        <strong>{customApp ? `${customApp.name} v${customApp.version}` : pkgMeta?.name || reqRow.package_id}</strong>
+                        <small>{customApp ? 'App Propia · SHA-256' : pkgMeta?.wingetId || reqRow.package_id}</small>
                       </td>
                       <td>
                         <span className={`vc-pr-fleet-pill ${statusMeta.className}`}>{statusMeta.label}</span>
@@ -1017,111 +1205,296 @@ export function FleetSharesAndPackages({
               </tbody>
             </table>
           </div>
-        </section>
-      </div>
 
-      {/* BLOQUE INFERIOR: MENSAJERÍA INSTANTÁNEA WEB <-> BRIDGE */}
-      <section className="vc-pr-fleet-card">
-        <div className="vc-pr-fleet-card-title vc-pr-fleet-card-title-row">
-          <div className="vc-pr-fleet-card-title-main">
-            <MessageSquare size={19} />
-            <div>
-              <h3>Mensajería del taller (Web ↔ Bridge Windows)</h3>
-              <p>
-                Envía avisos rápidos a toda la sucursal o a una PC específica. Los mensajes urgentes muestran notificación
-                en Windows y alerta de voz cuando TTS está activo.
-              </p>
-            </div>
-          </div>
-          <span className="vc-pr-fleet-pill">{messages.length} mensajes</span>
-        </div>
-
-        {(canControl || canManage) && (
-          <form className="vc-pr-fleet-form" onSubmit={(e) => void handleSendFleetMessage(e)}>
-            <div className="vc-pr-fleet-form-grid">
-              <label>
-                <span>Destinatario</span>
-                <select value={msgTargetDeviceId} onChange={(e) => setMsgTargetDeviceId(e.target.value)}>
-                  <option value="">Toda la sucursal (broadcast)</option>
-                  {activeWindowsDevices.map((dev) => (
-                    <option key={dev.id} value={dev.id}>
-                      Solo {dev.display_name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                <span>Prioridad</span>
-                <select
-                  value={msgPriority}
-                  onChange={(e) => setMsgPriority(e.target.value === 'urgent' ? 'urgent' : 'normal')}
-                >
-                  <option value="normal">Normal</option>
-                  <option value="urgent">Urgente (notificación Windows + voz)</option>
-                </select>
-              </label>
-              <label className="is-wide">
-                <span>Mensaje (máx. 500 caracteres) *</span>
-                <input
-                  required
-                  maxLength={500}
-                  value={msgBody}
-                  onChange={(e) => setMsgBody(e.target.value)}
-                  placeholder="Ej. Cambiar lona 13oz antes de enviar la siguiente orden o avisar cuando quede libre DISENO1."
-                />
-              </label>
-            </div>
-            <button type="submit" className="vc-pr-fleet-primary" disabled={sendingMsg}>
-              <Send size={15} />
-              <span>{sendingMsg ? 'Enviando…' : 'Enviar mensaje al taller'}</span>
-            </button>
-          </form>
-        )}
-
-        <div className="vc-pr-fleet-msg-list">
-          {messages.map((msg) => {
-            const targetLabel = msg.target_device_id
-              ? `Para ${deviceNameById.get(msg.target_device_id) || 'PC específica'}`
-              : 'Toda la sucursal';
-            const isBusy = busyId === msg.id;
-            return (
-              <article key={msg.id} className={`vc-pr-fleet-msg-item ${msg.priority === 'urgent' ? 'is-urgent' : ''}`}>
-                <div className="vc-pr-fleet-msg-head">
-                  <div className="vc-pr-fleet-net-actions">
-                    <strong>{msg.sender_name}</strong>
-                    <span className={`vc-pr-fleet-pill ${msg.sender_type === 'staff' ? 'is-web' : 'is-android'}`}>
-                      {msg.sender_type === 'staff' ? 'Web' : 'Bridge PC'}
-                    </span>
-                    <span className="vc-pr-fleet-pill is-muted">{targetLabel}</span>
-                    {msg.priority === 'urgent' && <span className="vc-pr-fleet-pill status-failed">Urgente</span>}
+          <div className="vc-pr-fleet-form">
+            <h4>Catálogo de Apps Propias Visual Corp (HTTPS + SHA-256)</h4>
+            <div className="vc-pr-fleet-custom-apps-list">
+              {customApps.map((app) => (
+                <article key={app.id} className="vc-pr-fleet-custom-app-row">
+                  <div>
+                    <strong>
+                      {app.name} v{app.version}
+                    </strong>
+                    <small>SHA-256: {app.sha256.slice(0, 16)}…</small>
                   </div>
-                  <div className="vc-pr-fleet-net-actions">
-                    <small>{formatDateTime(msg.created_at)}</small>
-                    {canManage && (
+                  {canManage && (
+                    <div className="vc-pr-fleet-net-actions">
+                      <button
+                        type="button"
+                        className="vc-pr-fleet-small"
+                        disabled={busyId === app.id || !targetDeviceId}
+                        onClick={() => void deployCustomApp(app)}
+                      >
+                        <Sparkles size={12} /> Desplegar a PC
+                      </button>
                       <button
                         type="button"
                         className="vc-pr-fleet-icon-btn is-danger"
-                        disabled={isBusy}
-                        onClick={() => void deleteFleetMessage(msg)}
-                        aria-label="Eliminar mensaje"
-                        title="Eliminar mensaje"
+                        disabled={busyId === app.id}
+                        onClick={() => void deleteCustomApp(app)}
+                        aria-label={`Eliminar ${app.name}`}
                       >
                         <Trash2 size={13} />
                       </button>
+                    </div>
+                  )}
+                </article>
+              ))}
+              {!customApps.length && (
+                <p className="vc-pr-fleet-note">
+                  Registra aquí ejecutables internos alojados en HTTPS con su hash SHA-256 para distribuirlos en 1 clic.
+                </p>
+              )}
+            </div>
+
+            {canManage && (
+              <form className="vc-pr-fleet-form-grid" onSubmit={(e) => void handleCreateCustomApp(e)}>
+                <label>
+                  <span>Nombre de la app *</span>
+                  <input
+                    required
+                    maxLength={80}
+                    value={appName}
+                    onChange={(e) => setAppName(e.target.value)}
+                    placeholder="Ej. Visor Cotizador Desktop"
+                  />
+                </label>
+                <label>
+                  <span>Versión *</span>
+                  <input
+                    required
+                    maxLength={32}
+                    value={appVersion}
+                    onChange={(e) => setAppVersion(e.target.value)}
+                    placeholder="1.0.0"
+                  />
+                </label>
+                <label className="is-wide">
+                  <span>URL HTTPS del instalador (.exe / .msi) *</span>
+                  <input
+                    required
+                    type="url"
+                    value={appUrl}
+                    onChange={(e) => setAppUrl(e.target.value)}
+                    placeholder="https://github.com/visualcorppublicidadmarketing-gif/.../Setup.exe"
+                  />
+                </label>
+                <label className="is-wide">
+                  <span>Hash SHA-256 (64 hex obligatorios) *</span>
+                  <input
+                    required
+                    minLength={64}
+                    maxLength={64}
+                    value={appSha256}
+                    onChange={(e) => setAppSha256(e.target.value)}
+                    placeholder="64 caracteres hexadecimales del archivo"
+                  />
+                </label>
+                <label>
+                  <span>Flags silenciosos</span>
+                  <input
+                    maxLength={120}
+                    value={appSilentArgs}
+                    onChange={(e) => setAppSilentArgs(e.target.value)}
+                    placeholder="/S"
+                  />
+                </label>
+                <div className="vc-pr-fleet-form-actions">
+                  <button type="submit" className="vc-pr-fleet-small" disabled={savingApp}>
+                    <Plus size={13} /> {savingApp ? 'Guardando…' : 'Registrar app SHA-256'}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </section>
+      </div>
+
+      {/* HOT FOLDERS + MENSAJERÍA DEL TALLER */}
+      <div className="vc-pr-fleet-grid">
+        <section className="vc-pr-fleet-card">
+          <div className="vc-pr-fleet-card-title vc-pr-fleet-card-title-row">
+            <div className="vc-pr-fleet-card-title-main">
+              <FolderOpen size={19} />
+              <div>
+                <h3>Hot Folders (Diseño → RIP)</h3>
+                <p>
+                  Archivos nuevos detectados por Bridge <code>v2.11.0+</code> en las carpetas vigiladas de cada PC.
+                </p>
+              </div>
+            </div>
+            <span className="vc-pr-fleet-pill">{hotfolders.length} activos</span>
+          </div>
+
+          <div className="vc-pr-fleet-msg-list">
+            {hotfolders.map((hf) => {
+              const isBusy = busyId === hf.id;
+              return (
+                <article key={hf.id} className="vc-pr-fleet-msg-item">
+                  <div className="vc-pr-fleet-msg-head">
+                    <div className="vc-pr-fleet-net-actions">
+                      <strong>{hf.file_name}</strong>
+                      <span
+                        className={`vc-pr-fleet-pill ${
+                          hf.status === 'printing'
+                            ? 'status-running'
+                            : hf.status === 'done'
+                              ? 'status-succeeded'
+                              : 'status-queued'
+                        }`}
+                      >
+                        {hf.status === 'printing' ? 'Imprimiendo' : hf.status === 'done' ? 'Listo' : 'Detectado'}
+                      </span>
+                    </div>
+                    <small>{formatDateTime(hf.created_at)}</small>
+                  </div>
+                  <div className="vc-pr-fleet-live-foot">
+                    <small>
+                      {deviceNameById.get(hf.device_id) || 'PC'} · {hf.folder_label} · {formatFileSize(hf.file_size_bytes)}
+                    </small>
+                    {(canControl || canManage) && (
+                      <div className="vc-pr-fleet-net-actions">
+                        {hf.status !== 'printing' && (
+                          <button
+                            type="button"
+                            className="vc-pr-fleet-small"
+                            disabled={isBusy}
+                            onClick={() => void updateHotfolderStatus(hf, 'printing')}
+                          >
+                            Imprimiendo
+                          </button>
+                        )}
+                        {hf.status !== 'done' && (
+                          <button
+                            type="button"
+                            className="vc-pr-fleet-small"
+                            disabled={isBusy}
+                            onClick={() => void updateHotfolderStatus(hf, 'done')}
+                          >
+                            Listo
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="vc-pr-fleet-small is-danger"
+                          disabled={isBusy}
+                          onClick={() => void updateHotfolderStatus(hf, 'dismissed')}
+                        >
+                          Ocultar
+                        </button>
+                      </div>
                     )}
                   </div>
-                </div>
-                <p>{msg.body}</p>
-              </article>
-            );
-          })}
-          {!messages.length && (
-            <p className="vc-pr-fleet-note">
-              {loading ? 'Cargando mensajes del taller…' : 'Todavía no hay mensajes registrados en esta sucursal.'}
-            </p>
+                </article>
+              );
+            })}
+            {!hotfolders.length && (
+              <p className="vc-pr-fleet-note">
+                No hay archivos nuevos reportados desde Hot Folders todavía. Configura tus carpetas en Bridge{' '}
+                <code>v2.11.0</code>.
+              </p>
+            )}
+          </div>
+        </section>
+
+        <section className="vc-pr-fleet-card">
+          <div className="vc-pr-fleet-card-title vc-pr-fleet-card-title-row">
+            <div className="vc-pr-fleet-card-title-main">
+              <MessageSquare size={19} />
+              <div>
+                <h3>Mensajería del taller (Web ↔ Bridge Windows)</h3>
+                <p>Avisos instantáneos a toda la sucursal o a una PC específica.</p>
+              </div>
+            </div>
+            <span className="vc-pr-fleet-pill">{messages.length} mensajes</span>
+          </div>
+
+          {(canControl || canManage) && (
+            <form className="vc-pr-fleet-form" onSubmit={(e) => void handleSendFleetMessage(e)}>
+              <div className="vc-pr-fleet-form-grid">
+                <label>
+                  <span>Destinatario</span>
+                  <select value={msgTargetDeviceId} onChange={(e) => setMsgTargetDeviceId(e.target.value)}>
+                    <option value="">Toda la sucursal (broadcast)</option>
+                    {activeWindowsDevices.map((dev) => (
+                      <option key={dev.id} value={dev.id}>
+                        Solo {dev.display_name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  <span>Prioridad</span>
+                  <select
+                    value={msgPriority}
+                    onChange={(e) => setMsgPriority(e.target.value === 'urgent' ? 'urgent' : 'normal')}
+                  >
+                    <option value="normal">Normal</option>
+                    <option value="urgent">Urgente (notificación Windows + voz)</option>
+                  </select>
+                </label>
+                <label className="is-wide">
+                  <span>Mensaje (máx. 500 caracteres) *</span>
+                  <input
+                    required
+                    maxLength={500}
+                    value={msgBody}
+                    onChange={(e) => setMsgBody(e.target.value)}
+                    placeholder="Ej. Cambiar lona 13oz antes de enviar la siguiente orden."
+                  />
+                </label>
+              </div>
+              <button type="submit" className="vc-pr-fleet-primary" disabled={sendingMsg}>
+                <Send size={15} />
+                <span>{sendingMsg ? 'Enviando…' : 'Enviar mensaje al taller'}</span>
+              </button>
+            </form>
           )}
-        </div>
-      </section>
+
+          <div className="vc-pr-fleet-msg-list">
+            {messages.map((msg) => {
+              const targetLabel = msg.target_device_id
+                ? `Para ${deviceNameById.get(msg.target_device_id) || 'PC específica'}`
+                : 'Toda la sucursal';
+              const isBusy = busyId === msg.id;
+              return (
+                <article key={msg.id} className={`vc-pr-fleet-msg-item ${msg.priority === 'urgent' ? 'is-urgent' : ''}`}>
+                  <div className="vc-pr-fleet-msg-head">
+                    <div className="vc-pr-fleet-net-actions">
+                      <strong>{msg.sender_name}</strong>
+                      <span className={`vc-pr-fleet-pill ${msg.sender_type === 'staff' ? 'is-web' : 'is-android'}`}>
+                        {msg.sender_type === 'staff' ? 'Web' : 'Bridge PC'}
+                      </span>
+                      <span className="vc-pr-fleet-pill is-muted">{targetLabel}</span>
+                      {msg.priority === 'urgent' && <span className="vc-pr-fleet-pill status-failed">Urgente</span>}
+                    </div>
+                    <div className="vc-pr-fleet-net-actions">
+                      <small>{formatDateTime(msg.created_at)}</small>
+                      {canManage && (
+                        <button
+                          type="button"
+                          className="vc-pr-fleet-icon-btn is-danger"
+                          disabled={isBusy}
+                          onClick={() => void deleteFleetMessage(msg)}
+                          aria-label="Eliminar mensaje"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <p>{msg.body}</p>
+                </article>
+              );
+            })}
+            {!messages.length && (
+              <p className="vc-pr-fleet-note">
+                {loading ? 'Cargando mensajes del taller…' : 'Todavía no hay mensajes registrados en esta sucursal.'}
+              </p>
+            )}
+          </div>
+        </section>
+      </div>
 
       <AlertDialog
         open={Boolean(shareToDelete)}
@@ -1131,7 +1504,7 @@ export function FleetSharesAndPackages({
         title="¿Eliminar recurso compartido?"
         description={
           shareToDelete
-            ? `Se eliminará "${shareToDelete.name}" (${shareToDelete.default_letter}) del catálogo de Supabase. Las unidades ya conectadas en Windows no se borran solas.`
+            ? `Se eliminará "${shareToDelete.name}" (${shareToDelete.default_letter}) del catálogo de Supabase.`
             : ''
         }
         confirmLabel="Eliminar recurso"

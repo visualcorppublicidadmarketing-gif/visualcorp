@@ -217,7 +217,7 @@ export const permissionByPath: Record<string, string> = Object.fromEntries(
       [to, module],
       ...(aliases || []).map((alias) => [alias, module]),
     ]),
-    ['/operaciones/herramientas/', 'workshop'], ['/operaciones/herramientas/generador-cajas/', 'workshop'], ['/operaciones/herramientas/monogramas/', 'workshop'], ['/operaciones/herramientas/vector-modelo/', 'workshop'], ['/operaciones/herramientas/solidos-3d/', 'workshop'], ['/operaciones/herramientas/control-impresora/', 'printer_remote'], ['/admin/aplicaciones/', 'dashboard'],
+    ['/operaciones/herramientas/', 'workshop'], ['/operaciones/herramientas/generador-cajas/', 'workshop'], ['/operaciones/herramientas/monogramas/', 'workshop'], ['/operaciones/herramientas/vector-modelo/', 'workshop'], ['/operaciones/herramientas/solidos-3d/', 'workshop'], ['/operaciones/herramientas/control-impresora/', 'printer_remote'], ['/operaciones/taller-tv', 'printer_remote'], ['/operaciones/taller-tv/', 'printer_remote'], ['/admin/aplicaciones/', 'dashboard'],
     ['/admin/solicitudes', 'crm'], ['/admin/marketing', 'marketing'],
     ['/admin/cambios', 'team'], ['/admin/catalogo', 'catalog_admin'],
     ['/admin', 'dashboard'], ['/operaciones', 'dashboard'],

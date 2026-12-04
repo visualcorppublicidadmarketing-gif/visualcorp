@@ -2470,26 +2470,36 @@ export function PrinterFleetWorkspace() {
           <h2>Impresoras y dispositivos</h2>
           <p>Registra activos reales, vincula puentes y celulares, audita el hardware de cada PC y gestiona perfiles.</p>
         </div>
-        <label className="vc-pr-fleet-branch">
-          <span>Sucursal activa</span>
-          <select
-            value={branchId}
-            onChange={(event) => {
-              setBranchId(event.target.value);
-              setActivePairingCode('');
-              setSelectedProfileId('');
-              setPairingPrinterId('');
-              cancelAssetEdit();
-            }}
-            disabled={!viewableBranches.length}
+        <div className="vc-pr-fleet-net-actions">
+          <button
+            type="button"
+            className="vc-pr-fleet-small"
+            onClick={() => navigate('/operaciones/taller-tv')}
+            title="Abrir wallboard en pantalla completa para TV de taller"
           >
-            {viewableBranches.map((branch) => (
-              <option key={branch.id} value={branch.id}>
-                {branch.name} · {branch.code}
-              </option>
-            ))}
-          </select>
-        </label>
+            <Monitor size={14} /> Pantalla TV
+          </button>
+          <label className="vc-pr-fleet-branch">
+            <span>Sucursal activa</span>
+            <select
+              value={branchId}
+              onChange={(event) => {
+                setBranchId(event.target.value);
+                setActivePairingCode('');
+                setSelectedProfileId('');
+                setPairingPrinterId('');
+                cancelAssetEdit();
+              }}
+              disabled={!viewableBranches.length}
+            >
+              {viewableBranches.map((branch) => (
+                <option key={branch.id} value={branch.id}>
+                  {branch.name} · {branch.code}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
       </section>
 
       {!supabase && <div className="vc-pr-fleet-alert is-error">Supabase no está configurado en esta instalación.</div>}

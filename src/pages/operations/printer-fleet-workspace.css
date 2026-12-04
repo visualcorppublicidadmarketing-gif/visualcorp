@@ -364,6 +364,45 @@
   background: linear-gradient(90deg, #8b5cf6, #ec4899);
 }
 
+.vc-pr-fleet-bar-track.is-disk > span {
+  background: linear-gradient(90deg, #10b981, #06b6d4);
+}
+
+.vc-pr-fleet-bar-track.is-disk-warn > span {
+  background: linear-gradient(90deg, #f59e0b, #ef4444);
+}
+
+.vc-pr-fleet-bar-label strong.is-low-disk {
+  color: #fca5a5;
+}
+
+.vc-pr-fleet-custom-apps-list {
+  display: grid;
+  gap: 8px;
+}
+
+.vc-pr-fleet-custom-app-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(8, 12, 22, 0.45);
+}
+
+.vc-pr-fleet-custom-app-row strong,
+.vc-pr-fleet-custom-app-row small {
+  display: block;
+}
+
+.vc-pr-fleet-custom-app-row small {
+  color: var(--text-muted, #9aa6bd);
+  font-size: 0.7rem;
+}
+
 .vc-pr-fleet-live-foot {
   display: flex;
   flex-wrap: wrap;
