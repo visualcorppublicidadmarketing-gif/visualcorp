@@ -111,6 +111,8 @@ export interface PrinterRemoteControlProps {
   branchName?: string;
   printerAssetId?: string;
   targetId?: string;
+  targetIdByPrinterAssetId?: Record<string, string>;
+  onSelectPrinterAsset?: (printerAssetId: string) => void;
   programProfileId?: string;
   onHardwareAuditComplete?: () => void;
   fleetHealthByDeviceId?: Record<string, FleetDeviceHealthSummary>;
@@ -987,6 +989,8 @@ export function PrinterRemoteControl({
   branchName,
   printerAssetId,
   targetId,
+  targetIdByPrinterAssetId,
+  onSelectPrinterAsset,
   programProfileId,
   onHardwareAuditComplete,
   fleetHealthByDeviceId,
@@ -1843,7 +1847,11 @@ export function PrinterRemoteControl({
         if (!silent) setFeedback({ tone: 'error', text: 'Selecciona una impresora concreta antes de enviar el comando.' });
         return null;
       }
-      if (!organizationId || !branchId || !targetId || !user?.id) {
+      const resolvedTargetId =
+        targetIdByPrinterAssetId?.[targetPrinterId] ??
+        (targetPrinterId === printerAssetId ? targetId : undefined) ??
+        targetId;
+      if (!organizationId || !branchId || !resolvedTargetId || !user?.id) {
         if (!silent) setFeedback({ tone: 'error', text: 'La sucursal, activo o sesión no está lista para registrar la orden.' });
         return null;
       }
@@ -1873,7 +1881,7 @@ export function PrinterRemoteControl({
         deviceId: targetBridge.deviceId,
         operatorName: currentOperator,
         targetPrinterId,
-        targetId,
+        targetId: resolvedTargetId,
         ...(resolvedProfileId ? { programProfileId: resolvedProfileId } : {}),
         ...(options.triggerId ? { triggerId: options.triggerId } : {}),
         ...(options.triggerKey ? { triggerKey: options.triggerKey } : {}),
@@ -1992,7 +2000,7 @@ export function PrinterRemoteControl({
           id,
           organization_id: organizationId,
           branch_id: branchId,
-          target_id: targetId,
+          target_id: resolvedTargetId,
           printer_asset_id: targetPrinterId,
           device_id: targetBridge.deviceId,
           controller_device_id: null,
@@ -2092,7 +2100,7 @@ export function PrinterRemoteControl({
         }
       }
     },
-    [activeBridge, bridges, branchId, connectionState, getPrinterDisplayName, organizationId, programProfileId, targetId, user?.id],
+    [activeBridge, bridges, branchId, connectionState, getPrinterDisplayName, organizationId, printerAssetId, programProfileId, targetId, targetIdByPrinterAssetId, user?.id],
   );
 
   const runE2ETest = useCallback(async () => {
@@ -2325,6 +2333,7 @@ export function PrinterRemoteControl({
   // Printer selection, default & custom naming
   const handleSelectPrinter = (printerId: string) => {
     setSelectedPrinterId(printerId);
+    onSelectPrinterAsset?.(printerId);
     if (editingPrinterId && editingPrinterId !== printerId) {
       setEditingPrinterId(null);
     }
@@ -2334,6 +2343,7 @@ export function PrinterRemoteControl({
     setDefaultPrinterId(printerId);
     persistDefaultPrinterId(printerId);
     setSelectedPrinterId(printerId);
+    onSelectPrinterAsset?.(printerId);
     const target = bridges.find((b) => b.printerId === printerId) ?? null;
     setFeedback({
       tone: 'ok',
