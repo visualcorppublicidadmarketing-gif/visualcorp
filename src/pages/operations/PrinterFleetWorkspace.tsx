@@ -3883,7 +3883,11 @@ export function PrinterFleetWorkspace() {
           organizationId={organizationId}
           branchId={branchId}
           windowsDevices={windowsDevices}
+          canControl={canControl}
           canManage={canManage}
+          senderName={String(
+            user?.user_metadata?.full_name || user?.user_metadata?.name || user?.email || 'Panel Web',
+          ).slice(0, 80)}
         />
       )}
 

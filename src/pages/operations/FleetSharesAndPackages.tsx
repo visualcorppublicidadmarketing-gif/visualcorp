@@ -1,14 +1,19 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
+  Activity,
   Ban,
   FolderKanban,
   HardDrive,
   Lock,
+  MessageSquare,
+  Monitor,
   Package,
   Plus,
   RefreshCw,
+  Send,
   ShieldCheck,
   Trash2,
+  Wifi,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { AlertDialog } from '../../components/ui/DialogSystem';
@@ -26,7 +31,9 @@ export interface FleetSharesAndPackagesProps {
   organizationId: string;
   branchId: string;
   windowsDevices: FleetDeviceSummary[];
+  canControl: boolean;
   canManage: boolean;
+  senderName: string;
 }
 
 type ApprovedPackageId =
@@ -73,6 +80,38 @@ interface FleetPackageRequestRow {
   completed_at: string | null;
 }
 
+interface FleetDeviceTelemetryRow {
+  device_id: string;
+  organization_id: string;
+  branch_id: string;
+  hostname: string;
+  lan_ip: string | null;
+  tailscale_ip: string | null;
+  tailscale_online: boolean;
+  tailnet_name: string | null;
+  cpu_percent: number;
+  ram_percent: number;
+  ram_used_mb: number;
+  ram_total_mb: number;
+  uptime_seconds: number;
+  bridge_version: string | null;
+  mounted_drives: Array<{ letter?: string; uncPath?: string; status?: string }> | null;
+  updated_at: string;
+}
+
+interface FleetMessageRow {
+  id: string;
+  organization_id: string;
+  branch_id: string;
+  sender_type: 'staff' | 'device';
+  sender_name: string;
+  sender_device_id: string | null;
+  target_device_id: string | null;
+  priority: 'normal' | 'urgent';
+  body: string;
+  created_at: string;
+}
+
 const APPROVED_PACKAGES: readonly {
   id: ApprovedPackageId;
   name: string;
@@ -115,6 +154,20 @@ function formatDateTime(value: string | null): string {
   });
 }
 
+function formatUptime(sec: number | null | undefined): string {
+  const s = Number(sec || 0);
+  if (!Number.isFinite(s) || s <= 0) return '—';
+  const hours = Math.floor(s / 3600);
+  const mins = Math.floor((s % 3600) / 60);
+  return hours > 0 ? `${hours}h ${mins}m` : `${mins}m`;
+}
+
+function isFreshTelemetry(updatedAt: string | null | undefined): boolean {
+  if (!updatedAt) return false;
+  const ts = new Date(updatedAt).getTime();
+  return Number.isFinite(ts) && Date.now() - ts < 3 * 60_000;
+}
+
 function normalizeHostInput(raw: string): string | null {
   const cleaned = raw.trim().replace(/^\\+/, '').replace(/\\+$/, '');
   return cleaned || null;
@@ -128,10 +181,14 @@ export function FleetSharesAndPackages({
   organizationId,
   branchId,
   windowsDevices,
+  canControl,
   canManage,
+  senderName,
 }: FleetSharesAndPackagesProps) {
   const [shares, setShares] = useState<FleetNetworkShareRow[]>([]);
   const [requests, setRequests] = useState<FleetPackageRequestRow[]>([]);
+  const [telemetryRows, setTelemetryRows] = useState<FleetDeviceTelemetryRow[]>([]);
+  const [messages, setMessages] = useState<FleetMessageRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
@@ -160,6 +217,12 @@ export function FleetSharesAndPackages({
   const [selectedPackageId, setSelectedPackageId] = useState<ApprovedPackageId>('7zip');
   const [submittingPkg, setSubmittingPkg] = useState(false);
 
+  // Form state: Fleet Chat Message
+  const [msgTargetDeviceId, setMsgTargetDeviceId] = useState('');
+  const [msgPriority, setMsgPriority] = useState<'normal' | 'urgent'>('normal');
+  const [msgBody, setMsgBody] = useState('');
+  const [sendingMsg, setSendingMsg] = useState(false);
+
   useEffect(() => {
     if (!activeWindowsDevices.length) {
       setTargetDeviceId('');
@@ -178,6 +241,14 @@ export function FleetSharesAndPackages({
     return map;
   }, [windowsDevices]);
 
+  const telemetryByDeviceId = useMemo(() => {
+    const map = new Map<string, FleetDeviceTelemetryRow>();
+    for (const row of telemetryRows) {
+      map.set(row.device_id, row);
+    }
+    return map;
+  }, [telemetryRows]);
+
   const packageById = useMemo(() => {
     const map = new Map<ApprovedPackageId, (typeof APPROVED_PACKAGES)[number]>();
     for (const pkg of APPROVED_PACKAGES) {
@@ -191,7 +262,7 @@ export function FleetSharesAndPackages({
     setLoading(true);
     setErrorMsg('');
     try {
-      const [sharesRes, reqsRes] = await Promise.all([
+      const [sharesRes, reqsRes, telemetryRes, messagesRes] = await Promise.all([
         supabase
           .from('fleet_network_shares')
           .select('*')
@@ -206,13 +277,30 @@ export function FleetSharesAndPackages({
           .eq('branch_id', branchId)
           .order('created_at', { ascending: false })
           .limit(35),
+        supabase
+          .from('fleet_device_telemetry')
+          .select('*')
+          .eq('organization_id', organizationId)
+          .eq('branch_id', branchId)
+          .order('updated_at', { ascending: false }),
+        supabase
+          .from('fleet_messages')
+          .select('*')
+          .eq('organization_id', organizationId)
+          .eq('branch_id', branchId)
+          .order('created_at', { ascending: false })
+          .limit(25),
       ]);
 
       if (sharesRes.error) throw sharesRes.error;
       if (reqsRes.error) throw reqsRes.error;
+      if (telemetryRes.error) throw telemetryRes.error;
+      if (messagesRes.error) throw messagesRes.error;
 
       setShares((sharesRes.data || []) as FleetNetworkShareRow[]);
       setRequests((reqsRes.data || []) as FleetPackageRequestRow[]);
+      setTelemetryRows((telemetryRes.data || []) as FleetDeviceTelemetryRow[]);
+      setMessages((messagesRes.data || []) as FleetMessageRow[]);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'No se pudo cargar Red y Paquetes.';
       setErrorMsg(msg);
@@ -224,6 +312,22 @@ export function FleetSharesAndPackages({
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  function applyDeviceAsSmbHost(device: FleetDeviceSummary, tel: FleetDeviceTelemetryRow | undefined) {
+    setHostDeviceId(device.id);
+    if (tel?.lan_ip) {
+      setLanHost(tel.lan_ip);
+    } else if (tel?.hostname) {
+      setLanHost(tel.hostname);
+    }
+    if (tel?.tailscale_ip) {
+      setTailscaleHost(tel.tailscale_ip);
+    }
+    if (!shareNameInput.trim()) {
+      setShareNameInput(`Carpeta · ${device.display_name}`);
+    }
+    toast.success(`Datos de "${device.display_name}" cargados en el formulario SMB.`);
+  }
 
   async function handleCreateShare(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -396,14 +500,67 @@ export function FleetSharesAndPackages({
     }
   }
 
+  async function handleSendFleetMessage(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!supabase || (!canControl && !canManage)) return;
+
+    const cleanBody = msgBody.trim();
+    if (cleanBody.length < 1 || cleanBody.length > 500) {
+      toast.error('Escribe un mensaje de 1 a 500 caracteres.');
+      return;
+    }
+
+    setSendingMsg(true);
+    try {
+      const { error } = await supabase.from('fleet_messages').insert({
+        organization_id: organizationId,
+        branch_id: branchId,
+        sender_type: 'staff',
+        sender_name: senderName || 'Panel Web',
+        target_device_id: msgTargetDeviceId || null,
+        priority: msgPriority,
+        body: cleanBody,
+      });
+      if (error) throw error;
+
+      toast.success(
+        msgTargetDeviceId
+          ? `Mensaje enviado a ${deviceNameById.get(msgTargetDeviceId) || 'la PC'}.`
+          : 'Aviso enviado a toda la sucursal.',
+      );
+      setMsgBody('');
+      setMsgPriority('normal');
+      await loadData();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'No se pudo enviar el mensaje.');
+    } finally {
+      setSendingMsg(false);
+    }
+  }
+
+  async function deleteFleetMessage(messageRow: FleetMessageRow) {
+    if (!supabase || !canManage) return;
+    setBusyId(messageRow.id);
+    try {
+      const { error } = await supabase.from('fleet_messages').delete().eq('id', messageRow.id);
+      if (error) throw error;
+      toast.success('Mensaje eliminado.');
+      await loadData();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'No se pudo eliminar el mensaje.');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   return (
     <div className="vc-pr-fleet-net-stack">
       <div className="vc-pr-fleet-alert is-info">
         <ShieldCheck size={17} />
         <span>
-          <strong>Plano de control seguro:</strong> Supabase guarda únicamente rutas SMB, letras y permisos (
-          <code>RO</code> por defecto). Las contraseñas de Windows/SMB nunca se suben a la nube; cada equipo las guarda en{' '}
-          <strong>Windows Credential Manager</strong>. Los paquetes usan catálogo cerrado validado por WinGet.
+          <strong>Plano de control seguro:</strong> Supabase guarda únicamente rutas SMB, letras, métricas resumidas y
+          mensajería operativa (<code>RO</code> por defecto). Las contraseñas de Windows/SMB nunca se suben a la nube;
+          cada equipo las guarda en <strong>Windows Credential Manager</strong>.
         </span>
         <button
           type="button"
@@ -421,6 +578,112 @@ export function FleetSharesAndPackages({
           <span>{errorMsg}</span>
         </div>
       )}
+
+      {/* BLOQUE SUPERIOR: MONITOR EN VIVO DE PCS (LAN / TAILSCALE / CPU / RAM) */}
+      <section className="vc-pr-fleet-card">
+        <div className="vc-pr-fleet-card-title vc-pr-fleet-card-title-row">
+          <div className="vc-pr-fleet-card-title-main">
+            <Activity size={19} />
+            <div>
+              <h3>Monitor de red en vivo (LAN · Tailscale · CPU/RAM)</h3>
+              <p>
+                Cada PC con Bridge <code>v2.10.0+</code> reporta su IP local, IP Tailscale, CPU, RAM y discos montados.
+                Usa <strong>«Usar como host SMB»</strong> para prellenar un recurso sin copiar IPs a mano.
+              </p>
+            </div>
+          </div>
+          <span className="vc-pr-fleet-pill">{activeWindowsDevices.length} PCs activas</span>
+        </div>
+
+        {activeWindowsDevices.length > 0 ? (
+          <div className="vc-pr-fleet-live-grid">
+            {activeWindowsDevices.map((dev) => {
+              const tel = telemetryByDeviceId.get(dev.id);
+              const fresh = isFreshTelemetry(tel?.updated_at);
+              const drives = Array.isArray(tel?.mounted_drives) ? tel.mounted_drives : [];
+              return (
+                <article key={dev.id} className="vc-pr-fleet-live-card">
+                  <div className="vc-pr-fleet-live-head">
+                    <div className="vc-pr-fleet-live-title">
+                      <Monitor size={15} />
+                      <strong>{dev.display_name}</strong>
+                    </div>
+                    <div className="vc-pr-fleet-net-actions">
+                      {tel?.bridge_version && <span className="vc-pr-fleet-pill is-web">v{tel.bridge_version}</span>}
+                      <span className={`vc-pr-fleet-pill ${fresh ? 'is-online' : 'is-muted'}`}>
+                        {tel ? (fresh ? 'En línea' : 'Sin señal reciente') : 'Esperando v2.10.0'}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="vc-pr-fleet-live-meta">
+                    <span>
+                      <Wifi size={12} /> LAN: <code>{tel?.lan_ip || tel?.hostname || '—'}</code>
+                    </span>
+                    <span>
+                      Tailscale:{' '}
+                      <code className={tel?.tailscale_online ? 'is-ts-on' : ''}>
+                        {tel?.tailscale_ip || (tel?.tailscale_online ? 'Conectado' : 'No detectado')}
+                      </code>
+                    </span>
+                  </div>
+
+                  {tel ? (
+                    <>
+                      <div className="vc-pr-fleet-bars">
+                        <div className="vc-pr-fleet-bar-item">
+                          <div className="vc-pr-fleet-bar-label">
+                            <span>CPU</span>
+                            <strong>{tel.cpu_percent}%</strong>
+                          </div>
+                          <div className="vc-pr-fleet-bar-track">
+                            <span style={{ width: `${Math.min(100, Math.max(0, tel.cpu_percent))}%` }} />
+                          </div>
+                        </div>
+                        <div className="vc-pr-fleet-bar-item">
+                          <div className="vc-pr-fleet-bar-label">
+                            <span>
+                              RAM ({tel.ram_used_mb}/{tel.ram_total_mb} MB)
+                            </span>
+                            <strong>{tel.ram_percent}%</strong>
+                          </div>
+                          <div className="vc-pr-fleet-bar-track is-ram">
+                            <span style={{ width: `${Math.min(100, Math.max(0, tel.ram_percent))}%` }} />
+                          </div>
+                        </div>
+                      </div>
+                      <div className="vc-pr-fleet-live-foot">
+                        <small>
+                          Uptime: {formatUptime(tel.uptime_seconds)} · Unidades:{' '}
+                          {drives.length
+                            ? drives.map((d) => d.letter || '?').join(', ')
+                            : 'ninguna montada'}
+                        </small>
+                        {canManage && (tel.lan_ip || tel.tailscale_ip || tel.hostname) && (
+                          <button
+                            type="button"
+                            className="vc-pr-fleet-small"
+                            onClick={() => applyDeviceAsSmbHost(dev, tel)}
+                          >
+                            Usar como host SMB
+                          </button>
+                        )}
+                      </div>
+                    </>
+                  ) : (
+                    <p className="vc-pr-fleet-note">
+                      Último heartbeat clásico: {formatDateTime(dev.last_seen_at)}. Actualiza este equipo a Bridge{' '}
+                      <code>v2.10.0</code> para ver IP Tailscale, CPU/RAM y auto-montaje.
+                    </p>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        ) : (
+          <p className="vc-pr-fleet-note">No hay PCs Windows activas emparejadas en esta sucursal.</p>
+        )}
+      </section>
 
       <div className="vc-pr-fleet-grid">
         {/* TARJETA 1: DISCOS COMPARTIDOS SMB MULTI-PC */}
@@ -607,7 +870,7 @@ export function FleetSharesAndPackages({
                     checked={autoMount}
                     onChange={(e) => setAutoMount(e.target.checked)}
                   />
-                  <span>Sugerir auto-montaje al iniciar Bridge</span>
+                  <span>Auto-montar al conectar Bridge</span>
                 </label>
                 <label className="is-wide">
                   <span>Notas operativas (sin contraseñas)</span>
@@ -756,6 +1019,109 @@ export function FleetSharesAndPackages({
           </div>
         </section>
       </div>
+
+      {/* BLOQUE INFERIOR: MENSAJERÍA INSTANTÁNEA WEB <-> BRIDGE */}
+      <section className="vc-pr-fleet-card">
+        <div className="vc-pr-fleet-card-title vc-pr-fleet-card-title-row">
+          <div className="vc-pr-fleet-card-title-main">
+            <MessageSquare size={19} />
+            <div>
+              <h3>Mensajería del taller (Web ↔ Bridge Windows)</h3>
+              <p>
+                Envía avisos rápidos a toda la sucursal o a una PC específica. Los mensajes urgentes muestran notificación
+                en Windows y alerta de voz cuando TTS está activo.
+              </p>
+            </div>
+          </div>
+          <span className="vc-pr-fleet-pill">{messages.length} mensajes</span>
+        </div>
+
+        {(canControl || canManage) && (
+          <form className="vc-pr-fleet-form" onSubmit={(e) => void handleSendFleetMessage(e)}>
+            <div className="vc-pr-fleet-form-grid">
+              <label>
+                <span>Destinatario</span>
+                <select value={msgTargetDeviceId} onChange={(e) => setMsgTargetDeviceId(e.target.value)}>
+                  <option value="">Toda la sucursal (broadcast)</option>
+                  {activeWindowsDevices.map((dev) => (
+                    <option key={dev.id} value={dev.id}>
+                      Solo {dev.display_name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                <span>Prioridad</span>
+                <select
+                  value={msgPriority}
+                  onChange={(e) => setMsgPriority(e.target.value === 'urgent' ? 'urgent' : 'normal')}
+                >
+                  <option value="normal">Normal</option>
+                  <option value="urgent">Urgente (notificación Windows + voz)</option>
+                </select>
+              </label>
+              <label className="is-wide">
+                <span>Mensaje (máx. 500 caracteres) *</span>
+                <input
+                  required
+                  maxLength={500}
+                  value={msgBody}
+                  onChange={(e) => setMsgBody(e.target.value)}
+                  placeholder="Ej. Cambiar lona 13oz antes de enviar la siguiente orden o avisar cuando quede libre DISENO1."
+                />
+              </label>
+            </div>
+            <button type="submit" className="vc-pr-fleet-primary" disabled={sendingMsg}>
+              <Send size={15} />
+              <span>{sendingMsg ? 'Enviando…' : 'Enviar mensaje al taller'}</span>
+            </button>
+          </form>
+        )}
+
+        <div className="vc-pr-fleet-msg-list">
+          {messages.map((msg) => {
+            const targetLabel = msg.target_device_id
+              ? `Para ${deviceNameById.get(msg.target_device_id) || 'PC específica'}`
+              : 'Toda la sucursal';
+            const isBusy = busyId === msg.id;
+            return (
+              <article key={msg.id} className={`vc-pr-fleet-msg-item ${msg.priority === 'urgent' ? 'is-urgent' : ''}`}>
+                <div className="vc-pr-fleet-msg-head">
+                  <div className="vc-pr-fleet-net-actions">
+                    <strong>{msg.sender_name}</strong>
+                    <span className={`vc-pr-fleet-pill ${msg.sender_type === 'staff' ? 'is-web' : 'is-android'}`}>
+                      {msg.sender_type === 'staff' ? 'Web' : 'Bridge PC'}
+                    </span>
+                    <span className="vc-pr-fleet-pill is-muted">{targetLabel}</span>
+                    {msg.priority === 'urgent' && <span className="vc-pr-fleet-pill status-failed">Urgente</span>}
+                  </div>
+                  <div className="vc-pr-fleet-net-actions">
+                    <small>{formatDateTime(msg.created_at)}</small>
+                    {canManage && (
+                      <button
+                        type="button"
+                        className="vc-pr-fleet-icon-btn is-danger"
+                        disabled={isBusy}
+                        onClick={() => void deleteFleetMessage(msg)}
+                        aria-label="Eliminar mensaje"
+                        title="Eliminar mensaje"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <p>{msg.body}</p>
+              </article>
+            );
+          })}
+          {!messages.length && (
+            <p className="vc-pr-fleet-note">
+              {loading ? 'Cargando mensajes del taller…' : 'Todavía no hay mensajes registrados en esta sucursal.'}
+            </p>
+          )}
+        </div>
+      </section>
 
       <AlertDialog
         open={Boolean(shareToDelete)}
