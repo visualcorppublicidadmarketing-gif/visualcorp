@@ -783,6 +783,15 @@ export function PrinterFleetWorkspace() {
     () => targets.find((target) => target.printer_asset_id === selectedPrinterId && target.active) ?? null,
     [targets, selectedPrinterId],
   );
+  const targetIdByPrinterAssetId = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const target of targets) {
+      if (target.active && target.printer_asset_id) {
+        map[target.printer_asset_id] = target.id;
+      }
+    }
+    return map;
+  }, [targets]);
   const pairingTarget = useMemo(
     () => targets.find((target) => target.printer_asset_id === pairingPrinterId && target.active) ?? null,
     [pairingPrinterId, targets],
@@ -2638,6 +2647,8 @@ export function PrinterFleetWorkspace() {
             branchId={branchId || undefined}
             branchName={branches.find((branch) => branch.id === branchId)?.name}
             targetId={selectedTarget?.id}
+            targetIdByPrinterAssetId={targetIdByPrinterAssetId}
+            onSelectPrinterAsset={(assetId) => setSelectedPrinterId(assetId)}
             programProfileId={currentProfile?.id}
             printerAssetId={selectedPrinterId || undefined}
             onHardwareAuditComplete={() => void refreshWorkspace()}
