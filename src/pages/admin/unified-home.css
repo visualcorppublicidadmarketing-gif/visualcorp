@@ -1910,6 +1910,23 @@
   }
 }
 
+@media (max-width: 860px) {
+  .work-app .unified-dashboard .unified-dashboard-hero {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .work-app .unified-dashboard .unified-dashboard-hero-copy,
+  .work-app .unified-dashboard .unified-dashboard-hero-side {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+  }
+}
+
 @media (max-width: 768px) {
   .home-design-groups {
     padding: 13px 14px;
@@ -1921,10 +1938,13 @@
   }
 }
 
-@media (max-width: 480px) {
+@media (max-width: 540px) {
   .work-app .unified-dashboard .unified-dashboard-hero-side .unified-dashboard-hero-actions {
     flex-direction: column;
     align-items: stretch;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
   }
 
   .work-app .unified-dashboard .unified-dashboard-action,
@@ -1932,6 +1952,9 @@
   .work-app .unified-dashboard .unified-dashboard-action.is-subtle {
     flex: 0 0 auto;
     width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    white-space: normal;
   }
 }
 

@@ -34,13 +34,21 @@
   .switch-app>span:nth-child(2),.sidebar-profile span{flex:1}
   .sidebar-profile{justify-content:flex-start;padding:12px 6px 2px}
   .sidebar-profile>svg{display:block}
-  .main-shell{margin-left:0}
-  .topbar{justify-content:flex-start;gap:11px;padding:0 13px}
+  .main-shell{margin-left:0;min-width:0;max-width:100%;overflow-x:clip}
+  .topbar{justify-content:flex-start;gap:8px;padding:0 12px;min-width:0;max-width:100%;overflow:hidden}
   .mobile-menu-button{display:inline-grid}
-  .breadcrumbs{min-width:0;flex:1;overflow:hidden;white-space:nowrap}
-  .breadcrumbs b{overflow:hidden;text-overflow:ellipsis}
-  .topbar-right{margin-left:auto}
+  .breadcrumbs{min-width:0;flex:1 1 0;overflow:hidden;white-space:nowrap}
+  .breadcrumbs>span,.breadcrumbs>svg{flex:none}
+  .breadcrumbs b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .topbar-right{flex:none;margin-left:auto;gap:8px}
   .mobile-nav-backdrop{display:block;position:fixed;z-index:30;inset:0;width:100%;height:100%;border:0;background:#15162070}
+}
+@media(max-width:560px){
+  .topbar{gap:6px;padding:0 10px}
+  .topbar .breadcrumbs>span,.topbar .breadcrumbs>svg{display:none}
+  .topbar-right{gap:6px}
+  .topbar .vc-capsule-text{display:none}
+  .topbar .vc-capsule-opt{padding:0 8px}
 }
 @media(prefers-reduced-motion:reduce){.sidebar{transition:none}}
 
