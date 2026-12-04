@@ -10,6 +10,8 @@ import {
   Monitor,
   Package,
   Plus,
+  Printer,
+  QrCode,
   RefreshCw,
   Send,
   ShieldCheck,
@@ -126,8 +128,29 @@ interface FleetHotFolderEventRow {
   file_name: string;
   file_ext: string;
   file_size_bytes: number;
+  detected_order_code: string | null;
+  matched_job_id: string | null;
   status: 'detected' | 'printing' | 'done' | 'dismissed';
   created_at: string;
+}
+
+type PrintTicketType = 'qr_label' | 'pos_receipt' | 'work_order';
+type PrintTicketStatus = 'queued' | 'printing' | 'printed' | 'failed' | 'cancelled';
+
+interface FleetPrintTicketRow {
+  id: string;
+  target_device_id: string;
+  ticket_type: PrintTicketType;
+  order_code: string;
+  title: string;
+  subtitle: string | null;
+  qr_url: string | null;
+  copies: number;
+  printer_name: string | null;
+  status: PrintTicketStatus;
+  result_message: string | null;
+  created_at: string;
+  completed_at: string | null;
 }
 
 interface FleetCustomAppRow {
@@ -168,6 +191,14 @@ const STATUS_META: Record<PackageRequestStatus, { label: string; className: stri
   queued: { label: 'En cola', className: 'status-queued' },
   running: { label: 'Instalando', className: 'status-running' },
   succeeded: { label: 'Instalado', className: 'status-succeeded' },
+  failed: { label: 'Error', className: 'status-failed' },
+  cancelled: { label: 'Cancelado', className: 'is-muted' },
+};
+
+const PRINT_STATUS_META: Record<PrintTicketStatus, { label: string; className: string }> = {
+  queued: { label: 'En cola', className: 'status-queued' },
+  printing: { label: 'Imprimiendo', className: 'status-running' },
+  printed: { label: 'Impreso', className: 'status-succeeded' },
   failed: { label: 'Error', className: 'status-failed' },
   cancelled: { label: 'Cancelado', className: 'is-muted' },
 };
@@ -228,6 +259,7 @@ export function FleetSharesAndPackages({
   const [messages, setMessages] = useState<FleetMessageRow[]>([]);
   const [hotfolders, setHotfolders] = useState<FleetHotFolderEventRow[]>([]);
   const [customApps, setCustomApps] = useState<FleetCustomAppRow[]>([]);
+  const [printTickets, setPrintTickets] = useState<FleetPrintTicketRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
@@ -270,6 +302,15 @@ export function FleetSharesAndPackages({
   const [msgBody, setMsgBody] = useState('');
   const [sendingMsg, setSendingMsg] = useState(false);
 
+  // Form state: Direct Print Tickets
+  const [ticketType, setTicketType] = useState<PrintTicketType>('qr_label');
+  const [ticketOrderCode, setTicketOrderCode] = useState('');
+  const [ticketTitle, setTicketTitle] = useState('');
+  const [ticketSubtitle, setTicketSubtitle] = useState('');
+  const [ticketPrinterName, setTicketPrinterName] = useState('');
+  const [ticketCopies, setTicketCopies] = useState(1);
+  const [submittingTicket, setSubmittingTicket] = useState(false);
+
   useEffect(() => {
     if (!activeWindowsDevices.length) {
       setTargetDeviceId('');
@@ -309,7 +350,7 @@ export function FleetSharesAndPackages({
     setLoading(true);
     setErrorMsg('');
     try {
-      const [sharesRes, reqsRes, telemetryRes, messagesRes, hotRes, appsRes] = await Promise.all([
+      const [sharesRes, reqsRes, telemetryRes, messagesRes, hotRes, appsRes, ticketsRes] = await Promise.all([
         supabase
           .from('fleet_network_shares')
           .select('*')
@@ -351,6 +392,13 @@ export function FleetSharesAndPackages({
           .eq('organization_id', organizationId)
           .eq('branch_id', branchId)
           .order('created_at', { ascending: false }),
+        supabase
+          .from('fleet_print_tickets')
+          .select('*')
+          .eq('organization_id', organizationId)
+          .eq('branch_id', branchId)
+          .order('created_at', { ascending: false })
+          .limit(20),
       ]);
 
       if (sharesRes.error) throw sharesRes.error;
@@ -359,6 +407,7 @@ export function FleetSharesAndPackages({
       if (messagesRes.error) throw messagesRes.error;
       if (hotRes.error) throw hotRes.error;
       if (appsRes.error) throw appsRes.error;
+      if (ticketsRes.error) throw ticketsRes.error;
 
       setShares((sharesRes.data || []) as FleetNetworkShareRow[]);
       setRequests((reqsRes.data || []) as FleetPackageRequestRow[]);
@@ -366,6 +415,7 @@ export function FleetSharesAndPackages({
       setMessages((messagesRes.data || []) as FleetMessageRow[]);
       setHotfolders((hotRes.data || []) as FleetHotFolderEventRow[]);
       setCustomApps((appsRes.data || []) as FleetCustomAppRow[]);
+      setPrintTickets((ticketsRes.data || []) as FleetPrintTicketRow[]);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'No se pudo cargar Red y Paquetes.';
       setErrorMsg(msg);
@@ -646,6 +696,138 @@ export function FleetSharesAndPackages({
       await loadData();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'No se pudo actualizar el archivo.');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function markOrderReadyFromHotfolder(row: FleetHotFolderEventRow) {
+    if (!supabase || (!canControl && !canManage)) return;
+    setBusyId(row.id);
+    try {
+      let jobId = row.matched_job_id;
+      if (!jobId && row.detected_order_code) {
+        const { data: matched } = await supabase
+          .from('production_jobs')
+          .select('id')
+          .eq('organization_id', organizationId)
+          .eq('branch_id', branchId)
+          .ilike('sale_code', row.detected_order_code)
+          .limit(1)
+          .maybeSingle();
+        if (matched?.id) {
+          jobId = String(matched.id);
+        }
+      }
+
+      await supabase
+        .from('fleet_hotfolder_events')
+        .update({
+          status: 'done',
+          matched_job_id: jobId || null,
+        })
+        .eq('id', row.id);
+
+      let jobUpdated = false;
+      if (jobId) {
+        const { error: jobErr } = await supabase
+          .from('production_jobs')
+          .update({
+            fulfillment_status: 'ready_for_delivery',
+            fulfillment_at: new Date().toISOString(),
+          })
+          .eq('id', jobId);
+        jobUpdated = !jobErr;
+      }
+
+      const labelRef = row.detected_order_code ? `Orden ${row.detected_order_code}` : row.file_name;
+      await supabase.from('fleet_messages').insert({
+        organization_id: organizationId,
+        branch_id: branchId,
+        sender_type: 'staff',
+        sender_name: senderName || 'Taller',
+        target_device_id: null,
+        priority: 'normal',
+        body: `${labelRef} marcada como lista para retiro${jobUpdated ? ' (actualizada en Producción)' : ''}.`,
+      });
+
+      toast.success(
+        jobUpdated
+          ? `${labelRef} actualizada en Producción y avisada al equipo.`
+          : `${labelRef} marcada lista y avisada al equipo.`,
+      );
+      await loadData();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'No se pudo marcar la orden como lista.');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handlePrintTicket(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!supabase || (!canControl && !canManage) || !targetDeviceId) return;
+
+    const cleanTitle = ticketTitle.trim();
+    const cleanCode = ticketOrderCode.trim().slice(0, 64);
+    const cleanSubtitle = ticketSubtitle.trim().slice(0, 240) || null;
+    const cleanPrinter = ticketPrinterName.trim().slice(0, 120) || null;
+    if (!cleanTitle) {
+      toast.error('Ingresa un título o nombre de cliente para la etiqueta.');
+      return;
+    }
+
+    const qrUrl = cleanCode
+      ? `https://visualcorp-suite.vercel.app/seguimiento?codigo=${encodeURIComponent(cleanCode)}`
+      : 'https://visualcorp-suite.vercel.app/seguimiento';
+
+    setSubmittingTicket(true);
+    try {
+      const { error } = await supabase.from('fleet_print_tickets').insert({
+        organization_id: organizationId,
+        branch_id: branchId,
+        target_device_id: targetDeviceId,
+        ticket_type: ticketType,
+        order_code: cleanCode,
+        title: cleanTitle,
+        subtitle: cleanSubtitle,
+        qr_url: qrUrl,
+        copies: Math.min(10, Math.max(1, Number(ticketCopies) || 1)),
+        printer_name: cleanPrinter,
+        status: 'queued',
+      });
+      if (error) throw error;
+
+      toast.success(`Etiqueta enviada a imprimir en ${deviceNameById.get(targetDeviceId) || 'la PC'}.`);
+      setTicketTitle('');
+      setTicketSubtitle('');
+      setTicketOrderCode('');
+      await loadData();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'No se pudo enviar la etiqueta a imprimir.');
+    } finally {
+      setSubmittingTicket(false);
+    }
+  }
+
+  async function cancelPrintTicket(row: FleetPrintTicketRow) {
+    if (!supabase || (!canControl && !canManage) || row.status !== 'queued') return;
+    setBusyId(row.id);
+    try {
+      const { error } = await supabase
+        .from('fleet_print_tickets')
+        .update({
+          status: 'cancelled',
+          completed_at: new Date().toISOString(),
+          result_message: 'Cancelado desde la web.',
+        })
+        .eq('id', row.id)
+        .eq('status', 'queued');
+      if (error) throw error;
+      toast.success('Impresión cancelada.');
+      await loadData();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'No se pudo cancelar.');
     } finally {
       setBusyId(null);
     }
@@ -1334,6 +1516,9 @@ export function FleetSharesAndPackages({
                   <div className="vc-pr-fleet-msg-head">
                     <div className="vc-pr-fleet-net-actions">
                       <strong>{hf.file_name}</strong>
+                      {hf.detected_order_code && (
+                        <span className="vc-pr-fleet-pill is-web">{hf.detected_order_code}</span>
+                      )}
                       <span
                         className={`vc-pr-fleet-pill ${
                           hf.status === 'printing'
@@ -1369,9 +1554,10 @@ export function FleetSharesAndPackages({
                             type="button"
                             className="vc-pr-fleet-small"
                             disabled={isBusy}
-                            onClick={() => void updateHotfolderStatus(hf, 'done')}
+                            onClick={() => void markOrderReadyFromHotfolder(hf)}
+                            title="Marca el archivo listo, actualiza la orden coincidente en Producción y avisa al equipo"
                           >
-                            Listo
+                            Orden lista para retiro
                           </button>
                         )}
                         <button
@@ -1495,6 +1681,174 @@ export function FleetSharesAndPackages({
           </div>
         </section>
       </div>
+
+      {/* IMPRESIÓN DIRECTA DE ETIQUETAS QR / COMANDAS / TICKETS POS */}
+      <section className="vc-pr-fleet-card">
+        <div className="vc-pr-fleet-card-title vc-pr-fleet-card-title-row">
+          <div className="vc-pr-fleet-card-title-main">
+            <QrCode size={19} />
+            <div>
+              <h3>Impresión directa de Etiquetas QR y Comandas (Bridge v2.12.0+)</h3>
+              <p>
+                Envía etiquetas con código QR de seguimiento o tickets silenciosos directamente a la impresora de una PC
+                conectada, sin diálogos del navegador.
+              </p>
+            </div>
+          </div>
+          <span className="vc-pr-fleet-pill">{printTickets.length} etiquetas</span>
+        </div>
+
+        {(canControl || canManage) && (
+          <form className="vc-pr-fleet-form" onSubmit={(e) => void handlePrintTicket(e)}>
+            <div className="vc-pr-fleet-form-grid">
+              <label>
+                <span>PC con impresora *</span>
+                <select
+                  required
+                  value={targetDeviceId}
+                  onChange={(e) => setTargetDeviceId(e.target.value)}
+                  disabled={!activeWindowsDevices.length}
+                >
+                  {!activeWindowsDevices.length && <option value="">Sin PCs activas</option>}
+                  {activeWindowsDevices.map((dev) => (
+                    <option key={dev.id} value={dev.id}>
+                      {dev.display_name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                <span>Formato</span>
+                <select
+                  value={ticketType}
+                  onChange={(e) => setTicketType(e.target.value as PrintTicketType)}
+                >
+                  <option value="qr_label">Etiqueta QR de entrega</option>
+                  <option value="work_order">Comanda de producción</option>
+                  <option value="pos_receipt">Recibo POS compacto</option>
+                </select>
+              </label>
+              <label>
+                <span>Código de orden (QR automático)</span>
+                <input
+                  maxLength={64}
+                  value={ticketOrderCode}
+                  onChange={(e) => setTicketOrderCode(e.target.value)}
+                  placeholder="Ej. ORD-1042 o VTA-2026-009"
+                />
+              </label>
+              <label>
+                <span>Cliente / Título *</span>
+                <input
+                  required
+                  maxLength={120}
+                  value={ticketTitle}
+                  onChange={(e) => setTicketTitle(e.target.value)}
+                  placeholder="Ej. Juan Pérez · Lona 3x2m"
+                />
+              </label>
+              <label>
+                <span>Detalle / Nota</span>
+                <input
+                  maxLength={240}
+                  value={ticketSubtitle}
+                  onChange={(e) => setTicketSubtitle(e.target.value)}
+                  placeholder="Ej. Ojetillos cada 50cm · Retiro 16h00"
+                />
+              </label>
+              <label>
+                <span>Copias / Impresora Windows (opcional)</span>
+                <div className="vc-pr-fleet-net-actions">
+                  <input
+                    type="number"
+                    min={1}
+                    max={10}
+                    value={ticketCopies}
+                    onChange={(e) => setTicketCopies(Math.min(10, Math.max(1, Number(e.target.value) || 1)))}
+                    style={{ width: '74px' }}
+                    aria-label="Copias"
+                  />
+                  <input
+                    maxLength={120}
+                    value={ticketPrinterName}
+                    onChange={(e) => setTicketPrinterName(e.target.value)}
+                    placeholder="Predeterminada (o nombre exacto)"
+                  />
+                </div>
+              </label>
+            </div>
+            <button
+              type="submit"
+              className="vc-pr-fleet-primary"
+              disabled={submittingTicket || !activeWindowsDevices.length}
+            >
+              <Printer size={15} />
+              <span>{submittingTicket ? 'Enviando…' : 'Imprimir directo en PC'}</span>
+            </button>
+          </form>
+        )}
+
+        <div className="vc-pr-fleet-table-wrap table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Fecha</th>
+                <th>PC</th>
+                <th>Orden / Etiqueta</th>
+                <th>Copias</th>
+                <th>Estado</th>
+                <th>Acción</th>
+              </tr>
+            </thead>
+            <tbody>
+              {printTickets.map((t) => {
+                const statusMeta = PRINT_STATUS_META[t.status] || { label: t.status, className: '' };
+                const isBusy = busyId === t.id;
+                return (
+                  <tr key={t.id}>
+                    <td>{formatDateTime(t.created_at)}</td>
+                    <td>
+                      <strong>{deviceNameById.get(t.target_device_id) || t.target_device_id.slice(0, 8)}</strong>
+                    </td>
+                    <td>
+                      <strong>
+                        {t.order_code ? `${t.order_code} · ` : ''}
+                        {t.title}
+                      </strong>
+                      <small>{t.result_message || t.subtitle || t.ticket_type}</small>
+                    </td>
+                    <td>{t.copies}</td>
+                    <td>
+                      <span className={`vc-pr-fleet-pill ${statusMeta.className}`}>{statusMeta.label}</span>
+                    </td>
+                    <td>
+                      {t.status === 'queued' && (canControl || canManage) ? (
+                        <button
+                          type="button"
+                          className="vc-pr-fleet-small is-danger"
+                          disabled={isBusy}
+                          onClick={() => void cancelPrintTicket(t)}
+                        >
+                          <Ban size={12} /> Cancelar
+                        </button>
+                      ) : (
+                        <span className="vc-pr-fleet-note">—</span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+              {!printTickets.length && (
+                <tr>
+                  <td colSpan={6} className="vc-pr-fleet-empty-cell">
+                    {loading ? 'Cargando etiquetas…' : 'No hay tickets ni etiquetas en cola.'}
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
 
       <AlertDialog
         open={Boolean(shareToDelete)}

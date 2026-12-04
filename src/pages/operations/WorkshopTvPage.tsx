@@ -62,6 +62,7 @@ interface HotFolderRow {
   file_name: string;
   file_ext: string;
   file_size_bytes: number;
+  detected_order_code: string | null;
   status: 'detected' | 'printing' | 'done' | 'dismissed';
   created_at: string;
 }
@@ -168,7 +169,7 @@ export function WorkshopTvPage() {
           .limit(10),
         supabase
           .from('fleet_hotfolder_events')
-          .select('id,device_id,folder_label,file_name,file_ext,file_size_bytes,status,created_at')
+          .select('id,device_id,folder_label,file_name,file_ext,file_size_bytes,detected_order_code,status,created_at')
           .eq('organization_id', organizationId)
           .eq('branch_id', branchId)
           .neq('status', 'dismissed')
@@ -356,9 +357,12 @@ export function WorkshopTvPage() {
                 <article key={hf.id} className="vc-tv-feed-item">
                   <div className="vc-tv-feed-top">
                     <strong>{hf.file_name}</strong>
-                    <span className={`vc-tv-pill is-${hf.status === 'printing' ? 'cyan' : hf.status === 'done' ? 'green' : 'amber'}`}>
-                      {hf.status === 'printing' ? 'Imprimiendo' : hf.status === 'done' ? 'Listo' : 'Nuevo'}
-                    </span>
+                    <div className="vc-tv-feed-meta">
+                      {hf.detected_order_code && <span className="vc-tv-pill is-cyan">{hf.detected_order_code}</span>}
+                      <span className={`vc-tv-pill is-${hf.status === 'printing' ? 'cyan' : hf.status === 'done' ? 'green' : 'amber'}`}>
+                        {hf.status === 'printing' ? 'Imprimiendo' : hf.status === 'done' ? 'Listo' : 'Nuevo'}
+                      </span>
+                    </div>
                   </div>
                   <small>
                     {deviceNameById.get(hf.device_id) || 'PC'} · {hf.folder_label} · {formatFileSize(hf.file_size_bytes)} · {formatShortTime(hf.created_at)}
