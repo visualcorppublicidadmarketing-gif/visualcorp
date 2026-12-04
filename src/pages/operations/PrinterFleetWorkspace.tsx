@@ -46,6 +46,7 @@ import {
   encodeSetupPayload,
   type PrinterAction,
 } from '../../features/tools/printer-remote/protocol';
+import { FleetSharesAndPackages } from './FleetSharesAndPackages';
 import './printer-fleet-workspace.css';
 
 type Branch = { id: string; name: string; code: string };
@@ -124,7 +125,7 @@ type CommandRow = {
 type HealthGrade = 'optimo' | 'bueno' | 'requiere_mejora' | 'obsoleto';
 type ComponentGradeLevel = 'optimo' | 'aceptable' | 'atencion' | 'critico';
 type HardwareFilter = 'all' | 'needs_action' | 'healthy';
-type PageTab = 'control' | 'equipos' | 'hardware' | 'soporte' | 'programas' | 'historial';
+type PageTab = 'control' | 'equipos' | 'hardware' | 'red' | 'soporte' | 'programas' | 'historial';
 type TicketCategory = 'impresion' | 'hardware' | 'red' | 'software' | 'general';
 type TicketSeverity = 'alta' | 'media' | 'baja';
 type TicketStatus = 'abierto' | 'en_proceso' | 'resuelto';
@@ -2567,6 +2568,7 @@ export function PrinterFleetWorkspace() {
             ['control', 'Control web'],
             ['equipos', 'Equipos y dispositivos'],
             ['hardware', 'Salud de PCs'],
+            ['red', 'Red y Paquetes'],
             ['soporte', 'Soporte TI'],
             ['programas', 'Programas y triggers'],
             ['historial', 'Órdenes e historial'],
@@ -3874,6 +3876,15 @@ export function PrinterFleetWorkspace() {
             </div>
           )}
         </div>
+      )}
+
+      {tab === 'red' && organizationId && branchId && (
+        <FleetSharesAndPackages
+          organizationId={organizationId}
+          branchId={branchId}
+          windowsDevices={windowsDevices}
+          canManage={canManage}
+        />
       )}
 
       {tab === 'programas' && (

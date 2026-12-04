@@ -260,11 +260,20 @@
 }
 
 .vc-pr-fleet-equipos-stack,
-.vc-pr-fleet-hw-stack {
+.vc-pr-fleet-hw-stack,
+.vc-pr-fleet-net-stack {
   display: grid;
   gap: 14px;
   width: 100%;
   max-width: 100%;
+  min-width: 0;
+}
+
+.vc-pr-fleet-net-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
 }
 
 .vc-pr-fleet-grid {
