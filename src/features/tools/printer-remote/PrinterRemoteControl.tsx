@@ -97,6 +97,15 @@ export interface FleetDeviceHealthSummary {
   needsUpgrade: boolean;
 }
 
+export interface FleetDeviceTelemetrySummary {
+  deviceId: string;
+  hostname?: string | null;
+  diskFreePercent?: number | null;
+  mountedDrives?: Array<{ letter?: string; uncPath?: string; status?: string }>;
+  bridgeVersion?: string | null;
+  updatedAt?: string | null;
+}
+
 export interface WorkshopQueueItem {
   id: string;
   code: string;
@@ -117,6 +126,8 @@ export interface PrinterRemoteControlProps {
   programProfileId?: string;
   onHardwareAuditComplete?: () => void;
   fleetHealthByDeviceId?: Record<string, FleetDeviceHealthSummary>;
+  fleetTelemetryByDeviceId?: Record<string, FleetDeviceTelemetrySummary>;
+  onOpenNetworkTab?: () => void;
   openSupportTicketsCount?: number;
   workshopQueueSummary?: WorkshopQueueItem[];
 }
@@ -978,6 +989,30 @@ const LiveClock = memo(function LiveClock({ className }: { className?: string })
   );
 });
 
+function formatReadingFreshness(isoTimestamp: string | null | undefined, nowMs: number): {
+  label: string;
+  stale: boolean;
+} {
+  if (!isoTimestamp) {
+    return { label: 'Sin lectura reciente', stale: true };
+  }
+  const ts = Date.parse(isoTimestamp);
+  if (Number.isNaN(ts)) {
+    return { label: 'Sin lectura reciente', stale: true };
+  }
+  const diffMin = Math.max(0, Math.floor((nowMs - ts) / 60_000));
+  if (diffMin < 1) {
+    return { label: 'Última lectura: hace < 1 min', stale: false };
+  }
+  if (diffMin === 1) {
+    return { label: 'Última lectura: hace 1 min', stale: false };
+  }
+  return {
+    label: `Última lectura: hace ${diffMin} min`,
+    stale: diffMin >= 3,
+  };
+}
+
 export function PrinterRemoteControl({
   organizationId,
   branchId,
@@ -989,6 +1024,8 @@ export function PrinterRemoteControl({
   programProfileId,
   onHardwareAuditComplete,
   fleetHealthByDeviceId,
+  fleetTelemetryByDeviceId,
+  onOpenNetworkTab,
   openSupportTicketsCount = 0,
   workshopQueueSummary,
 }: PrinterRemoteControlProps) {
@@ -1001,6 +1038,7 @@ export function PrinterRemoteControl({
   const [isTvFullscreen, setIsTvFullscreen] = useState<boolean>(false);
   const [loadedQueueItems, setLoadedQueueItems] = useState<WorkshopQueueItem[]>([]);
   const [printerSearchQuery, setPrinterSearchQuery] = useState<string>('');
+  const [nowTickMs, setNowTickMs] = useState<number>(() => Date.now());
   const [lastLatency, setLastLatency] = useState<LatencySnapshot | null>(null);
   const [reconnectNonce, setReconnectNonce] = useState<number>(0);
 
@@ -1391,6 +1429,87 @@ export function PrinterRemoteControl({
     () => bridges.some((b) => Boolean(b.uipiBlocked || getEffectiveAlert(b))),
     [bridges, getEffectiveAlert],
   );
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setNowTickMs(Date.now());
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const workshopAlerts = useMemo(() => {
+    const items: Array<{
+      id: string;
+      severity: 'warn' | 'danger';
+      printerName: string;
+      whatHappened: string;
+      whatToDo: string;
+      actionType?: 'network' | 'focus' | 'diagnose';
+      printerId?: string;
+    }> = [];
+
+    for (const bridge of bridges) {
+      const name = getPrinterDisplayName(bridge);
+      const tel = bridge.deviceId ? fleetTelemetryByDeviceId?.[bridge.deviceId] : undefined;
+      const freshness = formatReadingFreshness(bridge.telemetry?.updatedAt || bridge.updatedAt, nowTickMs);
+      const hasW = Boolean(
+        tel?.mountedDrives?.some((d) => String(d.letter || '').trim().toUpperCase().startsWith('W')),
+      );
+
+      if (!bridge.appRunning) {
+        items.push({
+          id: `${bridge.printerId}-app-closed`,
+          severity: 'warn',
+          printerName: name,
+          whatHappened: `${bridge.targetProcessName || 'PrintExp / RIP'} está cerrado en ${bridge.machineName}.`,
+          whatToDo: 'Abre el programa RIP en esa PC o pulsa «Enfocar app» cuando vuelva a abrir.',
+          actionType: 'focus',
+          printerId: bridge.printerId,
+        });
+      }
+      if (freshness.stale) {
+        items.push({
+          id: `${bridge.printerId}-stale`,
+          severity: 'warn',
+          printerName: name,
+          whatHappened: `${freshness.label} en ${bridge.machineName}.`,
+          whatToDo: 'Verifica que la PC siga encendida con Internet/Tailscale y ejecuta «Diagnosticar».',
+          actionType: 'diagnose',
+          printerId: bridge.printerId,
+        });
+      }
+      if (tel && !hasW) {
+        items.push({
+          id: `${bridge.printerId}-w-down`,
+          severity: 'warn',
+          printerName: name,
+          whatHappened: `La carpeta compartida W: (NEW ARTES FINALES) no aparece conectada en ${bridge.machineName}.`,
+          whatToDo: 'Abre Red y Paquetes o pulsa «Montar todos (Inteligente)» en Bridge v2.13.0.',
+          actionType: 'network',
+          printerId: bridge.printerId,
+        });
+      }
+      if (typeof tel?.diskFreePercent === 'number' && tel.diskFreePercent < 15) {
+        items.push({
+          id: `${bridge.printerId}-low-disk`,
+          severity: 'danger',
+          printerName: name,
+          whatHappened: `Disco C: de ${bridge.machineName} tiene solo ${tel.diskFreePercent}% libre.`,
+          whatToDo: 'Usa «Limpieza RIP (.prt/.tif > N días)» en Bridge para liberar espacio sin riesgo.',
+        });
+      }
+      if (bridge.uipiBlocked) {
+        items.push({
+          id: `${bridge.printerId}-uipi`,
+          severity: 'danger',
+          printerName: name,
+          whatHappened: `El RIP corre como Administrador en ${bridge.machineName} y bloquea el control.`,
+          whatToDo: 'Reinicia Visual Corp Impresoras como Administrador en esa PC.',
+        });
+      }
+    }
+    return items;
+  }, [bridges, fleetTelemetryByDeviceId, getPrinterDisplayName, nowTickMs]);
 
   const activeInspection = useMemo<InspectionReport | null>(() => {
     if (!canManageEvidence || !activeBridge) return null;
@@ -3354,6 +3473,17 @@ export function PrinterRemoteControl({
                     const isEditing = editingPrinterId === bridge.printerId;
                     const displayName = getPrinterDisplayName(bridge);
                     const bridgeAlert = getEffectiveAlert(bridge);
+                    const deviceTel = bridge.deviceId ? fleetTelemetryByDeviceId?.[bridge.deviceId] : undefined;
+                    const wDrive = deviceTel?.mountedDrives?.find((d) =>
+                      String(d.letter || '').trim().toUpperCase().startsWith('W'),
+                    );
+                    const freshness = formatReadingFreshness(bridge.telemetry?.updatedAt || bridge.updatedAt, nowTickMs);
+                    const rawPct = bridge.telemetry?.progressPercent;
+                    const reliablePct =
+                      typeof rawPct === 'number' && Number.isFinite(rawPct) && rawPct >= 0 && rawPct <= 100
+                        ? Math.round(rawPct)
+                        : null;
+                    const visibleJob = bridge.telemetry?.activeJobTitle?.trim() || '';
 
                     return (
                       <div
@@ -3385,6 +3515,7 @@ export function PrinterRemoteControl({
                             </span>
                             <span className="vc-pr-printer-sub">
                               {bridge.machineName}
+                              {bridge.appVersion ? ` · v${bridge.appVersion}` : ''}
                               {bridge.targetProcessName ? ` · ${bridge.targetProcessName}` : ''}
                             </span>
                           </button>
@@ -3441,18 +3572,121 @@ export function PrinterRemoteControl({
                             </button>
                           </form>
                         ) : (
-                          <div className="vc-pr-printer-tags">
-                            <span className={`vc-pr-mini-tag ${bridge.appRunning ? 'is-ok' : 'is-warn'}`}>
-                              {bridge.appRunning ? 'App activa' : 'App cerrada'}
-                            </span>
-                            <span className="vc-pr-mini-tag">{BRIDGE_STATUS_LABELS[bridge.status]}</span>
-                            {bridge.uipiBlocked && <span className="vc-pr-mini-tag is-danger">UIPI Admin</span>}
-                            {bridgeAlert && <span className="vc-pr-mini-tag is-danger">Alerta</span>}
-                          </div>
+                          <>
+                            <div className="vc-pr-printer-job-box">
+                              <div className="vc-pr-printer-job-row">
+                                <span className="vc-pr-printer-job-name" title={visibleJob || 'Sin trabajo activo visible'}>
+                                  {visibleJob || 'Sin trabajo activo visible'}
+                                </span>
+                                {reliablePct !== null && (
+                                  <span className="vc-pr-mini-tag is-ok">{reliablePct}%</span>
+                                )}
+                              </div>
+                              <div className="vc-pr-printer-meta-row">
+                                <span className={`vc-pr-freshness ${freshness.stale ? 'is-stale' : ''}`}>
+                                  <Clock size={11} aria-hidden="true" />
+                                  {freshness.label}
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="vc-pr-printer-tags">
+                              <span className={`vc-pr-mini-tag ${bridge.appRunning ? 'is-ok' : 'is-warn'}`}>
+                                {bridge.appRunning ? 'App activa' : 'App cerrada'}
+                              </span>
+                              <span className="vc-pr-mini-tag">{BRIDGE_STATUS_LABELS[bridge.status]}</span>
+                              {deviceTel && (
+                                <span className={`vc-pr-mini-tag ${wDrive ? 'is-ok' : 'is-warn'}`}>
+                                  {wDrive ? 'W: Conectada' : 'W: Sin conectar'}
+                                </span>
+                              )}
+                              {bridge.uipiBlocked && <span className="vc-pr-mini-tag is-danger">UIPI Admin</span>}
+                              {bridgeAlert && <span className="vc-pr-mini-tag is-danger">Alerta</span>}
+                            </div>
+
+                            <div className="vc-pr-printer-quick-actions">
+                              <button
+                                type="button"
+                                className="vc-pr-glass-btn vc-pr-btn-compact"
+                                disabled={controlsDisabled || !canManageEvidence || sendingKey === 'capture_screenshot'}
+                                onClick={() => {
+                                  handleSelectPrinter(bridge.printerId);
+                                  setActiveTab('vista');
+                                  void sendAction('capture_screenshot', { targetPrinterId: bridge.printerId });
+                                }}
+                              >
+                                <Eye size={13} aria-hidden="true" />
+                                <span>Ver pantalla</span>
+                              </button>
+                              <button
+                                type="button"
+                                className="vc-pr-glass-btn vc-pr-btn-compact"
+                                disabled={controlsDisabled || !canManageEvidence || sendingKey === 'bridge_diagnostics'}
+                                onClick={() => {
+                                  handleSelectPrinter(bridge.printerId);
+                                  setActiveTab('mantenimiento');
+                                  void sendAction('bridge_diagnostics', { targetPrinterId: bridge.printerId });
+                                }}
+                              >
+                                <ShieldCheck size={13} aria-hidden="true" />
+                                <span>Diagnosticar</span>
+                              </button>
+                              {deviceTel && !wDrive && onOpenNetworkTab && (
+                                <button
+                                  type="button"
+                                  className="vc-pr-glass-btn vc-pr-btn-compact"
+                                  onClick={onOpenNetworkTab}
+                                >
+                                  <FolderOpen size={13} aria-hidden="true" />
+                                  <span>Reconectar W:</span>
+                                </button>
+                              )}
+                            </div>
+                          </>
                         )}
                       </div>
                     );
                   })}
+                </div>
+              )}
+
+              {workshopAlerts.length > 0 && (
+                <div className="vc-pr-workshop-alerts" role="region" aria-label="Avisos útiles del taller">
+                  <div className="vc-pr-workshop-alerts-head">
+                    <AlertTriangle size={15} aria-hidden="true" />
+                    <strong>Avisos del taller ({workshopAlerts.length})</strong>
+                    <span>Qué pasó y qué hacer en cada equipo</span>
+                  </div>
+                  <div className="vc-pr-workshop-alerts-list">
+                    {workshopAlerts.map((item) => (
+                      <div key={item.id} className={`vc-pr-workshop-alert-item is-${item.severity}`}>
+                        <div className="vc-pr-workshop-alert-copy">
+                          <strong>{item.printerName}</strong>
+                          <p>{item.whatHappened}</p>
+                          <small>Acción recomendada: {item.whatToDo}</small>
+                        </div>
+                        {item.actionType === 'network' && onOpenNetworkTab && (
+                          <button type="button" className="vc-pr-glass-btn vc-pr-btn-compact" onClick={onOpenNetworkTab}>
+                            Ir a Red y W:
+                          </button>
+                        )}
+                        {item.actionType === 'diagnose' && item.printerId && canManageEvidence && (
+                          <button
+                            type="button"
+                            className="vc-pr-glass-btn vc-pr-btn-compact"
+                            disabled={controlsDisabled}
+                            onClick={() => {
+                              handleSelectPrinter(item.printerId!);
+                              setActiveTab('mantenimiento');
+                              void sendAction('bridge_diagnostics', { targetPrinterId: item.printerId });
+                            }}
+                          >
+                            Diagnosticar
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
             </section>

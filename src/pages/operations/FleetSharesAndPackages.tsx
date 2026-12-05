@@ -245,6 +245,27 @@ function normalizeShareInput(raw: string): string {
   return raw.trim().replace(/\//g, '\\').replace(/^\\+/, '').replace(/\\+$/, '');
 }
 
+function extractMeasureFromFilename(filename: string): string | null {
+  const match = String(filename || '').match(/(?:^|[^0-9])(\d{1,4}(?:[.,]\d{1,2})?)\s*[xX×]\s*(\d{1,4}(?:[.,]\d{1,2})?)\s*(cm|mm|m)?(?:[^A-Za-z0-9]|$)/);
+  if (!match) return null;
+  const unit = match[3] ? ` ${match[3].toLowerCase()}` : '';
+  return `${match[1]} × ${match[2]}${unit}`;
+}
+
+function extractOrderCodeFromName(filename: string): string {
+  const match = String(filename || '').match(/(?:^|[^A-Za-z0-9])((?:ORD|VIS|PED|OT|JOB)[-_]?\d{3,10})(?=[^A-Za-z0-9]|$)/i);
+  return match ? match[1].toUpperCase() : '';
+}
+
+type OperatorConfirmState = 'pending' | 'confirmed_ok' | 'reprint' | 'canceled';
+
+interface LocalTiffIntakeMeta {
+  fileDateIso?: string;
+  filenameMeasure?: string | null;
+  printExpMeasure?: string | null;
+  operatorConfirm?: OperatorConfirmState;
+}
+
 export function FleetSharesAndPackages({
   organizationId,
   branchId,
@@ -310,6 +331,23 @@ export function FleetSharesAndPackages({
   const [ticketPrinterName, setTicketPrinterName] = useState('');
   const [ticketCopies, setTicketCopies] = useState(1);
   const [submittingTicket, setSubmittingTicket] = useState(false);
+
+  // Entrada de TIFF desde W: (NEW ARTES FINALES) con medidas separadas y confirmación de operador
+  const [tiffFileName, setTiffFileName] = useState('');
+  const [tiffFileSize, setTiffFileSize] = useState<number>(0);
+  const [tiffFileDateIso, setTiffFileDateIso] = useState('');
+  const [tiffFilenameMeasure, setTiffFilenameMeasure] = useState('');
+  const [tiffPrintExpMeasure, setTiffPrintExpMeasure] = useState('');
+  const [tiffOrderCode, setTiffOrderCode] = useState('');
+  const [submittingTiff, setSubmittingTiff] = useState(false);
+  const [tiffMetaById, setTiffMetaById] = useState<Record<string, LocalTiffIntakeMeta>>(() => {
+    try {
+      const raw = localStorage.getItem('vc_tiff_intake_meta_v1');
+      return raw ? (JSON.parse(raw) as Record<string, LocalTiffIntakeMeta>) : {};
+    } catch {
+      return {};
+    }
+  });
 
   useEffect(() => {
     if (!activeWindowsDevices.length) {
@@ -699,6 +737,107 @@ export function FleetSharesAndPackages({
     } finally {
       setBusyId(null);
     }
+  }
+
+  async function handleIntakeTiff(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!supabase || (!canControl && !canManage) || !targetDeviceId) return;
+    const cleanFile = tiffFileName.trim();
+    if (!cleanFile) {
+      toast.error('Selecciona un archivo TIFF/PRT desde W: o escribe su nombre.');
+      return;
+    }
+    const cleanOrder = tiffOrderCode.trim().toUpperCase().slice(0, 64) || null;
+    setSubmittingTiff(true);
+    try {
+      let matchedJobId: string | null = null;
+      if (cleanOrder) {
+        const { data: matched } = await supabase
+          .from('production_jobs')
+          .select('id')
+          .eq('organization_id', organizationId)
+          .eq('branch_id', branchId)
+          .ilike('sale_code', cleanOrder)
+          .limit(1)
+          .maybeSingle();
+        if (matched?.id) matchedJobId = String(matched.id);
+      }
+      const { data: inserted, error } = await supabase
+        .from('fleet_hotfolder_events')
+        .insert({
+          organization_id: organizationId,
+          branch_id: branchId,
+          device_id: targetDeviceId,
+          folder_label: 'W: NEW ARTES FINALES',
+          file_name: cleanFile,
+          file_size_bytes: tiffFileSize || 0,
+          detected_order_code: cleanOrder,
+          matched_job_id: matchedJobId,
+          status: 'detected',
+        })
+        .select('id')
+        .maybeSingle();
+      if (error) throw error;
+
+      const metaKey = inserted?.id ? String(inserted.id) : cleanFile;
+      const nextMeta: Record<string, LocalTiffIntakeMeta> = {
+        ...tiffMetaById,
+        [metaKey]: {
+          fileDateIso: tiffFileDateIso || undefined,
+          filenameMeasure: tiffFilenameMeasure.trim() || extractMeasureFromFilename(cleanFile),
+          printExpMeasure: tiffPrintExpMeasure.trim() || null,
+          operatorConfirm: 'pending',
+        },
+      };
+      setTiffMetaById(nextMeta);
+      try {
+        localStorage.setItem('vc_tiff_intake_meta_v1', JSON.stringify(nextMeta));
+      } catch {
+        // Ignore storage errors
+      }
+
+      toast.success(
+        matchedJobId
+          ? `Archivo "${cleanFile}" registrado y vinculado a orden ${cleanOrder}.`
+          : `Archivo "${cleanFile}" registrado en la cola del taller.`,
+      );
+      setTiffFileName('');
+      setTiffFileSize(0);
+      setTiffFileDateIso('');
+      setTiffFilenameMeasure('');
+      setTiffPrintExpMeasure('');
+      setTiffOrderCode('');
+      await loadData();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'No se pudo registrar el archivo TIFF.');
+    } finally {
+      setSubmittingTiff(false);
+    }
+  }
+
+  function setOperatorConfirmation(rowId: string, fileName: string, state: OperatorConfirmState) {
+    const existing = tiffMetaById[rowId] || {};
+    const nextMeta: Record<string, LocalTiffIntakeMeta> = {
+      ...tiffMetaById,
+      [rowId]: {
+        ...existing,
+        filenameMeasure: existing.filenameMeasure ?? extractMeasureFromFilename(fileName),
+        operatorConfirm: state,
+      },
+    };
+    setTiffMetaById(nextMeta);
+    try {
+      localStorage.setItem('vc_tiff_intake_meta_v1', JSON.stringify(nextMeta));
+    } catch {
+      // Ignore storage errors
+    }
+    const labels: Record<OperatorConfirmState, string> = {
+      pending: 'Pendiente de confirmar',
+      confirmed_ok: 'Confirmado: salió bien',
+      reprint: 'Marcado para reimpresión',
+      canceled: 'Intento cancelado',
+    };
+    toast.success(`${fileName}: ${labels[state]}`);
   }
 
   async function markOrderReadyFromHotfolder(row: FleetHotFolderEventRow) {
@@ -1508,9 +1647,98 @@ export function FleetSharesAndPackages({
             <span className="vc-pr-fleet-pill">{hotfolders.length} activos</span>
           </div>
 
+          {(canControl || canManage) && (
+            <form className="vc-pr-fleet-form" onSubmit={(e) => void handleIntakeTiff(e)}>
+              <div className="vc-pr-fleet-form-grid">
+                <label>
+                  <span>Archivo TIFF / PRT desde W:</span>
+                  <input
+                    type="file"
+                    accept=".tif,.tiff,.prt,.prn,.pdf"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      setTiffFileName(file.name);
+                      setTiffFileSize(file.size || 0);
+                      setTiffFileDateIso(file.lastModified ? new Date(file.lastModified).toISOString() : '');
+                      setTiffFilenameMeasure(extractMeasureFromFilename(file.name) || '');
+                      setTiffOrderCode((prev) => prev || extractOrderCodeFromName(file.name));
+                    }}
+                  />
+                </label>
+                <label>
+                  <span>Nombre / ruta seleccionada</span>
+                  <input
+                    type="text"
+                    value={tiffFileName}
+                    onChange={(e) => {
+                      setTiffFileName(e.target.value);
+                      if (!tiffFilenameMeasure) {
+                        setTiffFilenameMeasure(extractMeasureFromFilename(e.target.value) || '');
+                      }
+                    }}
+                    placeholder="Ej: ORD-1042_Lona_615x123.tif"
+                  />
+                </label>
+                <label>
+                  <span>Orden de producción</span>
+                  <input
+                    type="text"
+                    value={tiffOrderCode}
+                    onChange={(e) => setTiffOrderCode(e.target.value)}
+                    placeholder="Ej: ORD-1042"
+                  />
+                </label>
+                <label>
+                  <span>Medida en nombre (referencia)</span>
+                  <input
+                    type="text"
+                    value={tiffFilenameMeasure}
+                    onChange={(e) => setTiffFilenameMeasure(e.target.value)}
+                    placeholder="Detectada del nombre"
+                  />
+                </label>
+                <label>
+                  <span>Medida real PrintExp (separada)</span>
+                  <input
+                    type="text"
+                    value={tiffPrintExpMeasure}
+                    onChange={(e) => setTiffPrintExpMeasure(e.target.value)}
+                    placeholder="Ej: 610 × 120 cm (si difiere)"
+                  />
+                </label>
+                <label>
+                  <span>PC / Estación destino</span>
+                  <select value={targetDeviceId} onChange={(e) => setTargetDeviceId(e.target.value)}>
+                    {activeWindowsDevices.map((dev) => (
+                      <option key={dev.id} value={dev.id}>
+                        {dev.display_name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              {tiffFileDateIso && (
+                <p className="vc-pr-fleet-note">
+                  Fecha del archivo: <strong>{formatDateTime(tiffFileDateIso)}</strong> · {formatFileSize(tiffFileSize)}
+                </p>
+              )}
+              <div className="vc-pr-fleet-form-actions">
+                <button type="submit" className="vc-pr-fleet-primary" disabled={submittingTiff || !activeWindowsDevices.length}>
+                  <Plus size={14} /> {submittingTiff ? 'Registrando…' : 'Registrar entrada desde W:'}
+                </button>
+              </div>
+            </form>
+          )}
+
           <div className="vc-pr-fleet-msg-list">
             {hotfolders.map((hf) => {
               const isBusy = busyId === hf.id;
+              const meta = tiffMetaById[hf.id] || {};
+              const nameMeasure = meta.filenameMeasure ?? extractMeasureFromFilename(hf.file_name);
+              const ripMeasure = meta.printExpMeasure || null;
+              const measuresDiffer = Boolean(nameMeasure && ripMeasure && nameMeasure.toLowerCase() !== ripMeasure.toLowerCase());
+              const opState: OperatorConfirmState = meta.operatorConfirm || 'pending';
               return (
                 <article key={hf.id} className="vc-pr-fleet-msg-item">
                   <div className="vc-pr-fleet-msg-head">
@@ -1528,17 +1756,65 @@ export function FleetSharesAndPackages({
                               : 'status-queued'
                         }`}
                       >
-                        {hf.status === 'printing' ? 'Imprimiendo' : hf.status === 'done' ? 'Listo' : 'Detectado'}
+                        {hf.status === 'printing'
+                          ? 'PrintExp: Imprimiendo'
+                          : hf.status === 'done'
+                            ? 'PrintExp indica terminado'
+                            : 'En cola'}
+                      </span>
+                      <span
+                        className={`vc-pr-fleet-pill ${
+                          opState === 'confirmed_ok'
+                            ? 'status-succeeded'
+                            : opState === 'reprint'
+                              ? 'status-running'
+                              : opState === 'canceled'
+                                ? 'status-failed'
+                                : 'status-queued'
+                        }`}
+                      >
+                        {opState === 'confirmed_ok'
+                          ? 'Operador: Salió bien'
+                          : opState === 'reprint'
+                            ? 'Reimpresión'
+                            : opState === 'canceled'
+                              ? 'Cancelado'
+                              : 'Pendiente confirmar'}
                       </span>
                     </div>
-                    <small>{formatDateTime(hf.created_at)}</small>
+                    <small>{formatDateTime(meta.fileDateIso || hf.created_at)}</small>
                   </div>
+                  {(nameMeasure || ripMeasure) && (
+                    <div className="vc-pr-fleet-net-actions">
+                      {nameMeasure && <small>Nombre: {nameMeasure}</small>}
+                      {ripMeasure && <small>· PrintExp: {ripMeasure}</small>}
+                      {measuresDiffer && <span className="vc-pr-fleet-pill is-warning">Medidas difieren</span>}
+                    </div>
+                  )}
                   <div className="vc-pr-fleet-live-foot">
                     <small>
                       {deviceNameById.get(hf.device_id) || 'PC'} · {hf.folder_label} · {formatFileSize(hf.file_size_bytes)}
                     </small>
                     {(canControl || canManage) && (
                       <div className="vc-pr-fleet-net-actions">
+                        {opState !== 'confirmed_ok' && (
+                          <button
+                            type="button"
+                            className="vc-pr-fleet-small"
+                            onClick={() => setOperatorConfirmation(hf.id, hf.file_name, 'confirmed_ok')}
+                          >
+                            Confirmar OK
+                          </button>
+                        )}
+                        {opState !== 'reprint' && (
+                          <button
+                            type="button"
+                            className="vc-pr-fleet-small"
+                            onClick={() => setOperatorConfirmation(hf.id, hf.file_name, 'reprint')}
+                          >
+                            Reimprimir
+                          </button>
+                        )}
                         {hf.status !== 'printing' && (
                           <button
                             type="button"
