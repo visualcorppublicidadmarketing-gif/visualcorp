@@ -16,7 +16,9 @@ export type PrinterAction =
   | 'hardware_audit'
   | 'pc_cleanup'
   | 'pc_power'
-  | 'wake_lan';
+  | 'wake_lan'
+  | 'reconnect_cloud_shares'
+  | 'list_w_files';
 
 export const SUPPORTED_PRINTER_ACTIONS: readonly PrinterAction[] = [
   'play',
@@ -37,6 +39,8 @@ export const SUPPORTED_PRINTER_ACTIONS: readonly PrinterAction[] = [
   'pc_cleanup',
   'pc_power',
   'wake_lan',
+  'reconnect_cloud_shares',
+  'list_w_files',
 ] as const;
 
 export type CommandSource =
@@ -140,6 +144,12 @@ export interface BridgeTelemetry {
   updatedAt?: string;
   // v2.1.0 telemetry fields
   progressPercent?: number | null;
+  progressReliable?: boolean;
+  printExpSettings?: {
+    printSpeed?: { value: string } | null;
+    printDirect?: { value: string } | null;
+    xMargin?: { value: number; unit: string } | null;
+  } | null;
   etaMinutes?: number | null;
   inkBreakdown?: Record<string, string>;
   metersToday?: number;
@@ -405,6 +415,11 @@ function parseTelemetry(value: unknown): BridgeTelemetry | undefined {
     updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : undefined,
     progressPercent:
       progressRaw !== undefined ? Math.max(0, Math.min(100, progressRaw)) : raw.progressPercent === null ? null : undefined,
+    progressReliable: typeof raw.progressReliable === 'boolean' ? raw.progressReliable : undefined,
+    printExpSettings:
+      raw.printExpSettings && typeof raw.printExpSettings === 'object'
+        ? (raw.printExpSettings as BridgeTelemetry['printExpSettings'])
+        : undefined,
     etaMinutes: etaRaw !== undefined ? Math.max(0, etaRaw) : raw.etaMinutes === null ? null : undefined,
     inkBreakdown: parseInkBreakdown(raw.inkBreakdown),
     metersToday: parseFiniteNumber(raw.metersToday),
