@@ -3682,3 +3682,25 @@
 .vc-pr-author-credit a:hover {
   text-decoration: underline;
 }
+.vc-pr-bridge-diagnostics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: .75rem 1rem;
+  width: 100%;
+  margin: .75rem 0 0;
+}
+
+.vc-pr-bridge-diagnostics > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.vc-pr-bridge-diagnostics dt {
+  font-size: .78rem;
+}
+
+.vc-pr-bridge-diagnostics dd {
+  font-size: .9rem;
+  font-weight: 600;
+  margin: .15rem 0 0;
+}

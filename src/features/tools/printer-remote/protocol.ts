@@ -9,6 +9,7 @@ export type PrinterAction =
   | 'focus_app'
   | 'inspect_app'
   | 'capture_screenshot'
+  | 'bridge_diagnostics'
   | 'run_sequence'
   | 'run_maintenance'
   | 'dismiss_alert'
@@ -28,6 +29,7 @@ export const SUPPORTED_PRINTER_ACTIONS: readonly PrinterAction[] = [
   'focus_app',
   'inspect_app',
   'capture_screenshot',
+  'bridge_diagnostics',
   'run_sequence',
   'run_maintenance',
   'dismiss_alert',
@@ -218,11 +220,7 @@ export interface PrinterAck {
   printerId?: string;
   printerName?: string;
   inspection?: unknown;
-  // v2.1.0 screenshot ACK fields
-  screenshotDataUrl?: string;
-  width?: number;
-  height?: number;
-  capturedAt?: string;
+  screenshotAvailable?: boolean;
   // v2.2.0 latency telemetry
   processingMs?: number;
 }
