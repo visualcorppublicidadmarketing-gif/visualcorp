@@ -86,6 +86,7 @@ import {
 } from './protocol';
 
 export type { RemoteMacro, RemoteSequence };
+import { BridgeDiagnosticsCard, type BridgeDiagnostics } from './BridgeDiagnosticsCard';
 import './printer-remote.css';
 
 export type FleetHealthGrade = 'optimo' | 'bueno' | 'requiere_mejora' | 'obsoleto';
@@ -284,7 +285,8 @@ const ACTION_LABELS: Record<PrinterAction, string> = {
   rename_printer: 'Renombrar impresora',
   focus_app: 'Traer ventana al frente',
   inspect_app: 'Diagnóstico REA',
-  capture_screenshot: 'Captura de pantalla',
+  capture_screenshot: 'Captura de ventana RIP',
+  bridge_diagnostics: 'Diagnóstico del puente',
   run_sequence: 'Secuencia multi-paso',
   run_maintenance: 'Limpieza preventiva',
   dismiss_alert: 'Descartar alerta',
@@ -736,19 +738,12 @@ function summarizeInspection(data: unknown): { highlights: Array<{ label: string
       }
     };
 
-    pick('processName', 'Proceso');
-    pick('windowTitle', 'Ventana');
-    pick('pid', 'PID');
-    pick('elevated', 'Elevado (Admin)');
-    pick('uiAutomationAvailable', 'UI Automation');
+    pick('width', 'Ancho (px)');
+    pick('height', 'Alto (px)');
     if (Array.isArray(obj.controls)) {
       highlights.push({ label: 'Controles detectados', value: String(obj.controls.length) });
-    }
-    if (Array.isArray(obj.buttons)) {
-      highlights.push({ label: 'Botones detectados', value: String(obj.buttons.length) });
-    }
-    if (Array.isArray(obj.windows)) {
-      highlights.push({ label: 'Ventanas', value: String(obj.windows.length) });
+      const visible = obj.controls.filter((control) => control?.visible === true).length;
+      highlights.push({ label: 'Controles visibles', value: String(visible) });
     }
   }
 
@@ -997,7 +992,8 @@ export function PrinterRemoteControl({
   openSupportTicketsCount = 0,
   workshopQueueSummary,
 }: PrinterRemoteControlProps) {
-  const { user } = useAuth();
+  const { user, hasPermission } = useAuth();
+  const canManageEvidence = Boolean(branchId && hasPermission('printer_remote', 'manage', branchId));
   const [clientId] = useState<string>(() => createUniqueId().slice(0, 12));
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('mando');
@@ -1039,6 +1035,7 @@ export function PrinterRemoteControl({
   const [liveAlertsByPrinter, setLiveAlertsByPrinter] = useState<Record<string, WatchdogAlert>>({});
   const [dismissedAlertIds, setDismissedAlertIds] = useState<Record<string, boolean>>({});
   const [screenshotsByPrinter, setScreenshotsByPrinter] = useState<Record<string, ScreenshotSnapshot>>({});
+  const [diagnosticsByPrinter, setDiagnosticsByPrinter] = useState<Record<string, BridgeDiagnostics>>({});
   const [webcamOverrides, setWebcamOverrides] = useState<Record<string, string>>(() =>
     readStringMap(WEBCAM_URLS_STORAGE_KEY),
   );
@@ -1076,10 +1073,7 @@ export function PrinterRemoteControl({
   const pendingTimeoutsRef = useRef<Map<string, number>>(new Map());
   const sentAtMsRef = useRef<Map<string, { sentAtMs: number; isBroadcastAll: boolean }>>(new Map());
   const expectedCommandsRef = useRef<
-    Map<string, { deviceId: string; action: PrinterAction; silent?: boolean; skipHistory?: boolean }>
-  >(new Map());
-  const recentScreenshotCommandsRef = useRef<
-    Map<string, { deviceId: string; printerId: string; action: PrinterAction; expiresAt: number }>
+    Map<string, { deviceId: string; printerId: string; action: PrinterAction; silent?: boolean; skipHistory?: boolean }>
   >(new Map());
   const autoCaptureInFlightRef = useRef<boolean>(false);
   const activeTabRef = useRef<ActiveTab>(activeTab);
@@ -1149,7 +1143,6 @@ export function PrinterRemoteControl({
     pendingTimeoutsRef.current.clear();
     sentAtMsRef.current.clear();
     expectedCommandsRef.current.clear();
-    recentScreenshotCommandsRef.current.clear();
     ackWaitersRef.current.forEach((resolve) =>
       resolve({ commandId: '', ok: false, message: 'Cambio de sucursal.' }),
     );
@@ -1159,7 +1152,10 @@ export function PrinterRemoteControl({
     setPrinterSearchQuery('');
     setAutoCaptureLive(false);
     setDeckScreenshotPreviewOpen(false);
-  }, [branchId]);
+    setScreenshotsByPrinter({});
+    setDiagnosticsByPrinter({});
+    setInspectionsByPrinter({});
+  }, [organizationId, branchId, user?.id, canManageEvidence]);
 
   // Absolute unmount cleanup (timers, AudioContext, speechSynthesis, WakeLock, silent audio)
   useEffect(() => {
@@ -1170,7 +1166,6 @@ export function PrinterRemoteControl({
       pendingTimeoutsRef.current.clear();
       sentAtMsRef.current.clear();
       expectedCommandsRef.current.clear();
-      recentScreenshotCommandsRef.current.clear();
       ackWaitersRef.current.clear();
       if (copiedTimerRef.current !== null) {
         window.clearTimeout(copiedTimerRef.current);
@@ -1398,14 +1393,14 @@ export function PrinterRemoteControl({
   );
 
   const activeInspection = useMemo<InspectionReport | null>(() => {
-    if (!activeBridge) return null;
+    if (!canManageEvidence || !activeBridge) return null;
     return inspectionsByPrinter[activeBridge.printerId] ?? null;
-  }, [activeBridge, inspectionsByPrinter]);
+  }, [activeBridge, canManageEvidence, inspectionsByPrinter]);
 
   const activeScreenshot = useMemo<ScreenshotSnapshot | null>(() => {
-    if (!activeBridge) return null;
+    if (!canManageEvidence || !activeBridge) return null;
     return screenshotsByPrinter[activeBridge.printerId] ?? null;
-  }, [activeBridge, screenshotsByPrinter]);
+  }, [activeBridge, canManageEvidence, screenshotsByPrinter]);
 
   const activeWebcamUrl = useMemo<string | null>(() => {
     if (!activeBridge) return null;
@@ -1438,6 +1433,197 @@ export function PrinterRemoteControl({
       const parsed = extractBridgePresences(state);
       setBridges(parsed.bridges);
       setRemoteCount(parsed.remoteCount);
+    };
+
+    const reconcileCommandAck = async (commandId: string) => {
+      const expected = commandId ? expectedCommandsRef.current.get(commandId) : undefined;
+      if (cancelled || !commandId || !expected) return;
+      const { data: durableRow, error: durableError } = await client
+        .from('printer_remote_commands')
+        .select('device_id,printer_asset_id,action_key,status,ack_payload')
+        .eq('id', commandId)
+        .eq('organization_id', organizationId)
+        .eq('branch_id', branchId)
+        .maybeSingle();
+      if (cancelled || expectedCommandsRef.current.get(commandId) !== expected || durableError || !durableRow
+        || !['succeeded', 'failed'].includes(durableRow.status)
+        || durableRow.device_id !== expected.deviceId
+        || durableRow.printer_asset_id !== expected.printerId
+        || durableRow.action_key !== expected.action
+        || !durableRow.ack_payload || typeof durableRow.ack_payload !== 'object') return;
+      expectedCommandsRef.current.delete(commandId);
+      lastRealtimeActivityRef.current = Date.now();
+      const ackPayload = durableRow.ack_payload as Partial<PrinterAck>;
+      const ack: Partial<PrinterAck> = {
+        ...ackPayload,
+        commandId,
+        action: durableRow.action_key as PrinterAction,
+        ok: durableRow.status === 'succeeded',
+        printerId: durableRow.printer_asset_id,
+      };
+
+      const sentRecord = sentAtMsRef.current.get(commandId);
+      const latencyMs = sentRecord
+        ? Math.max(1, Math.round(performance.now() - sentRecord.sentAtMs))
+        : undefined;
+      if (sentRecord && !sentRecord.isBroadcastAll) {
+        sentAtMsRef.current.delete(commandId);
+      }
+
+      const processingMs =
+        typeof ack.processingMs === 'number' && Number.isFinite(ack.processingMs) && ack.processingMs >= 0
+          ? Math.round(ack.processingMs)
+          : undefined;
+
+      const action = (ack.action in ACTION_LABELS ? ack.action : 'ping') as PrinterAction;
+      const resolvedAck: PrinterAck = {
+        commandId: ack.commandId,
+        ok: Boolean(ack.ok),
+        action,
+        message: ack.message || (ack.ok ? 'Ejecutado en la impresora' : 'No se pudo ejecutar'),
+        targetWindowTitle: ack.targetWindowTitle ?? ack.letopWindowTitle ?? null,
+        letopWindowTitle: ack.letopWindowTitle ?? ack.targetWindowTitle ?? null,
+        executedAt: ack.executedAt || new Date().toISOString(),
+        printerId: typeof ack.printerId === 'string' ? ack.printerId : undefined,
+        printerName: typeof ack.printerName === 'string' ? ack.printerName : undefined,
+        processingMs,
+      };
+
+      if (latencyMs !== undefined) {
+        setLastLatency({
+          rttMs: latencyMs,
+          processingMs,
+          printerName: resolvedAck.printerName,
+          measuredAt: resolvedAck.executedAt,
+        });
+      }
+
+      const directScreenshot = action === 'capture_screenshot';
+      const diagnosticRequest = action === 'bridge_diagnostics';
+      const inspectionRequest = action === 'inspect_app';
+      const privateEvidenceRequest = directScreenshot || diagnosticRequest || inspectionRequest;
+      if (resolvedAck.ok && canManageEvidence && (privateEvidenceRequest || ackPayload.screenshotAvailable === true)) {
+        const rpcName = inspectionRequest ? 'take_printer_inspection'
+          : diagnosticRequest ? 'take_printer_diagnostics' : 'take_printer_screenshot';
+        const { data, error } = await client.rpc(rpcName, { p_command_id: commandId })
+          .abortSignal(AbortSignal.timeout(5000));
+        if (cancelled || !pendingTimeoutsRef.current.has(commandId)) return;
+
+        if (inspectionRequest && !error && data?.version === 1 && Array.isArray(data.controls)) {
+          resolvedAck.inspection = data;
+          setInspectionsByPrinter((previous) => ({
+            ...previous,
+            [expected.printerId]: {
+              receivedAt: data.capturedAt,
+              message: resolvedAck.message,
+              printerName: resolvedAck.printerName,
+              data,
+            },
+          }));
+          setReaExpanded(true);
+        } else if (diagnosticRequest && !error && data?.version === 1) {
+          setDiagnosticsByPrinter((previous) => ({ ...previous, [expected.printerId]: data as BridgeDiagnostics }));
+        } else if (!diagnosticRequest && !inspectionRequest && !error && data?.dataUrl?.startsWith('data:image/jpeg;base64,')) {
+          setScreenshotsByPrinter((previous) => ({ ...previous, [expected.printerId]: data as ScreenshotSnapshot }));
+          if (!directScreenshot && activeTabRef.current === 'mando') setDeckScreenshotPreviewOpen(true);
+        } else if (privateEvidenceRequest) {
+          resolvedAck.ok = false;
+          resolvedAck.message = directScreenshot
+            ? 'El puente respondió, pero no se recibió la imagen. Verifica que esté actualizado y que la ventana del RIP esté abierta.'
+            : 'El puente respondió, pero no se recibió el informe. Verifica la versión instalada y vuelve a intentarlo.';
+        }
+      }
+
+      const pendingTimer = pendingTimeoutsRef.current.get(commandId);
+      if (pendingTimer !== undefined) {
+        window.clearTimeout(pendingTimer);
+        pendingTimeoutsRef.current.delete(ack.commandId);
+      }
+
+      if (soundEnabledRef.current && !expected.silent) {
+        playFeedbackTone(resolvedAck.ok ? 'ack-ok' : 'ack-err', audioCtxRef);
+      }
+
+      if (voiceTtsEnabledRef.current && !expected.silent && resolvedAck.action !== 'ping') {
+        speakSpanish(buildVoiceAckSummary(resolvedAck));
+      }
+
+      if (resolvedAck.action === 'dismiss_alert' && resolvedAck.ok && resolvedAck.printerId) {
+        const targetId = resolvedAck.printerId;
+        setLiveAlertsByPrinter((prev) => {
+          const next = { ...prev };
+          delete next[targetId];
+          return next;
+        });
+      }
+
+      if (resolvedAck.action === 'hardware_audit' && resolvedAck.ok) {
+        onHardwareAuditCompleteRef.current?.();
+      }
+
+      const ackWaiter = ackWaitersRef.current.get(resolvedAck.commandId);
+      if (ackWaiter) {
+        ackWaitersRef.current.delete(resolvedAck.commandId);
+        ackWaiter({
+          commandId: resolvedAck.commandId,
+          ok: resolvedAck.ok,
+          latencyMs,
+          processingMs,
+          message: resolvedAck.message,
+          inspection: resolvedAck.inspection,
+        });
+      }
+
+      if (!expected.silent) {
+        const printerPrefix = resolvedAck.printerName ? `[${resolvedAck.printerName}] ` : '';
+        const latencySuffix =
+          latencyMs !== undefined ? ` (${formatLatencyLabel(latencyMs, processingMs)})` : '';
+        const legacyNote = !resolvedAck.ok && isLegacyActionError(resolvedAck.message)
+          ? ' Actualiza el puente desde Ajustes.'
+          : '';
+        setFeedback({
+          tone: resolvedAck.ok ? 'ok' : 'error',
+          text: `${printerPrefix}${ACTION_LABELS[resolvedAck.action]}: ${resolvedAck.message}${latencySuffix}${legacyNote}`,
+        });
+      }
+
+      if (!expected.skipHistory) {
+        setHistory((prev) => {
+          const exists = prev.some((item) => item.id === resolvedAck.commandId);
+          if (exists) {
+            return prev.map((item) =>
+              item.id === resolvedAck.commandId
+                ? {
+                    ...item,
+                    status: resolvedAck.ok ? 'ok' : 'error',
+                    message: resolvedAck.message,
+                    executedAt: resolvedAck.executedAt,
+                    printerId: item.printerId || resolvedAck.printerId,
+                    printerLabel: item.printerLabel || resolvedAck.printerName,
+                    ...(latencyMs !== undefined ? { latencyMs } : {}),
+                    ...(processingMs !== undefined ? { processingMs } : {}),
+                  }
+                : item,
+            );
+          }
+          const added: OperatorLogEntry = {
+            id: resolvedAck.commandId,
+            operatorName: operatorNameRef.current || 'Operador',
+            printerId: resolvedAck.printerId,
+            printerLabel: resolvedAck.printerName,
+            action: resolvedAck.action,
+            actionLabel: ACTION_LABELS[resolvedAck.action],
+            source: 'web',
+            sentAt: resolvedAck.executedAt,
+            executedAt: resolvedAck.executedAt,
+            status: resolvedAck.ok ? 'ok' : 'error',
+            message: resolvedAck.message,
+            ...(latencyMs !== undefined ? { latencyMs } : {}),
+            ...(processingMs !== undefined ? { processingMs } : {}),
+          };
+          return [added, ...prev].slice(0, MAX_HISTORY_ITEMS);
+        });
+      }
     };
 
     const connect = async () => {
@@ -1493,241 +1679,9 @@ export function PrinterRemoteControl({
             text: `Alerta Watchdog${parsed.printerName ? ` (${parsed.printerName})` : ''}: ${parsed.title} — ${parsed.message}`,
           });
         })
-        .on('broadcast', { event: 'ack' }, async (envelope: { payload?: { commandId?: string } } & Record<string, unknown>) => {
-          if (cancelled) return;
+        .on('broadcast', { event: 'ack' }, (envelope: { payload?: { commandId?: string } } & Record<string, unknown>) => {
           const notice = envelope?.payload ?? envelope;
-          const commandId = typeof notice?.commandId === 'string' ? notice.commandId : '';
-          const expected = commandId ? expectedCommandsRef.current.get(commandId) : undefined;
-          if (!commandId || !expected || !supabase) return;
-          const { data: durableRow, error: durableError } = await supabase
-            .from('printer_remote_commands')
-            .select('device_id,printer_asset_id,action_key,status,ack_payload')
-            .eq('id', commandId)
-            .eq('organization_id', organizationId)
-            .eq('branch_id', branchId)
-            .maybeSingle();
-          if (cancelled || durableError || !durableRow
-            || !['succeeded', 'failed'].includes(durableRow.status)
-            || durableRow.device_id !== expected.deviceId
-            || durableRow.action_key !== expected.action
-            || !durableRow.ack_payload || typeof durableRow.ack_payload !== 'object') return;
-          expectedCommandsRef.current.delete(commandId);
-          lastRealtimeActivityRef.current = Date.now();
-          const ackPayload = durableRow.ack_payload as Partial<PrinterAck>;
-          const ack: Partial<PrinterAck> = {
-            ...ackPayload,
-            commandId,
-            action: durableRow.action_key as PrinterAction,
-            ok: durableRow.status === 'succeeded',
-            printerId: durableRow.printer_asset_id,
-          };
-
-          const pendingTimer = pendingTimeoutsRef.current.get(commandId);
-          if (pendingTimer !== undefined) {
-            window.clearTimeout(pendingTimer);
-            pendingTimeoutsRef.current.delete(ack.commandId);
-          }
-
-          const sentRecord = sentAtMsRef.current.get(commandId);
-          const latencyMs = sentRecord
-            ? Math.max(1, Math.round(performance.now() - sentRecord.sentAtMs))
-            : undefined;
-          if (sentRecord && !sentRecord.isBroadcastAll) {
-            sentAtMsRef.current.delete(commandId);
-          }
-
-          const processingMs =
-            typeof ack.processingMs === 'number' && Number.isFinite(ack.processingMs) && ack.processingMs >= 0
-              ? Math.round(ack.processingMs)
-              : undefined;
-
-          const action = (ack.action in ACTION_LABELS ? ack.action : 'ping') as PrinterAction;
-          const resolvedAck: PrinterAck = {
-            commandId: ack.commandId,
-            ok: Boolean(ack.ok),
-            action,
-            message: ack.message || (ack.ok ? 'Ejecutado en la impresora' : 'No se pudo ejecutar'),
-            targetWindowTitle: ack.targetWindowTitle ?? ack.letopWindowTitle ?? null,
-            letopWindowTitle: ack.letopWindowTitle ?? ack.targetWindowTitle ?? null,
-            executedAt: ack.executedAt || new Date().toISOString(),
-            printerId: typeof ack.printerId === 'string' ? ack.printerId : undefined,
-            printerName: typeof ack.printerName === 'string' ? ack.printerName : undefined,
-            inspection: ack.inspection,
-            screenshotDataUrl: typeof ack.screenshotDataUrl === 'string' ? ack.screenshotDataUrl : undefined,
-            width: typeof ack.width === 'number' ? ack.width : undefined,
-            height: typeof ack.height === 'number' ? ack.height : undefined,
-            capturedAt: typeof ack.capturedAt === 'string' ? ack.capturedAt : undefined,
-            processingMs,
-          };
-
-          if (latencyMs !== undefined) {
-            setLastLatency({
-              rttMs: latencyMs,
-              processingMs,
-              printerName: resolvedAck.printerName,
-              measuredAt: resolvedAck.executedAt,
-            });
-          }
-
-          if (soundEnabledRef.current && !expected.silent) {
-            playFeedbackTone(resolvedAck.ok ? 'ack-ok' : 'ack-err', audioCtxRef);
-          }
-
-          if (voiceTtsEnabledRef.current && !expected.silent && resolvedAck.action !== 'ping') {
-            speakSpanish(buildVoiceAckSummary(resolvedAck));
-          }
-
-          if (resolvedAck.action === 'inspect_app' && resolvedAck.inspection !== undefined) {
-            const reportKey = resolvedAck.printerId || 'default';
-            setInspectionsByPrinter((prev) => ({
-              ...prev,
-              [reportKey]: {
-                receivedAt: resolvedAck.executedAt,
-                message: resolvedAck.message,
-                printerName: resolvedAck.printerName,
-                data: resolvedAck.inspection,
-              },
-            }));
-            setReaExpanded(true);
-          }
-
-          if (
-            (resolvedAck.action === 'capture_screenshot' ||
-              resolvedAck.action === 'custom_macro' ||
-              resolvedAck.action === 'run_sequence') &&
-            resolvedAck.screenshotDataUrl
-          ) {
-            const shotKey = resolvedAck.printerId || 'default';
-            setScreenshotsByPrinter((prev) => ({
-              ...prev,
-              [shotKey]: {
-                dataUrl: resolvedAck.screenshotDataUrl as string,
-                width: resolvedAck.width,
-                height: resolvedAck.height,
-                capturedAt: resolvedAck.capturedAt || resolvedAck.executedAt,
-                printerName: resolvedAck.printerName,
-              },
-            }));
-            if (resolvedAck.action !== 'capture_screenshot' && activeTabRef.current === 'mando') {
-              setDeckScreenshotPreviewOpen(true);
-            }
-          }
-
-          if (resolvedAck.action === 'dismiss_alert' && resolvedAck.ok && resolvedAck.printerId) {
-            const targetId = resolvedAck.printerId;
-            setLiveAlertsByPrinter((prev) => {
-              const next = { ...prev };
-              delete next[targetId];
-              return next;
-            });
-          }
-
-          if (resolvedAck.action === 'hardware_audit' && resolvedAck.ok) {
-            onHardwareAuditCompleteRef.current?.();
-          }
-
-          const ackWaiter = ackWaitersRef.current.get(resolvedAck.commandId);
-          if (ackWaiter) {
-            ackWaitersRef.current.delete(resolvedAck.commandId);
-            ackWaiter({
-              commandId: resolvedAck.commandId,
-              ok: resolvedAck.ok,
-              latencyMs,
-              processingMs,
-              message: resolvedAck.message,
-              inspection: resolvedAck.inspection,
-            });
-          }
-
-          if (!expected.silent) {
-            const printerPrefix = resolvedAck.printerName ? `[${resolvedAck.printerName}] ` : '';
-            const latencySuffix =
-              latencyMs !== undefined ? ` (${formatLatencyLabel(latencyMs, processingMs)})` : '';
-            const legacyNote = !resolvedAck.ok && isLegacyActionError(resolvedAck.message)
-              ? ' — Puente antiguo detectado: actualiza a v2.3+ desde Ajustes.'
-              : '';
-            setFeedback({
-              tone: resolvedAck.ok ? 'ok' : 'error',
-              text: `${printerPrefix}${ACTION_LABELS[resolvedAck.action]}: ${resolvedAck.message}${latencySuffix}${legacyNote}`,
-            });
-          }
-
-          if (!expected.skipHistory) {
-            setHistory((prev) => {
-              const exists = prev.some((item) => item.id === resolvedAck.commandId);
-              if (exists) {
-                return prev.map((item) =>
-                  item.id === resolvedAck.commandId
-                    ? {
-                        ...item,
-                        status: resolvedAck.ok ? 'ok' : 'error',
-                        message: resolvedAck.message,
-                        executedAt: resolvedAck.executedAt,
-                        printerId: item.printerId || resolvedAck.printerId,
-                        printerLabel: item.printerLabel || resolvedAck.printerName,
-                        ...(latencyMs !== undefined ? { latencyMs } : {}),
-                        ...(processingMs !== undefined ? { processingMs } : {}),
-                      }
-                    : item,
-                );
-              }
-              const added: OperatorLogEntry = {
-                id: resolvedAck.commandId,
-                operatorName: operatorNameRef.current || 'Operador',
-                printerId: resolvedAck.printerId,
-                printerLabel: resolvedAck.printerName,
-                action: resolvedAck.action,
-                actionLabel: ACTION_LABELS[resolvedAck.action],
-                source: 'web',
-                sentAt: resolvedAck.executedAt,
-                executedAt: resolvedAck.executedAt,
-                status: resolvedAck.ok ? 'ok' : 'error',
-                message: resolvedAck.message,
-                ...(latencyMs !== undefined ? { latencyMs } : {}),
-                ...(processingMs !== undefined ? { processingMs } : {}),
-              };
-              return [added, ...prev].slice(0, MAX_HISTORY_ITEMS);
-            });
-          }
-        })
-        .on('broadcast', { event: 'screenshot' }, (envelope: { payload?: Record<string, unknown> } & Record<string, unknown>) => {
-          if (cancelled) return;
-          const payload = envelope?.payload ?? envelope;
-          const commandId = typeof payload.commandId === 'string' ? payload.commandId : '';
-          const expected = commandId ? expectedCommandsRef.current.get(commandId) : undefined;
-          const recentShot = commandId ? recentScreenshotCommandsRef.current.get(commandId) : undefined;
-          const activeShotMatch =
-            expected ??
-            (recentShot && recentShot.expiresAt > Date.now()
-              ? { deviceId: recentShot.deviceId, action: recentShot.action }
-              : undefined);
-          const dataUrl = typeof payload.screenshotDataUrl === 'string' ? payload.screenshotDataUrl : '';
-          const supportsScreenshot =
-            activeShotMatch?.action === 'capture_screenshot' ||
-            activeShotMatch?.action === 'custom_macro' ||
-            activeShotMatch?.action === 'run_sequence';
-          if (!activeShotMatch || !supportsScreenshot
-            || payload.deviceId !== activeShotMatch.deviceId
-            || dataUrl.length > 2_800_000
-            || !/^data:image\/(png|jpeg|webp);base64,[a-z0-9+/=]+$/i.test(dataUrl)) return;
-          const width = typeof payload.width === 'number' && Number.isFinite(payload.width) ? payload.width : undefined;
-          const height = typeof payload.height === 'number' && Number.isFinite(payload.height) ? payload.height : undefined;
-          const capturedAt = typeof payload.capturedAt === 'string' && payload.capturedAt.length <= 64
-            ? payload.capturedAt
-            : new Date().toISOString();
-          const printerId =
-            typeof payload.printerId === 'string' && payload.printerId.trim()
-              ? payload.printerId.trim()
-              : recentShot?.printerId ?? '';
-          if (!printerId) return;
-          setScreenshotsByPrinter((prev) => ({
-            ...prev,
-            [printerId]: { dataUrl, width, height, capturedAt },
-          }));
-          if (activeShotMatch.action !== 'capture_screenshot' && activeTabRef.current === 'mando') {
-            setDeckScreenshotPreviewOpen(true);
-          }
-          lastRealtimeActivityRef.current = Date.now();
+          if (typeof notice?.commandId === 'string') void reconcileCommandAck(notice.commandId);
         })
         .subscribe(async (status) => {
           if (cancelled) return;
@@ -1755,15 +1709,23 @@ export function PrinterRemoteControl({
     };
 
     void connect();
+    const reconcileTimer = canManageEvidence ? window.setInterval(() => {
+      expectedCommandsRef.current.forEach(({ action }, commandId) => {
+        if (action === 'capture_screenshot' || action === 'bridge_diagnostics' || action === 'inspect_app') {
+          void reconcileCommandAck(commandId);
+        }
+      });
+    }, 1500) : undefined;
 
     return () => {
       cancelled = true;
+      window.clearInterval(reconcileTimer);
       channelRef.current = null;
       if (channel) {
         void client.removeChannel(channel);
       }
     };
-  }, [organizationId, branchId, user?.id, clientId, reconnectNonce]);
+  }, [organizationId, branchId, user?.id, clientId, reconnectNonce, canManageEvidence]);
 
   useEffect(() => {
     let active = true;
@@ -1813,7 +1775,9 @@ export function PrinterRemoteControl({
     async (action: PrinterAction, options: SendActionOptions = {}): Promise<CommandResult | null> => {
       const source = options.source ?? 'web';
       const silent = Boolean(options.silent);
-      const awaitAck = Boolean(options.awaitAck);
+      const privateEvidenceRequest = action === 'capture_screenshot' || action === 'bridge_diagnostics' || action === 'inspect_app';
+      if (privateEvidenceRequest && !canManageEvidence) return null;
+      const awaitAck = Boolean(options.awaitAck || privateEvidenceRequest);
       if (!silent) {
         if (soundEnabledRef.current) {
           playFeedbackTone(action === 'cancel' ? 'cancel' : 'tap', audioCtxRef);
@@ -1908,6 +1872,27 @@ export function PrinterRemoteControl({
       if (!silent) {
         setSendingKey(busyKey);
       }
+      if (action === 'capture_screenshot' && !silent) {
+        setScreenshotsByPrinter((previous) => {
+          const next = { ...previous };
+          delete next[targetPrinterId];
+          return next;
+        });
+      }
+      if (action === 'bridge_diagnostics') {
+        setDiagnosticsByPrinter((previous) => {
+          const next = { ...previous };
+          delete next[targetPrinterId];
+          return next;
+        });
+      }
+      if (action === 'inspect_app') {
+        setInspectionsByPrinter((previous) => {
+          const next = { ...previous };
+          delete next[targetPrinterId];
+          return next;
+        });
+      }
 
       let ackPromise: Promise<CommandResult> | null = null;
       if (awaitAck) {
@@ -1924,23 +1909,11 @@ export function PrinterRemoteControl({
       });
       expectedCommandsRef.current.set(id, {
         deviceId: targetBridge.deviceId,
+        printerId: targetPrinterId,
         action,
         silent,
         skipHistory,
       });
-      if (action === 'capture_screenshot' || action === 'custom_macro' || action === 'run_sequence') {
-        const nowMs = Date.now();
-        recentScreenshotCommandsRef.current.forEach((entry, key) => {
-          if (entry.expiresAt <= nowMs) recentScreenshotCommandsRef.current.delete(key);
-        });
-        recentScreenshotCommandsRef.current.set(id, {
-          deviceId: targetBridge.deviceId,
-          printerId: targetPrinterId,
-          action,
-          expiresAt: nowMs + 25_000,
-        });
-      }
-
       if (!skipHistory) {
         setHistory((prev) =>
           [
@@ -1962,7 +1935,7 @@ export function PrinterRemoteControl({
         );
       }
 
-      const timeoutMs = action === 'capture_screenshot' ? 12000 : action === 'hardware_audit' ? 15000 : 6500;
+      const timeoutMs = privateEvidenceRequest ? 20000 : action === 'hardware_audit' ? 15000 : 6500;
       const timeoutId = window.setTimeout(() => {
         pendingTimeoutsRef.current.delete(id);
         sentAtMsRef.current.delete(id);
@@ -1978,6 +1951,9 @@ export function PrinterRemoteControl({
           });
         }
         if (!isMountedRef.current || skipHistory) return;
+        if (privateEvidenceRequest && !silent) {
+          setFeedback({ tone: 'error', text: `${actionLabel}: la PC puente no respondió a tiempo.` });
+        }
         const legacyHint = isLegacyBridgeVersion(targetBridge.appVersion)
           ? ` (El puente corre v${targetBridge.appVersion}; actualiza a v2.3+ desde Ajustes si esta función es nueva).`
           : '';
@@ -2100,11 +2076,11 @@ export function PrinterRemoteControl({
         }
       }
     },
-    [activeBridge, bridges, branchId, connectionState, getPrinterDisplayName, organizationId, printerAssetId, programProfileId, targetId, targetIdByPrinterAssetId, user?.id],
+    [activeBridge, bridges, branchId, canManageEvidence, connectionState, getPrinterDisplayName, organizationId, printerAssetId, programProfileId, targetId, targetIdByPrinterAssetId, user?.id],
   );
 
   const runE2ETest = useCallback(async () => {
-    if (!activeBridge || e2eRunning) return;
+    if (!canManageEvidence || !activeBridge || e2eRunning) return;
     setE2eRunning(true);
     setFeedback({
       tone: 'info',
@@ -2152,7 +2128,7 @@ export function PrinterRemoteControl({
         setE2eRunning(false);
       }
     }
-  }, [activeBridge, activePrinterName, e2eRunning, getPrinterDisplayName, sendAction]);
+  }, [activeBridge, activePrinterName, canManageEvidence, e2eRunning, getPrinterDisplayName, sendAction]);
 
   const runConfiguredTrigger = useCallback((trigger: ConfiguredTrigger, confirmed = false) => {
     if (trigger.requires_confirmation && !confirmed) {
@@ -2221,7 +2197,7 @@ export function PrinterRemoteControl({
 
   // Auto-captura Live (8s) while user stays on Vista y Macros and bridge is online
   useEffect(() => {
-    if (!autoCaptureLive) return;
+    if (!autoCaptureLive || !canManageEvidence) return;
     const bridgePrinterId = activeBridge?.printerId;
     const bridgeOnline = Boolean(bridgePrinterId && supabaseConfigured && connectionState === 'subscribed');
     if (activeTab !== 'vista' || !bridgeOnline || !bridgePrinterId) {
@@ -2289,7 +2265,7 @@ export function PrinterRemoteControl({
       document.removeEventListener('visibilitychange', stopOnLeave);
       window.removeEventListener('pagehide', stopOnPageHide);
     };
-  }, [activeBridge?.printerId, activeTab, autoCaptureLive, connectionState]);
+  }, [activeBridge?.printerId, activeTab, autoCaptureLive, canManageEvidence, connectionState]);
 
   const handleCancelClick = () => {
     if (cancelCountdown === null) {
@@ -3312,7 +3288,7 @@ export function PrinterRemoteControl({
                     <button
                       type="button"
                       className="vc-pr-glass-btn"
-                      disabled={controlsDisabled || e2eRunning || sendingKey !== null || !activeBridge}
+                      disabled={controlsDisabled || !canManageEvidence || e2eRunning || sendingKey !== null || !activeBridge}
                       onClick={() => void runE2ETest()}
                       title="Ejecuta Ping + Diagnóstico REA y verifica latencia y ventana objetivo"
                     >
@@ -3859,15 +3835,14 @@ export function PrinterRemoteControl({
             aria-labelledby="vc-pr-tab-vista"
           >
             <div className="vc-pr-vista-grid">
-              {/* On-demand PC Screenshot */}
-              <section className="vc-pr-glass-card" aria-label="Captura de pantalla de PC">
+              {canManageEvidence && <section className="vc-pr-glass-card" aria-label="Captura de la ventana del RIP">
                 <div className="vc-pr-card-head">
                   <div className="vc-pr-card-title-row">
                     <span className="vc-pr-card-icon" aria-hidden="true">
                       <Monitor size={18} />
                     </span>
                     <div>
-                      <h3>Pantalla de PC en vivo</h3>
+                      <h3>Ventana del RIP</h3>
                       <small>
                         {activeBridge
                           ? `${activePrinterName}${activeScreenshot ? ` · ${formatClock(activeScreenshot.capturedAt)}` : ''}`
@@ -3880,9 +3855,9 @@ export function PrinterRemoteControl({
                       type="button"
                       className={`vc-pr-glass-btn ${autoCaptureLive ? 'is-active' : ''}`}
                       aria-pressed={autoCaptureLive}
-                      disabled={controlsDisabled || !activeBridge}
+                      disabled={controlsDisabled || !activeBridge || sendingKey !== null}
                       onClick={() => setAutoCaptureLive((prev) => !prev)}
-                      title="Captura automáticamente la pantalla cada 8 segundos mientras permaneces en esta pestaña"
+                      title="Captura la ventana del RIP cada 8 segundos mientras permaneces en esta pestaña"
                     >
                       <RefreshCw
                         size={14}
@@ -3894,14 +3869,14 @@ export function PrinterRemoteControl({
                     <button
                       type="button"
                       className="vc-pr-glass-btn is-active"
-                      disabled={controlsDisabled || !activeBridge || sendingKey === 'capture_screenshot'}
+                      disabled={controlsDisabled || !activeBridge || sendingKey !== null || autoCaptureLive}
                       onClick={() => {
                         if (!activeBridge) return;
                         void sendAction('capture_screenshot', { targetPrinterId: activeBridge.printerId });
                       }}
                     >
                       <Camera size={14} aria-hidden="true" />
-                      <span>{sendingKey === 'capture_screenshot' ? 'Capturando…' : 'Ver pantalla de PC'}</span>
+                      <span>{sendingKey === 'capture_screenshot' ? 'Capturando…' : 'Capturar ventana'}</span>
                     </button>
                   </div>
                 </div>
@@ -3925,12 +3900,22 @@ export function PrinterRemoteControl({
                   <div className="vc-pr-empty-media">
                     <Monitor size={24} aria-hidden="true" />
                     <p>
-                      Pulsa <strong>Ver pantalla de PC</strong> para recibir una captura JPEG instantánea del programa
-                      de impresión sin salir del navegador.
+                      Pulsa <strong>Capturar ventana</strong> para ver una imagen del RIP de la impresora seleccionada.
                     </p>
                   </div>
                 )}
-              </section>
+              </section>}
+              {canManageEvidence && (
+                <BridgeDiagnosticsCard
+                  printerName={activeBridge ? activePrinterName : undefined}
+                  report={activeBridge ? diagnosticsByPrinter[activeBridge.printerId] : undefined}
+                  busy={sendingKey === 'bridge_diagnostics'}
+                  disabled={controlsDisabled || !activeBridge || sendingKey !== null}
+                  onRequest={() => {
+                    if (activeBridge) void sendAction('bridge_diagnostics', { targetPrinterId: activeBridge.printerId });
+                  }}
+                />
+              )}
 
               {/* Optional Head Webcam */}
               <section className="vc-pr-glass-card" aria-label="Cámara del cabezal">
@@ -4392,7 +4377,7 @@ export function PrinterRemoteControl({
             </section>
 
             {/* Collapsible REA Inspector */}
-            <section className="vc-pr-glass-card" aria-label="Inspector REA">
+            {canManageEvidence && <section className="vc-pr-glass-card" aria-label="Inspector REA">
               <div className="vc-pr-card-head">
                 <div className="vc-pr-card-title-row">
                   <span className="vc-pr-card-icon" aria-hidden="true">
@@ -4400,14 +4385,14 @@ export function PrinterRemoteControl({
                   </span>
                   <div>
                     <h3>Inspector REA</h3>
-                    <small>Diagnóstico de ventana, proceso y controles UI Automation</small>
+                    <small>Dimensiones de la ventana y controles Win32 del RIP</small>
                   </div>
                 </div>
                 <div className="vc-pr-telemetry-actions">
                   <button
                     type="button"
                     className="vc-pr-glass-btn"
-                    disabled={controlsDisabled || !activeBridge || sendingKey === 'inspect_app'}
+                    disabled={controlsDisabled || !activeBridge || sendingKey !== null}
                     onClick={() => {
                       if (!activeBridge) return;
                       void sendAction('inspect_app', { targetPrinterId: activeBridge.printerId });
@@ -4451,7 +4436,7 @@ export function PrinterRemoteControl({
                   <pre className="vc-pr-inspection-pre">{inspectionSummary.rawText}</pre>
                 </div>
               )}
-            </section>
+            </section>}
           </div>
         )}
 
