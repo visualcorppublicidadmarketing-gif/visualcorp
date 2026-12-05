@@ -41,6 +41,7 @@ import { supabase, supabasePublicConfig } from '../../lib/supabaseClient';
 import {
   PrinterRemoteControl,
   type FleetDeviceHealthSummary,
+  type FleetDeviceTelemetrySummary,
 } from '../../features/tools/printer-remote/PrinterRemoteControl';
 import {
   encodeSetupPayload,
@@ -925,6 +926,8 @@ export function PrinterFleetWorkspace() {
     return hostHealthEntries;
   }, [hardwareFilter, hostHealthEntries]);
 
+  const [fleetTelemetryByDeviceId, setFleetTelemetryByDeviceId] = useState<Record<string, FleetDeviceTelemetrySummary>>({});
+
   const fleetHealthByDeviceId = useMemo<Record<string, FleetDeviceHealthSummary>>(() => {
     const map: Record<string, FleetDeviceHealthSummary> = {};
     for (const diag of diagnostics) {
@@ -1027,6 +1030,7 @@ export function PrinterFleetWorkspace() {
         diagResult,
         historyResult,
         ticketsResult,
+        fleetTelemetryResult,
       ] = await Promise.all([
         supabase
           .from('equipment_assets')
@@ -1113,6 +1117,11 @@ export function PrinterFleetWorkspace() {
           .eq('branch_id', branchId)
           .order('created_at', { ascending: false })
           .limit(80),
+        supabase
+          .from('fleet_device_telemetry')
+          .select('device_id,hostname,disk_free_percent,mounted_drives,bridge_version,updated_at')
+          .eq('organization_id', organizationId)
+          .eq('branch_id', branchId),
       ]);
 
       const coreFailed = [
@@ -1210,6 +1219,30 @@ export function PrinterFleetWorkspace() {
       const nextAssets = (assetResult.data ?? []) as Asset[];
       const nextTargets = (targetResult.data ?? []) as Target[];
       const nextProfiles = (profileResult.data ?? []) as ProgramProfile[];
+      if (!fleetTelemetryResult.error && Array.isArray(fleetTelemetryResult.data)) {
+        const telMap: Record<string, FleetDeviceTelemetrySummary> = {};
+        for (const row of fleetTelemetryResult.data as Array<{
+          device_id: string;
+          hostname?: string | null;
+          disk_free_percent?: number | null;
+          mounted_drives?: Array<{ letter?: string; uncPath?: string; status?: string }> | null;
+          bridge_version?: string | null;
+          updated_at?: string | null;
+        }>) {
+          if (!row?.device_id) continue;
+          telMap[row.device_id] = {
+            deviceId: row.device_id,
+            hostname: row.hostname ?? null,
+            diskFreePercent: typeof row.disk_free_percent === 'number' ? row.disk_free_percent : null,
+            mountedDrives: Array.isArray(row.mounted_drives) ? row.mounted_drives : [],
+            bridgeVersion: row.bridge_version ?? null,
+            updatedAt: row.updated_at ?? null,
+          };
+        }
+        setFleetTelemetryByDeviceId(telMap);
+      } else {
+        setFleetTelemetryByDeviceId({});
+      }
       setAssets(nextAssets);
       setTargets(nextTargets);
       setDevices((deviceResult.data ?? []) as Device[]);
@@ -2665,6 +2698,8 @@ export function PrinterFleetWorkspace() {
             printerAssetId={selectedPrinterId || undefined}
             onHardwareAuditComplete={() => void refreshWorkspace()}
             fleetHealthByDeviceId={fleetHealthByDeviceId}
+            fleetTelemetryByDeviceId={fleetTelemetryByDeviceId}
+            onOpenNetworkTab={() => setTab('red')}
             openSupportTicketsCount={ticketCounts.active}
           />
           {!activeAssets.length && (
