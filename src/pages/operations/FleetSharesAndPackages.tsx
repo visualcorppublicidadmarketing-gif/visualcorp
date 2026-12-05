@@ -131,7 +131,33 @@ interface FleetHotFolderEventRow {
   detected_order_code: string | null;
   matched_job_id: string | null;
   status: 'detected' | 'printing' | 'done' | 'dismissed';
+  file_modified_at?: string | null;
+  filename_measure?: string | null;
+  printexp_measure?: string | null;
+  operator_status?: OperatorConfirmState | null;
+  operator_confirmed_at?: string | null;
+  operator_confirmed_by?: string | null;
   created_at: string;
+}
+
+interface RemoteWFileEntry {
+  name: string;
+  relPath: string;
+  sizeBytes: number;
+  modifiedAt: string;
+  detectedOrderCode?: string | null;
+  filenameMeasure?: string | null;
+}
+
+function isMissingHotfolderExtColumnError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const e = err as { code?: string; message?: string };
+  const msg = String(e.message || '');
+  return (
+    e.code === '42703' ||
+    e.code === 'PGRST204' ||
+    /file_modified_at|filename_measure|printexp_measure|operator_status|operator_confirmed/i.test(msg)
+  );
 }
 
 type PrintTicketType = 'qr_label' | 'pos_receipt' | 'work_order';
@@ -340,6 +366,10 @@ export function FleetSharesAndPackages({
   const [tiffPrintExpMeasure, setTiffPrintExpMeasure] = useState('');
   const [tiffOrderCode, setTiffOrderCode] = useState('');
   const [submittingTiff, setSubmittingTiff] = useState(false);
+  const [hotfolderExtMissing, setHotfolderExtMissing] = useState(false);
+  const [browsingWFiles, setBrowsingWFiles] = useState(false);
+  const [wFilesList, setWFilesList] = useState<RemoteWFileEntry[]>([]);
+  const [wBrowseMessage, setWBrowseMessage] = useState('');
   const [tiffMetaById, setTiffMetaById] = useState<Record<string, LocalTiffIntakeMeta>>(() => {
     try {
       const raw = localStorage.getItem('vc_tiff_intake_meta_v1');
@@ -762,30 +792,57 @@ export function FleetSharesAndPackages({
           .maybeSingle();
         if (matched?.id) matchedJobId = String(matched.id);
       }
-      const { data: inserted, error } = await supabase
+      const cleanFilenameMeasure = tiffFilenameMeasure.trim() || extractMeasureFromFilename(cleanFile) || null;
+      const cleanPrintExpMeasure = tiffPrintExpMeasure.trim() || null;
+
+      const baseRow = {
+        organization_id: organizationId,
+        branch_id: branchId,
+        device_id: targetDeviceId,
+        folder_label: 'W: NEW ARTES FINALES',
+        file_name: cleanFile,
+        file_size_bytes: tiffFileSize || 0,
+        detected_order_code: cleanOrder,
+        matched_job_id: matchedJobId,
+        status: 'detected' as const,
+      };
+
+      let insertedId: string | null = null;
+      const extAttempt = await supabase
         .from('fleet_hotfolder_events')
         .insert({
-          organization_id: organizationId,
-          branch_id: branchId,
-          device_id: targetDeviceId,
-          folder_label: 'W: NEW ARTES FINALES',
-          file_name: cleanFile,
-          file_size_bytes: tiffFileSize || 0,
-          detected_order_code: cleanOrder,
-          matched_job_id: matchedJobId,
-          status: 'detected',
+          ...baseRow,
+          file_modified_at: tiffFileDateIso || null,
+          filename_measure: cleanFilenameMeasure,
+          printexp_measure: cleanPrintExpMeasure,
+          operator_status: 'pending',
         })
         .select('id')
         .maybeSingle();
-      if (error) throw error;
 
-      const metaKey = inserted?.id ? String(inserted.id) : cleanFile;
+      if (extAttempt.error && isMissingHotfolderExtColumnError(extAttempt.error)) {
+        setHotfolderExtMissing(true);
+        const fallbackAttempt = await supabase
+          .from('fleet_hotfolder_events')
+          .insert(baseRow)
+          .select('id')
+          .maybeSingle();
+        if (fallbackAttempt.error) throw fallbackAttempt.error;
+        insertedId = fallbackAttempt.data?.id ? String(fallbackAttempt.data.id) : null;
+      } else if (extAttempt.error) {
+        throw extAttempt.error;
+      } else {
+        setHotfolderExtMissing(false);
+        insertedId = extAttempt.data?.id ? String(extAttempt.data.id) : null;
+      }
+
+      const metaKey = insertedId || cleanFile;
       const nextMeta: Record<string, LocalTiffIntakeMeta> = {
         ...tiffMetaById,
         [metaKey]: {
           fileDateIso: tiffFileDateIso || undefined,
-          filenameMeasure: tiffFilenameMeasure.trim() || extractMeasureFromFilename(cleanFile),
-          printExpMeasure: tiffPrintExpMeasure.trim() || null,
+          filenameMeasure: cleanFilenameMeasure,
+          printExpMeasure: cleanPrintExpMeasure,
           operatorConfirm: 'pending',
         },
       };
@@ -815,7 +872,7 @@ export function FleetSharesAndPackages({
     }
   }
 
-  function setOperatorConfirmation(rowId: string, fileName: string, state: OperatorConfirmState) {
+  async function setOperatorConfirmation(rowId: string, fileName: string, state: OperatorConfirmState) {
     const existing = tiffMetaById[rowId] || {};
     const nextMeta: Record<string, LocalTiffIntakeMeta> = {
       ...tiffMetaById,
@@ -831,6 +888,24 @@ export function FleetSharesAndPackages({
     } catch {
       // Ignore storage errors
     }
+
+    if (supabase) {
+      const { error } = await supabase
+        .from('fleet_hotfolder_events')
+        .update({
+          operator_status: state,
+          operator_confirmed_at: new Date().toISOString(),
+          operator_confirmed_by: senderName || 'Operador',
+        })
+        .eq('id', rowId);
+      if (error && isMissingHotfolderExtColumnError(error)) {
+        setHotfolderExtMissing(true);
+      } else if (!error) {
+        setHotfolderExtMissing(false);
+        await loadData();
+      }
+    }
+
     const labels: Record<OperatorConfirmState, string> = {
       pending: 'Pendiente de confirmar',
       confirmed_ok: 'Confirmado: salió bien',
@@ -838,6 +913,71 @@ export function FleetSharesAndPackages({
       canceled: 'Intento cancelado',
     };
     toast.success(`${fileName}: ${labels[state]}`);
+  }
+
+  async function handleBrowseWFiles() {
+    if (!supabase || !organizationId || !branchId || !targetDeviceId || browsingWFiles) return;
+    setBrowsingWFiles(true);
+    setWBrowseMessage('Consultando últimos 30 archivos en W:\\...');
+    const commandId = `wlist-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+    const topic = `printer-control:${organizationId}:${branchId}`;
+    const channel = supabase.channel(topic);
+
+    try {
+      const result = await new Promise<{ ok: boolean; message?: string; files?: RemoteWFileEntry[] }>((resolve) => {
+        let settled = false;
+        const finish = (res: { ok: boolean; message?: string; files?: RemoteWFileEntry[] }) => {
+          if (settled) return;
+          settled = true;
+          window.clearTimeout(timer);
+          resolve(res);
+        };
+        const timer = window.setTimeout(() => {
+          finish({ ok: false, message: 'Tiempo agotado: verifica que la PC tenga Bridge v2.14.0+ conectado.' });
+        }, 12_000);
+
+        channel
+          .on('broadcast', { event: 'ack' }, ({ payload }) => {
+            if (!payload || payload.commandId !== commandId) return;
+            finish({
+              ok: Boolean(payload.ok),
+              message: typeof payload.message === 'string' ? payload.message : undefined,
+              files: Array.isArray(payload.files) ? (payload.files as RemoteWFileEntry[]) : [],
+            });
+          })
+          .subscribe(async (status) => {
+            if (status === 'SUBSCRIBED') {
+              await channel.send({
+                type: 'broadcast',
+                event: 'command',
+                payload: {
+                  id: commandId,
+                  action: 'list_w_files',
+                  source: 'web',
+                  sentAt: new Date().toISOString(),
+                  organizationId,
+                  branchId,
+                  deviceId: targetDeviceId,
+                  dirPath: 'W:\\',
+                  limit: 30,
+                  operatorName: senderName || 'Taller',
+                },
+              });
+            }
+          });
+      });
+
+      if (result.ok) {
+        setWFilesList(result.files || []);
+        setWBrowseMessage(result.message || `${(result.files || []).length} archivo(s) listados.`);
+      } else {
+        setWBrowseMessage(result.message || 'No se pudo listar W:\\.');
+        toast.error(result.message || 'No se pudo listar W:\\.');
+      }
+    } finally {
+      await supabase.removeChannel(channel).catch(() => {});
+      setBrowsingWFiles(false);
+    }
   }
 
   async function markOrderReadyFromHotfolder(row: FleetHotFolderEventRow) {
@@ -1648,6 +1788,69 @@ export function FleetSharesAndPackages({
           </div>
 
           {(canControl || canManage) && (
+            <div className="vc-pr-fleet-form">
+              <div className="vc-pr-fleet-net-actions">
+                <button
+                  type="button"
+                  className="vc-pr-fleet-small"
+                  disabled={browsingWFiles || !targetDeviceId}
+                  onClick={() => void handleBrowseWFiles()}
+                >
+                  <FolderOpen size={13} /> {browsingWFiles ? 'Explorando W:\\…' : 'Explorar W: en vivo (últimos 30)'}
+                </button>
+                {wBrowseMessage && <small className="vc-pr-fleet-note">{wBrowseMessage}</small>}
+              </div>
+              {hotfolderExtMissing && (
+                <p className="vc-pr-fleet-note">
+                  Guardado en modo compatible local (aplica la migración <code>20261205110000</code> en Supabase para compartir medidas y confirmaciones entre todas las PCs).
+                </p>
+              )}
+              {wFilesList.length > 0 && (
+                <div className="vc-pr-fleet-table-wrap table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Archivo en W:</th>
+                        <th>Fecha</th>
+                        <th>Medida</th>
+                        <th>Acción</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {wFilesList.map((item) => (
+                        <tr key={item.relPath}>
+                          <td>
+                            <strong>{item.name}</strong>
+                            <small>{formatFileSize(item.sizeBytes)}</small>
+                          </td>
+                          <td>{formatDateTime(item.modifiedAt)}</td>
+                          <td>{item.filenameMeasure || '—'}</td>
+                          <td>
+                            <button
+                              type="button"
+                              className="vc-pr-fleet-small"
+                              onClick={() => {
+                                setTiffFileName(item.name);
+                                setTiffFileSize(item.sizeBytes || 0);
+                                setTiffFileDateIso(item.modifiedAt || '');
+                                setTiffFilenameMeasure(item.filenameMeasure || extractMeasureFromFilename(item.name) || '');
+                                setTiffOrderCode(item.detectedOrderCode || extractOrderCodeFromName(item.name));
+                                toast.success(`Archivo "${item.name}" cargado en el formulario.`);
+                              }}
+                            >
+                              Usar
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
+
+          {(canControl || canManage) && (
             <form className="vc-pr-fleet-form" onSubmit={(e) => void handleIntakeTiff(e)}>
               <div className="vc-pr-fleet-form-grid">
                 <label>
@@ -1735,10 +1938,10 @@ export function FleetSharesAndPackages({
             {hotfolders.map((hf) => {
               const isBusy = busyId === hf.id;
               const meta = tiffMetaById[hf.id] || {};
-              const nameMeasure = meta.filenameMeasure ?? extractMeasureFromFilename(hf.file_name);
-              const ripMeasure = meta.printExpMeasure || null;
+              const nameMeasure = hf.filename_measure ?? meta.filenameMeasure ?? extractMeasureFromFilename(hf.file_name);
+              const ripMeasure = hf.printexp_measure ?? meta.printExpMeasure ?? null;
               const measuresDiffer = Boolean(nameMeasure && ripMeasure && nameMeasure.toLowerCase() !== ripMeasure.toLowerCase());
-              const opState: OperatorConfirmState = meta.operatorConfirm || 'pending';
+              const opState: OperatorConfirmState = (hf.operator_status as OperatorConfirmState | undefined) || meta.operatorConfirm || 'pending';
               return (
                 <article key={hf.id} className="vc-pr-fleet-msg-item">
                   <div className="vc-pr-fleet-msg-head">
@@ -1782,7 +1985,7 @@ export function FleetSharesAndPackages({
                               : 'Pendiente confirmar'}
                       </span>
                     </div>
-                    <small>{formatDateTime(meta.fileDateIso || hf.created_at)}</small>
+                    <small>{formatDateTime(hf.file_modified_at || meta.fileDateIso || hf.created_at)}</small>
                   </div>
                   {(nameMeasure || ripMeasure) && (
                     <div className="vc-pr-fleet-net-actions">

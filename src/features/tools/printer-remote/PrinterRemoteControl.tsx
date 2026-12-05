@@ -305,6 +305,8 @@ const ACTION_LABELS: Record<PrinterAction, string> = {
   pc_cleanup: 'Limpieza segura PC',
   pc_power: 'Energía PC',
   wake_lan: 'Encender PC (WoL)',
+  reconnect_cloud_shares: 'Reconectar W: / discos',
+  list_w_files: 'Explorar archivos de W:',
 };
 
 const FLEET_HEALTH_META: Record<FleetHealthGrade, { label: string; className: string }> = {
@@ -3424,6 +3426,29 @@ export function PrinterRemoteControl({
                       <Cpu size={14} aria-hidden="true" />
                       <span>{sendingKey === 'hardware_audit' ? 'Auditando PC…' : 'Auditar PC'}</span>
                     </button>
+                    <button
+                      type="button"
+                      className="vc-pr-glass-btn"
+                      onClick={() => {
+                        const roomId = `vc-soporte-${Date.now().toString(36).slice(-5)}`;
+                        const directorUrl = `https://vdo.ninja/?director=${roomId}`;
+                        const pushUrl = `https://vdo.ninja/?push=${roomId}`;
+                        try {
+                          void navigator.clipboard.writeText(pushUrl);
+                        } catch {
+                          // Ignore clipboard denial
+                        }
+                        window.open(directorUrl, '_blank', 'noopener,noreferrer');
+                        setFeedback({
+                          tone: 'info',
+                          text: `Sala VDO.Ninja abierta (${roomId}). Enlace para celular (?push) copiado al portapapeles.`,
+                        });
+                      }}
+                      title="Abre una sala VDO.Ninja de soporte visual en vivo y copia el enlace para el celular del taller"
+                    >
+                      <Video size={14} aria-hidden="true" />
+                      <span>Cámara en vivo</span>
+                    </button>
                   </div>
                 )}
               </div>
@@ -3479,10 +3504,12 @@ export function PrinterRemoteControl({
                     );
                     const freshness = formatReadingFreshness(bridge.telemetry?.updatedAt || bridge.updatedAt, nowTickMs);
                     const rawPct = bridge.telemetry?.progressPercent;
+                    const isPctReliable = bridge.telemetry?.progressReliable !== false;
                     const reliablePct =
-                      typeof rawPct === 'number' && Number.isFinite(rawPct) && rawPct >= 0 && rawPct <= 100
+                      isPctReliable && typeof rawPct === 'number' && Number.isFinite(rawPct) && rawPct >= 0 && rawPct <= 100
                         ? Math.round(rawPct)
                         : null;
+                    const peSettings = bridge.telemetry?.printExpSettings;
                     const visibleJob = bridge.telemetry?.activeJobTitle?.trim() || '';
 
                     return (
@@ -3595,6 +3622,17 @@ export function PrinterRemoteControl({
                                 {bridge.appRunning ? 'App activa' : 'App cerrada'}
                               </span>
                               <span className="vc-pr-mini-tag">{BRIDGE_STATUS_LABELS[bridge.status]}</span>
+                              {peSettings?.printSpeed?.value && (
+                                <span className="vc-pr-mini-tag">Vel: {peSettings.printSpeed.value}</span>
+                              )}
+                              {peSettings?.printDirect?.value && (
+                                <span className="vc-pr-mini-tag">Dir: {peSettings.printDirect.value}</span>
+                              )}
+                              {peSettings?.xMargin && (
+                                <span className="vc-pr-mini-tag">
+                                  X: {peSettings.xMargin.value} {peSettings.xMargin.unit}
+                                </span>
+                              )}
                               {deviceTel && (
                                 <span className={`vc-pr-mini-tag ${wDrive ? 'is-ok' : 'is-warn'}`}>
                                   {wDrive ? 'W: Conectada' : 'W: Sin conectar'}
@@ -3631,14 +3669,19 @@ export function PrinterRemoteControl({
                                 <ShieldCheck size={13} aria-hidden="true" />
                                 <span>Diagnosticar</span>
                               </button>
-                              {deviceTel && !wDrive && onOpenNetworkTab && (
+                              {deviceTel && !wDrive && (
                                 <button
                                   type="button"
                                   className="vc-pr-glass-btn vc-pr-btn-compact"
-                                  onClick={onOpenNetworkTab}
+                                  disabled={controlsDisabled || sendingKey === 'reconnect_cloud_shares'}
+                                  onClick={() => {
+                                    handleSelectPrinter(bridge.printerId);
+                                    void sendAction('reconnect_cloud_shares', { targetPrinterId: bridge.printerId });
+                                  }}
+                                  title="Reconecta W: / discos aprobados de forma remota en esta PC"
                                 >
                                   <FolderOpen size={13} aria-hidden="true" />
-                                  <span>Reconectar W:</span>
+                                  <span>{sendingKey === 'reconnect_cloud_shares' ? 'Reconectando…' : 'Reconectar W:'}</span>
                                 </button>
                               )}
                             </div>
@@ -3665,10 +3708,25 @@ export function PrinterRemoteControl({
                           <p>{item.whatHappened}</p>
                           <small>Acción recomendada: {item.whatToDo}</small>
                         </div>
-                        {item.actionType === 'network' && onOpenNetworkTab && (
-                          <button type="button" className="vc-pr-glass-btn vc-pr-btn-compact" onClick={onOpenNetworkTab}>
-                            Ir a Red y W:
-                          </button>
+                        {item.actionType === 'network' && item.printerId && (
+                          <div className="vc-pr-printer-quick-actions">
+                            <button
+                              type="button"
+                              className="vc-pr-glass-btn vc-pr-btn-compact"
+                              disabled={controlsDisabled || sendingKey === 'reconnect_cloud_shares'}
+                              onClick={() => {
+                                handleSelectPrinter(item.printerId!);
+                                void sendAction('reconnect_cloud_shares', { targetPrinterId: item.printerId });
+                              }}
+                            >
+                              Reconectar W: (1 clic)
+                            </button>
+                            {onOpenNetworkTab && (
+                              <button type="button" className="vc-pr-glass-btn vc-pr-btn-compact" onClick={onOpenNetworkTab}>
+                                Red y W:
+                              </button>
+                            )}
+                          </div>
                         )}
                         {item.actionType === 'diagnose' && item.printerId && canManageEvidence && (
                           <button
