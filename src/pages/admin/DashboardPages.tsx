@@ -130,7 +130,7 @@ const descriptions: Record<string, string> = {
   '/operaciones/kiosk': 'Accede a las tareas desde la terminal del taller.',
   '/operaciones/coordinacion-trabajos': 'Organiza responsables, fechas y avances de producción.',
   '/operaciones/cartelera-taller': 'Consulta prioridades y tiempos de entrega en cartelera.',
-  '/operaciones/herramientas/control-impresora': 'Supervisa y envía trabajos a impresoras conectadas.',
+  '/operaciones/herramientas/control-impresora': 'Centro de control de impresoras, cola de artes WebP y flota conectada.',
   '/operaciones/trabajos/diseno': 'Consulta los trabajos pendientes de diseño.',
   '/operaciones/trabajos/impresion': 'Consulta la cola de impresión y sus avances.',
   '/operaciones/trabajos/sublimacion': 'Consulta los trabajos del área de sublimación.',
