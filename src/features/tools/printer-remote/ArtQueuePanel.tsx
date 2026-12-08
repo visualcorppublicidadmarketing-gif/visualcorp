@@ -82,6 +82,7 @@ export function ArtQueuePanel({ organizationId, branchId }: ArtQueuePanelProps) 
   const [designerFilter, setDesignerFilter] = useState('all');
   const [sortBy, setSortBy] = useState<'newest' | 'heaviest'>('newest');
   const [thumbUrls, setThumbUrls] = useState<Record<string, string>>({});
+  const [retryingId, setRetryingId] = useState<string>('');
   const [zoomItem, setZoomItem] = useState<{ row: ArtQueueRow; url: string } | null>(null);
   const signedCacheRef = useRef<Map<string, string>>(new Map());
 
@@ -177,6 +178,30 @@ export function ArtQueuePanel({ organizationId, branchId }: ArtQueuePanelProps) 
     () => [...new Set(rows.map((r) => r.material_code).filter(Boolean))].sort(),
     [rows],
   );
+
+  const handleRetryJob = useCallback(async (jobId: string) => {
+    if (!supabase || !jobId || retryingId) return;
+    setRetryingId(jobId);
+    setError('');
+    try {
+      const { error: retryErr } = await supabase
+        .from('fleet_art_queue')
+        .update({
+          status: 'pending',
+          attempts: 0,
+          last_error: '',
+          lease_expires_at: null,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', jobId);
+      if (retryErr) throw retryErr;
+      await loadQueue();
+    } catch (err: any) {
+      setError(err?.message || 'No se pudo reencolar el archivo para reintento.');
+    } finally {
+      setRetryingId('');
+    }
+  }, [loadQueue, retryingId]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -373,6 +398,23 @@ export function ArtQueuePanel({ organizationId, branchId }: ArtQueuePanelProps) 
                         {item.worker_hostname ? ` · WebP: ${item.worker_hostname}` : ''}
                       </span>
                     </div>
+
+                    {item.status === 'failed' && (
+                      <div className="vc-pr-art-failed-row">
+                        <small className="vc-pr-art-failed-reason" title={item.last_error || 'Error al generar miniatura WebP'}>
+                          {item.last_error || 'No se pudo leer este archivo en el primer intento.'}
+                        </small>
+                        <button
+                          type="button"
+                          className="vc-pr-glass-btn vc-pr-art-retry-btn"
+                          disabled={retryingId === item.id}
+                          onClick={() => void handleRetryJob(item.id)}
+                        >
+                          <RefreshCw size={12} className={retryingId === item.id ? 'vc-pr-spin-slow' : ''} aria-hidden="true" />
+                          <span>{retryingId === item.id ? 'Reencolando…' : 'Reintentar'}</span>
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </article>
               );

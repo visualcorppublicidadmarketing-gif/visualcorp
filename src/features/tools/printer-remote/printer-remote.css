@@ -4084,3 +4084,24 @@
   border-radius: 12px;
   background: #050814;
 }
+
+.vc-pr-art-failed-row {
+  display: grid;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(248, 113, 113, 0.25);
+}
+
+.vc-pr-art-failed-reason {
+  font-size: 11px;
+  line-height: 1.35;
+  color: #fca5a5;
+  overflow-wrap: anywhere;
+}
+
+.vc-pr-art-retry-btn {
+  width: 100%;
+  justify-content: center;
+  border-color: rgba(56, 189, 248, 0.4);
+  color: #7dd3fc;
+}
