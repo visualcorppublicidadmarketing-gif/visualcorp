@@ -1,3 +1,13 @@
+@property --vc-scrollbar-angle {
+  syntax: "<angle>";
+  inherits: true;
+  initial-value: 0deg;
+}
+
+@keyframes vc-scrollbar-gradient {
+  to { --vc-scrollbar-angle: 360deg; }
+}
+
 /* A restrained Visual Corp spectrum for desktop vertical scrollbars.
    Keep the browser's native scrolling, dimensions and drag behavior. */
 @media (min-width: 1024px) and (hover: hover) and (pointer: fine) {
@@ -49,9 +59,17 @@
       --vc-scrollbar-hover-glow: rgb(98 200 240 / 42%);
     }
 
+    @media (prefers-reduced-motion: no-preference) {
+      :root { animation: vc-scrollbar-gradient 5s linear infinite; }
+    }
+
     /* Theme every vertical rail in Chromium/WebKit; direction selectors leave
        horizontal carousels and table rails alone. */
     @supports selector(::-webkit-scrollbar-thumb:vertical) {
+      html, .sidebar-nav-container { scrollbar-color: auto; }
+      html::-webkit-scrollbar, .sidebar-nav-container::-webkit-scrollbar { width: 9px; }
+      html::-webkit-scrollbar-button, .sidebar-nav-container::-webkit-scrollbar-button { display: none; }
+
       :where(*)::-webkit-scrollbar-track:vertical {
         margin-block: 4px;
         border-radius: 999px;
@@ -68,9 +86,9 @@
         border: 3px solid transparent;
         border-radius: 999px;
         background: linear-gradient(
-          180deg,
+          var(--vc-scrollbar-angle),
           var(--vc-scrollbar-start) 0%,
-          var(--vc-scrollbar-mid) 52%,
+          var(--vc-scrollbar-mid) 50%,
           var(--vc-scrollbar-end) 100%
         ) var(--vc-scrollbar-thumb);
         background-clip: padding-box;
@@ -82,7 +100,7 @@
 
       :where(*)::-webkit-scrollbar-thumb:vertical:hover {
         background: linear-gradient(
-          180deg,
+          var(--vc-scrollbar-angle),
           var(--vc-scrollbar-hover-start) 0%,
           var(--vc-scrollbar-hover-mid) 52%,
           var(--vc-scrollbar-hover-end) 100%
