@@ -19,17 +19,28 @@ import {
   Send,
   ShieldCheck,
   Sparkles,
+  Terminal,
   Trash2,
   Upload,
+  UserCheck,
   Wifi,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { AlertDialog } from '../../components/ui/DialogSystem';
 import { supabase, supabasePublicConfig } from '../../lib/supabaseClient';
+import {
+  formatDeviceLabel,
+  REMOTE_SCRIPT_PRESETS,
+  STATION_ROLE_LABELS,
+  VISUAL_CORP_TEAM,
+} from '../../lib/fleetTeamDirectory';
 
 export interface FleetDeviceSummary {
   id: string;
   display_name: string;
+  assigned_person?: string | null;
+  assigned_area?: string | null;
+  station_role?: string | null;
   status: 'pending' | 'active' | 'revoked';
   device_type: 'windows_bridge' | 'android_controller';
   last_seen_at: string | null;
@@ -183,6 +194,26 @@ interface FleetPrintTicketRow {
   completed_at: string | null;
 }
 
+interface FleetRemoteScriptRow {
+  id: string;
+  organization_id: string;
+  branch_id: string | null;
+  target_device_id: string;
+  title: string;
+  shell: 'powershell' | 'cmd';
+  script_body: string;
+  run_as_admin: boolean;
+  timeout_seconds: number;
+  status: 'pending' | 'running' | 'completed' | 'failed' | 'timeout' | 'cancelled';
+  exit_code: number | null;
+  stdout_log: string | null;
+  stderr_log: string | null;
+  requested_by_name: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  created_at: string;
+}
+
 interface FleetCustomAppRow {
   id: string;
   name: string;
@@ -311,6 +342,10 @@ export function FleetSharesAndPackages({
   const [hotfolders, setHotfolders] = useState<FleetHotFolderEventRow[]>([]);
   const [customApps, setCustomApps] = useState<FleetCustomAppRow[]>([]);
   const [printTickets, setPrintTickets] = useState<FleetPrintTicketRow[]>([]);
+  const [remoteScripts, setRemoteScripts] = useState<FleetRemoteScriptRow[]>([]);
+  const [deviceAssignments, setDeviceAssignments] = useState<
+    Record<string, { display_name?: string; assigned_person?: string | null; assigned_area?: string | null; station_role?: string | null }>
+  >({});
   const [loading, setLoading] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
@@ -330,10 +365,25 @@ export function FleetSharesAndPackages({
   // Confirm delete dialog
   const [shareToDelete, setShareToDelete] = useState<FleetNetworkShareRow | null>(null);
 
-  // Form state: Package Request
+  const enrichedWindowsDevices = useMemo(
+    () =>
+      windowsDevices.map((d) => {
+        const over = deviceAssignments[d.id];
+        return over
+          ? {
+              ...d,
+              display_name: over.display_name || d.display_name,
+              assigned_person: over.assigned_person !== undefined ? over.assigned_person : d.assigned_person,
+              assigned_area: over.assigned_area !== undefined ? over.assigned_area : d.assigned_area,
+              station_role: over.station_role !== undefined ? over.station_role : d.station_role,
+            }
+          : d;
+      }),
+    [windowsDevices, deviceAssignments],
+  );
   const activeWindowsDevices = useMemo(
-    () => windowsDevices.filter((d) => d.status === 'active'),
-    [windowsDevices],
+    () => enrichedWindowsDevices.filter((d) => d.status === 'active'),
+    [enrichedWindowsDevices],
   );
   const [targetDeviceId, setTargetDeviceId] = useState('');
   const [selectedPackageId, setSelectedPackageId] = useState<Exclude<ApprovedPackageId, 'custom_app'>>('7zip');
@@ -357,10 +407,11 @@ export function FleetSharesAndPackages({
   const [editShareTs, setEditShareTs] = useState('');
   const [savingEditShare, setSavingEditShare] = useState(false);
 
-  // Remote Office PIN (Tailscale) admin state
+  // Remote Office PIN & Auto-Tailscale admin state
   const [pinStatus, setPinStatus] = useState<{
     configured: boolean;
     enabled: boolean;
+    autoEnrollEnabled?: boolean;
     tailnetDnsSuffix?: string | null;
     configuredAt?: string | null;
     expiresAt?: string | null;
@@ -368,6 +419,9 @@ export function FleetSharesAndPackages({
     devices: Array<{
       deviceId: string;
       displayName: string;
+      assignedPerson?: string | null;
+      assignedArea?: string | null;
+      stationRole?: string | null;
       branchId: string;
       status: string;
       lastSeenAt: string | null;
@@ -382,6 +436,26 @@ export function FleetSharesAndPackages({
   const [pinAuthKey, setPinAuthKey] = useState('');
   const [pinExpiresDays, setPinExpiresDays] = useState(85);
   const [pinEnabled, setPinEnabled] = useState(true);
+  const [pinAutoEnrollEnabled, setPinAutoEnrollEnabled] = useState(true);
+
+  // Person/Area assignment editor per device
+  const [assignDeviceId, setAssignDeviceId] = useState<string | null>(null);
+  const [assignTeamId, setAssignTeamId] = useState('');
+  const [assignPerson, setAssignPerson] = useState('');
+  const [assignDisplayName, setAssignDisplayName] = useState('');
+  const [assignArea, setAssignArea] = useState('');
+  const [assignRole, setAssignRole] = useState('ventas_atencion');
+  const [savingAssign, setSavingAssign] = useState(false);
+
+  // Remote PowerShell / CMD Console state
+  const [scriptTargetDeviceId, setScriptTargetDeviceId] = useState('');
+  const [scriptSendAll, setScriptSendAll] = useState(false);
+  const [scriptTitle, setScriptTitle] = useState(REMOTE_SCRIPT_PRESETS[0]?.title || 'Reparar mouse y dispositivos HID / USB');
+  const [scriptShell, setScriptShell] = useState<'powershell' | 'cmd'>('powershell');
+  const [scriptRunAsAdmin, setScriptRunAsAdmin] = useState(true);
+  const [scriptTimeoutSec, setScriptTimeoutSec] = useState(120);
+  const [scriptBody, setScriptBody] = useState(REMOTE_SCRIPT_PRESETS[0]?.scriptBody || '');
+  const [submittingScript, setSubmittingScript] = useState(false);
 
   // Form state: Fleet Chat Message
   const [msgTargetDeviceId, setMsgTargetDeviceId] = useState('');
@@ -422,18 +496,22 @@ export function FleetSharesAndPackages({
   useEffect(() => {
     if (!activeWindowsDevices.length) {
       setTargetDeviceId('');
+      setScriptTargetDeviceId('');
       return;
     }
     if (!targetDeviceId || !activeWindowsDevices.some((d) => d.id === targetDeviceId)) {
       setTargetDeviceId(activeWindowsDevices[0].id);
     }
-  }, [activeWindowsDevices, targetDeviceId]);
+    if (!scriptTargetDeviceId || !activeWindowsDevices.some((d) => d.id === scriptTargetDeviceId)) {
+      setScriptTargetDeviceId(activeWindowsDevices[0].id);
+    }
+  }, [activeWindowsDevices, targetDeviceId, scriptTargetDeviceId]);
 
   const deviceNameById = useMemo(() => {
     const map = new Map<string, string>();
-    for (const dev of windowsDevices) map.set(dev.id, dev.display_name);
+    for (const dev of enrichedWindowsDevices) map.set(dev.id, formatDeviceLabel(dev));
     return map;
-  }, [windowsDevices]);
+  }, [enrichedWindowsDevices]);
 
   const telemetryByDeviceId = useMemo(() => {
     const map = new Map<string, FleetDeviceTelemetryRow>();
@@ -458,7 +536,7 @@ export function FleetSharesAndPackages({
     setLoading(true);
     setErrorMsg('');
     try {
-      const [sharesRes, reqsRes, telemetryRes, messagesRes, hotRes, appsRes, ticketsRes] = await Promise.all([
+      const [sharesRes, reqsRes, telemetryRes, messagesRes, hotRes, appsRes, ticketsRes, scriptsRes, devsRes] = await Promise.all([
         supabase
           .from('fleet_network_shares')
           .select('*')
@@ -507,6 +585,20 @@ export function FleetSharesAndPackages({
           .eq('branch_id', branchId)
           .order('created_at', { ascending: false })
           .limit(20),
+        supabase
+          .from('fleet_remote_scripts')
+          .select('*')
+          .eq('organization_id', organizationId)
+          .eq('branch_id', branchId)
+          .order('created_at', { ascending: false })
+          .limit(30),
+        supabase
+          .from('printer_controller_devices')
+          .select('id, display_name, assigned_person, assigned_area, station_role')
+          .eq('organization_id', organizationId)
+          .eq('branch_id', branchId)
+          .eq('device_type', 'windows_bridge')
+          .is('revoked_at', null),
       ]);
 
       if (sharesRes.error) throw sharesRes.error;
@@ -524,6 +616,27 @@ export function FleetSharesAndPackages({
       setHotfolders((hotRes.data || []) as FleetHotFolderEventRow[]);
       setCustomApps((appsRes.data || []) as FleetCustomAppRow[]);
       setPrintTickets((ticketsRes.data || []) as FleetPrintTicketRow[]);
+      if (!scriptsRes.error) {
+        setRemoteScripts((scriptsRes.data || []) as FleetRemoteScriptRow[]);
+      }
+      if (!devsRes.error && Array.isArray(devsRes.data)) {
+        const nextAssign: Record<string, { display_name?: string; assigned_person?: string | null; assigned_area?: string | null; station_role?: string | null }> = {};
+        for (const row of devsRes.data as Array<{
+          id: string;
+          display_name: string;
+          assigned_person?: string | null;
+          assigned_area?: string | null;
+          station_role?: string | null;
+        }>) {
+          nextAssign[row.id] = {
+            display_name: row.display_name,
+            assigned_person: row.assigned_person ?? null,
+            assigned_area: row.assigned_area ?? null,
+            station_role: row.station_role ?? null,
+          };
+        }
+        setDeviceAssignments(nextAssign);
+      }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'No se pudo cargar Red y Paquetes.';
       setErrorMsg(msg);
@@ -571,6 +684,9 @@ export function FleetSharesAndPackages({
         }
         if (typeof data.enabled === 'boolean') {
           setPinEnabled(data.enabled);
+        }
+        if (typeof data.autoEnrollEnabled === 'boolean') {
+          setPinAutoEnrollEnabled(data.autoEnrollEnabled);
         }
       }
     } catch {
@@ -884,6 +1000,7 @@ export function FleetSharesAndPackages({
         authKey: cleanKey || undefined,
         expiresDays: pinExpiresDays,
         enabled: pinEnabled,
+        autoEnrollEnabled: pinAutoEnrollEnabled,
       });
       if (next && typeof next === 'object') setPinStatus(next);
       setPinCode('');
@@ -911,6 +1028,118 @@ export function FleetSharesAndPackages({
       toast.error(err instanceof Error ? err.message : 'No se pudo actualizar aprobación de PIN.');
     } finally {
       setPinSaving(false);
+    }
+  }
+
+  function startAssignDevice(dev: FleetDeviceSummary) {
+    setAssignDeviceId(dev.id);
+    const currentPerson = dev.assigned_person || '';
+    const hit = VISUAL_CORP_TEAM.find((m) => m.name.toLowerCase() === currentPerson.toLowerCase());
+    setAssignTeamId(hit ? hit.id : '');
+    setAssignPerson(currentPerson);
+    setAssignDisplayName(dev.display_name || '');
+    setAssignArea(dev.assigned_area || hit?.area || '');
+    setAssignRole(dev.station_role || hit?.usageRole || 'ventas_atencion');
+  }
+
+  function handleSelectAssignTeamMember(memberId: string) {
+    setAssignTeamId(memberId);
+    const member = VISUAL_CORP_TEAM.find((m) => m.id === memberId);
+    if (!member) return;
+    setAssignPerson(member.name);
+    setAssignArea(member.area);
+    setAssignRole(member.usageRole);
+    if (!assignDisplayName.trim() || /^(DESKTOP|LAPTOP|WIN|PC)-/i.test(assignDisplayName.trim())) {
+      setAssignDisplayName(`PC ${member.name}`);
+    }
+  }
+
+  async function handleSaveDeviceAssignment(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!supabase || !canManage || !assignDeviceId) return;
+    setSavingAssign(true);
+    try {
+      const { data, error } = await supabase.rpc('update_printer_device_assignment', {
+        p_device_id: assignDeviceId,
+        p_display_name: assignDisplayName.trim() || null,
+        p_assigned_person: assignPerson.trim() || null,
+        p_assigned_area: assignArea.trim() || null,
+        p_station_role: assignRole || null,
+      });
+      if (error || !data?.ok) {
+        toast.error(error?.message || data?.error || 'No se pudo asignar la persona a esta PC.');
+        return;
+      }
+      setDeviceAssignments((prev) => ({
+        ...prev,
+        [assignDeviceId]: {
+          display_name: data.displayName || assignDisplayName.trim(),
+          assigned_person: data.assignedPerson ?? null,
+          assigned_area: data.assignedArea ?? null,
+          station_role: data.stationRole ?? null,
+        },
+      }));
+      setAssignDeviceId(null);
+      toast.success('Persona y área asignadas a la computadora.');
+      void loadPinStatus();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Error guardando asignación.');
+    } finally {
+      setSavingAssign(false);
+    }
+  }
+
+  function handleApplyScriptPreset(presetId: string) {
+    const preset = REMOTE_SCRIPT_PRESETS.find((p) => p.id === presetId);
+    if (!preset) return;
+    setScriptTitle(preset.title);
+    setScriptShell(preset.shell);
+    setScriptRunAsAdmin(preset.runAsAdmin);
+    setScriptBody(preset.scriptBody);
+  }
+
+  async function handleSendRemoteScript(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!supabase || !canManage) return;
+    const targets = scriptSendAll
+      ? activeWindowsDevices
+      : activeWindowsDevices.filter((d) => d.id === scriptTargetDeviceId);
+    if (!targets.length) {
+      toast.error('Selecciona una PC activa de destino.');
+      return;
+    }
+    const cleanTitle = scriptTitle.trim() || 'Comando remoto de administración';
+    const cleanBody = scriptBody.trim();
+    if (!cleanBody) {
+      toast.error('Escribe o pega el código PowerShell/CMD antes de enviar.');
+      return;
+    }
+    setSubmittingScript(true);
+    try {
+      const rows = targets.map((dev) => ({
+        organization_id: organizationId,
+        branch_id: branchId,
+        target_device_id: dev.id,
+        title: cleanTitle,
+        shell: scriptShell,
+        script_body: cleanBody,
+        run_as_admin: scriptRunAsAdmin,
+        timeout_seconds: Math.max(10, Math.min(600, Number(scriptTimeoutSec) || 120)),
+        status: 'pending',
+        requested_by_name: senderName || 'Admin Web',
+      }));
+      const { error } = await supabase.from('fleet_remote_scripts').insert(rows);
+      if (error) throw error;
+      toast.success(
+        targets.length > 1
+          ? `Script enviado a ${targets.length} PCs activas.`
+          : `Script enviado a ${formatDeviceLabel(targets[0])}.`,
+      );
+      await loadData();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'No se pudo encolar el script remoto.');
+    } finally {
+      setSubmittingScript(false);
     }
   }
 
@@ -1575,6 +1804,14 @@ export function FleetSharesAndPackages({
                 />
                 <span>Servicio de PIN habilitado</span>
               </label>
+              <label className="vc-pr-fleet-check is-wide">
+                <input
+                  type="checkbox"
+                  checked={pinAutoEnrollEnabled}
+                  onChange={(e) => setPinAutoEnrollEnabled(e.target.checked)}
+                />
+                <span>Conexión automática de flota (Tailscale se conecta solo en todas las PCs sin pedir PIN)</span>
+              </label>
             </div>
             <button type="submit" className="vc-pr-fleet-primary" disabled={pinSaving}>
               <KeyRound size={15} />
@@ -1643,15 +1880,84 @@ export function FleetSharesAndPackages({
                   <div className="vc-pr-fleet-live-head">
                     <div className="vc-pr-fleet-live-title">
                       <Monitor size={15} />
-                      <strong>{dev.display_name}</strong>
+                      <div>
+                        <strong>{dev.display_name}</strong>
+                        <div className="vc-pr-fleet-person-row">
+                          <span className={`vc-pr-fleet-person-pill ${dev.assigned_person ? '' : 'is-unassigned'}`}>
+                            <UserCheck size={11} />
+                            {dev.assigned_person
+                              ? `${dev.assigned_person} · ${STATION_ROLE_LABELS[dev.station_role || ''] || dev.assigned_area || 'Asignado'}`
+                              : 'Sin persona asignada'}
+                          </span>
+                          {canManage && (
+                            <button
+                              type="button"
+                              className="vc-pr-fleet-tiny-link"
+                              onClick={() => (assignDeviceId === dev.id ? setAssignDeviceId(null) : startAssignDevice(dev))}
+                            >
+                              {assignDeviceId === dev.id ? 'Cerrar' : 'Asignar persona'}
+                            </button>
+                          )}
+                        </div>
+                      </div>
                     </div>
                     <div className="vc-pr-fleet-net-actions">
                       {tel?.bridge_version && <span className="vc-pr-fleet-pill is-web">v{tel.bridge_version}</span>}
                       <span className={`vc-pr-fleet-pill ${fresh ? 'is-online' : 'is-muted'}`}>
-                        {tel ? (fresh ? 'En línea' : 'Sin señal reciente') : 'Esperando v2.10+'}
+                        {tel ? (fresh ? 'En línea' : 'Sin señal reciente') : 'Esperando v2.19+'}
                       </span>
                     </div>
                   </div>
+
+                  {assignDeviceId === dev.id && canManage && (
+                    <form className="vc-pr-fleet-assign-box" onSubmit={(e) => void handleSaveDeviceAssignment(e)}>
+                      <label>
+                        <span>Integrante Visual Corp (rápido)</span>
+                        <select value={assignTeamId} onChange={(e) => handleSelectAssignTeamMember(e.target.value)}>
+                          <option value="">-- Elegir o escribir manualmente --</option>
+                          {VISUAL_CORP_TEAM.map((m) => (
+                            <option key={m.id} value={m.id}>
+                              {m.name} · {m.roleTitle}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label>
+                        <span>Persona asignada</span>
+                        <input
+                          value={assignPerson}
+                          onChange={(e) => setAssignPerson(e.target.value)}
+                          placeholder="Ej. Karla, Vicky, Billy..."
+                        />
+                      </label>
+                      <label>
+                        <span>Nombre de PC</span>
+                        <input
+                          value={assignDisplayName}
+                          onChange={(e) => setAssignDisplayName(e.target.value)}
+                          placeholder="Ej. PC Ventas Karla"
+                        />
+                      </label>
+                      <label>
+                        <span>Tipo / Área de estación</span>
+                        <select value={assignRole} onChange={(e) => setAssignRole(e.target.value)}>
+                          {Object.entries(STATION_ROLE_LABELS).map(([k, label]) => (
+                            <option key={k} value={k}>
+                              {label}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <div className="vc-pr-fleet-assign-actions">
+                        <button type="submit" className="vc-pr-fleet-small is-primary" disabled={savingAssign}>
+                          {savingAssign ? 'Guardando…' : 'Guardar asignación'}
+                        </button>
+                        <button type="button" className="vc-pr-fleet-small" onClick={() => setAssignDeviceId(null)}>
+                          Cancelar
+                        </button>
+                      </div>
+                    </form>
+                  )}
 
                   <div className="vc-pr-fleet-live-meta">
                     <span>
@@ -2047,7 +2353,7 @@ export function FleetSharesAndPackages({
                     {!activeWindowsDevices.length && <option value="">Sin PCs activas en esta sucursal</option>}
                     {activeWindowsDevices.map((dev) => (
                       <option key={dev.id} value={dev.id}>
-                        {dev.display_name}
+                        {formatDeviceLabel(dev)}
                       </option>
                     ))}
                   </select>
@@ -2448,7 +2754,7 @@ export function FleetSharesAndPackages({
                   <select value={targetDeviceId} onChange={(e) => setTargetDeviceId(e.target.value)}>
                     {activeWindowsDevices.map((dev) => (
                       <option key={dev.id} value={dev.id}>
-                        {dev.display_name}
+                        {formatDeviceLabel(dev)}
                       </option>
                     ))}
                   </select>
@@ -2616,7 +2922,7 @@ export function FleetSharesAndPackages({
                     <option value="">Toda la sucursal (broadcast)</option>
                     {activeWindowsDevices.map((dev) => (
                       <option key={dev.id} value={dev.id}>
-                        Solo {dev.display_name}
+                        Solo {formatDeviceLabel(dev)}
                       </option>
                     ))}
                   </select>
@@ -2861,6 +3167,187 @@ export function FleetSharesAndPackages({
           </table>
         </div>
       </section>
+
+      {/* CONSOLA REMOTA POWERSHELL / CMD COMO ADMINISTRADOR */}
+      {canManage && (
+        <section className="vc-pr-fleet-card">
+          <div className="vc-pr-fleet-card-title vc-pr-fleet-card-title-row">
+            <div className="vc-pr-fleet-card-title-main">
+              <Terminal size={19} />
+              <div>
+                <h3>Consola Remota (PowerShell y CMD como Administrador)</h3>
+                <p>
+                  Envía scripts completos o soluciones puntuales (reparar mouse/USB, optimizar Windows, reiniciar cola de impresión o red) a una computadora específica sin interrumpir a las demás.
+                </p>
+              </div>
+            </div>
+            <button type="button" className="vc-pr-fleet-small" onClick={() => void loadData()} disabled={loading}>
+              <RefreshCw size={13} /> Actualizar salidas
+            </button>
+          </div>
+
+          <div className="vc-pr-fleet-console-presets">
+            {REMOTE_SCRIPT_PRESETS.map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                className="vc-pr-fleet-small"
+                onClick={() => handleApplyScriptPreset(preset.id)}
+              >
+                <Sparkles size={12} /> {preset.label}
+              </button>
+            ))}
+          </div>
+
+          <form className="vc-pr-fleet-form" onSubmit={(e) => void handleSendRemoteScript(e)}>
+            <div className="vc-pr-fleet-form-grid">
+              <label>
+                <span>Computadora destino</span>
+                <select
+                  value={scriptTargetDeviceId}
+                  disabled={scriptSendAll || !activeWindowsDevices.length}
+                  onChange={(e) => setScriptTargetDeviceId(e.target.value)}
+                >
+                  {!activeWindowsDevices.length && <option value="">Sin PCs activas</option>}
+                  {activeWindowsDevices.map((dev) => (
+                    <option key={dev.id} value={dev.id}>
+                      {formatDeviceLabel(dev)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                <span>Motor de comandos</span>
+                <select
+                  value={scriptShell}
+                  onChange={(e) => setScriptShell(e.target.value === 'cmd' ? 'cmd' : 'powershell')}
+                >
+                  <option value="powershell">PowerShell (.ps1)</option>
+                  <option value="cmd">CMD Símbolo del sistema (.cmd)</option>
+                </select>
+              </label>
+              <label>
+                <span>Título / motivo</span>
+                <input
+                  required
+                  maxLength={120}
+                  value={scriptTitle}
+                  onChange={(e) => setScriptTitle(e.target.value)}
+                  placeholder="Ej. Reparar mouse USB de Karla"
+                />
+              </label>
+              <label>
+                <span>Timeout (segundos)</span>
+                <input
+                  type="number"
+                  min={10}
+                  max={600}
+                  value={scriptTimeoutSec}
+                  onChange={(e) => setScriptTimeoutSec(Number(e.target.value) || 120)}
+                />
+              </label>
+              <label className="vc-pr-fleet-check">
+                <input
+                  type="checkbox"
+                  checked={scriptRunAsAdmin}
+                  onChange={(e) => setScriptRunAsAdmin(e.target.checked)}
+                />
+                <span>Ejecutar como Administrador (elevado)</span>
+              </label>
+              <label className="vc-pr-fleet-check">
+                <input
+                  type="checkbox"
+                  checked={scriptSendAll}
+                  onChange={(e) => setScriptSendAll(e.target.checked)}
+                />
+                <span>Enviar a todas las PCs activas ({activeWindowsDevices.length})</span>
+              </label>
+              <label className="is-wide">
+                <span>Código PowerShell o CMD completo</span>
+                <textarea
+                  rows={6}
+                  required
+                  className="vc-pr-fleet-code-area"
+                  value={scriptBody}
+                  onChange={(e) => setScriptBody(e.target.value)}
+                  placeholder="Pega aquí tus comandos PowerShell o CMD..."
+                />
+              </label>
+            </div>
+            <button
+              type="submit"
+              className="vc-pr-fleet-primary"
+              disabled={submittingScript || !activeWindowsDevices.length}
+            >
+              <Terminal size={15} />
+              <span>{submittingScript ? 'Enviando script…' : scriptSendAll ? 'Enviar script a toda la flota' : 'Enviar script a esta PC'}</span>
+            </button>
+          </form>
+
+          <div className="vc-pr-fleet-table-wrap table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Fecha</th>
+                  <th>PC / Persona</th>
+                  <th>Script / Motor</th>
+                  <th>Estado</th>
+                  <th>Salida (stdout / stderr)</th>
+                </tr>
+              </thead>
+              <tbody>
+                {remoteScripts.map((sc) => (
+                  <tr key={sc.id}>
+                    <td>{formatDateTime(sc.created_at)}</td>
+                    <td>
+                      <strong>{deviceNameById.get(sc.target_device_id) || sc.target_device_id.slice(0, 8)}</strong>
+                    </td>
+                    <td>
+                      <strong>{sc.title}</strong>
+                      <small>
+                        {sc.shell.toUpperCase()} {sc.run_as_admin ? '· Admin' : '· Usuario'}
+                        {sc.exit_code !== null && sc.exit_code !== undefined ? ` · exit ${sc.exit_code}` : ''}
+                      </small>
+                    </td>
+                    <td>
+                      <span
+                        className={`vc-pr-fleet-pill ${
+                          sc.status === 'completed'
+                            ? 'is-online'
+                            : sc.status === 'failed' || sc.status === 'timeout'
+                              ? 'is-danger'
+                              : 'is-muted'
+                        }`}
+                      >
+                        {sc.status}
+                      </span>
+                    </td>
+                    <td>
+                      {sc.stdout_log || sc.stderr_log ? (
+                        <details className="vc-pr-fleet-script-log">
+                          <summary>Ver salida</summary>
+                          <pre>
+                            {[sc.stdout_log, sc.stderr_log ? `[STDERR]\n${sc.stderr_log}` : ''].filter(Boolean).join('\n')}
+                          </pre>
+                        </details>
+                      ) : (
+                        <span className="vc-pr-fleet-note">—</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+                {!remoteScripts.length && (
+                  <tr>
+                    <td colSpan={5} className="vc-pr-fleet-empty-cell">
+                      No se han enviado scripts remotos todavía.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
 
       <AlertDialog
         open={Boolean(shareToDelete)}

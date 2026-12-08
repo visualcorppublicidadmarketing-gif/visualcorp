@@ -1061,7 +1061,7 @@ export function PrinterFleetWorkspace() {
           .order('created_at', { ascending: false }),
         supabase
           .from('printer_controller_devices')
-          .select('id,branch_id,device_type,display_name,status,created_at,last_seen_at,revoked_at')
+          .select('id,branch_id,device_type,display_name,assigned_person,assigned_area,station_role,status,created_at,last_seen_at,revoked_at')
           .eq('organization_id', organizationId)
           .eq('branch_id', branchId)
           .order('created_at', { ascending: false }),
