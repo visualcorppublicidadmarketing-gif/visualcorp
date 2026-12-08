@@ -21,6 +21,9 @@ verify_jwt = false
 [functions.analyze-pc-hardware]
 verify_jwt = true
 
+[functions.fleet-tailscale-pin]
+verify_jwt = false
+
 [api]
 enabled = true
 # Port to use for the API URL.

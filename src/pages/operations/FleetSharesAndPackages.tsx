@@ -1,14 +1,17 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   Activity,
   Ban,
+  CheckCircle2,
   FolderKanban,
   FolderOpen,
   HardDrive,
+  KeyRound,
   Lock,
   MessageSquare,
   Monitor,
   Package,
+  Pencil,
   Plus,
   Printer,
   QrCode,
@@ -17,11 +20,12 @@ import {
   ShieldCheck,
   Sparkles,
   Trash2,
+  Upload,
   Wifi,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { AlertDialog } from '../../components/ui/DialogSystem';
-import { supabase } from '../../lib/supabaseClient';
+import { supabase, supabasePublicConfig } from '../../lib/supabaseClient';
 
 export interface FleetDeviceSummary {
   id: string;
@@ -341,7 +345,43 @@ export function FleetSharesAndPackages({
   const [appUrl, setAppUrl] = useState('');
   const [appSha256, setAppSha256] = useState('');
   const [appSilentArgs, setAppSilentArgs] = useState('/S');
+  const [appInstallMode, setAppInstallMode] = useState<'silent' | 'interactive' | 'custom'>('silent');
+  const [uploadingInstaller, setUploadingInstaller] = useState(false);
   const [savingApp, setSavingApp] = useState(false);
+
+  // Edit Share inline state
+  const [editingShareId, setEditingShareId] = useState<string | null>(null);
+  const [editShareName, setEditShareName] = useState('');
+  const [editShareLetter, setEditShareLetter] = useState('W:');
+  const [editShareLan, setEditShareLan] = useState('');
+  const [editShareTs, setEditShareTs] = useState('');
+  const [savingEditShare, setSavingEditShare] = useState(false);
+
+  // Remote Office PIN (Tailscale) admin state
+  const [pinStatus, setPinStatus] = useState<{
+    configured: boolean;
+    enabled: boolean;
+    tailnetDnsSuffix?: string | null;
+    configuredAt?: string | null;
+    expiresAt?: string | null;
+    hasAuthKey?: boolean;
+    devices: Array<{
+      deviceId: string;
+      displayName: string;
+      branchId: string;
+      status: string;
+      lastSeenAt: string | null;
+      approved: boolean;
+      approvedAt: string | null;
+    }>;
+  } | null>(null);
+  const [pinLoading, setPinLoading] = useState(false);
+  const [pinSaving, setPinSaving] = useState(false);
+  const [pinSuffix, setPinSuffix] = useState('');
+  const [pinCode, setPinCode] = useState('');
+  const [pinAuthKey, setPinAuthKey] = useState('');
+  const [pinExpiresDays, setPinExpiresDays] = useState(85);
+  const [pinEnabled, setPinEnabled] = useState(true);
 
   // Form state: Fleet Chat Message
   const [msgTargetDeviceId, setMsgTargetDeviceId] = useState('');
@@ -491,6 +531,58 @@ export function FleetSharesAndPackages({
       setLoading(false);
     }
   }, [branchId, organizationId]);
+
+  const callTailscalePinAdmin = useCallback(
+    async (action: string, payload: Record<string, unknown> = {}) => {
+      if (!supabase || !supabasePublicConfig.url || !supabasePublicConfig.key || !organizationId) {
+        return null;
+      }
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData?.session?.access_token || '';
+      if (!accessToken) return null;
+
+      const res = await fetch(`${supabasePublicConfig.url}/functions/v1/fleet-tailscale-pin`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          apikey: supabasePublicConfig.key,
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({ action, organizationId, ...payload }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(json?.error || `HTTP ${res.status}`);
+      }
+      return json;
+    },
+    [organizationId],
+  );
+
+  const loadPinStatus = useCallback(async () => {
+    if (!canManage || !organizationId) return;
+    setPinLoading(true);
+    try {
+      const data = await callTailscalePinAdmin('admin_status');
+      if (data && typeof data === 'object') {
+        setPinStatus(data);
+        if (typeof data.tailnetDnsSuffix === 'string' && data.tailnetDnsSuffix) {
+          setPinSuffix(data.tailnetDnsSuffix);
+        }
+        if (typeof data.enabled === 'boolean') {
+          setPinEnabled(data.enabled);
+        }
+      }
+    } catch {
+      // Non-fatal while user completes session or if offline
+    } finally {
+      setPinLoading(false);
+    }
+  }, [canManage, organizationId, callTailscalePinAdmin]);
+
+  useEffect(() => {
+    void loadPinStatus();
+  }, [loadPinStatus]);
 
   useEffect(() => {
     void loadData();
@@ -661,6 +753,167 @@ export function FleetSharesAndPackages({
     }
   }
 
+  async function handleQueuePackageAll() {
+    if (!supabase || !canManage || !activeWindowsDevices.length) return;
+    const pkg = packageById.get(selectedPackageId);
+    if (!pkg) return;
+    setSubmittingPkg(true);
+    try {
+      const rows = activeWindowsDevices.map((dev) => ({
+        organization_id: organizationId,
+        branch_id: branchId,
+        target_device_id: dev.id,
+        package_id: pkg.id,
+        custom_app_id: null,
+        status: 'queued',
+      }));
+      const { error } = await supabase.from('fleet_package_requests').insert(rows);
+      if (error) throw error;
+      toast.success(`${pkg.name} enviado a ${rows.length} PC(s) activas.`);
+      await loadData();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'No se pudo encolar a toda la flota.');
+    } finally {
+      setSubmittingPkg(false);
+    }
+  }
+
+  async function handleSaveEditShare(event: FormEvent<HTMLFormElement>, share: FleetNetworkShareRow) {
+    event.preventDefault();
+    if (!supabase || !canManage) return;
+    const cleanName = editShareName.trim() || share.name;
+    const cleanLan = normalizeHostInput(editShareLan);
+    const cleanTs = normalizeHostInput(editShareTs);
+    if (!cleanLan && !cleanTs) {
+      toast.error('Ingresa al menos un host/IP LAN o Tailscale.');
+      return;
+    }
+    setSavingEditShare(true);
+    try {
+      const { error } = await supabase
+        .from('fleet_network_shares')
+        .update({
+          name: cleanName,
+          default_letter: editShareLetter,
+          lan_host: cleanLan,
+          tailscale_host: cleanTs,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', share.id);
+      if (error) throw error;
+      toast.success(`Rutas actualizadas para ${editShareLetter} · ${cleanName}.`);
+      setEditingShareId(null);
+      await loadData();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'No se pudo actualizar el disco compartido.');
+    } finally {
+      setSavingEditShare(false);
+    }
+  }
+
+  async function handleInstallerFileSelect(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || !supabase || !organizationId) return;
+    const ext = file.name.toLowerCase().endsWith('.msi') ? '.msi' : file.name.toLowerCase().endsWith('.exe') ? '.exe' : '';
+    if (!ext) {
+      toast.error('Selecciona un instalador .exe o .msi.');
+      return;
+    }
+    if (file.size > 150 * 1024 * 1024) {
+      toast.error('El archivo supera el límite de 150 MB.');
+      return;
+    }
+    setUploadingInstaller(true);
+    try {
+      const buffer = await file.arrayBuffer();
+      const digest = await crypto.subtle.digest('SHA-256', buffer);
+      const shaHex = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+      const safeFileName = file.name.replace(/[^a-zA-Z0-9._-]+/g, '-');
+      const objectPath = `${organizationId}/${Date.now()}-${safeFileName}`;
+
+      const { error: uploadErr } = await supabase.storage
+        .from('fleet-installers')
+        .upload(objectPath, file, { upsert: false });
+      if (uploadErr) throw uploadErr;
+
+      const { data: pubData } = supabase.storage.from('fleet-installers').getPublicUrl(objectPath);
+      if (!pubData?.publicUrl) throw new Error('No se obtuvo URL pública del instalador.');
+
+      if (!appName.trim()) {
+        setAppName(file.name.replace(/\.(exe|msi)$/i, '').replace(/[-_]+/g, ' ').trim().slice(0, 80));
+      }
+      setAppUrl(pubData.publicUrl);
+      setAppSha256(shaHex);
+      toast.success(`Instalador subido y SHA-256 calculado automáticamente.`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'No se pudo subir el paquete instalador.');
+    } finally {
+      setUploadingInstaller(false);
+    }
+  }
+
+  async function handleSavePinConfig(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!canManage) return;
+    const cleanSuffix = pinSuffix.trim().toLowerCase().replace(/\.$/, '');
+    if (!cleanSuffix) {
+      toast.error('Ingresa el sufijo MagicDNS de Tailscale (ej. tail12345.ts.net).');
+      return;
+    }
+    const cleanPin = pinCode.trim();
+    if (!pinStatus?.configured && !/^\d{6}$/.test(cleanPin)) {
+      toast.error('Define un PIN de 6 dígitos para activar la conexión.');
+      return;
+    }
+    if (cleanPin && !/^\d{6}$/.test(cleanPin)) {
+      toast.error('El PIN debe tener exactamente 6 dígitos numéricos.');
+      return;
+    }
+    const cleanKey = pinAuthKey.trim();
+    if (!pinStatus?.hasAuthKey && !cleanKey) {
+      toast.error('Pega tu Tailscale Auth Key (tskey-auth-...) por primera vez.');
+      return;
+    }
+
+    setPinSaving(true);
+    try {
+      const next = await callTailscalePinAdmin('admin_configure', {
+        tailnetDnsSuffix: cleanSuffix,
+        pin: cleanPin || undefined,
+        authKey: cleanKey || undefined,
+        expiresDays: pinExpiresDays,
+        enabled: pinEnabled,
+      });
+      if (next && typeof next === 'object') setPinStatus(next);
+      setPinCode('');
+      setPinAuthKey('');
+      toast.success('Configuración de PIN de Oficina Remota guardada y PCs activas aprobadas.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'No se pudo guardar el PIN.');
+    } finally {
+      setPinSaving(false);
+    }
+  }
+
+  async function handleTogglePinApproval(deviceId?: string, approved = true) {
+    if (!canManage) return;
+    setPinSaving(true);
+    try {
+      const action = deviceId ? 'admin_approve_device' : 'admin_approve_all';
+      const next = await callTailscalePinAdmin(action, {
+        ...(deviceId ? { deviceId } : {}),
+        approved,
+      });
+      if (next && typeof next === 'object') setPinStatus(next);
+      toast.success(deviceId ? (approved ? 'PC aprobada para PIN.' : 'Permiso de PIN revocado.') : 'Todas las PCs activas aprobadas.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'No se pudo actualizar aprobación de PIN.');
+    } finally {
+      setPinSaving(false);
+    }
+  }
+
   async function handleCreateCustomApp(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!supabase || !canManage) return;
@@ -669,7 +922,12 @@ export function FleetSharesAndPackages({
     const cleanVer = appVersion.trim();
     const cleanUrl = appUrl.trim();
     const cleanSha = appSha256.trim().toLowerCase();
-    const cleanArgs = appSilentArgs.trim() || '/S';
+    const cleanArgs =
+      appInstallMode === 'interactive'
+        ? '--interactive'
+        : appInstallMode === 'silent'
+          ? '/S'
+          : appSilentArgs.trim() || '/S';
 
     if (!cleanName || !cleanVer) {
       toast.error('Nombre y versión son obligatorios.');
@@ -729,6 +987,29 @@ export function FleetSharesAndPackages({
       await loadData();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'No se pudo encolar la app propia.');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function deployCustomAppAll(appRow: FleetCustomAppRow) {
+    if (!supabase || !canManage || !activeWindowsDevices.length) return;
+    setBusyId(appRow.id);
+    try {
+      const rows = activeWindowsDevices.map((dev) => ({
+        organization_id: organizationId,
+        branch_id: branchId,
+        target_device_id: dev.id,
+        package_id: 'custom_app',
+        custom_app_id: appRow.id,
+        status: 'queued',
+      }));
+      const { error } = await supabase.from('fleet_package_requests').insert(rows);
+      if (error) throw error;
+      toast.success(`"${appRow.name}" enviado a ${rows.length} PC(s) activas.`);
+      await loadData();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'No se pudo enviar a todas las PCs.');
     } finally {
       setBusyId(null);
     }
@@ -1214,6 +1495,123 @@ export function FleetSharesAndPackages({
         </div>
       )}
 
+      {/* PIN DE OFICINA REMOTA (TAILSCALE) */}
+      {canManage && (
+        <section className="vc-pr-fleet-card">
+          <div className="vc-pr-fleet-card-title vc-pr-fleet-card-title-row">
+            <div className="vc-pr-fleet-card-title-main">
+              <KeyRound size={19} />
+              <div>
+                <h3>PIN de Oficina Remota (Tailscale 1-Clic)</h3>
+                <p>
+                  Configura el PIN de 6 dígitos y aprueba tus PCs Windows para que cualquier equipo remoto se conecte sin copiar llaves ni abrir navegador.
+                </p>
+              </div>
+            </div>
+            <div className="vc-pr-fleet-net-actions">
+              <span className={`vc-pr-fleet-pill ${pinStatus?.configured && pinStatus?.enabled ? 'is-online' : 'is-muted'}`}>
+                {pinLoading ? 'Consultando…' : pinStatus?.configured ? (pinStatus.enabled ? `Activo · ${pinStatus.tailnetDnsSuffix}` : 'Pausado') : 'Sin configurar'}
+              </span>
+              {pinStatus?.devices?.length ? (
+                <button
+                  type="button"
+                  className="vc-pr-fleet-small"
+                  disabled={pinSaving}
+                  onClick={() => void handleTogglePinApproval(undefined, true)}
+                >
+                  <CheckCircle2 size={13} /> Aprobar todas las PCs
+                </button>
+              ) : null}
+            </div>
+          </div>
+
+          <form className="vc-pr-fleet-form" onSubmit={(e) => void handleSavePinConfig(e)}>
+            <div className="vc-pr-fleet-form-grid">
+              <label>
+                <span>Sufijo Tailnet MagicDNS (*.ts.net) *</span>
+                <input
+                  required
+                  value={pinSuffix}
+                  onChange={(e) => setPinSuffix(e.target.value)}
+                  placeholder="Ej. tail12345.ts.net"
+                />
+              </label>
+              <label>
+                <span>{pinStatus?.configured ? 'Nuevo PIN (6 dígitos, vacío = conservar)' : 'PIN de 6 dígitos *'}</span>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={6}
+                  pattern="[0-9]{6}"
+                  value={pinCode}
+                  onChange={(e) => setPinCode(e.target.value.replace(/\D+/g, '').slice(0, 6))}
+                  placeholder="Ej. 482910"
+                />
+              </label>
+              <label className="is-wide">
+                <span>{pinStatus?.hasAuthKey ? 'Nueva Auth Key reutilizable (vacío = conservar actual en Vault)' : 'Tailscale Auth Key reutilizable (tskey-auth-...) *'}</span>
+                <input
+                  type="password"
+                  value={pinAuthKey}
+                  onChange={(e) => setPinAuthKey(e.target.value)}
+                  placeholder="tskey-auth-... (generada en Tailscale Admin -> Settings -> Keys con Reusable)"
+                />
+              </label>
+              <label>
+                <span>Vigencia (días, máx 89)</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={89}
+                  value={pinExpiresDays}
+                  onChange={(e) => setPinExpiresDays(Math.max(1, Math.min(89, Number(e.target.value) || 85)))}
+                />
+              </label>
+              <label className="vc-pr-fleet-check">
+                <input
+                  type="checkbox"
+                  checked={pinEnabled}
+                  onChange={(e) => setPinEnabled(e.target.checked)}
+                />
+                <span>Servicio de PIN habilitado</span>
+              </label>
+            </div>
+            <button type="submit" className="vc-pr-fleet-primary" disabled={pinSaving}>
+              <KeyRound size={15} />
+              <span>{pinSaving ? 'Guardando en Vault…' : 'Guardar PIN y aprobar PCs'}</span>
+            </button>
+          </form>
+
+          {pinStatus?.devices?.length ? (
+            <div className="vc-pr-fleet-custom-apps-list">
+              {pinStatus.devices.map((d) => (
+                <article key={d.deviceId} className="vc-pr-fleet-custom-app-row">
+                  <div>
+                    <strong>{d.displayName}</strong>
+                    <small>
+                      {d.status === 'active' ? 'PC activa' : d.status} · {d.approved ? 'Autorizada para PIN' : 'Pendiente de aprobación'}
+                    </small>
+                  </div>
+                  <div className="vc-pr-fleet-net-actions">
+                    <span className={`vc-pr-fleet-pill ${d.approved ? 'is-online' : 'is-muted'}`}>
+                      {d.approved ? 'Aprobada' : 'Sin aprobar'}
+                    </span>
+                    <button
+                      type="button"
+                      className="vc-pr-fleet-small"
+                      disabled={pinSaving}
+                      onClick={() => void handleTogglePinApproval(d.deviceId, !d.approved)}
+                    >
+                      {d.approved ? 'Revocar' : 'Aprobar'}
+                    </button>
+                  </div>
+                </article>
+              ))}
+            </div>
+          ) : null}
+        </section>
+      )}
+
       {/* MONITOR EN VIVO DE PCS (LAN / TAILSCALE / CPU / RAM / DISCO C:) */}
       <section className="vc-pr-fleet-card">
         <div className="vc-pr-fleet-card-title vc-pr-fleet-card-title-row">
@@ -1397,6 +1795,26 @@ export function FleetSharesAndPackages({
                       </td>
                       <td>
                         <div className="vc-pr-fleet-net-actions">
+                          {canManage && (
+                            <button
+                              type="button"
+                              className="vc-pr-fleet-small"
+                              disabled={isBusy}
+                              onClick={() => {
+                                if (editingShareId === share.id) {
+                                  setEditingShareId(null);
+                                } else {
+                                  setEditingShareId(share.id);
+                                  setEditShareName(share.name);
+                                  setEditShareLetter(share.default_letter || 'W:');
+                                  setEditShareLan(share.lan_host || '');
+                                  setEditShareTs(share.tailscale_host || '');
+                                }
+                              }}
+                            >
+                              <Pencil size={12} /> {editingShareId === share.id ? 'Cerrar' : 'Editar IPs'}
+                            </button>
+                          )}
                           <button
                             type="button"
                             className="vc-pr-fleet-small"
@@ -1427,6 +1845,66 @@ export function FleetSharesAndPackages({
                     </tr>
                   );
                 })}
+                {editingShareId && (() => {
+                  const target = shares.find((s) => s.id === editingShareId);
+                  if (!target) return null;
+                  return (
+                    <tr className="vc-pr-fleet-edit-row">
+                      <td colSpan={5}>
+                        <form className="vc-pr-fleet-form" onSubmit={(e) => void handleSaveEditShare(e, target)}>
+                          <div className="vc-pr-fleet-form-grid">
+                            <label>
+                              <span>Nombre visible</span>
+                              <input value={editShareName} onChange={(e) => setEditShareName(e.target.value)} maxLength={80} />
+                            </label>
+                            <label>
+                              <span>Letra Windows</span>
+                              <select value={editShareLetter} onChange={(e) => setEditShareLetter(e.target.value)}>
+                                {DRIVE_LETTERS.map((letter) => (
+                                  <option key={letter} value={letter}>{letter}</option>
+                                ))}
+                              </select>
+                            </label>
+                            <label>
+                              <span>IP / Host LAN</span>
+                              <input value={editShareLan} onChange={(e) => setEditShareLan(e.target.value)} placeholder="Ej. 192.168.1.50" />
+                            </label>
+                            <label>
+                              <span>IP Tailscale (100.x.x.x)</span>
+                              <input value={editShareTs} onChange={(e) => setEditShareTs(e.target.value)} placeholder="Ej. 100.83.139.23" />
+                            </label>
+                          </div>
+                          {telemetryRows.length > 0 && (
+                            <div className="vc-pr-fleet-quick-hosts">
+                              <small>Autocompletar IP de PC conectada:</small>
+                              {telemetryRows.map((t) => (
+                                <button
+                                  key={t.device_id}
+                                  type="button"
+                                  className="vc-pr-fleet-small"
+                                  onClick={() => {
+                                    if (t.lan_ip) setEditShareLan(t.lan_ip);
+                                    if (t.tailscale_ip) setEditShareTs(t.tailscale_ip);
+                                  }}
+                                >
+                                  {t.hostname || deviceNameById.get(t.device_id) || 'PC'} ({t.lan_ip || '--'}{t.tailscale_ip ? ` · ${t.tailscale_ip}` : ''})
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                          <div className="vc-pr-fleet-net-actions">
+                            <button type="submit" className="vc-pr-fleet-small" disabled={savingEditShare}>
+                              {savingEditShare ? 'Guardando…' : 'Guardar rutas'}
+                            </button>
+                            <button type="button" className="vc-pr-fleet-small" onClick={() => setEditingShareId(null)}>
+                              Cancelar
+                            </button>
+                          </div>
+                        </form>
+                      </td>
+                    </tr>
+                  );
+                })()}
                 {!shares.length && (
                   <tr>
                     <td colSpan={5} className="vc-pr-fleet-empty-cell">
@@ -1591,14 +2069,24 @@ export function FleetSharesAndPackages({
                   </select>
                 </label>
               </div>
-              <button
-                type="submit"
-                className="vc-pr-fleet-primary"
-                disabled={submittingPkg || !activeWindowsDevices.length}
-              >
-                <Plus size={15} />
-                <span>{submittingPkg ? 'Enviando solicitud…' : 'Enviar solicitud WinGet'}</span>
-              </button>
+              <div className="vc-pr-fleet-net-actions">
+                <button
+                  type="submit"
+                  className="vc-pr-fleet-primary"
+                  disabled={submittingPkg || !activeWindowsDevices.length}
+                >
+                  <Plus size={15} />
+                  <span>{submittingPkg ? 'Enviando solicitud…' : 'Enviar a PC seleccionada'}</span>
+                </button>
+                <button
+                  type="button"
+                  className="vc-pr-fleet-small"
+                  disabled={submittingPkg || activeWindowsDevices.length < 2}
+                  onClick={() => void handleQueuePackageAll()}
+                >
+                  <Send size={13} /> Enviar a todas ({activeWindowsDevices.length})
+                </button>
+              </div>
             </form>
           ) : (
             <p className="vc-pr-fleet-note">
@@ -1688,6 +2176,16 @@ export function FleetSharesAndPackages({
                       >
                         <Sparkles size={12} /> Desplegar a PC
                       </button>
+                      {activeWindowsDevices.length > 1 && (
+                        <button
+                          type="button"
+                          className="vc-pr-fleet-small"
+                          disabled={busyId === app.id}
+                          onClick={() => void deployCustomAppAll(app)}
+                        >
+                          <Send size={12} /> A todas ({activeWindowsDevices.length})
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="vc-pr-fleet-icon-btn is-danger"
@@ -1710,6 +2208,23 @@ export function FleetSharesAndPackages({
 
             {canManage && (
               <form className="vc-pr-fleet-form-grid" onSubmit={(e) => void handleCreateCustomApp(e)}>
+                <label className="is-wide vc-pr-fleet-upload-box">
+                  <span>Subir paquete autoejecutable (.exe / .msi) desde tu PC (calcula SHA-256 automático)</span>
+                  <div className="vc-pr-fleet-net-actions">
+                    <label className="vc-pr-fleet-small vc-pr-fleet-file-trigger">
+                      <Upload size={13} />
+                      <span>{uploadingInstaller ? 'Subiendo y calculando SHA-256…' : 'Elegir archivo .exe o .msi'}</span>
+                      <input
+                        type="file"
+                        accept=".exe,.msi"
+                        disabled={uploadingInstaller}
+                        onChange={(e) => void handleInstallerFileSelect(e)}
+                        style={{ display: 'none' }}
+                      />
+                    </label>
+                    {appSha256 && <small>SHA-256 listo: {appSha256.slice(0, 16)}…</small>}
+                  </div>
+                </label>
                 <label>
                   <span>Nombre de la app *</span>
                   <input
@@ -1752,14 +2267,32 @@ export function FleetSharesAndPackages({
                   />
                 </label>
                 <label>
-                  <span>Flags silenciosos</span>
-                  <input
-                    maxLength={120}
-                    value={appSilentArgs}
-                    onChange={(e) => setAppSilentArgs(e.target.value)}
-                    placeholder="/S"
-                  />
+                  <span>Modo de ejecución</span>
+                  <select
+                    value={appInstallMode}
+                    onChange={(e) => {
+                      const mode = e.target.value as 'silent' | 'interactive' | 'custom';
+                      setAppInstallMode(mode);
+                      if (mode === 'silent') setAppSilentArgs('/S');
+                      else if (mode === 'interactive') setAppSilentArgs('--interactive');
+                    }}
+                  >
+                    <option value="silent">Silencioso (/S o /qn)</option>
+                    <option value="interactive">Interactivo (muestra ventana)</option>
+                    <option value="custom">Flags personalizados</option>
+                  </select>
                 </label>
+                {appInstallMode === 'custom' && (
+                  <label>
+                    <span>Flags personalizados</span>
+                    <input
+                      maxLength={120}
+                      value={appSilentArgs}
+                      onChange={(e) => setAppSilentArgs(e.target.value)}
+                      placeholder="/S"
+                    />
+                  </label>
+                )}
                 <div className="vc-pr-fleet-form-actions">
                   <button type="submit" className="vc-pr-fleet-small" disabled={savingApp}>
                     <Plus size={13} /> {savingApp ? 'Guardando…' : 'Registrar app SHA-256'}
