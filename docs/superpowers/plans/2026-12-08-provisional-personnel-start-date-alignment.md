@@ -42,8 +42,8 @@
 - [x] **Step 1: Review preconditions.** Confirm 12 active records, two mismatches (Esteban Nicola and Jonathan), one open period per active record, and a unique audit actor with personnel.edit.
 - [x] **Step 2: Apply the migration.** Keep it transactional and idempotent. Change only the two verified mismatches and preserve the prior dates and provisional-use limitation in audit summaries.
 - [x] **Step 3: Verify production.** Confirm all 12 active records and periods use 2026-12-01, status remains active, each correction has one detailed audit event, there are no false closures, and compensation values are unchanged.
-- [ ] **Step 4: Publish source.** Commit the migration, spec and completed plan on the isolated branch, open a focused PR, merge under the user's explicit publish instruction, and verify the merged commit.
+- [x] **Step 4: Publish source.** Commit the migration, spec and completed plan on the isolated branch, open a focused PR, merge under the user's explicit publish instruction, and verify the merged commit.
 
 ## Completion evidence
 
-Applied migration: 20261208184623_personnel_provisional_start_date_alignment. Corrected Esteban Nicola (event 33) and Jonathan (event 34). Verified 12 active records and open periods aligned to 2026-12-01; 0 active-date mismatches; 0 closure events; all four correction-scoped triggers enabled. PR/merge URL pending.
+Applied migration: 20261208184623_personnel_provisional_start_date_alignment. Corrected Esteban Nicola (event 33) and Jonathan (event 34). Verified 12 active records and open periods aligned to 2026-12-01; 0 active-date mismatches; 0 closure events; all four correction-scoped triggers enabled. Merged PR: https://github.com/visualcorppublicidadmarketing-gif/visualcorp/pull/487. Merge commit: ecb8e245ac15b83bb6d00ea7248f1ad069794869.
