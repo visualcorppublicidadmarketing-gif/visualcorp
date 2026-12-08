@@ -282,6 +282,7 @@ export function Sidebar({
         const isExpanded = Boolean(expandedGroups[group.id]);
         const containsCurrentPage = group.id === activeNavGroup?.id;
         const groupControlId = 'nav-grid-group-' + area + '-' + group.id;
+        if (group.items.length === 1) return renderNavLinkItem(group.items[0]);
         return (
           <section key={group.id} className={'sidebar-grid-group' + (containsCurrentPage ? ' has-active-child' : '')}>
             <button
@@ -457,6 +458,8 @@ export function Sidebar({
             const isExpanded = Boolean(expandedGroups[group.id]);
             const containsCurrentPage = group.id === activeNavGroup?.id;
             const groupControlId = `nav-group-${area}-${group.id}`;
+
+            if (group.items.length === 1) return renderNavLinkItem(group.items[0]);
 
             // En modo compactado (Collapsed)
             if (isCollapsed) {
