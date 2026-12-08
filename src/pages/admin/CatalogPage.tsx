@@ -25,6 +25,7 @@ import { AppFrame, PageHeading } from '../../app/layout';
 import { formatMoney, mapRemoteCatalogProduct, useWorkspace } from '../../app/workspace';
 import { useAuth } from '../../auth/AuthProvider';
 import { NumberTicker } from '../../components/ui/MagicComponents';
+import { CATALOG_SUB_TABS, ModuleSubTabs } from '../../components/ui/ModuleSubTabs';
 import { supabase } from '../../lib/supabaseClient';
 import { StandardCustomProducts } from './StandardCustomProducts';
 import { CatalogProductCode, CatalogProductDetailDialog } from './CatalogProductDetailDialog';
@@ -333,6 +334,7 @@ export function CatalogPage() {
         description="Consulta artículos por familia y administra las fichas y tarifas según los permisos de tu perfil."
         action={<div className="catalog-heading-actions"><span className="rate-pending"><BadgeCheck size={15}/> {productCatalog.length} productos · {serviceCount} servicios publicados</span><Link className="button button-outline" to="/operaciones/servicios"><BriefcaseBusiness size={15}/> Abrir servicios</Link></div>}
       />
+      <ModuleSubTabs tabs={CATALOG_SUB_TABS} ariaLabel="Secciones de catálogo" />
       {currentCatalog?.error && <p role="alert">{currentCatalog.error}</p>}
 
       <section className="catalog-overview" aria-label="Resumen del catálogo">

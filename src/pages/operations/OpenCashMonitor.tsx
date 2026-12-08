@@ -30,6 +30,7 @@ import {
   X,
 } from 'lucide-react';
 import { AppFrame, PageHeading } from '../../app/layout';
+import { FINANCE_SUB_TABS, ModuleSubTabs } from '../../components/ui/ModuleSubTabs';
 import { useAuth } from '../../auth/AuthProvider';
 import { normalizePersonName } from '../../lib/personName';
 import { supabase } from '../../lib/supabaseClient';
@@ -1271,6 +1272,7 @@ export function OpenCashMonitor() {
           </div>
         }
       />
+      <ModuleSubTabs tabs={FINANCE_SUB_TABS} ariaLabel="Vistas de finanzas" />
 
       {feedback && (
         <div className={`open-cash-feedback ${feedback.kind}`} role={feedback.kind === 'error' ? 'alert' : 'status'}>

@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent, FormEvent, MutableRefObject } from 'react';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import {
@@ -87,8 +87,11 @@ import {
 
 export type { RemoteMacro, RemoteSequence };
 import { BridgeDiagnosticsCard, type BridgeDiagnostics } from './BridgeDiagnosticsCard';
-import { ArtQueuePanel } from './ArtQueuePanel';
 import './printer-remote.css';
+
+const ArtQueuePanel = lazy(() =>
+  import('./ArtQueuePanel').then((mod) => ({ default: mod.ArtQueuePanel }))
+);
 
 export type FleetHealthGrade = 'optimo' | 'bueno' | 'requiere_mejora' | 'obsoleto';
 
@@ -5011,7 +5014,9 @@ export function PrinterRemoteControl({
             role="tabpanel"
             aria-labelledby="vc-pr-tab-art-queue"
           >
-            <ArtQueuePanel organizationId={organizationId} branchId={branchId} />
+            <Suspense fallback={<div className="vc-pr-loading">Cargando cola de artes…</div>}>
+              <ArtQueuePanel organizationId={organizationId} branchId={branchId} />
+            </Suspense>
           </div>
         )}
 

@@ -37,6 +37,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { AppFrame, PageHeading } from '../../app/layout';
 import { useAuth } from '../../auth/AuthProvider';
 import { NumberTicker, SpotlightLayer, clearSpotlight, updateSpotlight } from '../../components/ui/MagicComponents';
+import { MANUAL_SUB_TABS, ModuleSubTabs } from '../../components/ui/ModuleSubTabs';
 import { fetchLearningResource } from './learning-api';
 import { LearningBlockRenderer } from './LearningBlockRenderer';
 import type { LearningArea, LearningGuide, LearningLibrary, LearningPractice as Practice, LearningSection } from './learning-types';
@@ -1193,6 +1194,7 @@ export function ManualLearningPage({ area = 'operations' }: { area?: 'operations
         title="Manual y aprendizaje"
         description="Guías visuales por rol, estándares de producción, seguridad en máquina y herramientas de práctica."
       />
+      <ModuleSubTabs tabs={MANUAL_SUB_TABS} ariaLabel="Manuales y ayuda" />
       {body}
     </AppFrame>
   );

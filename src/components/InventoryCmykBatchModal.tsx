@@ -15,7 +15,7 @@ import {
 import { useAuth } from '../auth/AuthProvider';
 import { supabase } from '../lib/supabaseClient';
 import { Dialog } from './ui/OperationalKit';
-import { CMYK_COLOR_CONFIG } from './InventoryLiveInkMonitor';
+import { CMYK_COLOR_CONFIG } from '../lib/cmykInkConfig';
 
 export type CmykBatchItemResult = {
   id: string;

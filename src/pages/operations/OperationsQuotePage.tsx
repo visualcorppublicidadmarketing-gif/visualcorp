@@ -22,6 +22,7 @@ import { supabase } from '../../lib/supabaseClient';
 import { buildProductWorkflowRecommendations, type FamilyWorkflowRouteRule } from '../../lib/productWorkflowRoutes';
 import { CommercialDocumentDetails } from '../../components/CommercialDocumentDetails';
 import { Sheet, useConfirm } from '../../components/ui/OperationalKit';
+import { ModuleSubTabs, QUOTES_SUB_TABS } from '../../components/ui/ModuleSubTabs';
 import { CommercialAssetsEditor } from '../../components/commercial/CommercialAssetsEditor';
 import { GoogleMapsPreview } from '../../components/commercial/GoogleMapsPreview';
 const RichTextEditor = lazy(() => import('../../components/studio/RichTextEditor').then((module) => ({ default: module.RichTextEditor })));
@@ -1173,6 +1174,7 @@ export function OperationsQuotePage() {
         </div>
       }
     />
+    <ModuleSubTabs tabs={QUOTES_SUB_TABS} ariaLabel="Cotizador y calculadora" />
 
     {/* Barra de Ecosistema Conectado (como el POS) */}
     <section className="oq-ecosystem-bar" aria-label="Conexiones operativas del Cotizador">
