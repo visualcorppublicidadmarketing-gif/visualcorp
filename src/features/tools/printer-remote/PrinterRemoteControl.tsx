@@ -87,6 +87,7 @@ import {
 
 export type { RemoteMacro, RemoteSequence };
 import { BridgeDiagnosticsCard, type BridgeDiagnostics } from './BridgeDiagnosticsCard';
+import { ArtQueuePanel } from './ArtQueuePanel';
 import './printer-remote.css';
 
 export type FleetHealthGrade = 'optimo' | 'bueno' | 'requiere_mejora' | 'obsoleto';
@@ -134,7 +135,7 @@ export interface PrinterRemoteControlProps {
 
 type ConnectionState = 'unconfigured' | 'connecting' | 'subscribed' | 'error';
 type ToneKind = 'tap' | 'arm' | 'cancel' | 'ack-ok' | 'ack-err' | 'alert';
-type ActiveTab = 'mando' | 'vista' | 'telemetria' | 'mantenimiento';
+type ActiveTab = 'mando' | 'art-queue' | 'vista' | 'telemetria' | 'mantenimiento';
 type MaterialKey = 'lona' | 'vinil' | 'microperforado' | 'dtf';
 
 interface FeedbackBanner {
@@ -1035,7 +1036,15 @@ export function PrinterRemoteControl({
   const canManageEvidence = Boolean(branchId && hasPermission('printer_remote', 'manage', branchId));
   const [clientId] = useState<string>(() => createUniqueId().slice(0, 12));
 
-  const [activeTab, setActiveTab] = useState<ActiveTab>('mando');
+  const [activeTab, setActiveTab] = useState<ActiveTab>(() => {
+    if (typeof window !== 'undefined') {
+      const tabParam = new URLSearchParams(window.location.search).get('tab');
+      if (tabParam === 'art-queue' || tabParam === 'vista' || tabParam === 'telemetria' || tabParam === 'mantenimiento') {
+        return tabParam;
+      }
+    }
+    return 'mando';
+  });
   const [tvModeOpen, setTvModeOpen] = useState<boolean>(false);
   const [isTvFullscreen, setIsTvFullscreen] = useState<boolean>(false);
   const [loadedQueueItems, setLoadedQueueItems] = useState<WorkshopQueueItem[]>([]);
@@ -1506,7 +1515,7 @@ export function PrinterRemoteControl({
           severity: 'danger',
           printerName: name,
           whatHappened: `El RIP corre como Administrador en ${bridge.machineName} y bloquea el control.`,
-          whatToDo: 'Reinicia Visual Corp Impresoras como Administrador en esa PC.',
+          whatToDo: 'Reinicia Visual Corp Control como Administrador en esa PC.',
         });
       }
     }
@@ -2734,9 +2743,9 @@ export function PrinterRemoteControl({
 
       if (typeof window.MediaMetadata === 'function') {
         navigator.mediaSession.metadata = new window.MediaMetadata({
-          title: activePrinterName ? `Impresoras · ${activePrinterName}` : 'Control de Impresoras',
+          title: activePrinterName ? `Visual Corp Control · ${activePrinterName}` : 'Visual Corp Control',
           artist: 'Visual Corp Taller',
-          album: 'Control de impresión · Visual Corp',
+          album: 'Visual Corp Control · Impresoras',
         });
       }
 
@@ -2773,9 +2782,9 @@ export function PrinterRemoteControl({
       return;
     }
     navigator.mediaSession.metadata = new window.MediaMetadata({
-      title: activePrinterName ? `Impresoras · ${activePrinterName}` : 'Control de Impresoras',
+      title: activePrinterName ? `Visual Corp Control · ${activePrinterName}` : 'Visual Corp Control',
       artist: 'Visual Corp Taller',
-      album: 'Control de impresión · Visual Corp',
+      album: 'Visual Corp Control · Impresoras',
     });
   }, [mediaSessionEnabled, activePrinterName]);
 
@@ -3295,6 +3304,19 @@ export function PrinterRemoteControl({
             <Gamepad2 size={15} aria-hidden="true" />
             <span>Mando</span>
             {anyActiveAlert && <span className="vc-pr-tab-dot is-danger" aria-label="Alerta activa" />}
+          </button>
+
+          <button
+            id="vc-pr-tab-art-queue"
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'art-queue'}
+            aria-controls="vc-pr-panel-art-queue"
+            className={`vc-pr-tab-btn ${activeTab === 'art-queue' ? 'is-active' : ''}`}
+            onClick={() => setActiveTab('art-queue')}
+          >
+            <FolderOpen size={15} aria-hidden="true" />
+            <span>Cola de Artes</span>
           </button>
 
           <button
@@ -4979,6 +5001,17 @@ export function PrinterRemoteControl({
                 </ul>
               )}
             </section>
+          </div>
+        )}
+
+        {activeTab === 'art-queue' && (
+          <div
+            id="vc-pr-panel-art-queue"
+            className="vc-pr-tab-panel"
+            role="tabpanel"
+            aria-labelledby="vc-pr-tab-art-queue"
+          >
+            <ArtQueuePanel organizationId={organizationId} branchId={branchId} />
           </div>
         )}
 

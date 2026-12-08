@@ -3834,3 +3834,253 @@
   font-weight: 600;
   margin: .15rem 0 0;
 }
+
+/* Cola de Artes WebP (responsive, zero-overflow) */
+.vc-pr-art-panel {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.vc-pr-art-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+}
+
+.vc-pr-art-search {
+  flex: 1 1 240px;
+}
+
+.vc-pr-art-select {
+  min-height: 40px;
+  padding: 6px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 12px;
+  background: rgba(6, 9, 20, 0.68);
+  color: #f8fafc;
+  font-size: 12.5px;
+  font-weight: 600;
+  max-width: 100%;
+}
+
+.vc-pr-art-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+  gap: 14px;
+  min-width: 0;
+}
+
+.vc-pr-art-card {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 16px;
+  background: rgba(10, 14, 28, 0.72);
+  overflow: hidden;
+  min-width: 0;
+}
+
+.vc-pr-art-thumb-wrap {
+  position: relative;
+  aspect-ratio: 16 / 10;
+  background: rgba(4, 7, 16, 0.9);
+  overflow: hidden;
+}
+
+.vc-pr-art-thumb-btn {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: zoom-in;
+}
+
+.vc-pr-art-thumb-btn img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.vc-pr-art-zoom-badge {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background: rgba(6, 9, 20, 0.76);
+  color: #f8fafc;
+}
+
+.vc-pr-art-thumb-placeholder {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 6px;
+  width: 100%;
+  height: 100%;
+  color: #7e8ba6;
+  font-size: 12px;
+}
+
+.vc-pr-art-status {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: rgba(15, 23, 42, 0.85);
+  color: #cbd5e1;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.vc-pr-art-status.is-ready {
+  color: #7dd3fc;
+  border-color: rgba(56, 189, 248, 0.4);
+}
+
+.vc-pr-art-status.is-processing {
+  color: #fcd34d;
+  border-color: rgba(251, 191, 36, 0.4);
+}
+
+.vc-pr-art-status.is-failed {
+  color: #fca5a5;
+  border-color: rgba(248, 113, 113, 0.45);
+}
+
+.vc-pr-art-body {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  min-width: 0;
+}
+
+.vc-pr-art-body h4 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vc-pr-art-filename {
+  font-size: 11px;
+  color: #8a97b2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vc-pr-art-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.vc-pr-art-tag {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #e2e8f0;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.vc-pr-art-tag.is-mat {
+  background: rgba(165, 16, 145, 0.28);
+  color: #f5d0fe;
+}
+
+.vc-pr-art-meta {
+  display: grid;
+  gap: 3px;
+  font-size: 11.5px;
+  color: #94a3b8;
+}
+
+.vc-pr-art-meta span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.vc-pr-art-empty,
+.vc-pr-art-error {
+  display: grid;
+  place-items: center;
+  gap: 8px;
+  padding: 28px 16px;
+  text-align: center;
+  color: #94a3b8;
+  font-size: 13px;
+}
+
+.vc-pr-art-error {
+  color: #fca5a5;
+}
+
+.vc-pr-art-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(2, 6, 18, 0.86);
+  backdrop-filter: blur(8px);
+}
+
+.vc-pr-art-lightbox-card {
+  display: grid;
+  gap: 12px;
+  max-width: min(920px, 100%);
+  max-height: 90vh;
+  padding: 16px;
+  border-radius: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: #0d1324;
+  color: #f8fafc;
+}
+
+.vc-pr-art-lightbox-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.vc-pr-art-lightbox-head > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.vc-pr-art-lightbox-head small {
+  color: #94a3b8;
+  overflow-wrap: anywhere;
+}
+
+.vc-pr-art-lightbox-img {
+  max-width: 100%;
+  max-height: 74vh;
+  object-fit: contain;
+  border-radius: 12px;
+  background: #050814;
+}
