@@ -97,6 +97,7 @@ export const HOME_PROFILE_PRESETS: Record<HomeProfileKey, HomeProfilePreset> = {
       '/operaciones/mi-semana',
       '/operaciones/pos',
       '/operaciones/cotizador',
+      '/operaciones/calculadora-expres',
       '/operaciones/crm',
       '/operaciones/trabajos/asesoria',
       '/operaciones/clientes',

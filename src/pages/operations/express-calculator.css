@@ -1,0 +1,313 @@
+.express-calc-page {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.express-calc-page *,
+.express-calc-page *::before,
+.express-calc-page *::after {
+  box-sizing: border-box;
+}
+
+.express-calc-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 370px);
+  gap: 18px;
+  align-items: start;
+  min-width: 0;
+}
+
+.express-calc-form,
+.express-calc-summary {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.express-calc-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.express-calc-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.express-calc-card-head h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.express-calc-block {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.express-calc-block-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.express-calc-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.express-calc-area-pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--vc-brand-blue, #069cdb) 14%, transparent);
+  color: var(--vc-brand-blue, #069cdb);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.express-calc-dim-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.express-calc-field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.express-calc-field span {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--vc-muted, #62667a);
+}
+
+.express-calc-field input,
+.express-calc-field select {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid var(--vc-line, #d9dbe6);
+  border-radius: 11px;
+  background: var(--vc-surface, #fff);
+  color: var(--vc-ink, #1d1e28);
+  font-size: 14px;
+}
+
+.express-calc-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.express-calc-chip {
+  min-height: 32px;
+  padding: 4px 11px;
+  border: 1px solid var(--vc-line, #d9dbe6);
+  border-radius: 999px;
+  background: var(--vc-surface-raised, #f7f8fc);
+  color: var(--vc-ink, #1d1e28);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.express-calc-chip.is-active {
+  border-color: var(--vc-brand, #a51091);
+  background: color-mix(in srgb, var(--vc-brand, #a51091) 14%, transparent);
+  color: var(--vc-brand, #a51091);
+}
+
+.express-calc-tiers {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.express-calc-tier-btn {
+  display: grid;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--vc-line, #d9dbe6);
+  border-radius: 12px;
+  background: var(--vc-surface, #fff);
+  color: var(--vc-ink, #1d1e28);
+  text-align: left;
+  cursor: pointer;
+}
+
+.express-calc-tier-btn strong {
+  font-size: 13px;
+}
+
+.express-calc-tier-btn small {
+  font-size: 11px;
+  color: var(--vc-muted, #62667a);
+}
+
+.express-calc-tier-btn.is-active {
+  border-color: var(--vc-brand, #a51091);
+  background: color-mix(in srgb, var(--vc-brand, #a51091) 10%, transparent);
+}
+
+.express-calc-iva-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.express-calc-empty {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 24px 12px;
+  border: 1px dashed var(--vc-line, #d9dbe6);
+  border-radius: 14px;
+  text-align: center;
+  color: var(--vc-muted, #62667a);
+  font-size: 13px;
+}
+
+.express-calc-total-box {
+  display: grid;
+  gap: 4px;
+  padding: 16px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgb(165 16 145 / 12%), rgb(6 156 219 / 12%));
+  border: 1px solid rgb(165 16 145 / 22%);
+}
+
+.express-calc-total-box span {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--vc-muted, #62667a);
+}
+
+.express-calc-total-box strong {
+  font-size: clamp(26px, 3vw, 34px);
+  font-weight: 800;
+  line-height: 1.1;
+}
+
+.express-calc-total-box small {
+  font-size: 12px;
+  color: var(--vc-muted, #62667a);
+}
+
+.express-calc-breakdown {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+
+.express-calc-breakdown > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--vc-line, #eceef5);
+  font-size: 13px;
+}
+
+.express-calc-breakdown dt {
+  color: var(--vc-muted, #62667a);
+}
+
+.express-calc-breakdown dd {
+  margin: 0;
+  font-weight: 600;
+  text-align: right;
+  word-break: break-word;
+}
+
+.express-calc-tier-compare {
+  display: grid;
+  gap: 8px;
+}
+
+.express-calc-tier-compare > span {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--vc-muted, #62667a);
+}
+
+.express-calc-tier-compare-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.express-calc-tier-compare-grid > div {
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--vc-line, #d9dbe6);
+  min-width: 0;
+}
+
+.express-calc-tier-compare-grid > div.is-selected {
+  border-color: var(--vc-brand, #a51091);
+  background: color-mix(in srgb, var(--vc-brand, #a51091) 8%, transparent);
+}
+
+.express-calc-tier-compare-grid small {
+  font-size: 11px;
+  color: var(--vc-muted, #62667a);
+}
+
+.express-calc-tier-compare-grid strong {
+  font-size: 13px;
+}
+
+.express-calc-actions {
+  display: grid;
+  gap: 10px;
+}
+
+.express-calc-actions .button {
+  width: 100%;
+  justify-content: center;
+}
+
+.express-calc-error {
+  margin: 0;
+  font-size: 12px;
+  color: #dc2626;
+}
+
+@media (max-width: 980px) {
+  .express-calc-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 600px) {
+  .express-calc-tiers,
+  .express-calc-tier-compare-grid,
+  .express-calc-dim-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

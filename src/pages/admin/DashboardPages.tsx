@@ -138,6 +138,7 @@ const descriptions: Record<string, string> = {
   '/operaciones/trabajos/taller': 'Revisa las tareas y entregables del taller.',
   '/operaciones/finanzas': 'Consulta ventas y pagos registrados.',
   '/operaciones/cotizador': 'Prepara propuestas con el catálogo compartido.',
+  '/operaciones/calculadora-expres': 'Calcula precios al instante por medida, cantidad y tarifa.',
   '/operaciones/crm': 'Da seguimiento a solicitudes y oportunidades.',
   '/operaciones/clientes': 'Consulta el directorio y las fichas 360° de clientes.',
   '/operaciones/automatizaciones': 'Configura reglas de trabajo y alertas de materiales.',
@@ -296,6 +297,16 @@ export function UnifiedHome() {
   );
   const canViewSummary = widgets.kpis;
   const [loading, setLoading] = useState(Boolean(supabase) && canViewSummary);
+  const [liveArtQueueCount, setLiveArtQueueCount] = useState<number | null>(null);
+  const [pendingDesignCount, setPendingDesignCount] = useState<number | null>(null);
+
+  const canViewArtQueuePulse = Boolean(
+    hasPermission('printer_remote', 'view')
+    && (activeProfileKey === 'impresor' || activeProfileKey === 'disenador_grafico' || activeProfileKey === 'admin'),
+  );
+  const canViewDesignQueuePulse = Boolean(
+    hasPermission('workshop', 'view') && activeProfileKey === 'disenador_grafico',
+  );
 
   const greetingName = firstNameFromGoogle(user);
   const primaryRole = profiles.find((profile: any) => profile.name)?.name
@@ -517,6 +528,47 @@ export function UnifiedHome() {
     return () => { active = false; controller.abort(); };
   }, [canViewSalesTrend, canViewQuotesTrend, organizationId, refreshKey]);
 
+  useEffect(() => {
+    if (!supabase || !organizationId || (!canViewArtQueuePulse && !canViewDesignQueuePulse)) {
+      setLiveArtQueueCount(null);
+      setPendingDesignCount(null);
+      return undefined;
+    }
+    let active = true;
+    void (async () => {
+      try {
+        if (canViewArtQueuePulse) {
+          const { count, error: artErr } = await supabase
+            .from('fleet_art_queue')
+            .select('id', { count: 'exact', head: true })
+            .eq('organization_id', organizationId)
+            .neq('status', 'archived');
+          if (active && !artErr && typeof count === 'number') {
+            setLiveArtQueueCount(count);
+          }
+        } else if (active) {
+          setLiveArtQueueCount(null);
+        }
+
+        if (canViewDesignQueuePulse) {
+          const { count, error: designErr } = await supabase
+            .from('design_queue_jobs')
+            .select('id', { count: 'exact', head: true })
+            .eq('organization_id', organizationId)
+            .in('status', ['waiting', 'ready', 'in_progress', 'paused', 'blocked']);
+          if (active && !designErr && typeof count === 'number') {
+            setPendingDesignCount(count);
+          }
+        } else if (active) {
+          setPendingDesignCount(null);
+        }
+      } catch {
+        // Keep home summary resilient if auxiliary counters are unavailable.
+      }
+    })();
+    return () => { active = false; };
+  }, [canViewArtQueuePulse, canViewDesignQueuePulse, organizationId, refreshKey]);
+
   const updatedAt = summary?.as_of && Number.isFinite(Date.parse(summary.as_of))
     ? new Intl.DateTimeFormat('es-EC', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Guayaquil' }).format(new Date(summary.as_of))
     : '';
@@ -651,6 +703,35 @@ export function UnifiedHome() {
           <Info size={16} aria-hidden="true"/>
           <span>Coordinación aún debe asignarte a un grupo Asesor–Diseñador para ver aquí tus células de diseño directas.</span>
         </p>
+      )}
+
+      {(canViewArtQueuePulse || canViewDesignQueuePulse) && (
+        <section className="home-design-groups" aria-label="Pulso operativo del taller">
+          <div className="home-design-groups-head">
+            <span className="eyebrow">PULSO EN VIVO · {activePreset.label.toUpperCase()}</span>
+            <small>Accesos directos según tu carga activa de hoy</small>
+          </div>
+          <div className="home-design-groups-list">
+            {canViewDesignQueuePulse && (
+              <Link className="home-design-group-chip is-link" to="/operaciones/trabajos/diseno">
+                <span className="home-design-group-name">Mis diseños pendientes</span>
+                <span className="home-design-group-role">
+                  {pendingDesignCount !== null ? `${pendingDesignCount} activos` : 'Cola Diseño'}
+                </span>
+                <span className="home-design-group-cta">Abrir <ArrowUpRight size={13} aria-hidden="true" /></span>
+              </Link>
+            )}
+            {canViewArtQueuePulse && (
+              <Link className="home-design-group-chip is-link" to="/operaciones/herramientas/control-impresora?tab=art-queue">
+                <span className="home-design-group-name">Cola de Artes WebP (hoy)</span>
+                <span className="home-design-group-role">
+                  {liveArtQueueCount !== null ? `${liveArtQueueCount} archivos` : 'Ver miniaturas'}
+                </span>
+                <span className="home-design-group-cta">Abrir <ArrowUpRight size={13} aria-hidden="true" /></span>
+              </Link>
+            )}
+          </div>
+        </section>
       )}
 
       {error && <div className="unified-summary-error" role="alert"><span>{error}</span><button type="button" className="button button-outline" onClick={() => setRefreshKey((value) => value + 1)} disabled={loading}><RefreshCw size={14}/> {loading ? 'Actualizando…' : 'Reintentar'}</button></div>}

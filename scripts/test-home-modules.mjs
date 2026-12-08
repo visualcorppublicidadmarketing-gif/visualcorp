@@ -190,3 +190,7 @@ test('resolveHomeWidgets scopes embedded widgets to the active profile even when
     changelog: true,
   });
 });
+
+test('asesoras preset includes Calculadora Exprés route', () => {
+  assert.ok(HOME_PROFILE_PRESETS.asesoras.preferredModuleIds.includes('/operaciones/calculadora-expres'));
+});

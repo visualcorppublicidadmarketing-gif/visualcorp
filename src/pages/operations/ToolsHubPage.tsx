@@ -67,7 +67,7 @@ export function ToolsHubPage() {
               <span className="tools-hub__art-tag"><Smartphone size={12} /> Web + QR + APK</span>
             </div>
             <div className="tools-hub__card-content">
-              <div><span className="tools-hub__status"><i /> Disponible</span><h2>Control de Impresoras</h2><p>Controla múltiples impresoras (LETOP, Galaxy, PrintExp y más) desde la web o celular.</p></div>
+              <div><span className="tools-hub__status"><i /> Disponible</span><h2>Visual Corp Control</h2><p>Controla impresoras (LETOP, Galaxy, PrintExp y más), colas de artes WebP y flota desde la web o celular.</p></div>
               <span className="tools-hub__open"><span>Abrir herramienta</span><ArrowUpRight size={17} aria-hidden="true" /></span>
             </div>
           </Link>

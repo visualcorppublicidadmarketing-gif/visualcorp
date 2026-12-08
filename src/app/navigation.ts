@@ -1,5 +1,5 @@
 import {
-  BookOpen, Boxes, BriefcaseBusiness, ChartNoAxesCombined,
+  BookOpen, Boxes, BriefcaseBusiness, Calculator, ChartNoAxesCombined,
   CalendarClock, CalendarDays, ClipboardList, Database, FileText, FolderOpen, Globe2, History, Image, Inbox, LayoutDashboard, Megaphone,
   Newspaper, Palette, Printer, ShieldCheck, ShoppingBag, ShoppingCart, Sparkles, Target, Truck, Users, Wallet, Radio, Workflow, MapPin, Monitor, Box, Type, Wrench, Lightbulb, Layers3, Shapes, Download, type LucideIcon,
 } from 'lucide-react';
@@ -138,6 +138,7 @@ export const workspaceNavigation: AppNavLink[] = [
   { to: '/operaciones/mi-semana', label: 'Mi semana', icon: ChartNoAxesCombined, module: 'sales' },
   { to: '/operaciones/pos', label: 'Punto de venta', icon: ShoppingCart, module: 'sales' },
   { to: '/operaciones/cotizador', label: 'Cotizador', icon: FileText, module: 'quotes' },
+  { to: '/operaciones/calculadora-expres', label: 'Calculadora Exprés', icon: Calculator, module: 'quotes', keywords: ['calculadora', 'rapida', 'exprés', 'm2', 'medidas', 'pvp'] },
   { to: '/operaciones/crm', label: 'Solicitudes', icon: Inbox, module: 'crm' },
   { to: '/operaciones/clientes', label: 'Directorio de clientes', icon: Users, module: 'crm' },
   { to: '/operaciones/trabajos/asesoria', label: 'Trabajos de asesoría', icon: ClipboardList, module: 'sales', anyOf: ['sales', 'workshop'] },
@@ -154,7 +155,7 @@ export const workspaceNavigation: AppNavLink[] = [
   { to: '/operaciones/herramientas/monogramas', label: 'Editor de monogramas', icon: Type, module: 'workshop', keywords: ['monograma', 'monogramas', 'iniciales', 'texto', 'tipografía', 'SVG', 'corte láser'] },
   { to: '/operaciones/herramientas/vector-modelo', label: 'Importador vectorial', icon: Layers3, module: 'workshop', keywords: ['vector', 'vectorial', 'SVG', 'EPS', 'AI', 'capas', 'extrusión', 'JSON', '3D'] },
   { to: '/operaciones/herramientas/solidos-3d', label: 'Editor 3D', icon: Shapes, module: 'workshop', keywords: ['sólidos', 'figuras', 'primitivas', 'vaciado', 'booleanas', '3D', 'paramétrico'] },
-  { to: '/operaciones/herramientas/control-impresora', label: 'Control de impresión', icon: Printer, module: 'printer_remote', keywords: ['impresora', 'galaxy', 'letop', 'programas', 'sucursales', 'celular', 'remoto'] },
+  { to: '/operaciones/herramientas/control-impresora', label: 'Visual Corp Control (Impresoras)', icon: Printer, module: 'printer_remote', keywords: ['impresora', 'galaxy', 'letop', 'programas', 'sucursales', 'celular', 'remoto', 'visual corp control', 'cola de artes'] },
   { to: '/operaciones/taller-tv', label: 'Pantalla TV taller', icon: Monitor, module: 'printer_remote', keywords: ['tv', 'taller', 'pantalla', 'monitoreo', 'hot folders', 'disco'] },
   { to: '/admin/aplicaciones', aliases: ['/operaciones/aplicaciones'], label: 'Apps descargables', icon: Download, module: 'dashboard', keywords: ['descargar', 'windows', 'apk', 'android', 'celular', 'letop', 'instalador', 'impresora'] },
   { to: '/operaciones/automatizaciones', label: 'Automatizaciones', icon: Sparkles, module: 'workshop', anyOf: ['sales', 'inventory', 'workshop', 'quotes', 'purchases'] },
@@ -196,7 +197,7 @@ export const workspaceNavigation: AppNavLink[] = [
 ];
 
 export const workspaceNavGroups: AppNavGroup[] = [
-  { id: 'commercial', label: 'Comercial', icon: BriefcaseBusiness, paths: ['/operaciones/pos', '/operaciones/cotizador', '/operaciones/crm', '/operaciones/clientes', '/operaciones/trabajos/asesoria', '/seguimiento', '/operaciones/catalogo', '/operaciones/servicios'] },
+  { id: 'commercial', label: 'Comercial', icon: BriefcaseBusiness, paths: ['/operaciones/pos', '/operaciones/cotizador', '/operaciones/calculadora-expres', '/operaciones/crm', '/operaciones/clientes', '/operaciones/trabajos/asesoria', '/seguimiento', '/operaciones/catalogo', '/operaciones/servicios'] },
   { id: 'finance', label: 'Finanzas', icon: Wallet, paths: ['/operaciones/finanzas', '/operaciones/finanzas/resumen-diario', '/operaciones/finanzas/resumen-semanal', '/operaciones/cajas-abiertas'] },
   { id: 'production-planning', label: 'Planificación y coordinación', icon: Workflow, paths: ['/operaciones/rutas-productos', '/operaciones/automatizaciones', '/operaciones/flujos', '/operaciones/coordinacion-trabajos', '/operaciones/cartelera-taller'] },
   { id: 'workshop-areas', label: 'Taller y áreas de trabajo', icon: ClipboardList, paths: ['/operaciones/kiosk', '/operaciones/archivos', '/operaciones/trabajos/diseno', '/operaciones/trabajos/impresion', '/operaciones/trabajos/sublimacion', '/operaciones/trabajos/laser', '/operaciones/trabajos/taller'] },

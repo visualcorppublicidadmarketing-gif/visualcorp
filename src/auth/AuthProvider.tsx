@@ -81,6 +81,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [accessRequestStatus, setAccessRequestStatus] = useState<AccessRequestStatus>('idle');
   const sessionRef = useRef<any>(null);
   const accessRequestRef = useRef(0);
+  const inFlightRefreshRef = useRef<{ userId: string; accessToken: string; promise: Promise<void> } | null>(null);
   const lastInvitationClaimAtRef = useRef(0);
   const recordedAccessRequestRef = useRef(false);
 
@@ -103,7 +104,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (!supabase) { setLoading(false); return; }
     const previousSession = sessionRef.current;
     const nextSession = currentSession === undefined ? previousSession : currentSession;
-    const userChanged = previousSession?.user?.id !== nextSession?.user?.id;
+    const prevUserId = previousSession?.user?.id || '';
+    const nextUserId = nextSession?.user?.id || '';
+    const nextToken = String(nextSession?.access_token || '');
+    const userChanged = prevUserId !== nextUserId;
+
+    if (!nextUserId || userChanged) {
+      inFlightRefreshRef.current = null;
+    } else if (
+      inFlightRefreshRef.current
+      && inFlightRefreshRef.current.userId === nextUserId
+      && (!nextToken || inFlightRefreshRef.current.accessToken === nextToken)
+    ) {
+      return inFlightRefreshRef.current.promise;
+    }
+
     const requestId = ++accessRequestRef.current;
     sessionRef.current = nextSession;
     setSession((previous: any) => previous?.user?.id === nextSession?.user?.id
@@ -117,6 +132,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     if (!nextSession?.user) {
+      inFlightRefreshRef.current = null;
       syncManualAccessCookie(null, []);
       resetAccessState(null, true);
       setAccessError('');
@@ -129,74 +145,86 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setLoading(true);
     }
 
-    try {
-      const now = Date.now();
-      if (userChanged || now - lastInvitationClaimAtRef.current >= 30_000) {
-        lastInvitationClaimAtRef.current = now;
-        try { await supabase.rpc('claim_organization_access_invitations'); } catch { /* Access loading still uses the existing permission check. */ }
-        if (requestId !== accessRequestRef.current) return;
-      }
-      const { data, error } = await supabase.rpc('get_my_visualcorp_access');
-      if (requestId !== accessRequestRef.current) return;
-      if (error) {
-        syncManualAccessCookie(null, []);
-        resetAccessState(null, false);
-        setAccessError('No pudimos comprobar tus permisos. Revisa tu conexión e inténtalo de nuevo.');
-        return;
-      }
-      const access = data || {};
-      const nextDesignGroups: DesignGroupAccess[] = Array.isArray(access.design_groups) ? access.design_groups : [];
-      setDesignGroups(previous => JSON.stringify(previous) === JSON.stringify(nextDesignGroups) ? previous : nextDesignGroups);
-      const withinBusinessSchedule = access.work_access_open !== false;
-      const nextWorkHours: WorkHourEntry[] = Array.isArray(access.work_hours) ? access.work_hours : [];
-      const nextWorkException: WorkExceptionEntry = access.work_exception || null;
-      setWorkAccessOpen(withinBusinessSchedule);
-      setWorkHours((previous) => JSON.stringify(previous) === JSON.stringify(nextWorkHours) ? previous : nextWorkHours);
-      setWorkException((previous) => JSON.stringify(previous) === JSON.stringify(nextWorkException) ? previous : nextWorkException);
-
-      const assigned: AccessProfile[] = Array.isArray(access.roles) ? access.roles : [];
-      const nextRoles = [...new Set<string>(assigned.map((profile) => profile.role).filter(Boolean))];
-      if (assigned.length) {
-        recordedAccessRequestRef.current = false;
-        setAccessRequestStatus('idle');
-      } else if (!recordedAccessRequestRef.current) {
-        const metadata = nextSession.user.app_metadata;
-        const usesGoogle = metadata?.provider === 'google' || metadata?.providers?.includes('google');
-        if (usesGoogle) {
-          let status: AccessRequestStatus = 'error';
-          try {
-            const { data: request, error: requestError } = await supabase.rpc('record_my_access_request');
-            if (!requestError && request?.status === 'recorded') status = 'recorded';
-            if (!requestError && request?.status === 'dismissed') status = 'dismissed';
-            if (!requestError && request?.status === 'already_has_access') status = 'unavailable';
-          } catch { /* Keep the access check usable if recording fails. */ }
+    const runPromise = (async () => {
+      try {
+        const now = Date.now();
+        if (userChanged || now - lastInvitationClaimAtRef.current >= 30_000) {
+          lastInvitationClaimAtRef.current = now;
+          try { await supabase.rpc('claim_organization_access_invitations'); } catch { /* Access loading still uses the existing permission check. */ }
           if (requestId !== accessRequestRef.current) return;
-          recordedAccessRequestRef.current = status === 'recorded';
-          setAccessRequestStatus(status);
-        } else {
-          setAccessRequestStatus('unavailable');
         }
+        const { data, error } = await supabase.rpc('get_my_visualcorp_access');
+        if (requestId !== accessRequestRef.current) return;
+        if (error) {
+          syncManualAccessCookie(null, []);
+          resetAccessState(null, false);
+          setAccessError('No pudimos comprobar tus permisos. Revisa tu conexión e inténtalo de nuevo.');
+          return;
+        }
+        const access = data || {};
+        const nextDesignGroups: DesignGroupAccess[] = Array.isArray(access.design_groups) ? access.design_groups : [];
+        setDesignGroups(previous => JSON.stringify(previous) === JSON.stringify(nextDesignGroups) ? previous : nextDesignGroups);
+        const withinBusinessSchedule = access.work_access_open !== false;
+        const nextWorkHours: WorkHourEntry[] = Array.isArray(access.work_hours) ? access.work_hours : [];
+        const nextWorkException: WorkExceptionEntry = access.work_exception || null;
+        setWorkAccessOpen(withinBusinessSchedule);
+        setWorkHours((previous) => JSON.stringify(previous) === JSON.stringify(nextWorkHours) ? previous : nextWorkHours);
+        setWorkException((previous) => JSON.stringify(previous) === JSON.stringify(nextWorkException) ? previous : nextWorkException);
+
+        const assigned: AccessProfile[] = Array.isArray(access.roles) ? access.roles : [];
+        const nextRoles = [...new Set<string>(assigned.map((profile) => profile.role).filter(Boolean))];
+        if (assigned.length) {
+          recordedAccessRequestRef.current = false;
+          setAccessRequestStatus('idle');
+        } else if (!recordedAccessRequestRef.current) {
+          const metadata = nextSession.user.app_metadata;
+          const usesGoogle = metadata?.provider === 'google' || metadata?.providers?.includes('google');
+          if (usesGoogle) {
+            let status: AccessRequestStatus = 'error';
+            try {
+              const { data: request, error: requestError } = await supabase.rpc('record_my_access_request');
+              if (!requestError && request?.status === 'recorded') status = 'recorded';
+              if (!requestError && request?.status === 'dismissed') status = 'dismissed';
+              if (!requestError && request?.status === 'already_has_access') status = 'unavailable';
+            } catch { /* Keep the access check usable if recording fails. */ }
+            if (requestId !== accessRequestRef.current) return;
+            recordedAccessRequestRef.current = status === 'recorded';
+            setAccessRequestStatus(status);
+          } else {
+            setAccessRequestStatus('unavailable');
+          }
+        }
+        syncManualAccessCookie(nextSession, nextRoles);
+        const nextPermissions: PermissionMap = access.permissions || {};
+        const hasScopes = Array.isArray(access.branch_scopes);
+        const nextBranchScopes: BranchScope[] = hasScopes ? access.branch_scopes : [];
+        setProfiles((previous) => JSON.stringify(previous) === JSON.stringify(assigned) ? previous : assigned);
+        setRoles((previous) => JSON.stringify(previous) === JSON.stringify(nextRoles) ? previous : nextRoles);
+        setPermissions((previous) => JSON.stringify(previous) === JSON.stringify(nextPermissions) ? previous : nextPermissions);
+        setBranchScopes((previous) => JSON.stringify(previous) === JSON.stringify(nextBranchScopes) ? previous : nextBranchScopes);
+        setHasScopePayload(hasScopes);
+        setOrganizationId(access.organization_id || null);
+        setAccessError('');
+      } catch {
+        if (requestId === accessRequestRef.current) {
+          syncManualAccessCookie(null, []);
+          resetAccessState(null, false);
+          setAccessError('No pudimos comprobar tus permisos. Revisa tu conexión e inténtalo de nuevo.');
+        }
+      } finally {
+        if (inFlightRefreshRef.current?.promise === runPromise) {
+          inFlightRefreshRef.current = null;
+        }
+        if (requestId === accessRequestRef.current) setLoading(false);
       }
-      syncManualAccessCookie(nextSession, nextRoles);
-      const nextPermissions: PermissionMap = access.permissions || {};
-      const hasScopes = Array.isArray(access.branch_scopes);
-      const nextBranchScopes: BranchScope[] = hasScopes ? access.branch_scopes : [];
-      setProfiles((previous) => JSON.stringify(previous) === JSON.stringify(assigned) ? previous : assigned);
-      setRoles((previous) => JSON.stringify(previous) === JSON.stringify(nextRoles) ? previous : nextRoles);
-      setPermissions((previous) => JSON.stringify(previous) === JSON.stringify(nextPermissions) ? previous : nextPermissions);
-      setBranchScopes((previous) => JSON.stringify(previous) === JSON.stringify(nextBranchScopes) ? previous : nextBranchScopes);
-      setHasScopePayload(hasScopes);
-      setOrganizationId(access.organization_id || null);
-      setAccessError('');
-    } catch {
-      if (requestId === accessRequestRef.current) {
-        syncManualAccessCookie(null, []);
-        resetAccessState(null, false);
-        setAccessError('No pudimos comprobar tus permisos. Revisa tu conexión e inténtalo de nuevo.');
-      }
-    } finally {
-      if (requestId === accessRequestRef.current) setLoading(false);
-    }
+    })();
+
+    inFlightRefreshRef.current = {
+      userId: nextUserId,
+      accessToken: nextToken,
+      promise: runPromise,
+    };
+    return runPromise;
   }, [resetAccessState]);
 
   useEffect(() => {
