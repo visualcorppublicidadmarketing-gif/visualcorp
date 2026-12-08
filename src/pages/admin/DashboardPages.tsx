@@ -325,7 +325,7 @@ export function UnifiedHome() {
 
   const visibleGroups = useMemo(() => {
     const grouped = workspaceNavGroups.flatMap((group) => {
-      const items = availableLinks.filter((item) => group.paths.includes(item.to));
+      const items = availableLinks.filter((item) => !item.hiddenFromSidebar && group.paths.includes(item.to));
       return items.length ? [{ ...group, items }] : [];
     });
     return orderHomeModules(grouped, activePreset.preferredGroupIds, () => true);

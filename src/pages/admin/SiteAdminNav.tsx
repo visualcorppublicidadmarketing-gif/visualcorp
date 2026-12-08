@@ -1,10 +1,20 @@
 import { NavLink } from 'react-router-dom';
-import { ArrowUpRight } from 'lucide-react';
-import { workspaceNavigation, workspaceNavGroups } from '../../app/navigation';
+import { ArrowUpRight, BookOpen, BriefcaseBusiness, Image, Newspaper, ShoppingBag } from 'lucide-react';
 import './site-admin.css';
 
-const siteNavigationPaths = new Set(workspaceNavGroups.find((group) => group.id === 'website')?.paths || []);
-const tabs = workspaceNavigation.filter((link) => siteNavigationPaths.has(link.to));
+const SITE_WEB_TABS = [
+  { to: '/admin/tienda', label: 'Tienda', icon: ShoppingBag },
+  { to: '/admin/servicios', label: 'Servicios', icon: BriefcaseBusiness },
+];
+
+const CONTENT_TABS = [
+  { to: '/admin/blog', label: 'Blog', icon: BookOpen },
+  { to: '/admin/publicaciones', label: 'Publicaciones', icon: Newspaper },
+  { to: '/admin/portafolio', label: 'Portafolio', icon: Image },
+];
+
+const SITE_WEB_PATHS = new Set(SITE_WEB_TABS.map((t) => t.to));
+const CONTENT_PATHS = new Set(CONTENT_TABS.map((t) => t.to));
 
 const publicLinks: Record<string, { to: string; label: string; badge: string }> = {
   '/admin/sitio': { to: '/', label: 'Ver inicio público', badge: 'Portada' },
@@ -18,7 +28,14 @@ const publicLinks: Record<string, { to: string; label: string; badge: string }> 
 };
 
 export function SiteAdminNav({ active }: { active: string }) {
-  const currentTab = tabs.find((t) => t.to === active) || tabs[0];
+  const isContentSection = CONTENT_PATHS.has(active);
+  const isSiteWebSection = SITE_WEB_PATHS.has(active);
+  const tabs = isContentSection
+    ? CONTENT_TABS
+    : isSiteWebSection
+      ? SITE_WEB_TABS
+      : [...SITE_WEB_TABS, ...CONTENT_TABS];
+  const currentTab = tabs.find((t) => t.to === active) || { label: isContentSection ? 'Contenido' : 'Sitio Web' };
   const publicTarget = publicLinks[active] || { to: '/', label: 'Ver sitio público', badge: 'En vivo' };
 
   return (

@@ -34,6 +34,8 @@ export type SidebarProps = {
   onNavigationPreferencesChange: (preferences: NavigationPreferences) => void;
   activeNavGroup?: SidebarGroupWithItems;
   directNavLinks: AppNavLink[];
+  profileQuickLinks?: AppNavLink[];
+  profileQuickTitle?: string;
   userDisplayName: string;
   userEmail: string;
   profileLabel: string;
@@ -56,6 +58,8 @@ export function Sidebar({
   onNavigationPreferencesChange,
   activeNavGroup,
   directNavLinks,
+  profileQuickLinks = [],
+  profileQuickTitle = 'Tu perfil',
   userDisplayName,
   userEmail,
   profileLabel,
@@ -435,6 +439,17 @@ export function Sidebar({
             <>
           {/* Enlaces directos (ej. Inicio) */}
           {directNavLinks.map((link) => renderNavLinkItem(link, false))}
+
+          {!isCollapsed && profileQuickLinks.length > 0 && (
+            <section className="sidebar-profile-shortcuts" aria-label={profileQuickTitle}>
+              <span className="sidebar-section-kicker sidebar-profile-shortcuts-kicker">
+                {profileQuickTitle}
+              </span>
+              <div className="sidebar-profile-shortcuts-list">
+                {profileQuickLinks.map((link) => renderNavLinkItem(link, false))}
+              </div>
+            </section>
+          )}
 
           {/* Grupos de navegación */}
           {navGroups.map((group) => {

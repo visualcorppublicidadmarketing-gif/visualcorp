@@ -50,7 +50,7 @@ export const HOME_PROFILE_PRESETS: Record<HomeProfileKey, HomeProfilePreset> = {
     eyebrow: 'MI TRABAJO · IMPRESIÓN',
     description: 'Prioriza la cola de impresión, el control de impresoras, el terminal de taller y la cartelera.',
     preferredMetricModules: ['inventory', 'sales', 'crm', 'quotes'],
-    preferredGroupIds: ['workshop-areas', 'tools', 'production-planning', 'inventory-purchasing'],
+    preferredGroupIds: ['control', 'production', 'inventory-purchasing'],
     preferredModuleIds: [
       '/operaciones/trabajos/impresion',
       '/operaciones/herramientas/control-impresora',
@@ -71,7 +71,7 @@ export const HOME_PROFILE_PRESETS: Record<HomeProfileKey, HomeProfilePreset> = {
     eyebrow: 'MI TRABAJO · DISEÑO',
     description: 'Accede directo a la cola de diseño, archivos y artes, aprobación de clientes y herramientas creativas.',
     preferredMetricModules: ['crm', 'quotes', 'inventory', 'sales'],
-    preferredGroupIds: ['workshop-areas', 'tools', 'production-planning', 'commercial'],
+    preferredGroupIds: ['production', 'tools', 'commercial'],
     preferredModuleIds: [
       '/operaciones/trabajos/diseno',
       '/operaciones/archivos',
@@ -92,7 +92,7 @@ export const HOME_PROFILE_PRESETS: Record<HomeProfileKey, HomeProfilePreset> = {
     eyebrow: 'MI TRABAJO · ASESORÍA',
     description: 'Sigue tu semana comercial, punto de venta, cotizador, solicitudes y trabajos asignados.',
     preferredMetricModules: ['quotes', 'crm', 'sales', 'inventory'],
-    preferredGroupIds: ['commercial', 'finance', 'production-planning', 'workshop-areas'],
+    preferredGroupIds: ['commercial', 'catalog', 'finance', 'production'],
     preferredModuleIds: [
       '/operaciones/mi-semana',
       '/operaciones/pos',
@@ -112,7 +112,7 @@ export const HOME_PROFILE_PRESETS: Record<HomeProfileKey, HomeProfilePreset> = {
     eyebrow: 'MI TRABAJO · INVENTARIO',
     description: 'Controla existencias, alertas de reposición, compras, solicitudes de materiales y equipos.',
     preferredMetricModules: ['inventory', 'sales', 'crm', 'quotes'],
-    preferredGroupIds: ['inventory-purchasing', 'production-planning', 'workshop-areas', 'commercial'],
+    preferredGroupIds: ['inventory-purchasing', 'catalog', 'production', 'commercial'],
     preferredModuleIds: [
       '/operaciones/inventario',
       '/operaciones/compras',
@@ -131,13 +131,12 @@ export const HOME_PROFILE_PRESETS: Record<HomeProfileKey, HomeProfilePreset> = {
     description: 'Supervisa finanzas, ventas, solicitudes comerciales, coordinación de taller e inventario.',
     preferredMetricModules: ['sales', 'crm', 'quotes', 'inventory'],
     preferredGroupIds: [
+      'control',
+      'production',
       'commercial',
       'finance',
-      'production-planning',
+      'catalog',
       'inventory-purchasing',
-      'workshop-areas',
-      'people',
-      'administration',
       'marketing',
       'website',
       'tools',

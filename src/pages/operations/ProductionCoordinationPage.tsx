@@ -34,6 +34,7 @@ import { AppFrame, PageHeading } from '../../app/layout';
 import { useAuth } from '../../auth/AuthProvider';
 import { EmptyState } from '../../components/feedback';
 import { ChatterDrawer360 } from '../../components/ui/ChatterDrawer360';
+import { ProductionModuleSubTabs } from '../../components/ui/ModuleSubTabs';
 import { supabase } from '../../lib/supabaseClient';
 import {
   type AreaCode,
@@ -833,6 +834,7 @@ export function ProductionCoordinationPage() {
             </div>
           }
         />
+        <ProductionModuleSubTabs />
 
         {/* Resumen métrico superior */}
         <section className="pc-summary" aria-label="Resumen del trabajo cargado">

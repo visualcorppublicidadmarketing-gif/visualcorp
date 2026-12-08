@@ -9,6 +9,7 @@ import {
   X,
 } from 'lucide-react';
 import { supabase } from '../../../lib/supabaseClient';
+import { getMemoryCache, invalidateMemoryCache, setMemoryCache } from '../../../lib/memoryCache';
 
 export interface ArtQueueRow {
   id: string;
@@ -73,8 +74,9 @@ function statusBadgeMeta(status: ArtQueueRow['status']): { label: string; classN
 }
 
 export function ArtQueuePanel({ organizationId, branchId }: ArtQueuePanelProps) {
-  const [rows, setRows] = useState<ArtQueueRow[]>([]);
-  const [loading, setLoading] = useState(true);
+  const cacheKey = `art-queue:${organizationId || 'all'}:${branchId || 'all'}`;
+  const [rows, setRows] = useState<ArtQueueRow[]>(() => getMemoryCache<ArtQueueRow[]>(cacheKey) || []);
+  const [loading, setLoading] = useState(() => !getMemoryCache<ArtQueueRow[]>(cacheKey));
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
   const [materialFilter, setMaterialFilter] = useState('all');
@@ -118,7 +120,14 @@ export function ArtQueuePanel({ organizationId, branchId }: ArtQueuePanelProps) 
       setError('Sin conexión con Supabase.');
       return;
     }
-    setLoading(true);
+    const cachedRows = getMemoryCache<ArtQueueRow[]>(cacheKey);
+    if (cachedRows && cachedRows.length > 0) {
+      setRows(cachedRows);
+      setLoading(false);
+      void hydrateThumbs(cachedRows);
+    } else {
+      setLoading(true);
+    }
     setError('');
     try {
       let query = supabase
@@ -136,6 +145,7 @@ export function ArtQueuePanel({ organizationId, branchId }: ArtQueuePanelProps) 
       const { data, error: queryError } = await query;
       if (queryError) throw queryError;
       const list = Array.isArray(data) ? (data as ArtQueueRow[]) : [];
+      setMemoryCache(cacheKey, list, 60_000);
       setRows(list);
       void hydrateThumbs(list);
     } catch (err: any) {
@@ -143,7 +153,7 @@ export function ArtQueuePanel({ organizationId, branchId }: ArtQueuePanelProps) 
     } finally {
       setLoading(false);
     }
-  }, [organizationId, branchId, hydrateThumbs]);
+  }, [cacheKey, organizationId, branchId, hydrateThumbs]);
 
   useEffect(() => {
     void loadQueue();
@@ -183,6 +193,7 @@ export function ArtQueuePanel({ organizationId, branchId }: ArtQueuePanelProps) 
     if (!supabase || !jobId || retryingId) return;
     setRetryingId(jobId);
     setError('');
+    invalidateMemoryCache('art-queue:');
     try {
       const { error: retryErr } = await supabase
         .from('fleet_art_queue')

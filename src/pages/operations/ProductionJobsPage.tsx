@@ -16,6 +16,7 @@ import {
   Search,
 } from 'lucide-react';
 import { AppFrame, PageHeading } from '../../app/layout';
+import { ProductionModuleSubTabs } from '../../components/ui/ModuleSubTabs';
 import { useAuth } from '../../auth/AuthProvider';
 import { supabase } from '../../lib/supabaseClient';
 import {
@@ -659,6 +660,7 @@ export function ProductionJobsPage() {
             </div>
           }
         />
+        <ProductionModuleSubTabs />
 
         {/* Navegación declarativa entre áreas según permisos del usuario */}
         <nav className="pj-area-nav" aria-label="Áreas de trabajo">

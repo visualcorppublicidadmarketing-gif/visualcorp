@@ -28,6 +28,7 @@ import { useWorkspace, formatDate, formatMoney } from '../app/workspace';
 import { useAuth } from '../auth/AuthProvider';
 import { supabase } from '../lib/supabaseClient';
 import { normalizeGoogleMapsUrl } from '../lib/maps';
+import { CRM_SUB_TABS, ModuleSubTabs } from './ui/ModuleSubTabs';
 import { Avatar } from './ui/Avatar';
 import { ChatterDrawer360 } from './ui/ChatterDrawer360';
 import { VisualCorpVault } from './VisualCorpVault';
@@ -825,6 +826,7 @@ export function CustomerBook() {
           )}
         </div>
       </div>
+      <ModuleSubTabs tabs={CRM_SUB_TABS} ariaLabel="Gestión comercial y clientes" />
 
       {selectedCustomer ? (
         <>

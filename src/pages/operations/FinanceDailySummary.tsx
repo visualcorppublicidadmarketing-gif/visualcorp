@@ -9,6 +9,7 @@ import {
 import { useAuth } from '../../auth/AuthProvider';
 import { financeHour, financeTime, summarizeFinanceDay, unassignedAdvisor } from './dailyFinanceSummaryModel';
 import { useFinancePeriod } from './useFinancePeriod';
+import { FINANCE_SUB_TABS, ModuleSubTabs } from '../../components/ui/ModuleSubTabs';
 import { addDays, businessDate, dateLabel, PAYMENT_METHODS } from './weeklyFinanceSummaryModel';
 import './finance-daily-summary.css';
 
@@ -103,6 +104,7 @@ function DailyFinanceView({ today, hour, organizationId, canSeeRefunds, canSeeTe
   ];
 
   return <section className="daily-finance" aria-labelledby="daily-finance-title">
+    <ModuleSubTabs tabs={FINANCE_SUB_TABS} ariaLabel="Vistas de finanzas" />
     <header className="df-header">
       <div>
         <Link className="df-breadcrumb" to="/operaciones/finanzas"><Wallet size={15} aria-hidden="true" /> Finanzas</Link>

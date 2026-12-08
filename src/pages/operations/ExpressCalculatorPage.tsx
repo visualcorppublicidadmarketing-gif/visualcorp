@@ -22,6 +22,7 @@ import {
   sanitizeCommercialFinishing,
 } from '../../lib/commercialFinishing';
 import { CommercialFinishingControls } from '../../components/CommercialFinishingControls';
+import { ModuleSubTabs, QUOTES_SUB_TABS } from '../../components/ui/ModuleSubTabs';
 import './express-calculator.css';
 
 const AREA_PRESETS = [
@@ -198,6 +199,7 @@ export function ExpressCalculatorPage() {
           title="Calculadora Exprés"
           description="Calcula valores rápidos con el catálogo y tarifas vigentes antes de crear una cotización formal."
         />
+        <ModuleSubTabs tabs={QUOTES_SUB_TABS} ariaLabel="Cotizador y calculadora" />
 
         <div className="express-calc-grid">
           <section className="panel express-calc-form" aria-label="Parámetros de cálculo">

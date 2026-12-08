@@ -7,6 +7,7 @@ import { formatDate } from '../../app/workspace';
 import { useAuth } from '../../auth/AuthProvider';
 import { supabase, supabaseConfigured } from '../../lib/supabaseClient';
 import { Dialog, useAlert, useConfirm } from '../../components/ui/OperationalKit';
+import { CRM_SUB_TABS, ModuleSubTabs } from '../../components/ui/ModuleSubTabs';
 import './crm-page.css';
 
 const stages: Record<string, string> = { new: 'Nuevo', contacted: 'Contactado', quoted: 'Cotizando', won: 'Ganado', lost: 'Perdido', closed: 'Cerrado' };
@@ -206,6 +207,7 @@ export function CRMInboxPage({ area = 'operations' }: { area?: 'admin' | 'operat
           {canEdit && <button className="button button-primary" type="button" onClick={()=>setNewOpen(true)}><Plus size={15}/> Nueva solicitud</button>}
         </div>}
       />
+      <ModuleSubTabs tabs={CRM_SUB_TABS} ariaLabel="Gestión comercial y clientes" />
 
       {mode === 'error' && <div className="crm-data-state is-error" role="alert"><span>{errorMessage}</span><button className="button button-outline" type="button" disabled={refreshing} onClick={()=>setRetry(x=>x+1)}><RefreshCw size={14}/> {refreshing?'Reintentando…':'Reintentar'}</button></div>}
       {mode === 'offline' && <p className="crm-data-state is-denied" role="status">La base compartida no está configurada. No se muestran registros locales de demostración.</p>}

@@ -12,6 +12,7 @@ import {
   Truck,
 } from 'lucide-react';
 import { AppFrame, PageHeading } from '../../app/layout';
+import { ProductionModuleSubTabs } from '../../components/ui/ModuleSubTabs';
 import { useAuth } from '../../auth/AuthProvider';
 import { LocationEditorModal } from '../../components/workshop/LocationEditorModal';
 import { WorkshopScheduleCalendar } from '../../components/workshop/WorkshopScheduleCalendar';
@@ -373,6 +374,7 @@ export function WorkshopBillboardCalendarPage() {
             </div>
           )}
         />
+        <ProductionModuleSubTabs />
 
         {sync.isStale && (
           <div className="ws-stale-alert" role="status">
