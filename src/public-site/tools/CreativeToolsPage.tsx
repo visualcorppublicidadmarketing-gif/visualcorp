@@ -52,7 +52,7 @@ export function CreativeToolsPage() {
               <FileCheck2 size={15} aria-hidden="true" /> Verificador DPI
             </a>
             <Link to="/control-impresora">
-              <Smartphone size={15} aria-hidden="true" /> Visual Corp Control
+              <Smartphone size={15} aria-hidden="true" /> Control
             </Link>
           </nav>
         </div>

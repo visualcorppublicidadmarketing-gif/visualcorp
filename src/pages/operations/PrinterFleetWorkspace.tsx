@@ -2608,7 +2608,7 @@ export function PrinterFleetWorkspace() {
       <nav className="vc-pr-fleet-tabs" role="tablist" aria-label="Administración de impresoras">
         {(
           [
-            ['control', 'Control web'],
+            ['control', 'Control'],
             ['equipos', 'Equipos y dispositivos'],
             ['hardware', 'Salud de PCs'],
             ['red', 'Red y Paquetes'],
