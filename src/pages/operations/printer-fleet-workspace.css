@@ -2040,3 +2040,27 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+.vc-pr-fleet-quick-hosts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.vc-pr-fleet-upload-box {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px dashed rgba(56, 189, 248, 0.36);
+  background: rgba(15, 23, 42, 0.35);
+}
+
+.vc-pr-fleet-file-trigger {
+  cursor: pointer;
+}
+
+.vc-pr-fleet-edit-row td {
+  background: rgba(15, 23, 42, 0.45);
+}
