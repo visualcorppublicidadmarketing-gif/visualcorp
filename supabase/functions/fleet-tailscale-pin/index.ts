@@ -159,6 +159,7 @@ Deno.serve(async (request) => {
         const rawPin = typeof body?.pin === 'string' ? body.pin.trim() : '';
         const expiresDays = typeof body?.expiresDays === 'number' ? Math.round(body.expiresDays) : 85;
         const enabled = body?.enabled === undefined ? true : Boolean(body.enabled);
+        const autoEnrollEnabled = body?.autoEnrollEnabled === undefined ? true : Boolean(body.autoEnrollEnabled);
 
         if (!dnsSuffix.test(rawSuffix)) {
           return json({ error: 'invalid_tailnet_suffix' }, 400);
@@ -181,6 +182,7 @@ Deno.serve(async (request) => {
           p_pin_proof_hex: proofHex,
           p_expires_days: expiresDays,
           p_enabled: enabled,
+          p_auto_enroll_enabled: autoEnrollEnabled,
         });
         if (error || !data || typeof data !== 'object') return json({ error: 'unavailable' }, 503);
         if (data.error) return json({ error: data.error }, data.error === 'access_denied' ? 403 : 400);
@@ -214,16 +216,19 @@ Deno.serve(async (request) => {
 
   // Windows bridge device actions
   const deviceId = typeof body?.deviceId === 'string' ? body.deviceId.toLowerCase() : '';
-  if (!uuid.test(deviceId) || (action !== 'status' && action !== 'redeem')) {
+  if (!uuid.test(deviceId) || (action !== 'status' && action !== 'redeem' && action !== 'auto_enroll')) {
     return json({ error: 'invalid_request' }, 400);
   }
 
   const pin = typeof body?.pin === 'string' ? body.pin : '';
-  const currentTailnet = body?.currentTailnetDnsSuffix;
+  const currentTailnet = body?.currentTailnetDnsSuffix === undefined ? null : body?.currentTailnetDnsSuffix;
   if (action === 'redeem' && (
     !/^[0-9]{6}$/.test(pin) ||
     (currentTailnet !== null && (typeof currentTailnet !== 'string' || !dnsSuffix.test(currentTailnet)))
   )) {
+    return json({ error: 'invalid_request' }, 400);
+  }
+  if (action === 'auto_enroll' && currentTailnet !== null && (typeof currentTailnet !== 'string' || !dnsSuffix.test(currentTailnet))) {
     return json({ error: 'invalid_request' }, 400);
   }
 
@@ -235,6 +240,25 @@ Deno.serve(async (request) => {
 
     const sessionId = sessionIdFromVerifiedToken(token);
     if (!sessionId) return json({ error: 'access_denied' }, 403);
+
+    if (action === 'auto_enroll') {
+      const { data: autoData, error: autoError } = await admin.rpc('fleet_tailscale_auto_enroll_request', {
+        p_device_id: deviceId,
+        p_current_tailnet_dns_suffix: currentTailnet,
+      });
+      if (autoError || !autoData || typeof autoData !== 'object') return json({ error: 'unavailable' }, 503);
+      if (autoData.error === 'access_denied') return json({ error: 'access_denied' }, 403);
+      if (autoData.error === 'tailnet_mismatch') return json({ error: 'tailnet_mismatch' }, 409);
+      if (autoData.error) return json({ error: 'unavailable' }, 503);
+      if (typeof autoData.tailnetDnsSuffix !== 'string' || !dnsSuffix.test(autoData.tailnetDnsSuffix)) {
+        return json({ error: 'unavailable' }, 503);
+      }
+      if (typeof autoData.authKey !== 'string' || !/^tskey-auth-[A-Za-z0-9_-]{10,240}$/.test(autoData.authKey) ||
+        typeof autoData.expiresAt !== 'string' || !(Date.parse(autoData.expiresAt) > Date.now())) {
+        return json({ error: 'unavailable' }, 503);
+      }
+      return json({ authKey: autoData.authKey, tailnetDnsSuffix: autoData.tailnetDnsSuffix, expiresAt: autoData.expiresAt });
+    }
 
     const proof = action === 'redeem' ? await pinProof(pin, secret) : null;
     if (action === 'redeem' && !proof) return json({ error: 'unavailable' }, 503);
@@ -267,7 +291,10 @@ Deno.serve(async (request) => {
       return json({ error: 'unavailable' }, 503);
     }
     if (action === 'status') {
-      return json({ tailnetDnsSuffix: data.tailnetDnsSuffix });
+      return json({
+        tailnetDnsSuffix: data.tailnetDnsSuffix,
+        autoEnrollEnabled: data.autoEnrollEnabled === undefined ? true : Boolean(data.autoEnrollEnabled),
+      });
     }
     if (typeof data.authKey !== 'string' || !/^tskey-auth-[A-Za-z0-9_-]{10,240}$/.test(data.authKey) ||
       typeof data.expiresAt !== 'string' || !(Date.parse(data.expiresAt) > Date.now())) {

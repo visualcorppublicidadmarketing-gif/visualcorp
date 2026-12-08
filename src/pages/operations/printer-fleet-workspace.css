@@ -2064,3 +2064,116 @@
 .vc-pr-fleet-edit-row td {
   background: rgba(15, 23, 42, 0.45);
 }
+
+.vc-pr-fleet-person-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 3px;
+}
+
+.vc-pr-fleet-person-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  background: rgba(6, 156, 219, 0.14);
+  border: 1px solid rgba(6, 156, 219, 0.32);
+  color: #0e7490;
+}
+
+.dark .vc-pr-fleet-person-pill,
+[data-theme="dark"] .vc-pr-fleet-person-pill {
+  color: #bae6fd;
+}
+
+.vc-pr-fleet-person-pill.is-unassigned {
+  background: rgba(148, 163, 184, 0.12);
+  border-color: rgba(148, 163, 184, 0.25);
+  color: var(--vc-muted, #64748b);
+}
+
+.vc-pr-fleet-tiny-link {
+  background: transparent;
+  border: none;
+  padding: 0;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: #0284c7;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.vc-pr-fleet-assign-box {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 8px;
+  padding: 10px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.04);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  margin: 8px 0;
+  min-width: 0;
+}
+
+.dark .vc-pr-fleet-assign-box,
+[data-theme="dark"] .vc-pr-fleet-assign-box {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.vc-pr-fleet-assign-box label {
+  display: grid;
+  gap: 4px;
+  font-size: 0.76rem;
+  min-width: 0;
+}
+
+.vc-pr-fleet-assign-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.vc-pr-fleet-console-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.vc-pr-fleet-code-area {
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  padding: 10px 12px;
+  border-radius: 10px;
+}
+
+.vc-pr-fleet-script-log summary {
+  cursor: pointer;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #0284c7;
+}
+
+.vc-pr-fleet-script-log pre {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  max-width: 460px;
+  max-height: 180px;
+  overflow: auto;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.9);
+  color: #e2e8f0;
+  font-size: 0.74rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
