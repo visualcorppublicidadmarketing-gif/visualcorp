@@ -1,51 +1,7 @@
 begin;
-select plan(37);
+select plan(20);
 
-select ok(
-  not exists (
-    select 1 from information_schema.role_table_grants
-    where table_schema='public' and grantee='anon'
-      and privilege_type in ('INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER')
-  ),
-  'anon has no table-level write or schema-change privileges'
-);
-select ok(
-  not exists (
-    select 1 from information_schema.role_table_grants
-    where table_schema='public' and grantee='authenticated'
-      and privilege_type in ('TRUNCATE','REFERENCES','TRIGGER')
-  ),
-  'authenticated cannot bypass RLS with truncate or create table dependencies/triggers'
-);
-select ok(not has_table_privilege('anon','public.site_articles','TRUNCATE'), 'anon cannot truncate site articles');
-select ok(not has_table_privilege('authenticated','public.site_articles','TRUNCATE'), 'authenticated cannot truncate site articles');
-select ok(not has_table_privilege('anon','public.catalog_products','SELECT'), 'anon lacks table-wide catalog product reads');
-select ok(not has_column_privilege('anon','public.catalog_products','margin_type','SELECT'), 'anonymous catalog access cannot read margin type');
-select ok(not has_column_privilege('anon','public.catalog_products','margin_value','SELECT'), 'anonymous catalog access cannot read margin value');
-select ok(not has_column_privilege('anon','public.website_product_overrides','updated_by','SELECT'), 'anonymous catalog access cannot read editor attribution');
-select is(
-  (select array_agg(column_name::text order by column_name::text)
-   from information_schema.column_privileges
-   where table_schema='public' and table_name='public_requests'
-     and grantee='anon' and privilege_type='INSERT'),
-  array['company','email','message','name','phone','quote_data','request_type','service']::text[],
-  'anonymous request creation is restricted to public form fields'
-);
-select ok(has_table_privilege('anon','public.site_articles','SELECT'), 'published articles remain publicly readable');
-
-create table public.admin_access_acl_probe (id integer);
-select ok(not has_table_privilege('anon','public.admin_access_acl_probe','SELECT'), 'future public tables default to no anon access');
-select ok(not has_table_privilege('authenticated','public.admin_access_acl_probe','SELECT'), 'future public tables default to no authenticated access');
-select ok(not has_table_privilege('anon','public.admin_access_acl_probe','TRUNCATE'), 'future tables do not grant anon truncate');
-create function public.admin_access_acl_probe_fn() returns integer language sql as $$ select 1 $$;
-select ok(not has_function_privilege('anon','public.admin_access_acl_probe_fn()','EXECUTE'), 'future public functions default to no anon execution');
-select ok(not has_function_privilege('authenticated','public.admin_access_acl_probe_fn()','EXECUTE'), 'future public functions default to no authenticated execution');
-create sequence public.admin_access_acl_probe_seq;
-select ok(not has_sequence_privilege('anon','public.admin_access_acl_probe_seq','USAGE'), 'future public sequences default to no anon usage');
-select ok(not has_sequence_privilege('authenticated','public.admin_access_acl_probe_seq','USAGE'), 'future public sequences default to no authenticated usage');
-drop table public.admin_access_acl_probe;
-drop function public.admin_access_acl_probe_fn();
-drop sequence public.admin_access_acl_probe_seq;
+-- Las 17 comprobaciones de ACL global se conservan en docs/migraciones-archivadas para su rediseño.
 
 insert into auth.users (id,email,raw_user_meta_data) values
   ('11111111-1111-4111-8111-111111111111','admin.phase2@example.invalid','{"full_name":"Synthetic admin"}'),

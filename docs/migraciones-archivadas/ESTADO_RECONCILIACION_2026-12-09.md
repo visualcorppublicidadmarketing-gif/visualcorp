@@ -5,3 +5,5 @@
 - Se conserva archivada la propuesta de revocación global; no se aplicó. Los controles generales que cubría siguen pendientes de diseño y pruebas para las rutas actuales.
 - Pruebas locales de cambios acotados: tres suites, 57/57; sin la revocación global, la suite completa reportó 14 controles fallidos (12 generales y 2 ya corregidos con revocaciones puntuales en el laboratorio).
 - Pendiente: confirmar historial y definiciones remotas; reubicar las tres migraciones antiguas fuera de la carpeta ejecutable y añadir el SQL aplicado con su versión real; probar y publicar el PR; revisar controles generales sin interrumpir rutas públicas.
+
+Confirmación posterior: el historial remoto registra `20261209190203_admin_scoped_inventory_security`. Consulta de solo lectura confirmó las cuatro políticas con sucursal, ausencia de SELECT anónimo en ambas tablas y guardia de consumo. Las tres copias antiguas quedan archivadas; la versión remota canónica es la ejecutable. El diseño de privilegios generales permanece pendiente.
