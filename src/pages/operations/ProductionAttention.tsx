@@ -16,13 +16,14 @@ type Job = {
   id: string; advisor_id: string | null; sale_code: string | null; customer_name: string | null;
   title: string; status: string; due_at: string | null; artwork_review_status: string; material_blocked?: boolean;
 };
-type AttentionKind = 'blocked' | 'unassigned' | 'due' | 'ready' | 'assigned' | 'review' | 'artwork';
+type AttentionKind = 'blocked' | 'unassigned' | 'due' | 'ready' | 'assigned' | 'review' | 'artwork' | 'art_queue';
 type Attention = {
   id: string; kind: AttentionKind; title: string; description: string;
-  job: Job; step: Step | null; priority: number; dueAt: string | null;
-  audience: 'mine' | 'team'; notificationId?: number;
+  job: Job | null; step: Step | null; priority: number; dueAt: string | null;
+  audience: 'mine' | 'team'; notificationId?: number; artNotificationId?: number; customHref?: string;
 };
 type PersistentNotification = { id: number; job_id: string; step_id: string | null; notification_type: string; title: string; message: string; created_at: string };
+type ArtQueueNotification = { id: number; art_queue_id: string | null; notification_type: string; advisor_name: string; title: string; message: string; created_at: string };
 type Filter = 'all' | 'mine' | 'team';
 
 const AREA_SLUG: Record<string, string> = {
@@ -31,6 +32,7 @@ const AREA_SLUG: Record<string, string> = {
 const KIND_LABEL: Record<AttentionKind, string> = {
   blocked: 'Bloqueo', unassigned: 'Sin responsable', due: 'Plazo',
   ready: 'Lista para empezar', assigned: 'Asignación', review: 'Revisión', artwork: 'Arte por aprobar',
+  art_queue: 'Cola de Artes / Impresión',
 };
 const HORIZON_MS = 48 * 60 * 60 * 1000;
 const RECENT_MS = 72 * 60 * 60 * 1000;
@@ -41,6 +43,8 @@ const dateLabel = (value: string | null) => value
   ? new Intl.DateTimeFormat('es-EC', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
   : 'Sin fecha';
 const attentionHref = (item: Attention, canSeeWorkshop: boolean) => {
+  if (item.customHref) return item.customHref;
+  if (!item.job) return '/operaciones/herramientas/control-impresora?tab=art-queue';
   const area = item.step?.areas?.code || 'ASE';
   const slug = canSeeWorkshop ? AREA_SLUG[area] || 'asesoria' : 'asesoria';
   const params = new URLSearchParams({ trabajo: item.job.id });
@@ -140,8 +144,12 @@ export function ProductionAttention() {
         .select('id,job_id,step_id,notification_type,title,message,created_at')
         .eq('organization_id', organizationId).eq('recipient_user_id', user.id).is('read_at', null)
         .order('created_at', { ascending: false }).limit(DISPLAY_LIMIT);
-      const [assignedResult, blockedResult, unassignedResult, advisorResult, notificationResult] = await Promise.all([
-        assignedRequest, blockedRequest, unassignedRequest, advisorRequest, notificationRequest,
+      const artNotificationRequest = client.from('fleet_art_notifications')
+        .select('id,art_queue_id,notification_type,advisor_name,title,message,created_at')
+        .eq('organization_id', organizationId).eq('recipient_user_id', user.id).is('read_at', null)
+        .order('created_at', { ascending: false }).limit(20);
+      const [assignedResult, blockedResult, unassignedResult, advisorResult, notificationResult, artNotificationResult] = await Promise.all([
+        assignedRequest, blockedRequest, unassignedRequest, advisorRequest, notificationRequest, artNotificationRequest,
       ]);
       const queryError = assignedResult.error || blockedResult?.error || unassignedResult?.error || advisorResult?.error || notificationResult.error;
       if (queryError) throw queryError;
@@ -150,6 +158,7 @@ export function ProductionAttention() {
       const unassigned = (unassignedResult?.data || []) as unknown as Step[];
       const advisorJobs = (advisorResult?.data || []) as Job[];
       const notifications = (notificationResult.data || []) as PersistentNotification[];
+      const artNotifications = (artNotificationResult.data || []) as ArtQueueNotification[];
       const ids = [...new Set([...assigned, ...blocked, ...unassigned].map((step) => step.job_id).concat(notifications.map((notice) => notice.job_id)))];
       const jobResult = ids.length ? await client.from('production_jobs')
         .select('id,advisor_id,sale_code,customer_name,title,status,due_at,artwork_review_status')
@@ -180,10 +189,23 @@ export function ProductionAttention() {
         return [{ id: `notification:${notice.id}`, notificationId: notice.id, kind, title: notice.title,
           description: notice.message, job, step, priority, dueAt, audience: 'mine' as const }];
       });
+      const artNoticeItems: Attention[] = artNotifications.map((notice) => ({
+        id: `art-notification:${notice.id}`,
+        artNotificationId: notice.id,
+        kind: 'art_queue' as const,
+        title: notice.title,
+        description: notice.message,
+        job: null,
+        step: null,
+        priority: notice.notification_type === 'art_urgent' ? 0 : notice.notification_type === 'art_overdue' ? 1 : 2,
+        dueAt: notice.created_at,
+        audience: 'mine' as const,
+        customHref: '/operaciones/herramientas/control-impresora?tab=art-queue',
+      }));
       const openNoticeSteps = new Set(persistentItems.map((item) => item.step?.id).filter((id): id is string => Boolean(id)));
       const derivedItems = buildAttention(assigned, blocked, unassigned, advisorJobs, jobs, Date.now())
         .filter((item) => !item.step || !openNoticeSteps.has(item.step.id));
-      const allItems = [...persistentItems, ...derivedItems].sort((a,b) => a.priority-b.priority
+      const allItems = [...artNoticeItems, ...persistentItems, ...derivedItems].sort((a,b) => a.priority-b.priority
         || (dateMs(a.dueAt) || Infinity) - (dateMs(b.dueAt) || Infinity)
         || a.title.localeCompare(b.title,'es'));
       if (isCurrent()) setItems(allItems.slice(0, DISPLAY_LIMIT));
@@ -220,7 +242,11 @@ export function ProductionAttention() {
       channel = client.channel(`production-notifications:${user.id}:${uniqueSuffix}`)
         .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'production_notifications', filter: `recipient_user_id=eq.${user.id}` }, () => {
           window.dispatchEvent(new Event('visualcorp:production-changed'));
-        }).subscribe();
+        })
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'fleet_art_notifications', filter: `recipient_user_id=eq.${user.id}` }, () => {
+          window.dispatchEvent(new Event('visualcorp:production-changed'));
+        })
+        .subscribe();
     } catch {
       channel = null; // Live notifications are optional; polling still refreshes the list.
     }
@@ -230,6 +256,10 @@ export function ProductionAttention() {
   const openItem = async (item: Attention) => {
     if (item.notificationId && supabase) {
       await supabase.rpc('mark_production_notification_read', { p_notification_id: item.notificationId });
+      window.dispatchEvent(new Event('visualcorp:production-changed'));
+    }
+    if (item.artNotificationId && supabase) {
+      await supabase.from('fleet_art_notifications').update({ read_at: new Date().toISOString() }).eq('id', item.artNotificationId);
       window.dispatchEvent(new Event('visualcorp:production-changed'));
     }
     setOpen(false);
@@ -249,7 +279,7 @@ export function ProductionAttention() {
       {loading && !items.length && <p className="production-attention-empty" role="status">Consultando los trabajos…</p>}
       {error && <p className="production-attention-error" role="alert">No pudimos actualizar los avisos. <button type="button" onClick={() => setRevision((value) => value + 1)}>Reintentar</button></p>}
       {!loading && !error && !visible.length && <div className="production-attention-empty"><CircleCheck size={24}/><b>Todo al día</b><span>{filter === 'team' ? 'No hay bloqueos ni etapas listas sin responsable.' : 'No hay trabajos que requieran atención inmediata.'}</span></div>}
-      <ol className="production-attention-list">{visible.map((item) => { const overdue = item.kind === 'due' && dateMs(item.dueAt) < Date.now(); return <li key={item.id} data-kind={item.kind} data-persistent={Boolean(item.notificationId)} data-overdue={overdue}><div className="production-attention-icon" aria-hidden="true">{item.kind === 'blocked' || item.kind === 'review' ? <AlertTriangle size={17}/> : item.kind === 'due' ? <CalendarClock size={17}/> : item.kind === 'artwork' ? <CircleCheck size={17}/> : <UserRound size={17}/>}</div><div className="production-attention-copy"><div className="production-attention-top"><span>{item.notificationId ? 'Aviso guardado' : overdue ? 'Plazo vencido' : KIND_LABEL[item.kind]}</span><small>{item.audience === 'team' ? 'Coordinación' : 'Para mí'}</small></div><h3>{item.title}</h3><p>{item.description}</p><div className="production-attention-meta"><span>{item.job.sale_code || 'Orden'} · {item.job.customer_name || 'Cliente por consultar'}</span>{item.dueAt && <span>{dateLabel(item.dueAt)}</span>}</div><Link to={attentionHref(item, canSeeWorkshop)} onClick={() => void openItem(item)}>Abrir trabajo <ArrowRight size={14}/></Link></div></li>; })}</ol>
+      <ol className="production-attention-list">{visible.map((item) => { const overdue = item.kind === 'due' && dateMs(item.dueAt) < Date.now(); return <li key={item.id} data-kind={item.kind} data-persistent={Boolean(item.notificationId || item.artNotificationId)} data-overdue={overdue}><div className="production-attention-icon" aria-hidden="true">{item.kind === 'blocked' || item.kind === 'review' ? <AlertTriangle size={17}/> : item.kind === 'due' ? <CalendarClock size={17}/> : item.kind === 'artwork' || item.kind === 'art_queue' ? <CircleCheck size={17}/> : <UserRound size={17}/>}</div><div className="production-attention-copy"><div className="production-attention-top"><span>{item.notificationId || item.artNotificationId ? 'Aviso guardado' : overdue ? 'Plazo vencido' : KIND_LABEL[item.kind]}</span><small>{item.audience === 'team' ? 'Coordinación' : 'Para mí'}</small></div><h3>{item.title}</h3><p>{item.description}</p><div className="production-attention-meta"><span>{item.job ? `${item.job.sale_code || 'Orden'} · ${item.job.customer_name || 'Cliente por consultar'}` : 'Cola de Artes e Impresión'}</span>{item.dueAt && <span>{dateLabel(item.dueAt)}</span>}</div><Link to={attentionHref(item, canSeeWorkshop)} onClick={() => void openItem(item)}>{item.job ? 'Abrir trabajo' : 'Ver Cola de Artes'} <ArrowRight size={14}/></Link></div></li>; })}</ol>
       {items.length >= DISPLAY_LIMIT && <p className="production-attention-limit">Se muestran {DISPLAY_LIMIT} avisos detectados. Consulta las colas de cada área para ver todos los trabajos.</p>}
       </div>
     </Sheet>
