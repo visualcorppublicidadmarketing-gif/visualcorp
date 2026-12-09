@@ -70,6 +70,25 @@ export function Sidebar({
   toggleTheme,
 }: SidebarProps) {
   const { pathname } = useLocation();
+  const [isMobileDrawerLayout, setIsMobileDrawerLayout] = useState(false);
+
+  useEffect(() => {
+    const mobileViewport = window.matchMedia('(max-width: 1100px)');
+    const adaptiveTabletRail = window.matchMedia('(min-width: 768px) and (max-width: 1100px)');
+    const updateLayout = () => {
+      setIsMobileDrawerLayout(
+        mobileViewport.matches && !(navigationStyle === 'adaptive' && adaptiveTabletRail.matches)
+      );
+    };
+
+    updateLayout();
+    mobileViewport.addEventListener('change', updateLayout);
+    adaptiveTabletRail.addEventListener('change', updateLayout);
+    return () => {
+      mobileViewport.removeEventListener('change', updateLayout);
+      adaptiveTabletRail.removeEventListener('change', updateLayout);
+    };
+  }, [navigationStyle]);
 
   // Acordeón en modo desplegado
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>(() =>
@@ -130,7 +149,7 @@ export function Sidebar({
         } else if (activeFlyout) {
           setActiveFlyout(null);
           focusClosedTrigger(document.getElementById(`nav-group-trigger-${area}-${activeFlyout.groupId}`));
-        } else if (mobileOpen) {
+        } else if (mobileOpen && isMobileDrawerLayout) {
           onCloseMobile();
           document.querySelector<HTMLButtonElement>('.mobile-menu-button')?.focus();
         }
@@ -167,7 +186,7 @@ export function Sidebar({
       window.removeEventListener('scroll', handleViewportChange);
       document.removeEventListener('pointerdown', handlePointerDown);
     };
-  }, [activeFlyout, area, mobileOpen, onCloseMobile, profileFlyout, searchOpen]);
+  }, [activeFlyout, area, isMobileDrawerLayout, mobileOpen, onCloseMobile, profileFlyout, searchOpen]);
 
   // Al navegar, cerrar drawers y flyouts
   useEffect(() => {
@@ -253,6 +272,9 @@ export function Sidebar({
           setActiveFlyout(null);
           setSearchOpen(false);
           setSearchQuery('');
+          if (isMobileDrawerLayout) {
+            document.querySelector<HTMLButtonElement>('.mobile-menu-button')?.focus();
+          }
           onCloseMobile();
         }}
         className={({ isActive }) =>
@@ -384,6 +406,8 @@ export function Sidebar({
         ref={sidebarRef}
         className={`sidebar ${mobileOpen ? 'is-mobile-open' : ''}`}
         aria-label="Panel de navegación principal"
+        aria-hidden={isMobileDrawerLayout && !mobileOpen}
+        inert={isMobileDrawerLayout && !mobileOpen}
       >
         {/* Cabecera de marca con alternador */}
         <div className="sidebar-brand-wrapper">

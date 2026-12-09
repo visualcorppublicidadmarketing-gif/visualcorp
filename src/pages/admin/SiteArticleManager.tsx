@@ -33,6 +33,7 @@ import { MarkdownBlockEditor } from './MarkdownBlockEditor';
 import { ArticlePreview } from '../../public-site/ArticleMarkdown';
 
 type ContentKind = 'blog' | 'publicaciones' | 'portafolio';
+const ARTICLE_PAGE_SIZES = [10, 25, 50] as const;
 
 type SiteArticle = {
   id: string;
@@ -296,6 +297,8 @@ export function SiteArticleManager({ initialKind }: { initialKind?: ContentKind 
   const [activeArticleId, setActiveArticleId] = useState<string | undefined>(undefined);
   const [term, setTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'published' | 'draft'>('all');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<(typeof ARTICLE_PAGE_SIZES)[number]>(10);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -389,6 +392,23 @@ export function SiteArticleManager({ initialKind }: { initialKind?: ContentKind 
       return `${article.title} ${article.excerpt} ${article.slug}`.toLocaleLowerCase('es').includes(termLower);
     });
   }, [sectionArticles, statusFilter, term]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [initialKind, statusFilter, term, pageSize]);
+
+  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const safePage = Math.min(page, pageCount);
+  const pageStart = filtered.length ? (safePage - 1) * pageSize : 0;
+  const pageEnd = Math.min(pageStart + pageSize, filtered.length);
+  const visibleArticles = useMemo(
+    () => filtered.slice(pageStart, pageEnd),
+    [filtered, pageEnd, pageStart]
+  );
+
+  useEffect(() => {
+    if (page !== safePage) setPage(safePage);
+  }, [page, safePage]);
 
   const confirmDiscardIfDirty = async (actionTitle: string, actionDescription: string) => {
     if (!isDirty && !isRecovered) return true;
@@ -1104,8 +1124,9 @@ export function SiteArticleManager({ initialKind }: { initialKind?: ContentKind 
           {loading ? (
             <div className="empty-state">Cargando contenido…</div>
           ) : filtered.length ? (
+            <>
             <div className="site-content-list-items">
-              {filtered.map((article) => {
+              {visibleArticles.map((article) => {
                 const kind = kindFromTags(article.tags);
                 const path = kind === 'portafolio' ? '/portafolio' : kind === 'publicaciones' ? '/publicaciones' : '/blog';
                 const canEdit = !article.created_by || article.created_by === user?.id;
@@ -1203,6 +1224,30 @@ export function SiteArticleManager({ initialKind }: { initialKind?: ContentKind 
                 );
               })}
             </div>
+            {filtered.length > 0 && (
+              <nav className="site-content-pagination" aria-label="Paginación de entradas">
+                <span aria-live="polite">Mostrando {pageStart + 1}–{pageEnd} de {filtered.length}</span>
+                <div className="site-content-pagination-controls">
+                  <label>
+                    <span>Filas por página</span>
+                    <select
+                      value={pageSize}
+                      onChange={(event) => setPageSize(Number(event.target.value) as (typeof ARTICLE_PAGE_SIZES)[number])}
+                    >
+                      {ARTICLE_PAGE_SIZES.map((size) => <option key={size} value={size}>{size}</option>)}
+                    </select>
+                  </label>
+                  <span>Página {safePage} de {pageCount}</span>
+                  <button type="button" disabled={safePage <= 1} onClick={() => setPage((current) => Math.max(1, current - 1))}>
+                    Anterior
+                  </button>
+                  <button type="button" disabled={safePage >= pageCount} onClick={() => setPage((current) => Math.min(pageCount, current + 1))}>
+                    Siguiente
+                  </button>
+                </div>
+              </nav>
+            )}
+            </>
           ) : (
             <div className="empty-state">
               <span>

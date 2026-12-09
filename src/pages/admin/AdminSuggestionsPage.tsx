@@ -82,7 +82,7 @@ export function AdminSuggestionsPage() {
   const [statusFilter, setStatusFilter] = useState('all');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [updatingIds, setUpdatingIds] = useState<Set<string>>(() => new Set());
   const [loadError, setLoadError] = useState('');
   const [formError, setFormError] = useState('');
   const [notice, setNotice] = useState('');
@@ -170,7 +170,7 @@ export function AdminSuggestionsPage() {
 
   const updateStatus = async (suggestion: Suggestion, status: SuggestionStatus) => {
     if (!supabase || !organizationId || !canUpdateStatus || suggestion.status === status) return;
-    setUpdatingId(suggestion.id);
+    setUpdatingIds((current) => new Set(current).add(suggestion.id));
     setFormError('');
     setNotice('');
 
@@ -184,12 +184,20 @@ export function AdminSuggestionsPage() {
 
     if (error || !data) {
       setFormError('No se pudo actualizar el estado. Comprueba tus permisos e inténtalo de nuevo.');
-      setUpdatingId(null);
+      setUpdatingIds((current) => {
+        const next = new Set(current);
+        next.delete(suggestion.id);
+        return next;
+      });
       return;
     }
 
     setSuggestions((current) => current.map((item) => item.id === suggestion.id ? { ...item, status } : item));
-    setUpdatingId(null);
+    setUpdatingIds((current) => {
+      const next = new Set(current);
+      next.delete(suggestion.id);
+      return next;
+    });
   };
 
   return <AppFrame area="operations">
@@ -343,7 +351,8 @@ export function AdminSuggestionsPage() {
                     <span>Actualizar seguimiento</span>
                     <select
                       value={suggestion.status}
-                      disabled={updatingId === suggestion.id}
+                      disabled={updatingIds.has(suggestion.id)}
+                      aria-busy={updatingIds.has(suggestion.id)}
                       onChange={(event) => void updateStatus(suggestion, event.target.value as SuggestionStatus)}
                     >
                       {statuses.map((status) => <option key={status.value} value={status.value}>{status.label}</option>)}
