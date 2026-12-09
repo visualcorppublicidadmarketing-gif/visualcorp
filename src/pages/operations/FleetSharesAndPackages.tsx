@@ -412,6 +412,8 @@ export function FleetSharesAndPackages({
     configured: boolean;
     enabled: boolean;
     autoEnrollEnabled?: boolean;
+    indefinite?: boolean;
+    oauthTag?: string | null;
     tailnetDnsSuffix?: string | null;
     configuredAt?: string | null;
     expiresAt?: string | null;
@@ -434,7 +436,9 @@ export function FleetSharesAndPackages({
   const [pinSuffix, setPinSuffix] = useState('');
   const [pinCode, setPinCode] = useState('');
   const [pinAuthKey, setPinAuthKey] = useState('');
+  const [pinIndefinite, setPinIndefinite] = useState(true);
   const [pinExpiresDays, setPinExpiresDays] = useState(85);
+  const [pinOauthTag, setPinOauthTag] = useState('tag:visualcorp');
   const [pinEnabled, setPinEnabled] = useState(true);
   const [pinAutoEnrollEnabled, setPinAutoEnrollEnabled] = useState(true);
 
@@ -681,6 +685,10 @@ export function FleetSharesAndPackages({
         setPinStatus(data);
         if (typeof data.tailnetDnsSuffix === 'string' && data.tailnetDnsSuffix) {
           setPinSuffix(data.tailnetDnsSuffix);
+        }
+        setPinIndefinite(data.indefinite !== false);
+        if (typeof data.oauthTag === 'string' && data.oauthTag) {
+          setPinOauthTag(data.oauthTag);
         }
         if (typeof data.enabled === 'boolean') {
           setPinEnabled(data.enabled);
@@ -988,7 +996,7 @@ export function FleetSharesAndPackages({
     }
     const cleanKey = pinAuthKey.trim();
     if (!pinStatus?.hasAuthKey && !cleanKey) {
-      toast.error('Pega tu Tailscale Auth Key (tskey-auth-...) por primera vez.');
+      toast.error('Pega tu Tailscale Auth Key (tskey-auth-...) u OAuth Secret (tskey-client-...) por primera vez.');
       return;
     }
 
@@ -998,7 +1006,8 @@ export function FleetSharesAndPackages({
         tailnetDnsSuffix: cleanSuffix,
         pin: cleanPin || undefined,
         authKey: cleanKey || undefined,
-        expiresDays: pinExpiresDays,
+        expiresDays: pinIndefinite ? 0 : pinExpiresDays,
+        oauthTag: pinOauthTag.trim() || 'tag:visualcorp',
         enabled: pinEnabled,
         autoEnrollEnabled: pinAutoEnrollEnabled,
       });
@@ -1739,7 +1748,13 @@ export function FleetSharesAndPackages({
             </div>
             <div className="vc-pr-fleet-net-actions">
               <span className={`vc-pr-fleet-pill ${pinStatus?.configured && pinStatus?.enabled ? 'is-online' : 'is-muted'}`}>
-                {pinLoading ? 'Consultando…' : pinStatus?.configured ? (pinStatus.enabled ? `Activo · ${pinStatus.tailnetDnsSuffix}` : 'Pausado') : 'Sin configurar'}
+                {pinLoading
+                  ? 'Consultando…'
+                  : pinStatus?.configured
+                    ? pinStatus.enabled
+                      ? `Activo · ${pinStatus.tailnetDnsSuffix}${pinStatus.indefinite ? ' · Sin vencimiento' : ''}`
+                      : 'Pausado'
+                    : 'Sin configurar'}
               </span>
               {pinStatus?.devices?.length ? (
                 <button
@@ -1778,23 +1793,35 @@ export function FleetSharesAndPackages({
                 />
               </label>
               <label className="is-wide">
-                <span>{pinStatus?.hasAuthKey ? 'Nueva Auth Key reutilizable (vacío = conservar actual en Vault)' : 'Tailscale Auth Key reutilizable (tskey-auth-...) *'}</span>
+                <span>
+                  {pinStatus?.hasAuthKey
+                    ? 'Nueva Auth Key / OAuth Secret (vacío = conservar actual en Vault)'
+                    : 'Tailscale Auth Key o OAuth Secret (tskey-auth-... / tskey-client-...) *'}
+                </span>
                 <input
                   type="password"
                   value={pinAuthKey}
                   onChange={(e) => setPinAuthKey(e.target.value)}
-                  placeholder="tskey-auth-... (generada en Tailscale Admin -> Settings -> Keys con Reusable)"
+                  placeholder="tskey-client-... (OAuth sin vencimiento) o tskey-auth-... (Reusable)"
                 />
               </label>
-              <label>
-                <span>Vigencia (días, máx 89)</span>
+              {pinAuthKey.trim().startsWith('tskey-client-') ? (
+                <label className="is-wide">
+                  <span>Tag OAuth (para tskey-client-...)</span>
+                  <input
+                    value={pinOauthTag}
+                    onChange={(e) => setPinOauthTag(e.target.value)}
+                    placeholder="tag:visualcorp"
+                  />
+                </label>
+              ) : null}
+              <label className="vc-pr-fleet-check">
                 <input
-                  type="number"
-                  min={1}
-                  max={89}
-                  value={pinExpiresDays}
-                  onChange={(e) => setPinExpiresDays(Math.max(1, Math.min(89, Number(e.target.value) || 85)))}
+                  type="checkbox"
+                  checked={pinIndefinite}
+                  onChange={(e) => setPinIndefinite(e.target.checked)}
                 />
+                <span>Vigencia indefinida (sin vencimiento en la Suite)</span>
               </label>
               <label className="vc-pr-fleet-check">
                 <input
@@ -1804,6 +1831,18 @@ export function FleetSharesAndPackages({
                 />
                 <span>Servicio de PIN habilitado</span>
               </label>
+              {!pinIndefinite ? (
+                <label>
+                  <span>Vigencia temporal (días)</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={3650}
+                    value={pinExpiresDays}
+                    onChange={(e) => setPinExpiresDays(Math.max(1, Math.min(3650, Number(e.target.value) || 85)))}
+                  />
+                </label>
+              ) : null}
               <label className="vc-pr-fleet-check is-wide">
                 <input
                   type="checkbox"
