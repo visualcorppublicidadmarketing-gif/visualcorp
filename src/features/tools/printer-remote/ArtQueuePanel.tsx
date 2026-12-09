@@ -46,6 +46,15 @@ export interface ArtQueueRow {
   thumb_path: string | null;
   worker_hostname: string;
   last_error: string;
+  order_code?: string | null;
+  sale_id?: string | null;
+  customer_name?: string | null;
+  customer_phone?: string | null;
+  payment_status?: string | null;
+  sale_total?: number | null;
+  sale_paid?: number | null;
+  sale_balance?: number | null;
+  preflight_warnings?: string[] | null;
 }
 
 interface ArtNotificationRow {
@@ -132,6 +141,21 @@ function computeWaitingInfo(row: ArtQueueRow, nowMs: number) {
           ? ('attention' as const)
           : ('normal' as const);
   return { minutes: mins, label, level };
+}
+
+function buildWhatsAppUrl(phone: string | null | undefined, item: ArtQueueRow): string {
+  const digits = String(phone || '').replace(/[^\d]/g, '');
+  if (!digits) return '';
+  const e164 =
+    digits.startsWith('0') && digits.length === 10
+      ? `593${digits.slice(1)}`
+      : digits.length === 9
+        ? `593${digits}`
+        : digits;
+  const msg = encodeURIComponent(
+    `Hola ${item.customer_name || ''}, te saludamos de Visual Corp sobre tu orden ${item.order_code || item.job_title || ''}.`
+  );
+  return `https://wa.me/${e164}?text=${msg}`;
 }
 
 function statusBadgeMeta(status: ArtQueueRow['status']): { label: string; className: string } {
@@ -253,7 +277,7 @@ export function ArtQueuePanel({ organizationId, branchId }: ArtQueuePanelProps) 
       let query = supabase
         .from('fleet_art_queue')
         .select(
-          'id,organization_id,branch_id,queue_date,share_key,file_key,file_name,file_ext,file_size_bytes,detected_at,printed_at,printed_folder,material_code,material_label,job_title,width_cm,height_cm,copies,total_sqm,advisor_name,designer_name,source_hostname,is_urgent,delivery_time_text,finish_tags,status,thumb_path,worker_hostname,last_error',
+          'id,organization_id,branch_id,queue_date,share_key,file_key,file_name,file_ext,file_size_bytes,detected_at,printed_at,printed_folder,material_code,material_label,job_title,width_cm,height_cm,copies,total_sqm,advisor_name,designer_name,source_hostname,is_urgent,delivery_time_text,finish_tags,status,thumb_path,worker_hostname,last_error,order_code,sale_id,customer_name,customer_phone,payment_status,sale_total,sale_paid,sale_balance,preflight_warnings',
         )
         .or(`status.in.(pending,processing,ready,failed),and(status.eq.printed,printed_at.gte.${cutoff7dIso})`)
         .order('is_urgent', { ascending: false })
@@ -277,6 +301,7 @@ export function ArtQueuePanel({ organizationId, branchId }: ArtQueuePanelProps) 
       const list = (Array.isArray(data) ? data : []).map((r: any) => ({
         ...r,
         finish_tags: Array.isArray(r.finish_tags) ? r.finish_tags : [],
+        preflight_warnings: Array.isArray(r.preflight_warnings) ? r.preflight_warnings : [],
         printed_folder: r.printed_folder || '',
         delivery_time_text: r.delivery_time_text || '',
         is_urgent: Boolean(r.is_urgent),
@@ -405,6 +430,9 @@ export function ArtQueuePanel({ organizationId, branchId }: ArtQueuePanelProps) 
         const haystack = [
           row.file_name,
           row.job_title,
+          row.order_code,
+          row.customer_name,
+          row.payment_status,
           row.material_code,
           row.material_label,
           row.advisor_name,
@@ -412,6 +440,7 @@ export function ArtQueuePanel({ organizationId, branchId }: ArtQueuePanelProps) 
           row.source_hostname,
           row.printed_folder,
           row.delivery_time_text,
+          ...(row.preflight_warnings || []),
           ...(row.finish_tags || []),
         ]
           .join(' ')
@@ -801,7 +830,16 @@ export function ArtQueuePanel({ organizationId, branchId }: ArtQueuePanelProps) 
                             <td>{renderThumbBox(item, true)}</td>
                             <td>
                               <strong>{item.job_title || item.file_name}</strong>
-                              <div className="vc-pr-art-filename">{item.file_name} · {formatFileSizeMb(item.file_size_bytes)}</div>
+                              <div className="vc-pr-art-filename">
+                                {[
+                                  item.order_code ? `#${item.order_code}` : null,
+                                  item.customer_name || null,
+                                  item.file_name,
+                                  formatFileSizeMb(item.file_size_bytes),
+                                ]
+                                  .filter(Boolean)
+                                  .join(' · ')}
+                              </div>
                             </td>
                             <td>
                               <div>{item.material_label || item.material_code?.toUpperCase() || 'Sin especificar'}</div>
@@ -863,6 +901,7 @@ export function ArtQueuePanel({ organizationId, branchId }: ArtQueuePanelProps) 
                         </h4>
                         <small className="vc-pr-art-filename">
                           {[
+                            item.order_code ? `#${item.order_code}` : null,
                             item.material_code ? item.material_code.toUpperCase().replace(/_/g, ' ') : null,
                             item.width_cm && item.height_cm ? `${item.width_cm}×${item.height_cm}` : null,
                             item.advisor_name || null,
@@ -917,6 +956,32 @@ export function ArtQueuePanel({ organizationId, branchId }: ArtQueuePanelProps) 
                               <span className="vc-pr-art-tag is-overdue">Esperando {wait.label}</span>
                             ) : null}
 
+                            {item.order_code && (
+                              <button
+                                type="button"
+                                className="vc-pr-art-tag is-pos-order"
+                                title="Clic para copiar código de orden POS"
+                                onClick={() => void navigator.clipboard?.writeText?.(item.order_code || '')}
+                              >
+                                #{item.order_code}
+                              </button>
+                            )}
+                            {item.customer_name && (
+                              <span className="vc-pr-art-tag">Cliente: {item.customer_name}</span>
+                            )}
+                            {item.payment_status === 'paid' && (
+                              <span className="vc-pr-art-tag is-printed">POS Pagado</span>
+                            )}
+                            {item.payment_status === 'partial' && (
+                              <span className="vc-pr-art-tag is-overdue">
+                                Abono · Debe ${Number(item.sale_balance || 0).toFixed(2)}
+                              </span>
+                            )}
+                            {item.payment_status === 'unpaid' && (
+                              <span className="vc-pr-art-tag is-urgent">
+                                Sin abono · ${Number(item.sale_balance || 0).toFixed(2)}
+                              </span>
+                            )}
                             {item.material_code && (
                               <span className="vc-pr-art-tag is-mat">
                                 {item.material_code.toUpperCase().replace(/_/g, ' ')}
@@ -935,6 +1000,11 @@ export function ArtQueuePanel({ organizationId, branchId }: ArtQueuePanelProps) 
                                 {ft}
                               </span>
                             ))}
+                            {(item.preflight_warnings || []).slice(0, 3).map((warn) => (
+                              <span key={warn} className="vc-pr-art-tag is-overdue">
+                                ⚠ {warn}
+                              </span>
+                            ))}
                           </div>
 
                           <div className="vc-pr-art-meta">
@@ -950,6 +1020,17 @@ export function ArtQueuePanel({ organizationId, branchId }: ArtQueuePanelProps) 
                                 : `Llegó ${formatArrivalTime(item.detected_at)}`}
                               {item.worker_hostname ? ` · WebP: ${item.worker_hostname}` : ''}
                             </span>
+                            {item.customer_phone && buildWhatsAppUrl(item.customer_phone, item) && (
+                              <a
+                                href={buildWhatsAppUrl(item.customer_phone, item)}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="vc-pr-glass-btn"
+                                style={{ textDecoration: 'none', fontSize: 11.5, padding: '4px 9px' }}
+                              >
+                                WhatsApp cliente
+                              </a>
+                            )}
                           </div>
 
                           {canRetry && (
@@ -994,6 +1075,8 @@ export function ArtQueuePanel({ organizationId, branchId }: ArtQueuePanelProps) 
               <div>
                 <strong>{zoomItem.row.job_title || zoomItem.row.file_name}</strong>
                 <small>
+                  {zoomItem.row.order_code ? `#${zoomItem.row.order_code} · ` : ''}
+                  {zoomItem.row.customer_name ? `Cliente: ${zoomItem.row.customer_name} · ` : ''}
                   {zoomItem.row.file_name} · {formatFileSizeMb(zoomItem.row.file_size_bytes)} ·{' '}
                   {zoomItem.row.advisor_name || 'Sin asesor'}
                   {zoomItem.row.printed_folder ? ` · Carpeta: ${zoomItem.row.printed_folder}` : ''}

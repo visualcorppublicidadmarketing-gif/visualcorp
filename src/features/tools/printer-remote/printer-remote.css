@@ -4245,6 +4245,13 @@
   color: #bae6fd;
 }
 
+.vc-pr-art-tag.is-pos-order {
+  background: rgba(16, 185, 129, 0.18);
+  border-color: rgba(16, 185, 129, 0.42);
+  color: #6ee7b7;
+  cursor: pointer;
+}
+
 .vc-pr-art-panel .table-wrap {
   width: 100%;
   overflow-x: auto;
