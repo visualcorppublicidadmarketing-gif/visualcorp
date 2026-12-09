@@ -3,7 +3,7 @@
   "git": { "deploymentEnabled": true },
   "rewrites": [
     {
-      "source": "/((?!robots\\.txt$|sitemap\\.xml$|manifest\\.webmanifest$|favicon\\.svg$|assets/|brand/|fonts/|images/|payments/|public-site/).*)",
+      "source": "/((?!robots\\.txt$|sitemap\\.xml$|manifest\\.webmanifest$|favicon\\.svg$|mobile-auth-callback\\.html$|assets/|brand/|fonts/|images/|payments/|public-site/).*)",
       "destination": "/index.html"
     }
   ]

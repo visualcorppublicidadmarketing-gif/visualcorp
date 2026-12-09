@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#070b14" />
+    <title>Volviendo a Visual Corp Control</title>
+    <style>
+      :root {
+        color-scheme: dark;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+        background: radial-gradient(circle at top right, rgba(232, 32, 122, 0.18), transparent 45%),
+          radial-gradient(circle at bottom left, rgba(6, 156, 219, 0.2), transparent 50%),
+          #070b14;
+        color: #f8fafc;
+      }
+      .card {
+        width: 100%;
+        max-width: 420px;
+        padding: 28px 24px;
+        border-radius: 20px;
+        background: rgba(15, 23, 42, 0.9);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+        text-align: center;
+      }
+      .badge {
+        display: inline-block;
+        padding: 5px 12px;
+        border-radius: 999px;
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        background: rgba(6, 156, 219, 0.16);
+        border: 1px solid rgba(6, 156, 219, 0.4);
+        color: #7dd3fc;
+        margin-bottom: 14px;
+      }
+      h1 {
+        margin: 0 0 10px;
+        font-size: 21px;
+        line-height: 1.3;
+      }
+      p {
+        margin: 0 0 22px;
+        font-size: 14px;
+        line-height: 1.5;
+        color: #cbd5e1;
+      }
+      .btn {
+        display: block;
+        width: 100%;
+        padding: 14px 18px;
+        border-radius: 14px;
+        text-decoration: none;
+        font-size: 15px;
+        font-weight: 800;
+        color: #ffffff;
+        background: linear-gradient(135deg, #e8207a 0%, #069cdb 100%);
+        box-shadow: 0 10px 26px rgba(6, 156, 219, 0.28);
+      }
+      .btn-secondary {
+        display: inline-block;
+        margin-top: 12px;
+        font-size: 13px;
+        font-weight: 600;
+        color: #7dd3fc;
+        text-decoration: none;
+      }
+      .err {
+        margin-top: 14px;
+        padding: 10px 12px;
+        border-radius: 10px;
+        background: rgba(239, 68, 68, 0.16);
+        border: 1px solid rgba(239, 68, 68, 0.4);
+        color: #fecaca;
+        font-size: 13px;
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <div class="badge">VISUAL CORP CONTROL · ANDROID</div>
+      <h1>Volviendo a la aplicación…</h1>
+      <p id="statusText">
+        Recibimos tu inicio de sesión con Google. Si Android no abre la app automáticamente en unos segundos, toca el botón de abajo.
+      </p>
+      <a id="openAppBtn" class="btn" href="#">Abrir Visual Corp Control</a>
+      <a id="fallbackLink" class="btn-secondary" href="#">Usar enlace directo (visualcorp-remote://)</a>
+      <div id="errorBox" class="err"></div>
+    </main>
+
+    <script>
+      (function () {
+        var search = window.location.search || '';
+        var hash = window.location.hash || '';
+        var suffix = search + hash;
+        var deepLink = 'visualcorp-remote://auth/callback' + suffix;
+        var androidIntent =
+          'intent://auth/callback' +
+          suffix +
+          '#Intent;scheme=visualcorp-remote;package=com.visualcorp.letopremote;end';
+
+        var params = new URLSearchParams(search);
+        var err = params.get('error_description') || params.get('error') || '';
+        var openBtn = document.getElementById('openAppBtn');
+        var fallbackLink = document.getElementById('fallbackLink');
+        var statusText = document.getElementById('statusText');
+        var errorBox = document.getElementById('errorBox');
+
+        var isAndroid = /android/i.test(navigator.userAgent || '');
+        if (openBtn) {
+          openBtn.setAttribute('href', isAndroid ? androidIntent : deepLink);
+        }
+        if (fallbackLink) {
+          fallbackLink.setAttribute('href', deepLink);
+        }
+
+        if (err && errorBox) {
+          errorBox.style.display = 'block';
+          errorBox.textContent = 'Google reportó: ' + err;
+          if (statusText) {
+            statusText.textContent = 'Regresa a la app para volver a intentarlo.';
+          }
+        }
+
+        try {
+          if (isAndroid) {
+            window.location.replace(androidIntent);
+            setTimeout(function () {
+              window.location.href = deepLink;
+            }, 900);
+          } else {
+            window.location.replace(deepLink);
+          }
+        } catch (_e) {
+          // El usuario puede tocar el botón manual.
+        }
+      })();
+    </script>
+  </body>
+</html>
