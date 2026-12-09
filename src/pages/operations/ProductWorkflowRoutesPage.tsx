@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { AppFrame, PageHeading } from '../../app/layout';
+import { ProductionModuleSubTabs } from '../../components/ui/ModuleSubTabs';
 import { useWorkspace } from '../../app/workspace';
 import { useAuth } from '../../auth/AuthProvider';
 import { supabase } from '../../lib/supabaseClient';
@@ -937,6 +938,7 @@ export function ProductWorkflowRoutesPage() {
           </div>
         }
       />
+      <ProductionModuleSubTabs />
 
       {/* Hero Overview + Coverage Bar */}
       <section className="pwr-overview" aria-label="Resumen de asignación de rutas">

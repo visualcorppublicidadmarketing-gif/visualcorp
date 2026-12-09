@@ -56,9 +56,9 @@ where o.slug='visual-corp';
 select set_config('request.jwt.claim.sub','a2000000-0000-4000-8000-000000000001',true);
 select set_config('request.jwt.claims','{"sub":"a2000000-0000-4000-8000-000000000001","role":"authenticated"}',true);
 
-insert into public.inventory_items (id,organization_id,area_id,sku,name,base_unit,created_by)
-select 'b2000000-0000-4000-8000-000000000001',o.id,a.id,'PHASE2-PRODUCTION-QA','Synthetic production material','unidad','a2000000-0000-4000-8000-000000000001'
-from public.organizations o join public.areas a on a.organization_id=o.id and a.code='TAL'
+insert into public.inventory_items (id,organization_id,area_id,sku,name,base_unit,created_by,custom_fields)
+select 'b2000000-0000-4000-8000-000000000001',o.id,a.id,'PHASE2-PRODUCTION-QA','Synthetic production material','unidad','a2000000-0000-4000-8000-000000000001',jsonb_build_object('initial_branch_id',b.id::text)
+from public.organizations o join public.areas a on a.organization_id=o.id and a.code='TAL' join public.branches b on b.organization_id=o.id and b.code='VIS'
 where o.slug='visual-corp';
 insert into public.inventory_variants (id,organization_id,item_id,sku,label)
 values ('b2000000-0000-4000-8000-000000000002',(select id from public.organizations where slug='visual-corp'),

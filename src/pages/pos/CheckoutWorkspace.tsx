@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCommercialStock } from '../../app/useCommercialStock';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowDownRight, ArrowUpRight, BadgeCheck, Boxes, BriefcaseBusiness, CalendarDays, ChartNoAxesCombined, Check, CheckCircle2, ChevronDown, ChevronRight, CircleHelp, ClipboardList, Copy, Database, FileText, Globe2, History, Image, LayoutDashboard, Link2, LogOut, Megaphone, Menu, Minus, Package, Pencil, Plus, Route, Ruler, Search, Settings2, ShoppingBag, ShoppingCart, Sparkles, Store, Trash2, TriangleAlert, Truck, Users, Wallet, X } from 'lucide-react';
 import { AppFrame, PageHeading, StatCard } from '../../app/layout';
@@ -21,7 +22,7 @@ import { useTheme } from '../../app/ThemeProvider';
 import { CommercialAssetsEditor } from '../../components/commercial/CommercialAssetsEditor';
 import { CommercialAssetsGallery } from '../../components/commercial/CommercialAssetsGallery';
 import { GoogleMapsPreview } from '../../components/commercial/GoogleMapsPreview';
-import { RichTextEditor } from '../../components/studio/RichTextEditor';
+const RichTextEditor = lazy(() => import('../../components/studio/RichTextEditor').then((module) => ({ default: module.RichTextEditor })));
 import { commercialAssetManifest, persistCommercialAssets, type CommercialAssetDraft } from '../../lib/commercialAssets';
 import { posSaleAssetRecovery } from '../../lib/posSaleAssetRecovery';
 import { clearPendingPOSCashMovement, createPOSCashMovementKey, loadPendingPOSCashMovement, savePendingPOSCashMovement, type PendingPOSCashMovement } from '../../lib/posCashMovementRecovery';
@@ -30,7 +31,8 @@ import { POSCustomerPicker } from './components/POSCustomerPicker';
 import { POSCheckoutSteps, type POSCheckoutStep } from './components/POSCheckoutSteps';
 import { POSProductSearch, type POSStockSemanticMeta } from './components/POSProductSearch';
 import { POSMeasurementControls } from './components';
-import { ExecutiveQuotePdfModal, type QuoteData } from '../../components/ExecutiveQuotePdfModal';
+import type { QuoteData } from '../../components/ExecutiveQuotePdfModal';
+const ExecutiveQuotePdfModal = lazy(() => import('../../components/ExecutiveQuotePdfModal').then((module) => ({ default: module.ExecutiveQuotePdfModal })));
 import { AdvisorProductFavoriteButton } from '../../components/AdvisorProductFavoriteButton';
 import { useAdvisorProductFavorites } from '../../hooks/useAdvisorProductFavorites';
 import { buildPOSWhatsAppMessage, copyTextToClipboard } from '../../lib/whatsapp';
@@ -734,7 +736,7 @@ export function PosPage() {
   const confirmDialog=useConfirm();
   const { data, add, update, flash, refreshRemote }=useWorkspace();
   const { organizationId, user, roles, hasPermission }=useAuth();
-  const canManageCatalog = roles.includes('owner') || roles.includes('admin');
+  const canViewCatalog = hasPermission('catalog_admin', 'view');
   const { favoriteIds, toggleFavorite, status: favoriteStorageStatus }=useAdvisorProductFavorites(organizationId, user?.id);
   const productSearchInputRef = useRef<HTMLInputElement>(null);
   const [form,setForm]=useState({total:'',amountPaid:'',method:'Efectivo',customer:'',customerId:'',customerPhone:'',customerEmail:'',customerDocumentReference:'',description:'',productId:'',branchCode:'VIS',quantity:'1',quoteId:''});
@@ -785,10 +787,6 @@ export function PosPage() {
   const [cartPriceTier,setCartPriceTier]=useState<'pvp'|'instalacion'|'corporativo'>('pvp');
   const [cartOptionChoice,setCartOptionChoice]=useState('');
   const [cartFinishing,setCartFinishing]=useState<CommercialFinishingValue>({...emptyCommercialFinishing});
-  const [catalogLinks,setCatalogLinks]=useState([]);
-  const [catalogLinkStatus,setCatalogLinkStatus]=useState<'checking'|'ready'|'error'>('checking');
-  const [materialRecipes,setMaterialRecipes]=useState<any[]>([]);
-  const [materialRecipesStatus,setMaterialRecipesStatus]=useState<'checking'|'ready'|'error'>('checking');
   const [materialRecipesReload,setMaterialRecipesReload]=useState(0);
   const [centralQuotes,setCentralQuotes]=useState([]);
   const [configuredTaxRate,setConfiguredTaxRate]=useState(15);
@@ -1055,11 +1053,15 @@ export function PosPage() {
     if(cart.length)sessionStorage.setItem(posDraftStorageKey,JSON.stringify({version:1,savedAt:Date.now(),branchCode:form.branchCode,cart,discountPercent,discountReason,materialRequestsByLine,productionByLine}));
     else sessionStorage.removeItem(posDraftStorageKey);
   },[organizationId,user?.id,draftLoadedKey,posDraftStorageKey,cart,discountPercent,discountReason,materialRequestsByLine,form.branchCode,productionByLine]);
-  useEffect(()=>{
-    if(!data.branches.length)return;
-    if(data.branches.some((branch)=>branch.code===form.branchCode))return;
-    setForm((current)=>data.branches.some((branch)=>branch.code===current.branchCode)?current:{...current,branchCode:data.branches[0].code});
-  },[data.branches,form.branchCode]);
+  const checkoutBranches = useMemo(() => (data.branches || []).filter(
+    (branch) => hasPermission('sales', 'view', branch.id),
+  ), [data.branches, hasPermission]);
+  useEffect(() => {
+    if (!checkoutBranches.length || activeParkedOrderId) return;
+    setForm((current) => checkoutBranches.some((branch) => branch.code === current.branchCode)
+      ? current
+      : { ...current, branchCode: checkoutBranches[0].code });
+  }, [checkoutBranches, activeParkedOrderId, form.branchCode]);
   const resetCheckout=()=>{
     setForm((current)=>({total:'',amountPaid:'',method:'Efectivo',customer:'',customerId:'',customerPhone:'',customerEmail:'',customerDocumentReference:'',description:'',productId:'',branchCode:current.branchCode,quantity:'1',quoteId:''}));
     setCustomerQuery('');setSelectedCustomerSnapshot(null);setCart([]);setDiscountPercent('0');setDiscountReason('');setMaterialRequestsByLine({});setProductionByLine({});setActiveParkedOrderId('');setChargeNow(true);setPayments([{id:'payment-1',method:'Efectivo',amount:'',reference:'',note:''}]);
@@ -1068,21 +1070,10 @@ export function PosPage() {
     setCheckoutStep('order');
   };
   useEffect(()=>{
-    if(!supabase||!organizationId){setCatalogLinkStatus('error');return;}
+    if(!supabase||!organizationId)return;
     let active=true;
-    setCatalogLinkStatus('checking');
-    Promise.all([
-      supabase.from('catalog_inventory_links').select('catalog_product_id,inventory_variant_id,branch_id,location_code,active').eq('organization_id',organizationId).eq('active',true),
-      supabase.from('central_quotes').select('*').eq('organization_id',organizationId).eq('status','accepted').eq('price_confirmed',true).order('updated_at',{ascending:false}).limit(200)
-    ]).then(async ([links,quotes])=>{
+    supabase.from('central_quotes').select('*').eq('organization_id',organizationId).eq('status','accepted').eq('price_confirmed',true).order('updated_at',{ascending:false}).limit(200).then(async (quotes)=>{
       if(!active)return;
-      if(links.error){
-        setCatalogLinkStatus('error');
-        flash(`No se pudieron verificar los vínculos de stock: ${links.error.message}`);
-      }else{
-        setCatalogLinks(links.data||[]);
-        setCatalogLinkStatus('ready');
-      }
       if(quotes.error){
         flash(`No se pudieron cargar cotizaciones centrales: ${quotes.error.message}`);
       }else{
@@ -1379,17 +1370,6 @@ export function PosPage() {
   };
   useEffect(()=>{let active=true;if(!supabase||!organizationId)return undefined;refreshParkedOrders().catch(error=>{if(active)flash(`No se pudieron cargar las órdenes en espera: ${error.message}`);});return()=>{active=false;};},[organizationId,form.branchCode]);
   const canSearchCustomers=hasPermission('crm','view');
-  useEffect(()=>{
-    let active=true;
-    if(!supabase||!organizationId){setMaterialRecipes([]);setMaterialRecipesStatus('error');return()=>{active=false;};}
-    setMaterialRecipesStatus('checking');
-    void supabase.from('catalog_material_recipes').select('id,catalog_product_id,inventory_variant_id,branch_id,location_code,calculation_mode,fulfillment_stage,quantity_per_basis,waste_percent,active').eq('organization_id',organizationId).eq('active',true).then(({data:rows,error})=>{
-      if(!active)return;
-      if(error){setMaterialRecipes([]);setMaterialRecipesStatus('error');return;}
-      setMaterialRecipes(rows||[]);setMaterialRecipesStatus('ready');
-    });
-    return()=>{active=false;};
-  },[organizationId,materialRecipesReload]);
   const customerLookupActive=customerQuery.trim().length>=2||normalizeCustomerPhone(form.customerPhone).length>=3||form.customerEmail.trim().length>=3||String(form.customerDocumentReference||'').replace(/\D/g,'').length>=4;
   useEffect(()=>{
     let active=true;
@@ -1432,6 +1412,9 @@ export function PosPage() {
     return()=>{active=false;};
   },[form.customerId,canViewCustomerHistory,organizationId]);
   const selectedBranchId=cashierSession.branch?.code===form.branchCode?cashierSession.branch.id:data.branches.find((branch)=>branch.code===form.branchCode)?.id||'';
+  const { links: catalogLinks, recipes: materialRecipes, inventory: commercialInventory, status: catalogLinkStatus } =
+    useCommercialStock('sales', selectedBranchId, materialRecipesReload);
+  const materialRecipesStatus = catalogLinkStatus;
   const branchName=data.branches.find((branch)=>branch.code===form.branchCode)?.name||(form.branchCode==='GIGA'?'Gigaprint':form.branchCode==='VIS'?'Visual Corp':form.branchCode);
   const quotePreview=centralQuotes.find((quote)=>quote.id===form.quoteId);
   const recoveredQuoteLines=pendingSaleRecoveryMode&&pendingSaleSnapshotRef.current?.form?.quoteId===form.quoteId&&Array.isArray(pendingSaleSnapshotRef.current?.saleLines)?pendingSaleSnapshotRef.current.saleLines:[];
@@ -1587,8 +1570,8 @@ export function PosPage() {
   const pendingQuoteSnapshotChanged=Boolean(pendingSaleRecoveryMode&&form.quoteId&&Array.isArray(pendingSaleSnapshotRef.current?.saleLines)&&pendingSaleSnapshotRef.current.saleLines.length&&posSaleLinesSignature(pendingSaleSnapshotRef.current.saleLines)!==posSaleLinesSignature(currentQuoteLines));
   const pendingOperationChanged=pendingSaleChanged||pendingQuoteSnapshotChanged;
   const previewLines=form.quoteId?currentQuoteLines.map((line)=>({line_key:line.line_key,catalog_product_id:line.catalog_product_id,variant_id:line.variant_id||null,quantity:line.quantity})):cart.map((line)=>({line_key:line.key,catalog_product_id:line.productId||null,variant_id:line.inventoryVariantId||null,quantity:Number(line.billingQuantity)||Number(line.quantity)}));
-  const previewShortages=findPOSStockShortages(previewLines,catalogLinks,selectedBranchId,data.inventory);
-  const previewRecipeShortages=findPOSRecipeShortages(saleMaterialLines,materialRecipes,selectedBranchId,data.inventory,materialRequestsByLine);
+  const previewShortages=findPOSStockShortages(previewLines,catalogLinks,selectedBranchId,commercialInventory);
+  const previewRecipeShortages=findPOSRecipeShortages(saleMaterialLines,materialRecipes,selectedBranchId,commercialInventory,materialRequestsByLine);
   const previewRecipeConfigurationIssues=previewRecipeShortages.filter((issue)=>issue.kind==='configuration');
   const previewConfigurationIssues=[...previewShortages.filter((issue)=>issue.kind==='configuration'),...previewRecipeConfigurationIssues,...findPOSRecipeLinkConflicts(saleMaterialLines,catalogLinks,materialRecipes,selectedBranchId)];
   const allPreviewShortages=[...previewShortages.filter((issue)=>issue.kind!=='configuration'),...previewRecipeShortages.filter((issue)=>issue.kind!=='configuration')];
@@ -1624,9 +1607,9 @@ export function PosPage() {
   const salesToday=posDaySales;
   const inventoryByVariant=useMemo(()=>{
     const rows=new Map<string,any[]>();
-    data.inventory.filter(row=>row.branchId===selectedBranchId&&!row.archived).forEach(row=>rows.set(row.variantId,[...(rows.get(row.variantId)||[]),row]));
+    commercialInventory.filter(row=>row.branchId===selectedBranchId&&!row.archived).forEach(row=>rows.set(row.variantId,[...(rows.get(row.variantId)||[]),row]));
     return rows;
-  },[data.inventory,selectedBranchId]);
+  },[commercialInventory,selectedBranchId]);
   const linksByProduct=useMemo(()=>catalogLinks.filter(link=>link.active&&link.branch_id===selectedBranchId).reduce((links,link)=>{
     links.set(link.catalog_product_id,[...(links.get(link.catalog_product_id)||[]),link]);return links;
   },new Map<string,any[]>()),[catalogLinks,selectedBranchId]);
@@ -1638,20 +1621,20 @@ export function PosPage() {
   const stockByProduct=useMemo(()=>Object.fromEntries(modeCatalog.map(product=>{
     const links=linksByProduct.get(product.id)||[];
     if(!links.length)return [product.id,'Sin vínculo de inventario'];
-    const stocks=links.map((link)=>getPOSLinkedVariantStock(link,data.inventory));
+    const stocks=links.map((link)=>getPOSLinkedVariantStock(link,commercialInventory));
     const counted=stocks.filter((stock)=>stock&&!stock.sourceStatus);
     const available=counted.reduce((sum,stock)=>sum+Number(stock.availableQuantity??(Number(stock.quantity||0)-Number(stock.reservedQuantity||0))),0);
     const unit=counted[0]?.unit||product.unit||'unidades';
     if(!counted.length)return [product.id,links.length>1?`${links.length} variantes · conteo pendiente`:'Disponibilidad por confirmar'];
     if(links.length>1&&counted.length<links.length)return [product.id,`Total parcial ${available} ${unit} · ${links.length-counted.length} variante(s) sin conteo`];
     return [product.id,links.length>1?`Total por ${links.length} variantes: ${available} ${unit}`:`Disponible: ${available} ${unit}`];
-  })),[modeCatalog,linksByProduct,data.inventory]);
+  })),[modeCatalog,linksByProduct,commercialInventory]);
   const stockMetaByProduct=useMemo<Record<string,POSStockSemanticMeta>>(()=>Object.fromEntries(data.catalog.map(product=>{
     const links=linksByProduct.get(product.id)||[];
     if(!links.length){
       return [product.id,{tone:'unlinked',label:'Sin vínculo · no descuenta stock',linked:false}];
     }
-    const stocks=links.map((link)=>({link,...getPOSLinkedVariantLabel(link,data.inventory)}));
+    const stocks=links.map((link)=>({link,...getPOSLinkedVariantLabel(link,commercialInventory)}));
     const counted=stocks.filter((entry)=>entry.stock&&!entry.stock.sourceStatus);
     const primaryLink=links[0];
     if(!counted.length)return [product.id,{tone:'low',label:links.length>1?`${links.length} variantes · conteo pendiente`:'Conteo físico pendiente',locationCode:primaryLink.location_code||'',linked:true}];
@@ -1668,7 +1651,7 @@ export function PosPage() {
       return [product.id,{tone:'low',label:`Stock bajo: ${available} ${unit}${variantSummary}`,availableQuantity:available,unit,locationCode:primaryLink.location_code||'',linked:true}];
     }
     return [product.id,{tone:'available',label:`En stock: ${available} ${unit}${variantSummary}`,availableQuantity:available,unit,locationCode:primaryLink.location_code||'',linked:true}];
-  })),[data.catalog,linksByProduct,data.inventory]);
+  })),[data.catalog,linksByProduct,commercialInventory]);
   const acceptedQuotes=useMemo(()=>centralQuotes.filter((quote)=>quote.status==='accepted'&&quote.price_confirmed&&quote.selected_total!==null),[centralQuotes]);
   const filteredAcceptedQuotes=useMemo(()=>{
     if(!quoteSearchQuery.trim())return acceptedQuotes;
@@ -1714,11 +1697,11 @@ export function PosPage() {
   const effectiveCartVariantId=cartVariantStillLinked?cartVariantId:selectedCartVariantLinks.length===1?selectedCartVariantLinks[0].inventory_variant_id:'';
   const selectedCatalogLink=selectedCartVariantLinks.find(link=>link.inventory_variant_id===effectiveCartVariantId)||null;
   const measurementStockLink=selectedCatalogLink;
-  const measurementStock=measurementStockLink&&getPOSLinkedVariantStock(measurementStockLink,data.inventory);
+  const measurementStock=measurementStockLink&&getPOSLinkedVariantStock(measurementStockLink,commercialInventory);
   const measurementStockUnit=String(measurementStock?.unit||'').trim().toLocaleLowerCase('es');
   const measurementStockUnitIsArea=/^(m²|m2|m\^2|metro cuadrado|metros cuadrados)$/.test(measurementStockUnit);
   const invalidMeasurementStockLink=cartMode==='area'&&Boolean(measurementStockLink)&&!measurementStockUnitIsArea;
-  const selectedLinkedStock=selectedCatalogLink&&getPOSLinkedVariantStock(selectedCatalogLink,data.inventory);
+  const selectedLinkedStock=selectedCatalogLink&&getPOSLinkedVariantStock(selectedCatalogLink,commercialInventory);
   const selectedAvailableStock=selectedLinkedStock?Number(selectedLinkedStock.availableQuantity??(Number(selectedLinkedStock.quantity||0)-Number(selectedLinkedStock.reservedQuantity||0))):0;
   const cartInventoryStatus=(line)=>{
     if(catalogLinkStatus==='checking')return 'Comprobando vínculo de inventario…';
@@ -1729,11 +1712,11 @@ export function PosPage() {
     if(!links.length)return trackedAccessoryProductIds.has(line.productId)?'Ojal sin vínculo · no se puede confirmar':'Sin vínculo · no descuenta stock';
     const link=links.find(item=>item.inventory_variant_id===line.inventoryVariantId)||(links.length===1?links[0]:null);
     if(!link)return 'Selecciona talla, color o variante de inventario antes de confirmar.';
-    const stock=getPOSLinkedVariantStock(link,data.inventory);
+    const stock=getPOSLinkedVariantStock(link,commercialInventory);
     if(!stock||stock.sourceStatus)return 'Conteo pendiente · el faltante puede generar compra urgente';
     const available=Number(stock.availableQuantity??(Number(stock.quantity||0)-Number(stock.reservedQuantity||0)));
     const required=Number(line.billingQuantity)||Number(line.quantity)||0;
-    const variant=getPOSLinkedVariantLabel(link,data.inventory);
+    const variant=getPOSLinkedVariantLabel(link,commercialInventory);
     return available<required?`Faltan ${Math.max(0,required-available)} ${stock.unit||'unidades'} · ${variant.label} · compra urgente`:`Descontará ${required} ${stock.unit||'unidades'} de ${variant.label}`;
   };
   const cartInventoryTone=(line): 'available'|'warning'|'neutral' => {
@@ -1742,7 +1725,7 @@ export function PosPage() {
     if(!links.length)return trackedAccessoryProductIds.has(line.productId)?'warning':'neutral';
     const link=links.find(item=>item.inventory_variant_id===line.inventoryVariantId)||(links.length===1?links[0]:null);
     if(!link)return 'warning';
-    const stock=getPOSLinkedVariantStock(link,data.inventory);
+    const stock=getPOSLinkedVariantStock(link,commercialInventory);
     if(!stock||stock.sourceStatus)return 'warning';
     const available=Number(stock.availableQuantity??(Number(stock.quantity||0)-Number(stock.reservedQuantity||0)));
     const required=Number(line.billingQuantity)||Number(line.quantity)||0;
@@ -1818,7 +1801,7 @@ export function PosPage() {
     const catalogProduct=data.catalog.find(product=>[product.sku,...(product.customOptions?.quantity_pricing?.legacy_skus||[])]
       .some(sku=>String(sku||'').trim().toLocaleUpperCase('es')===scannedCode));
     if(catalogProduct){chooseCartProduct(catalogProduct);flash(`Código ${scannedCode} reconocido: ${catalogProduct.name}. Revisa cantidad, medidas y tarifa.`);return;}
-    const stock=data.inventory.find(row=>row.branchId===selectedBranchId&&!row.archived&&[row.sku,row.variantSku].some(code=>String(code||'').trim().toLocaleUpperCase('es')===scannedCode));
+    const stock=commercialInventory.find(row=>row.branchId===selectedBranchId&&!row.archived&&[row.sku,row.variantSku].some(code=>String(code||'').trim().toLocaleUpperCase('es')===scannedCode));
     if(!stock){if(highlightedProduct){chooseCartProduct(highlightedProduct);return;}flash(`No encontramos el código ${scannedCode} en el catálogo ni en el inventario de ${branchName}.`);return;}
     const link=catalogLinks.find(item=>item.active&&item.branch_id===stock.branchId&&item.inventory_variant_id===stock.variantId);
     const product=link&&data.catalog.find(item=>item.id===link.catalog_product_id);
@@ -2168,7 +2151,7 @@ export function PosPage() {
       const finishing=calculateCommercialFinishing(sourceLine.finishing_options,pieces);
       const finishingSnapshot={...snapshotCommercialFinishing(sourceLine.finishing_options,pieces),eyelet_total_count:finishing.eyeletTotalCount,eyelet_unit_price:finishing.eyeletUnitPrice,eyelet_total:finishing.eyeletTotal,design_label:finishing.designLabel,design_total:finishing.designTotal,total:finishing.total};
       const linkedVariant=catalogLinks.find((link)=>link.active&&link.branch_id===selectedBranchId&&link.catalog_product_id===line.catalog_product_id&&link.inventory_variant_id===line.variant_id);
-      const variantLabel=linkedVariant?getPOSLinkedVariantLabel(linkedVariant,data.inventory):null;
+      const variantLabel=linkedVariant?getPOSLinkedVariantLabel(linkedVariant,commercialInventory):null;
       const variantSnapshot=variantLabel?`Inventario: ${variantLabel.label}${variantLabel.sku?` · ${variantLabel.sku}`:''}`:'';
       return { ...requestsForLine({...line,variant_id:line.variant_id||null,description:[line.description,...(variantSnapshot?[variantSnapshot]:[]),...finishing.summary].filter(Boolean).join(' · '),finishing_options:finishingSnapshot}),sku:data.catalog.find(product=>product.id===line.catalog_product_id)?.sku||line.sku||line.catalog_product_id||'' };
     }):cart.map(line=>{
@@ -2176,7 +2159,7 @@ export function PosPage() {
       const productLinks=catalogLinks.filter((link)=>link.active&&link.branch_id===selectedBranchId&&link.catalog_product_id===line.productId);
       const variantId=productLinks.find((link)=>link.inventory_variant_id===line.inventoryVariantId)?.inventory_variant_id||(productLinks.length===1?productLinks[0].inventory_variant_id:'');
       const linkedVariant=catalogLinks.find((link)=>link.active&&link.branch_id===selectedBranchId&&link.catalog_product_id===line.productId&&link.inventory_variant_id===variantId);
-      const variantLabel=linkedVariant?getPOSLinkedVariantLabel(linkedVariant,data.inventory):null;
+      const variantLabel=linkedVariant?getPOSLinkedVariantLabel(linkedVariant,commercialInventory):null;
       const variantSnapshot=variantLabel?`Inventario: ${variantLabel.label}${variantLabel.sku?` · ${variantLabel.sku}`:''}`:'';
       return requestsForLine({
         line_key:line.key,
@@ -2193,8 +2176,8 @@ export function PosPage() {
     const discountAuditNote=!form.quoteId&&manualDiscountAmount>0?`Descuento comercial (${manualDiscountPercent}%): ${discountReason.trim()}`:'';
     const quoteDiscountAuditNote=form.quoteId&&quoteDiscount>0?`Descuento comercial (${Math.round(Number(quoteFinancial?.discount_percent)||0)}%): ${String(quoteFinancial?.discount_reason||'Descuento aprobado en cotización').trim()}`:'';
     const saleNoteWithDiscount=[discountAuditNote,quoteDiscountAuditNote,saleNote].filter(Boolean).join('\n');
-    const recipeShortages=findPOSRecipeShortages(lines,materialRecipes,selectedBranchId,data.inventory,materialRequestsByLine);
-    const directStockIssues=findPOSStockShortages(lines,catalogLinks,selectedBranchId,data.inventory);
+    const recipeShortages=findPOSRecipeShortages(lines,materialRecipes,selectedBranchId,commercialInventory,materialRequestsByLine);
+    const directStockIssues=findPOSStockShortages(lines,catalogLinks,selectedBranchId,commercialInventory);
     const configurationIssues=[...directStockIssues.filter((issue)=>issue.kind==='configuration'),...recipeShortages.filter((issue)=>issue.kind==='configuration'),...findPOSRecipeLinkConflicts(lines,catalogLinks,materialRecipes,selectedBranchId)];
     if(configurationIssues.length){flash(configurationIssues[0].message||'Corrige los vínculos y datos de inventario antes de cobrar.');return;}
     const shortages=[
@@ -2251,9 +2234,10 @@ export function PosPage() {
       const completingParkedOrder=activeParkedOrderId;
       if(form.quoteId)setCentralQuotes(rows=>rows.map(q=>q.id===form.quoteId?{...q,status:'converted'}:q));
       await refreshRemote();
+      setMaterialRecipesReload((value) => value + 1);
       await refreshPOSDaySales();
       if(completingParkedOrder)await refreshParkedOrders().catch(()=>{});
-      setLastSaleConfirmation({code:sale.sale_code||sale.sale_id,total:Number(sale.total??total),paid:Number(sale.paid??paymentState.applied),balance:Number(sale.balance??Math.max(0,total-paymentState.applied)),branch:branchName,change:paymentState.change,deliveryAt:fulfillment.deliveryAt||''});
+      setLastSaleConfirmation({code:sale.sale_code||sale.sale_id,customer:form.customer?.trim()||'CLIENTE',total:Number(sale.total??total),paid:Number(sale.paid??paymentState.applied),balance:Number(sale.balance??Math.max(0,total-paymentState.applied)),branch:branchName,change:paymentState.change,deliveryAt:fulfillment.deliveryAt||''});
       resetCheckout();clearPendingSaleStorage();pendingSaleKey.current='';pendingSaleSnapshotRef.current=null;setPendingSaleRecoveryMode(false);
       flash(shortages.length||sale.backordered_quantity||materialBackorder?'Orden confirmada; el faltante de producto o material quedó como compra urgente.':`Venta ${sale.sale_code||''} confirmada con sus datos de entrega e instalación.`);
     }catch(error){if(!saleRequestStarted&&!hadPendingSaleKey){pendingSaleKey.current='';pendingSaleSnapshotRef.current=null;setPendingSaleRecoveryMode(false);clearPendingSaleStorage();}flash(saleRequestStarted?`La orden puede haberse registrado antes de la falla. Se conserva la clave de recuperación y los datos locales de esta sesión para reintentar sin duplicarla: ${error.message}`:`No se envió la venta porque no se pudo preparar la recuperación de la sesión: ${error.message}`);}
@@ -2301,13 +2285,18 @@ export function PosPage() {
         throw error;
       }
       paymentAccepted=true;
+      window.dispatchEvent(new Event('visualcorp:production-changed'));
       let recoveryCleared=true;
       try{clearPendingPOSBalancePayment(organizationId,user.id,sale.id);}
       catch{recoveryCleared=false;}
       if(recoveryCleared)setBalancePaymentRecovery(current=>{const pending={...current.pending};delete pending[sale.id];return{...current,pending};});
       setPaymentTarget(null);
       setPaymentForm({amount:'',method:'Efectivo',reference:'',note:''});
-      try{await refreshRemote();await refreshPOSDaySales();}
+      try{
+        await refreshRemote();
+        setMaterialRecipesReload((value) => value + 1);
+        await refreshPOSDaySales();
+      }
       catch{flash('El abono sí quedó guardado. No se pudo actualizar la vista; consulta de nuevo las ventas antes de registrar otro.');return;}
       const changeCents=Math.max(0,intent.receivedCents-intent.appliedCents);
       if(!recoveryCleared)flash('El abono quedó guardado. No pude limpiar el respaldo local; usa “Reintentar abono pendiente” para confirmar y limpiar la misma clave.');
@@ -2342,13 +2331,13 @@ export function PosPage() {
           </UiBadge>
         </div>}
       />
-      {lastSaleConfirmation&&<section className="pos-sale-success" role="status" aria-live="polite"><span className="pos-sale-success-icon"><Check size={19}/></span><div className="pos-sale-success-copy"><small>VENTA REGISTRADA · {lastSaleConfirmation.branch}</small><h2>{lastSaleConfirmation.code}</h2><span>Total {formatMoney(lastSaleConfirmation.total)} · Aplicado {formatMoney(lastSaleConfirmation.paid)} · Saldo {formatMoney(lastSaleConfirmation.balance)}{lastSaleConfirmation.change>0?` · Vuelto ${formatMoney(lastSaleConfirmation.change)}`:''}</span></div><button className="icon-button" type="button" aria-label="Cerrar confirmación de venta" onClick={()=>setLastSaleConfirmation(null)}><X size={16}/></button></section>}
+      {lastSaleConfirmation&&<section className="pos-sale-success" role="status" aria-live="polite"><span className="pos-sale-success-icon"><Check size={19}/></span><div className="pos-sale-success-copy"><small>VENTA REGISTRADA · {lastSaleConfirmation.branch}</small><h2>{lastSaleConfirmation.code}</h2><span>Total {formatMoney(lastSaleConfirmation.total)} · Aplicado {formatMoney(lastSaleConfirmation.paid)} · Saldo {formatMoney(lastSaleConfirmation.balance)}{lastSaleConfirmation.change>0?` · Vuelto ${formatMoney(lastSaleConfirmation.change)}`:''}</span></div><button className="button button-outline" type="button" onClick={async()=>{const tpl=`VN ${lastSaleConfirmation.code} ${String(lastSaleConfirmation.customer||'CLIENTE').trim().toUpperCase().slice(0,28)}`.replace(/\s+/g,' ').trim();try{await copyTextToClipboard(tpl);flash(`Plantilla para Diseño copiada: ${tpl}`);}catch(err:any){flash(err?.message||'No se pudo copiar la plantilla.');}}}><Copy size={15}/> Copiar plantilla para Diseño</button><button className="icon-button" type="button" aria-label="Cerrar confirmación de venta" onClick={()=>setLastSaleConfirmation(null)}><X size={16}/></button></section>}
 
       <section className="pos-counter-strip" aria-label="Cinta operativa de mostrador">
         <div className="pos-counter-block pos-counter-branch">
           <span className="pos-counter-block-label"><Store size={13} aria-hidden="true"/> SUCURSAL</span>
           <div className="pos-branch-pills" role="group" aria-label="Cambiar sucursal activa">
-            {(data.branches.length?data.branches:[{id:'vis',code:'VIS',name:'Visual Corp'},{id:'giga',code:'GIGA',name:'Gigaprint'}]).map((branch)=><button
+            {checkoutBranches.map((branch)=><button
               key={branch.code}
               type="button"
               className={`pos-branch-pill${form.branchCode===branch.code?' is-active':''}`}
@@ -2532,7 +2521,7 @@ export function PosPage() {
             </select>
             <small className="pos-field-help">Puedes armar una venta nueva o cargar una cotización aprobada con su precio confirmado.</small>
           </label>
-          <label className="pos-payment-fields pos-branch-selector"><span>Sucursal</span><select value={form.branchCode} disabled={!data.branches.length||Boolean(activeParkedOrderId)} onChange={(event)=>setForm((current)=>({...current,branchCode:event.target.value}))}>{data.branches.length?data.branches.map((branch)=><option key={branch.id} value={branch.code}>{branch.name||branch.code}</option>):<option value={form.branchCode}>{branchName}</option>}</select><small className="pos-field-help">{activeParkedOrderId?'La sucursal queda fija mientras editas una orden recuperada.':'Define de qué inventario se descuenta y en qué caja ingresa.'}</small></label>
+          <label className="pos-payment-fields pos-branch-selector"><span>Sucursal</span><select value={form.branchCode} disabled={!checkoutBranches.length||Boolean(activeParkedOrderId)} onChange={(event)=>setForm((current)=>({...current,branchCode:event.target.value}))}>{checkoutBranches.length?checkoutBranches.map((branch)=><option key={branch.id} value={branch.code}>{branch.name||branch.code}</option>):<option value={form.branchCode}>{branchName}</option>}</select><small className="pos-field-help">{activeParkedOrderId?'La sucursal queda fija mientras editas una orden recuperada.':'Define de qué inventario se descuenta y en qué caja ingresa.'}</small></label>
         </div>
         <POSCustomerPicker customers={data.customers||[]} remoteMatches={customerLookupActive&&canSearchCustomers&&!form.customerId&&customerSearch.results!==null&&!customerSearch.error?customerSearch.results:null} searchingCustomers={customerSearch.loading} searchError={customerSearch.error} onRetrySearch={()=>setCustomerSearchRequest((request)=>request+1)} canShowMore={Boolean(customerSearch.hasMore&&customerSearchLimit<20)} onShowMore={()=>setCustomerSearchLimit(20)} selectedCustomer={selectedCustomer} duplicateCustomer={duplicateCustomer} customerName={form.customer} onNewNameChange={(value)=>setForm((current)=>({...current,customer:value}))} query={customerQuery} onQueryChange={updateCustomerQuery} onSelect={choosePOSCustomer} phone={form.customerPhone} email={form.customerEmail} documentReference={form.customerDocumentReference} onContactChange={(field,value)=>setForm((current)=>({...current,[field==='phone'?'customerPhone':field==='email'?'customerEmail':'customerDocumentReference']:value}))} canViewSales={canViewCustomerHistory} historyLoading={customerHistory.loading} historyCount={customerHistory.count} historySummary={customerHistory.summary} recentPurchases={customerHistory.rows} onOpenPurchase={(purchase)=>setDetailTarget({kind:'sale',id:purchase.id,code:purchase.code})}/>
         {form.quoteId?<div className="pos-quote-total"><span>Total aprobado en cotización</span><strong>{formatMoney(form.total)}</strong><small>El total se conserva igual al aprobado.</small></div>:<>
@@ -2567,7 +2556,7 @@ export function PosPage() {
               onQuickAdd={catalogKind==='product'&&cartMode==='quantity'?quickAddProductToCart:undefined}
               emptyStateTitle={catalogKind==='service'?'Aún no hay servicios disponibles para vender':'No hay artículos en esta modalidad'}
               emptyStateDescription={catalogKind==='service'?'Publica un servicio con al menos un paquete y una tarifa confirmada para habilitarlo aquí.':'Pide a administración que complete el catálogo.'}
-              emptyStateAction={catalogKind==='service'&&canManageCatalog?<Link className="button button-outline pos-service-catalog-link" to="/operaciones/servicios">Administrar catálogo de servicios <ArrowUpRight size={14}/></Link>:undefined}
+              emptyStateAction={catalogKind==='service'&&canViewCatalog?<Link className="button button-outline pos-service-catalog-link" to="/operaciones/servicios">Abrir catálogo de servicios <ArrowUpRight size={14}/></Link>:undefined}
               resultNoun={catalogKind==='service'?'servicio':'producto'} showInventoryFilters={catalogKind==='product'}
             />
             {favoriteStorageStatus==='local'&&<small className="pos-favorite-storage-note">No se pudieron sincronizar con tu cuenta; tus favoritos siguen guardados en este navegador.</small>}
@@ -2598,7 +2587,7 @@ export function PosPage() {
             {selectedCartProduct&&selectedCartVariantLinks.length>1&&<label className="pos-inventory-variant-select" style={{display:'grid',gap:'.35rem',minWidth:0,maxWidth:'100%'}}>Variante física · talla, color u opción registrada
               <select style={{width:'100%',minWidth:0,maxWidth:'100%'}} value={effectiveCartVariantId} onChange={(event)=>setCartVariantId(event.target.value)}>
                 <option value="">Selecciona una variante</option>
-                {selectedCartVariantLinks.map((link)=>{const option=getPOSLinkedVariantLabel(link,data.inventory);return <option key={link.inventory_variant_id} value={link.inventory_variant_id}>{option.optionLabel}</option>;})}
+                {selectedCartVariantLinks.map((link)=>{const option=getPOSLinkedVariantLabel(link,commercialInventory);return <option key={link.inventory_variant_id} value={link.inventory_variant_id}>{option.optionLabel}</option>;})}
               </select>
               <small>La venta descontará exactamente la variante elegida.</small>
             </label>}
@@ -2644,10 +2633,10 @@ export function PosPage() {
         </div>
         {checkoutStep==='details'&&<section className="pos-checkout-details" aria-label="Detalles del trabajo">
           <div className="pos-stage-heading"><span className="eyebrow">ETAPA 2 DE 3</span><h3>Detalles del trabajo</h3><p>Completa producción, entrega y referencias cuando el pedido las necesite.</p></div>
-          <POSMaterialUsage lines={saleMaterialLines} recipes={materialRecipes} inventory={data.inventory} branchId={selectedBranchId} values={materialRequestsByLine} status={materialRecipesStatus} onChange={updateMaterialRequest} onRetry={()=>setMaterialRecipesReload((value)=>value+1)}/>
+          <POSMaterialUsage lines={saleMaterialLines} recipes={materialRecipes} inventory={commercialInventory} branchId={selectedBranchId} values={materialRequestsByLine} status={materialRecipesStatus} onChange={updateMaterialRequest} onRetry={()=>setMaterialRecipesReload((value)=>value+1)}/>
         <POSProductionDetails lines={productionLines} values={productionByLine} routeByProduct={recommendedWorkflowByProduct} routeSourceByProduct={workflowSourceByProduct} templates={workflowTemplates} routeStatus={workflowRouteStatus} onChange={(lineKey,value)=>setProductionByLine((current)=>({...current,[lineKey]:value}))}/>
         <section className="pos-fulfillment-fields" aria-labelledby="pos-fulfillment-title"><div><span className="eyebrow">ENTREGA Y PRODUCCIÓN</span><h3 id="pos-fulfillment-title">Fechas y ubicación del pedido</h3><p>Se guardan con la venta para que Finanzas y Producción consulten la misma información.</p></div><label className="pos-install-toggle"><input type="checkbox" checked={fulfillment.installationRequired} onChange={(event)=>setFulfillment({...fulfillment,installationRequired:event.target.checked})}/> Requiere instalación</label>{fulfillment.installationRequired&&<><label>Ubicación de instalación<input value={fulfillment.installationAddress} onChange={(event)=>setFulfillment({...fulfillment,installationAddress:event.target.value})} placeholder="Dirección o referencia"/></label><div className="pos-location-tools"><button type="button" className="button button-outline" onClick={()=>setShowLocationPicker(true)}>Ubicar en Google Maps</button>{fulfillment.latitude&&fulfillment.longitude&&<span>Pin guardado · {fulfillment.latitude}, {fulfillment.longitude}</span>}</div><GoogleMapsPreview url={mapLink} address={fulfillment.installationAddress} coordinates={fulfillment.latitude&&fulfillment.longitude?`${fulfillment.latitude},${fulfillment.longitude}`:""}/><div className="pos-cart-inputs"><label>Latitud (opcional)<input inputMode="decimal" value={fulfillment.latitude} onChange={(event)=>setFulfillment({...fulfillment,latitude:event.target.value})} placeholder="-2.1234567"/></label><label>Longitud (opcional)<input inputMode="decimal" value={fulfillment.longitude} onChange={(event)=>setFulfillment({...fulfillment,longitude:event.target.value})} placeholder="-79.1234567"/></label></div><label>Instalación estimada<input type="datetime-local" value={fulfillment.installationAt} onChange={(event)=>setFulfillment({...fulfillment,installationAt:event.target.value})}/></label></>}<label>Fecha de entrega<input type="datetime-local" value={fulfillment.deliveryAt} onChange={(event)=>setFulfillment({...fulfillment,deliveryAt:event.target.value})}/></label></section>{showLocationPicker&&<div className="pos-map-backdrop" role="presentation" onMouseDown={(event)=>{if(event.target===event.currentTarget)setShowLocationPicker(false);}}><section className="pos-map-dialog" role="dialog" aria-modal="true" aria-labelledby="pos-map-title"><div className="panel-heading"><div><span className="eyebrow">UBICACIÓN DEL PEDIDO</span><h2 id="pos-map-title">Selecciona el lugar</h2></div><button className="icon-button" type="button" aria-label="Cerrar mapa" onClick={()=>setShowLocationPicker(false)}><X size={17}/></button></div><p>Abre Google Maps para buscar el sitio o colocar un pin. Puedes pegar el enlace compartido tal como lo copiaste, sin escribir https://.</p><label>Dirección o referencia<input value={fulfillment.installationAddress} onChange={(event)=>setFulfillment({...fulfillment,installationAddress:event.target.value})} placeholder="Busca la dirección o el sitio"/></label><label>Enlace compartido de Google Maps<input type="text" inputMode="url" autoCapitalize="off" autoCorrect="off" value={mapLink} onChange={(event)=>{setMapLink(event.target.value);const point=coordinatesFromMapLink(event.target.value);if(point)setFulfillment(current=>({...current,...point}));}} placeholder="maps.app.goo.gl/… o google.com/maps/…"/></label><GoogleMapsPreview url={mapLink} address={fulfillment.installationAddress} coordinates={fulfillment.latitude&&fulfillment.longitude?`${fulfillment.latitude},${fulfillment.longitude}`:""}/><div className="pos-map-coordinates"><label>Latitud<input inputMode="decimal" value={fulfillment.latitude} onChange={(event)=>setFulfillment({...fulfillment,latitude:event.target.value})}/></label><label>Longitud<input inputMode="decimal" value={fulfillment.longitude} onChange={(event)=>setFulfillment({...fulfillment,longitude:event.target.value})}/></label></div><div className="pos-submit-actions"><a className="button button-outline" href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(fulfillment.latitude&&fulfillment.longitude?`${fulfillment.latitude},${fulfillment.longitude}`:fulfillment.installationAddress||'Milagro, Ecuador')}`} target="_blank" rel="noreferrer">Abrir Google Maps</a><button className="button button-dark" type="button" onClick={()=>setShowLocationPicker(false)}>Guardar ubicación</button></div></section></div>}
-        <label>Notas internas<textarea rows={2} value={form.description} onChange={(event)=>setForm({...form,description:event.target.value})} placeholder="Detalles acordados para esta orden"/></label><section className="panel"><div className="panel-heading"><div><span className="eyebrow">BRIEF DEL TRABAJO</span><h3>Descripción e indicaciones</h3></div></div><RichTextEditor label="Descripción enriquecida" value={clientBriefHtml} onChange={setClientBriefHtml} minHeight={150} placeholder="Describe el diseño, materiales, ubicación, acabados o solicitudes del cliente…"/></section>{form.quoteId&&<CommercialAssetsGallery kind="quote" documentId={form.quoteId}/>}{saleAssetsRecoveryNotice&&<UiNotice tone={saleAssetsRecoveryStatus==='error'?'warning':'info'} title={saleAssetsRecoveryStatus==='error'?'Adjuntos conservados localmente':'Adjuntos recuperados'}><p>{saleAssetsRecoveryNotice}</p></UiNotice>}{saleAssetsRecoveryStatus==='loading'?<UiNotice tone="info" title="Recuperando adjuntos"><p>Estoy comprobando los archivos guardados antes de habilitar otra venta.</p></UiNotice>:<CommercialAssetsEditor value={saleAssets} onChange={handleSaleAssetsChange} label="Fotos del sitio, referencias y diseños"/>}
+        <label>Notas internas<textarea rows={2} value={form.description} onChange={(event)=>setForm({...form,description:event.target.value})} placeholder="Detalles acordados para esta orden"/></label><section className="panel"><div className="panel-heading"><div><span className="eyebrow">BRIEF DEL TRABAJO</span><h3>Descripción e indicaciones</h3></div></div><Suspense fallback={<div className="muted" role="status">Cargando editor…</div>}><RichTextEditor label="Descripción enriquecida" value={clientBriefHtml} onChange={setClientBriefHtml} minHeight={150} placeholder="Describe el diseño, materiales, ubicación, acabados o solicitudes del cliente…"/></Suspense></section>{form.quoteId&&<CommercialAssetsGallery kind="quote" documentId={form.quoteId}/>}{saleAssetsRecoveryNotice&&<UiNotice tone={saleAssetsRecoveryStatus==='error'?'warning':'info'} title={saleAssetsRecoveryStatus==='error'?'Adjuntos conservados localmente':'Adjuntos recuperados'}><p>{saleAssetsRecoveryNotice}</p></UiNotice>}{saleAssetsRecoveryStatus==='loading'?<UiNotice tone="info" title="Recuperando adjuntos"><p>Estoy comprobando los archivos guardados antes de habilitar otra venta.</p></UiNotice>:<CommercialAssetsEditor value={saleAssets} onChange={handleSaleAssetsChange} label="Fotos del sitio, referencias y diseños"/>}
           <div className="pos-step-actions"><button className="button button-outline" type="button" onClick={()=>setCheckoutStep('order')}>Volver al pedido</button><button className="button button-dark" type="button" onClick={continueToPayment}>Revisar y cobrar <ChevronRight size={15}/></button></div>
         </section>}
         {checkoutStep==='payment'&&<section className="pos-checkout-review" aria-label="Revisión antes de confirmar">
@@ -2685,7 +2674,7 @@ export function PosPage() {
             </button>
           </div>
           {form.quoteId
-            ? <POSApprovedQuoteSummary lines={currentQuoteLines} quoteCode={quotePreview?.quote_code || 'Pedido aprobado'} total={activeTotal} emptyDescription={form.description} variantLinks={catalogLinks} branchId={selectedBranchId} inventory={data.inventory} onVariantChange={(lineKey,variantId)=>setSelectedQuoteVariants((current)=>({...current,[lineKey]:variantId}))}/>
+            ? <POSApprovedQuoteSummary lines={currentQuoteLines} quoteCode={quotePreview?.quote_code || 'Pedido aprobado'} total={activeTotal} emptyDescription={form.description} variantLinks={catalogLinks} branchId={selectedBranchId} inventory={commercialInventory} onVariantChange={(lineKey,variantId)=>setSelectedQuoteVariants((current)=>({...current,[lineKey]:variantId}))}/>
             : <section className="pos-cart" aria-label="Carrito de venta">
                 <div className="pos-cart-heading">
                   <div>
@@ -2717,7 +2706,7 @@ export function PosPage() {
                     {lineVariantLinks.length>1&&<label className="pos-inventory-variant-select" style={{display:'grid',gap:'.35rem',minWidth:0,maxWidth:'100%'}}>Variante de inventario
                       <select style={{width:'100%',minWidth:0,maxWidth:'100%'}} value={lineVariantLinks.some((link)=>link.inventory_variant_id===line.inventoryVariantId)?line.inventoryVariantId:''} onChange={(event)=>setCart(current=>current.map(item=>item.key===line.key?{...item,inventoryVariantId:event.target.value}:item))}>
                         <option value="">Selecciona talla, color o variante</option>
-                        {lineVariantLinks.map((link)=>{const option=getPOSLinkedVariantLabel(link,data.inventory);return <option key={link.inventory_variant_id} value={link.inventory_variant_id}>{option.optionLabel}</option>;})}
+                        {lineVariantLinks.map((link)=>{const option=getPOSLinkedVariantLabel(link,commercialInventory);return <option key={link.inventory_variant_id} value={link.inventory_variant_id}>{option.optionLabel}</option>;})}
                       </select>
                     </label>}
                   </div>;
@@ -2796,12 +2785,16 @@ export function PosPage() {
         {posSalesStatus==='ready'&&posSalesHasMore&&<div className="pos-recent-pagination"><span>Mostrando {posSalesPage*40+salesToday.length} de {posSalesSummary.totalCount}</span><button type="button" className="button button-outline" onClick={()=>setPosSalesPage((page)=>page+1)}>Cargar más ventas</button></div>}
       </section>
     </div><div className="notice-box"><span><CircleHelp size={17}/></span><div><b>Antes de confirmar</b><p>Los vínculos conectan productos con variantes de inventario; la disponibilidad depende de un conteo físico registrado por sucursal. Si falta el conteo o la existencia no alcanza, el POS lo muestra como pendiente y permite marcar la compra urgente al confirmar. Las órdenes en espera no reservan existencias y esta pantalla no emite comprobantes tributarios.</p></div></div>
-     {isExecutivePreviewOpen && <ExecutiveQuotePdfModal
-       isOpen
-       onClose={() => setIsExecutivePreviewOpen(false)}
-       quote={posPreviewDocument}
-       variant="pos"
-     />}
+     {isExecutivePreviewOpen && (
+       <Suspense fallback={<div className="pos-sales-state" role="status">Cargando vista previa PDF…</div>}>
+         <ExecutiveQuotePdfModal
+           isOpen
+           onClose={() => setIsExecutivePreviewOpen(false)}
+           quote={posPreviewDocument}
+           variant="pos"
+         />
+       </Suspense>
+     )}
     <Sheet open={Boolean(detailTarget)} onOpenChange={(open)=>{if(!open)setDetailTarget(null);}} title={detailTarget ? `Ficha completa · ${detailTarget.code}` : 'Ficha completa'} description="Productos, imágenes, valores y pagos registrados en esta compra.">{detailTarget&&<CommercialDocumentDetails kind="sale" documentId={detailTarget.id} onAmended={()=>{void refreshPOSDaySales();void refreshRemote();}} onDeleted={(msg)=>{setDetailTarget(null);void refreshPOSDaySales();void refreshRemote();flash(msg);}}/>}</Sheet>
     <POSSaleEditorModal open={Boolean(editingSaleId)} saleId={editingSaleId} organizationId={organizationId} branchName={branchName} onSaved={()=>{void refreshPOSDaySales();void refreshRemote();flash('Venta modificada exitosamente.');}} onDeleted={(msg)=>{setEditingSaleId(null);void refreshPOSDaySales();void refreshRemote();flash(msg);}} onClose={()=>setEditingSaleId(null)}/>
     <AdminDeleteRecordModal open={Boolean(adminDeleteTarget)} onOpenChange={(open)=>{if(!open)setAdminDeleteTarget(null);}} target={adminDeleteTarget} onDeleted={(msg)=>{void refreshPOSDaySales();void refreshRemote();flash(msg);}}/>

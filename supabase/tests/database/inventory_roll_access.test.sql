@@ -89,15 +89,15 @@ select set_config('test.roll_access.branch_a1',(select id::text from public.bran
 -- Build the fixture through the real receipt RPC so the physical roll, stock,
 -- inventory movement, and audit log begin in a consistent state.
 set local role authenticated;
-select set_config('request.jwt.claim.sub','10101010-1010-4101-8101-101010101001',true);
-select set_config('request.jwt.claims','{"sub":"10101010-1010-4101-8101-101010101001","role":"authenticated"}',true);
+select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000000',true);
+select set_config('request.jwt.claims','{"sub":"00000000-0000-4000-8000-000000000000","role":"authenticated"}',true);
 insert into public.inventory_items (id,organization_id,sku,name,base_unit,custom_fields,created_by)
 values (
   'a0a0a0a0-a0a0-40a0-80a0-a0a0a0a0a001',
   current_setting('test.roll_access.org_a')::uuid,
   'TEST-ROLL-ACCESS-01','Synthetic roll access test material','metro lineal',
-  '{"inventory_model":"roll","material_family":"vinil"}'::jsonb,
-  '10101010-1010-4101-8101-101010101001'
+  jsonb_build_object('inventory_model','roll','material_family','vinil','initial_branch_id',current_setting('test.roll_access.branch_a1')),
+  '00000000-0000-4000-8000-000000000000'
 );
 insert into public.inventory_variants (id,organization_id,item_id,sku,label,attributes)
 values (
@@ -106,6 +106,8 @@ values (
   'a0a0a0a0-a0a0-40a0-80a0-a0a0a0a0a001',
   'TEST-ROLL-ACCESS-01-V1','100 cm','{"width_cm":100}'::jsonb
 );
+select set_config('request.jwt.claim.sub','10101010-1010-4101-8101-101010101001',true);
+select set_config('request.jwt.claims','{"sub":"10101010-1010-4101-8101-101010101001","role":"authenticated"}',true);
 select set_config(
   'test.roll_access.roll_id',
   public.receive_inventory_roll(

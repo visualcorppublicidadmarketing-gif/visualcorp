@@ -19,8 +19,25 @@ const blankLine = () => ({ variant_id: '', quantity_ordered: '', unit_cost: '' }
 const idempotencyKey = () => globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`;
 const states: Record<string, string> = { draft: 'Borrador', ordered: 'Enviada', partially_received: 'Recepción parcial', received: 'Recibida', cancelled: 'Cancelada', closed_partial: 'Cerrada con saldo pendiente' };
 const orderPageSize = 50;
+const orderLinePageSize = 500;
 const normalize = (value: unknown) => String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('es');
 const quantity = (value: unknown) => new Intl.NumberFormat('es-EC', { maximumFractionDigits: 3 }).format(Number(value) || 0);
+async function loadPurchaseOrderLines(organizationId: string, orderIds: string[]) {
+  if (!supabase || !orderIds.length) return [];
+  const lines: any[] = [];
+  for (let offset = 0; ; offset += orderLinePageSize) {
+    const { data, error } = await supabase.from('purchase_order_lines')
+      .select('id,purchase_order_id,variant_id,description_snapshot,sku_snapshot,unit_snapshot,quantity_ordered,quantity_received,unit_cost,organization_id')
+      .eq('organization_id', organizationId)
+      .in('purchase_order_id', orderIds)
+      .order('id', { ascending: true })
+      .range(offset, offset + orderLinePageSize - 1);
+    if (error) throw error;
+    const page = data || [];
+    lines.push(...page);
+    if (page.length < orderLinePageSize) return lines;
+  }
+}
 const orderProgress = (lines: any[]) => {
   if (!lines.length) return 0;
   const orderedValue = lines.reduce((sum, line) => sum + Number(line.quantity_ordered) * Number(line.unit_cost), 0);
@@ -144,13 +161,13 @@ export function PurchasingWorkspace() {
       if (orderResult.error) throw orderResult.error;
       const nextOrders = orderResult.data || [];
       const orderIds = nextOrders.map((order) => order.id);
-      const [lineResult, receiptResult] = orderIds.length ? await Promise.all([
-        supabase.from('purchase_order_lines').select('id,purchase_order_id,variant_id,description_snapshot,sku_snapshot,unit_snapshot,quantity_ordered,quantity_received,unit_cost,organization_id').eq('organization_id', organizationId).in('purchase_order_id', orderIds),
+      const [lineData, receiptResult] = orderIds.length ? await Promise.all([
+        loadPurchaseOrderLines(organizationId, orderIds),
         supabase.from('purchase_receipts').select('id,purchase_order_id,reference,note,received_by,received_at,purchase_receipt_lines(quantity_received,quantity_rejected,discrepancy_note)').eq('organization_id', organizationId).in('purchase_order_id', orderIds).order('received_at', { ascending: false }),
-      ]) : [{ data: [], error: null }, { data: [], error: null }];
-      if (lineResult.error || receiptResult.error) throw lineResult.error || receiptResult.error;
+      ]) : [[], { data: [], error: null }];
+      if (receiptResult.error) throw receiptResult.error;
       if (version !== requestVersion.current) return;
-      const nextLines = (lineResult.data || []).reduce((acc: Record<string, any[]>, line: any) => { (acc[line.purchase_order_id] ||= []).push(line); return acc; }, {});
+      const nextLines = (lineData || []).reduce((acc: Record<string, any[]>, line: any) => { (acc[line.purchase_order_id] ||= []).push(line); return acc; }, {});
       const nextReceipts = (receiptResult.data || []).reduce((acc: Record<string, any[]>, receipt: any) => { (acc[receipt.purchase_order_id] ||= []).push(receipt); return acc; }, {});
       setSuppliers(nextSuppliers);
       setBranches(branchResult.data || []);

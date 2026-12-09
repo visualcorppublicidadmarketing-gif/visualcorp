@@ -256,9 +256,9 @@ test('SQL migration 20261119175920_inventory_roll_config_rpc.sql runs cleanly in
     );
   `);
 
-  // Load real production movement trigger (20261106183000) and real roll movement trigger (20261110150000)
+  // Load real production movement trigger (20261107161523) and real roll movement trigger (20261111143833)
   const stockTriggerFixSql = fs.readFileSync(
-    path.join(SUITE_ROOT, 'supabase', 'migrations', '20261106183000_fix_inventory_stock_movement_trigger.sql'),
+    path.join(SUITE_ROOT, 'supabase', 'migrations', '20261107161523_fix_inventory_stock_movement_trigger.sql'),
     'utf8'
   );
   await db.exec(stockTriggerFixSql);
@@ -270,13 +270,13 @@ test('SQL migration 20261119175920_inventory_roll_config_rpc.sql runs cleanly in
   `);
 
   const meterModelSql = fs.readFileSync(
-    path.join(SUITE_ROOT, 'supabase', 'migrations', '20261110150000_inventory_roll_meter_model.sql'),
+    path.join(SUITE_ROOT, 'supabase', 'migrations', '20261111143833_inventory_roll_meter_model.sql'),
     'utf8'
   );
   const rollTriggerMatch = meterModelSql.match(
     /create or replace function app_private\.apply_roll_material_movement\(\)[\s\S]*?create trigger inventory_movement_updates_physical_rolls[\s\S]*?apply_roll_material_movement\(\);/
   );
-  assert.ok(rollTriggerMatch, 'Expected apply_roll_material_movement trigger block in 20261110150000 migration');
+  assert.ok(rollTriggerMatch, 'Expected apply_roll_material_movement trigger block in 20261111143833 migration');
   await db.exec(rollTriggerMatch[0]);
 
   const migrationSql = fs.readFileSync(

@@ -12,6 +12,7 @@ export const permissionModules = [
   ['inventory_costs', 'Costos de inventario'],
   ['purchases', 'Compras'],
   ['workshop', 'Taller y producción'],
+  ['printer_remote', 'Control de impresión'],
   ['marketing', 'Marketing'],
   ['team', 'Equipo y accesos'],
   ['catalog_admin', 'Catálogo y tarifas'],
@@ -43,6 +44,7 @@ export const specialPermissionActions = [
   { module: 'finance', action: 'manage_finance', label: 'Administrar egresos, presupuestos y pagos' },
   { module: 'personnel', action: 'view_compensation', label: 'Consultar remuneración e historial de pagos del personal' },
   { module: 'personnel', action: 'edit_compensation', label: 'Registrar cambios de remuneración del personal' },
+  { module: 'printer_remote', action: 'manage', label: 'Calibrar y gestionar flota/QR' },
 ] as const;
 
 export type PermissionModuleKey = (typeof permissionModules)[number][0];
@@ -103,13 +105,19 @@ export function canActorManageBaseRole(actorRoles: readonly string[], targetBase
  * every permission that depends on it.
  */
 export const permissionDependencies: Partial<Record<PermissionKey, PermissionKey[]>> = {
+  'inventory.edit': ['inventory.view'],
+  'inventory.delete_records': ['inventory.view'],
+  'inventory_costs.edit': ['inventory_costs.view'],
+  'inventory_costs.delete_records': ['inventory_costs.view', 'inventory_costs.view_costs', 'inventory_costs.edit', 'inventory_costs.edit_costs'],
+  'catalog_admin.edit': ['catalog_admin.view'],
+  'catalog_admin.delete_records': ['catalog_admin.view'],
   'marketing.approve_content': ['marketing.view', 'marketing.edit'],
   'team.manage_members': ['team.view'],
   'team.manage_profiles': ['team.view'],
   'team.manage_suggestions': ['team.view'],
   'inventory_costs.view_costs': ['inventory_costs.view'],
   'inventory_costs.edit_costs': ['inventory_costs.view', 'inventory_costs.edit', 'inventory_costs.view_costs'],
-  'catalog_admin.edit_prices': ['catalog_admin.view', 'catalog_admin.edit'],
+  'catalog_admin.edit_prices': ['catalog_admin.view'],
   'purchases.approve_purchase': ['purchases.view'],
   'purchases.cancel_purchase': ['purchases.view'],
   'purchases.receive_purchase': ['purchases.view'],
@@ -119,6 +127,8 @@ export const permissionDependencies: Partial<Record<PermissionKey, PermissionKey
   'finance.manage_finance': ['finance.view'],
   'personnel.view_compensation': ['personnel.view'],
   'personnel.edit_compensation': ['personnel.view', 'personnel.edit', 'personnel.view_compensation'],
+  'printer_remote.edit': ['printer_remote.view'],
+  'printer_remote.manage': ['printer_remote.view', 'printer_remote.edit'],
 };
 
 const specialActionsByModule = specialPermissionActions.reduce<Record<string, PermissionKey[]>>((acc, item) => {

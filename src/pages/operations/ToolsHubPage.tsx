@@ -1,4 +1,4 @@
-import { ArrowUpRight, Box, Layers3, Shapes, Type, Wrench } from 'lucide-react';
+import { ArrowUpRight, Box, Layers3, Printer, Smartphone, Type, Wrench } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { AppFrame, PageHeading } from '../../app/layout';
 import './tools-hub-page.css';
@@ -13,10 +13,21 @@ export function ToolsHubPage() {
       />
       <section className="tools-hub" aria-label="Herramientas disponibles">
         <div className="tools-hub__intro">
-          <div><span className="tools-hub__intro-icon"><Wrench size={18} aria-hidden="true" /></span><p>Utilidades internas para preparar modelos, planos y recursos de producción.</p></div>
+          <div><span className="tools-hub__intro-icon"><Wrench size={18} aria-hidden="true" /></span><p>Las herramientas que creemos para Visual Corp aparecerán aquí.</p></div>
           <span className="tools-hub__count">4 disponibles</span>
         </div>
         <div className="tools-hub__grid">
+          <Link className="tools-hub__card" to="/operaciones/herramientas/solidos-3d">
+            <div className="tools-hub__card-art" aria-hidden="true">
+              <div className="tools-hub__art-grid" />
+              <div className="tools-hub__box-drawing"><Box size={76} strokeWidth={1.05} /></div>
+              <span className="tools-hub__art-tag"><Layers3 size={12} /> GLB · OBJ · STL</span>
+            </div>
+            <div className="tools-hub__card-content">
+              <div><span className="tools-hub__status"><i /> Disponible</span><h2>Editor 3D</h2><p>Crea, transforma y exporta modelos con Mesh Editor.</p></div>
+              <span className="tools-hub__open"><span>Abrir herramienta</span><ArrowUpRight size={17} aria-hidden="true" /></span>
+            </div>
+          </Link>
           <Link className="tools-hub__card" to="/operaciones/herramientas/generador-cajas">
             <div className="tools-hub__card-art" aria-hidden="true">
               <div className="tools-hub__art-grid" />
@@ -39,25 +50,24 @@ export function ToolsHubPage() {
               <span className="tools-hub__open"><span>Abrir herramienta</span><ArrowUpRight size={17} aria-hidden="true" /></span>
             </div>
           </Link>
-          <Link className="tools-hub__card" to="/operaciones/herramientas/vector-modelo">
-            <div className="tools-hub__card-art tools-hub__card-art--vector" aria-hidden="true">
+          <Link className="tools-hub__card" to="/operaciones/herramientas/control-impresora">
+            <div
+              className="tools-hub__card-art"
+              aria-hidden="true"
+              style={{
+                background:
+                  'radial-gradient(ellipse at 50% 45%, rgba(28, 176, 246, 0.36), transparent 65%), linear-gradient(140deg, #101d32, #0d1220)',
+                color: '#56d1ff',
+              }}
+            >
               <div className="tools-hub__art-grid" />
-              <div className="tools-hub__vector-glyph"><Layers3 size={72} strokeWidth={1.1} /></div>
-              <span className="tools-hub__art-tag"><Layers3 size={12} /> SVG → JSON + 3D</span>
+              <div className="tools-hub__box-drawing" style={{ transform: 'none' }}>
+                <Printer size={72} strokeWidth={1.15} />
+              </div>
+              <span className="tools-hub__art-tag"><Smartphone size={12} /> Web + QR + APK</span>
             </div>
             <div className="tools-hub__card-content">
-              <div><span className="tools-hub__status"><i /> Disponible · V1</span><h2>Importador vectorial</h2><p>Configura un SVG por capas, define medidas y revisa su extrusión antes de guardar el JSON del modelo.</p></div>
-              <span className="tools-hub__open"><span>Abrir herramienta</span><ArrowUpRight size={17} aria-hidden="true" /></span>
-            </div>
-          </Link>
-          <Link className="tools-hub__card" to="/operaciones/herramientas/solidos-3d">
-            <div className="tools-hub__card-art tools-hub__card-art--solids" aria-hidden="true">
-              <div className="tools-hub__art-grid" />
-              <div className="tools-hub__solids-glyph"><Shapes size={78} strokeWidth={1.1} /></div>
-              <span className="tools-hub__art-tag"><Layers3 size={12} /> SÓLIDO + VACIADO</span>
-            </div>
-            <div className="tools-hub__card-content">
-              <div><span className="tools-hub__status"><i /> Disponible · V1</span><h2>Modelador paramétrico 3D</h2><p>Combina seis formas, perfora sólidos y vuelve a editar cada pieza por medidas, posición y rotación.</p></div>
+              <div><span className="tools-hub__status"><i /> Disponible</span><h2>Control</h2><p>Visual Corp Control para impresoras (LETOP, Galaxy, PrintExp y más), cola de artes WebP y flota desde la web o celular.</p></div>
               <span className="tools-hub__open"><span>Abrir herramienta</span><ArrowUpRight size={17} aria-hidden="true" /></span>
             </div>
           </Link>

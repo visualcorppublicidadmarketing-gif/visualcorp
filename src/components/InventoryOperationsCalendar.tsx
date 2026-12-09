@@ -4,6 +4,7 @@ import {
   ChevronLeft, ChevronRight, ClipboardCheck, Clock3, Filter, MapPin, PackageCheck,
   Plus, Search, Truck, UserRound,
 } from 'lucide-react';
+import { useAuth } from '../auth/AuthProvider';
 import { supabase } from '../lib/supabaseClient';
 import { inventoryCountDifference } from '../lib/inventoryMetrics.mjs';
 import { DatePicker } from './ui/Calendar';
@@ -165,6 +166,11 @@ export function InventoryOperationsCalendar({
   const dateTitle = view === 'month' ? monthLabel(focusDate) : view === 'week'
     ? dateLabel(visibleRange.start, { day: 'numeric', month: 'short' }) + ' – ' + dateLabel(visibleRange.end, { day: 'numeric', month: 'short', year: 'numeric' })
     : dateLabel(focusDate);
+  const { hasPermission } = useAuth();
+  const canEditBranch = (branchId: string) =>
+    Boolean(branchId && canManageInventory && hasPermission('inventory', 'edit', branchId));
+  const editableBranches = branches.filter(branch => canEditBranch(branch.id));
+  const defaultEditableBranch = editableBranches.some(branch => branch.id === branchFilter) ? branchFilter : editableBranches[0]?.id || '';
   const branchById = useMemo(() => new Map(branches.map(branch => [branch.id, branch])), [branches]);
   const itemByLine = useMemo(() => {
     const map = new Map<string, InventoryItem>();
@@ -357,7 +363,7 @@ export function InventoryOperationsCalendar({
     location.active !== false && location.branchId === branchId,
   );
   const openCreate = () => {
-    const defaultBranch = branchFilter !== 'all' ? branchFilter : branches[0]?.id || '';
+    const defaultBranch = defaultEditableBranch;
     const firstLocation = branchLocations(defaultBranch)[0]?.code || 'MAIN';
     setDraft({
       date: focusDate, branchId: defaultBranch, scopeType: 'all',
@@ -420,7 +426,7 @@ export function InventoryOperationsCalendar({
 
   const createTask = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!organizationId || !canManageInventory || !draft.branchId || actionBusy) return;
+    if (!organizationId || !canEditBranch(draft.branchId) || actionBusy) return;
     if (!draftSelectedItems.length) {
       onNotice('El alcance no contiene artículos activos. Ajusta la sucursal, el área o la selección.');
       return;
@@ -459,7 +465,7 @@ export function InventoryOperationsCalendar({
     if (event.type === 'count_task') setRescheduleDraft({ date: event.date, assignee: event.raw.assigned_to || '' });
   };
   const startTask = async () => {
-    if (!selectedEvent || selectedEvent.type !== 'count_task' || !canManageInventory || actionBusy) return;
+    if (!selectedEvent || selectedEvent.type !== 'count_task' || !canEditBranch(selectedEvent.branchId) || actionBusy) return;
     setActionBusy(true);
     try {
       const { data, error } = await supabase.rpc('start_inventory_count_task', { p_task_id: selectedEvent.id });
@@ -475,7 +481,7 @@ export function InventoryOperationsCalendar({
   };
   const rescheduleTask = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!selectedEvent || selectedEvent.type !== 'count_task' || !canManageInventory || actionBusy) return;
+    if (!selectedEvent || selectedEvent.type !== 'count_task' || !canEditBranch(selectedEvent.branchId) || actionBusy) return;
     setActionBusy(true);
     try {
       const { error } = await supabase.rpc('reschedule_inventory_count_task', {
@@ -495,7 +501,7 @@ export function InventoryOperationsCalendar({
     }
   };
   const cancelTask = async () => {
-    if (!selectedEvent || selectedEvent.type !== 'count_task' || !canManageInventory || actionBusy) return;
+    if (!selectedEvent || selectedEvent.type !== 'count_task' || !canEditBranch(selectedEvent.branchId) || actionBusy) return;
     setActionBusy(true);
     try {
       const { error } = await supabase.rpc('cancel_inventory_count_task', {
@@ -622,7 +628,7 @@ export function InventoryOperationsCalendar({
     <header className="inventory-calendar-heading">
       <div><span className="eyebrow">AGENDA OPERATIVA</span><h2>Calendario de inventario</h2>
         <p>Conteos, movimientos registrados y recepciones previstas. Los eventos futuros no cambian el saldo disponible.</p></div>
-      {canManageInventory && <button className="button button-dark" type="button" onClick={openCreate}><Plus size={15}/> Programar conteo</button>}
+      {editableBranches.length > 0 && <button className="button button-dark" type="button" onClick={openCreate}><Plus size={15}/> Programar conteo</button>}
     </header>
     <div className="inventory-calendar-toolbar">
       <div className="inventory-calendar-view-switch" role="group" aria-label="Vista del calendario">
@@ -746,7 +752,7 @@ export function InventoryOperationsCalendar({
     {!loading && !filteredEvents.length && !loadError && <div className="inventory-calendar-empty">
       <CalendarDays size={22}/><b>No hay eventos para estos filtros</b>
       <span>Prueba otra fecha o programa un conteo para organizar el próximo recorrido.</span>
-      {canManageInventory && <button className="button button-outline" type="button" onClick={openCreate}><Plus size={14}/> Programar conteo</button>}
+      {editableBranches.length > 0 && <button className="button button-outline" type="button" onClick={openCreate}><Plus size={14}/> Programar conteo</button>}
     </div>}
     {view === 'month' && <div className="inventory-calendar-month" role="grid" aria-label={'Calendario del mes ' + monthLabel(focusDate)}>
       <div className="inventory-calendar-weekdays" role="row">{weekdays.map(name => <span role="columnheader" key={name}>{name}</span>)}</div>
@@ -823,7 +829,7 @@ export function InventoryOperationsCalendar({
           onChange={event => setDraft(current => ({ ...current, branchId: event.target.value,
             location: locations.find(location => location.branchId === event.target.value && location.active !== false)?.code || 'MAIN',
             selectedLineKeys: [] }))}>
-          <option value="">Seleccionar sucursal</option>{branches.map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+          <option value="">Seleccionar sucursal</option>{editableBranches.map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
         </select></label>
         <label className="inventory-calendar-field">Alcance<select value={draft.scopeType}
           onChange={event => setDraft(current => ({ ...current, scopeType: event.target.value as any, selectedLineKeys: [] }))}>
@@ -866,7 +872,7 @@ export function InventoryOperationsCalendar({
       if (!open) { setSelectedEvent(null); setRescheduleMode(false); setConfirmCancel(false); }
     }} title={selectedEvent ? eventTypeLabel(selectedEvent.type) : 'Detalle del evento'}
       description={selectedEvent ? dateLabel(selectedEvent.date) + ' · ' + (branchById.get(selectedEvent.branchId)?.name || 'Sucursal') : undefined}
-      footer={selectedTask && selectedTask.status === 'scheduled' && canManageInventory
+      footer={selectedTask && selectedTask.status === 'scheduled' && canEditBranch(selectedEvent.branchId)
         ? <div className="inventory-calendar-detail-actions">
           {!confirmCancel && <><button type="button" className="button button-outline" onClick={() => setRescheduleMode(current => !current)}>{rescheduleMode ? 'Cerrar edición' : 'Reprogramar'}</button>
             <button type="button" className="button button-danger" onClick={() => setConfirmCancel(true)}>Cancelar conteo</button>
@@ -956,14 +962,14 @@ export function InventoryOperationsCalendar({
       description={dayOverviewKey ? `${eventsForDay(dayOverviewKey).length} registros encontrados para esta fecha.` : undefined}
       footer={
         <div className="inventory-calendar-day-modal-footer">
-          {canManageInventory && (
+          {editableBranches.length > 0 && (
             <button
               type="button"
               className="button button-dark"
               onClick={() => {
                 const targetDate = dayOverviewKey || focusDate;
                 setDayOverviewKey(null);
-                const defaultBranch = branchFilter !== 'all' ? branchFilter : branches[0]?.id || '';
+                const defaultBranch = defaultEditableBranch;
                 const firstLocation = branchLocations(defaultBranch)[0]?.code || 'MAIN';
                 setDraft({
                   date: targetDate,

@@ -11,6 +11,7 @@ import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
 import { Camera, Crosshair, Download, Pause, Play, RotateCcw, RotateCw } from 'lucide-react';
 import { drawSceneBackground, loadCanvasImage } from './canvas-utils';
 import { createMugWrapGeometry, getMugWrapSettings } from './mug-wrap';
+import { BANNER_X_PRINT_ASPECT } from './products';
 import type {
   CameraPreset3D,
   Custom3DModelState,
@@ -50,13 +51,25 @@ type BuiltInModelBundle = {
   bodyMaterials: THREE.MeshStandardMaterial[];
   accentMaterials: THREE.MeshStandardMaterial[];
   artMaterials: THREE.MeshStandardMaterial[];
+  clothSurfaces?: BannerClothSurface[];
   chestArtworkMesh?: THREE.Mesh;
   guideMesh?: THREE.Mesh;
   guideCanvas?: HTMLCanvasElement;
   guideTexture?: THREE.CanvasTexture;
 };
 
+type BannerClothSurface = {
+  mesh: THREE.Mesh;
+  basePositions: Float32Array;
+  baseNormals: Float32Array;
+  lastStrength: number;
+};
+
 const BUILT_IN_HOODIE_MODEL_URL = '/public-site/models/premium-eco-hoodie.gltf';
+const BUILT_IN_BANNER_X_MODEL_URL = '/public-site/models/stand_banner__x_banner.glb';
+// Edge lengths of the front UV panel after applying the source GLB node transforms.
+const BANNER_X_MODEL_PANEL_ASPECT = 0.34674523;
+const BANNER_X_REFERENCE_NOTICE = 'No se pudo cargar el modelo Banner X; se muestra una vista de referencia.';
 
 function getFinishParams(finish: ProductFinish) {
   if (finish === 'glossy') return { roughness: 0.16, metalness: 0.08, envMapIntensity: 1.15 };
@@ -850,16 +863,20 @@ function createBuiltInProductModel(product: ProductBase, appearance: ProductAppe
     addBar(group, new THREE.Vector3(0, -0.8, -0.11), new THREE.Vector3(0, 0.96, -0.11), 0.015, hardwareMaterial);
     addBar(group, new THREE.Vector3(-0.44, 0.96, 0), new THREE.Vector3(0.44, 0.96, 0), 0.02, accentMaterial);
   } else if (product.model === 'banner-x') {
-    addMesh(group, new RoundedBoxGeometry(0.86, 1.56, 0.024, 2, 0.006), bodyMaterial, [0, 0.04, 0.01]);
     const artHeight = 1.48;
-    const artWidth = artHeight * (product.surfaceProfile?.aspectRatio || (32 / 82));
-    const artMesh = addMesh(group, new THREE.PlaneGeometry(artWidth, artHeight), createArtMaterial(), [0, 0.04, 0.028]);
-    artMesh.renderOrder = 2;
+    const artWidth = artHeight * BANNER_X_PRINT_ASPECT;
+    const halfWidth = artWidth / 2;
+    addMesh(group, new RoundedBoxGeometry(artWidth, artHeight, 0.024, 2, 0.006), bodyMaterial, [0, 0.04, 0.01]);
+    const bannerArtMaterial = createArtMaterial();
+    bannerArtMaterial.side = THREE.FrontSide;
+    chestArtworkMesh = addMesh(group, new THREE.PlaneGeometry(artWidth, artHeight), bannerArtMaterial, [0, 0.04, 0.028]);
+    chestArtworkMesh.renderOrder = 2;
     // X-frame fiberglass rods & hub
-    addBar(group, new THREE.Vector3(-0.44, 0.78, -0.05), new THREE.Vector3(0.48, -0.78, -0.22), 0.014, hardwareMaterial);
-    addBar(group, new THREE.Vector3(0.44, 0.78, -0.05), new THREE.Vector3(-0.48, -0.78, -0.22), 0.014, hardwareMaterial);
+    addBar(group, new THREE.Vector3(-halfWidth, 0.78, -0.05), new THREE.Vector3(halfWidth, -0.78, -0.22), 0.014, hardwareMaterial);
+    addBar(group, new THREE.Vector3(halfWidth, 0.78, -0.05), new THREE.Vector3(-halfWidth, -0.78, -0.22), 0.014, hardwareMaterial);
     addBar(group, new THREE.Vector3(0, -0.04, -0.12), new THREE.Vector3(0, -0.82, -0.44), 0.016, accentMaterial);
-    [[-0.39, 0.72], [0.39, 0.72], [-0.39, -0.66], [0.39, -0.66]].forEach(([x, y]) => {
+    const grommetX = halfWidth - 0.034;
+    [[-grommetX, 0.72], [grommetX, 0.72], [-grommetX, -0.66], [grommetX, -0.66]].forEach(([x, y]) => {
       addMesh(group, new THREE.TorusGeometry(0.024, 0.006, 8, 16), hardwareMaterial, [x, y, 0.028]);
     });
   } else if (product.model === 'banner-a') {
@@ -1137,6 +1154,211 @@ function createImportedHoodieBundle(
     accentMaterials,
     artMaterials,
     chestArtworkMesh,
+    guideMesh,
+    guideCanvas,
+    guideTexture,
+  };
+}
+
+function createBannerClothSurface(mesh: THREE.Mesh): BannerClothSurface {
+  mesh.geometry = mesh.geometry.clone();
+  const position = mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
+  const normal = mesh.geometry.getAttribute('normal') as THREE.BufferAttribute;
+  return {
+    mesh,
+    basePositions: Float32Array.from(position.array as ArrayLike<number>),
+    baseNormals: Float32Array.from(normal.array as ArrayLike<number>),
+    lastStrength: 0,
+  };
+}
+
+function updateBannerClothMotion(surfaces: BannerClothSurface[], strength: number, phase: number) {
+  surfaces.forEach((surface) => {
+    const geometry = surface.mesh.geometry;
+    const position = geometry.getAttribute('position') as THREE.BufferAttribute;
+    const normal = geometry.getAttribute('normal') as THREE.BufferAttribute;
+    const uv = geometry.getAttribute('uv') as THREE.BufferAttribute | undefined;
+    if (!uv) return;
+
+    if (Math.abs(strength) < 0.001) {
+      if (surface.lastStrength !== 0) {
+        (position.array as Float32Array).set(surface.basePositions);
+        (normal.array as Float32Array).set(surface.baseNormals);
+        position.needsUpdate = true;
+        normal.needsUpdate = true;
+        geometry.computeBoundingSphere();
+        surface.lastStrength = 0;
+      }
+      return;
+    }
+
+    for (let index = 0; index < position.count; index += 1) {
+      const u = uv.getX(index);
+      const v = uv.getY(index);
+      const edgeHold = Math.sin(Math.PI * u) * Math.sin(Math.PI * v);
+      const ripple = Math.sin(v * Math.PI * 2.25 + u * 1.15 + phase);
+      const z = surface.basePositions[index * 3 + 2] + strength * 0.12 * edgeHold * ripple;
+      position.setZ(index, z);
+    }
+    position.needsUpdate = true;
+    geometry.computeVertexNormals();
+    geometry.computeBoundingSphere();
+    surface.lastStrength = strength;
+  });
+}
+
+function createImportedBannerXBundle(
+  root: THREE.Group,
+  product: ProductBase,
+  appearance: ProductAppearance,
+  selectedLayer: DesignLayer | null,
+  showPrintGuides: boolean,
+): BuiltInModelBundle {
+  root.updateMatrixWorld(true);
+  const sourceBounds = new THREE.Box3().setFromObject(root);
+  const sourceSize = sourceBounds.getSize(new THREE.Vector3());
+  const sourceCenter = sourceBounds.getCenter(new THREE.Vector3());
+  const scale = 1.95 / Math.max(sourceSize.x, sourceSize.y, sourceSize.z, 0.001);
+  const wrapper = new THREE.Group();
+  wrapper.add(root);
+  wrapper.scale.set(scale * BANNER_X_PRINT_ASPECT / BANNER_X_MODEL_PANEL_ASPECT, scale, scale);
+  wrapper.rotation.y = Math.PI;
+  wrapper.position.copy(sourceCenter)
+    .multiply(wrapper.scale)
+    .applyAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI)
+    .negate();
+
+  const bodyColor = appearance.mode === 'custom' ? appearance.color : product.defaultColor;
+  const accentColor = appearance.mode === 'custom' ? appearance.accentColor : product.defaultAccentColor;
+  const bodyMaterials: THREE.MeshStandardMaterial[] = [];
+  const accentMaterials: THREE.MeshStandardMaterial[] = [];
+  const artMaterials: THREE.MeshStandardMaterial[] = [];
+  const clothSurfaces: BannerClothSurface[] = [];
+  const bannerFabricNormal = createFabricNormalMap(false);
+  const seenMaterials = new Set<THREE.Material>();
+  let frontPanel: THREE.Mesh | undefined;
+
+  wrapper.traverse((object) => {
+    if (!(object instanceof THREE.Mesh)) return;
+    object.castShadow = true;
+    object.receiveShadow = true;
+
+    const mesh = object;
+    const meshName = mesh.name.toLowerCase();
+    const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    materials.forEach((material) => {
+      if (!(material instanceof THREE.MeshStandardMaterial)) return;
+
+      if (meshName === 'poster-material' || meshName === 'poster_back-material') {
+        // The source front contains a sample poster; keep its UV mesh and replace that image with a clean textile base.
+        if (material.map) {
+          material.map.dispose();
+          material.map = null;
+        }
+        material.color.set(bodyColor);
+        material.roughness = 0.94;
+        material.metalness = 0;
+        material.envMapIntensity = 0.38;
+        material.normalMap = bannerFabricNormal;
+        material.normalScale.set(0.14, 0.14);
+        material.side = THREE.DoubleSide;
+        material.transparent = false;
+        material.needsUpdate = true;
+        if (!seenMaterials.has(material)) {
+          seenMaterials.add(material);
+          bodyMaterials.push(material);
+        }
+        if (meshName === 'poster-material') frontPanel = mesh;
+        return;
+      }
+
+      const materialName = material.name.toLowerCase();
+      if (seenMaterials.has(material)) return;
+      seenMaterials.add(material);
+
+      if (materialName.includes('standmetal') || materialName.includes('rings')) {
+        material.color.set(accentColor);
+        material.roughness = materialName.includes('rings') ? 0.42 : 0.34;
+        material.metalness = materialName.includes('rings') ? 0.62 : 0.76;
+        material.envMapIntensity = 1.05;
+        accentMaterials.push(material);
+      } else if (materialName.includes('plasticblack')) {
+        material.color.set('#515d6d');
+        material.roughness = 0.48;
+        material.metalness = 0.16;
+      } else if (materialName.includes('orangeplastic')) {
+        material.color.set('#c56d1b');
+        material.roughness = 0.42;
+        material.metalness = 0.08;
+      }
+      material.needsUpdate = true;
+    });
+  });
+
+  if (!frontPanel?.geometry.getAttribute('uv')) {
+    throw new Error('No se encontró la cara frontal UV del banner X.');
+  }
+
+  const artMaterial = new THREE.MeshStandardMaterial({
+    color: '#ffffff',
+    transparent: true,
+    alphaTest: 0.006,
+    depthWrite: false,
+    side: THREE.FrontSide,
+    roughness: 0.92,
+    metalness: 0,
+    normalMap: bannerFabricNormal,
+    normalScale: new THREE.Vector2(0.14, 0.14),
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+  });
+  const printSurface = new THREE.Mesh(frontPanel.geometry.clone(), artMaterial);
+  printSurface.name = 'Banner X · impresión frontal UV';
+  printSurface.position.z = 0.006;
+  printSurface.castShadow = false;
+  printSurface.receiveShadow = true;
+  frontPanel.add(printSurface);
+  artMaterials.push(artMaterial);
+  clothSurfaces.push(createBannerClothSurface(frontPanel), createBannerClothSurface(printSurface));
+
+  const surfaceAspect = product.surfaceProfile?.aspectRatio
+    || (product.printArea.width * product.ratio) / Math.max(1, product.printArea.height);
+  const guideCanvas = document.createElement('canvas');
+  guideCanvas.width = 1024;
+  guideCanvas.height = Math.max(1, Math.round(guideCanvas.width / surfaceAspect));
+  const guideTexture = new THREE.CanvasTexture(guideCanvas);
+  guideTexture.colorSpace = THREE.SRGBColorSpace;
+  guideTexture.anisotropy = 4;
+  const guideMaterial = new THREE.MeshBasicMaterial({
+    map: guideTexture,
+    transparent: true,
+    alphaTest: 0.01,
+    depthWrite: false,
+    side: THREE.FrontSide,
+    toneMapped: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -4,
+  });
+  const guideMesh = new THREE.Mesh(frontPanel.geometry.clone(), guideMaterial);
+  guideMesh.name = 'Guías de impresión del banner X';
+  guideMesh.position.z = 0.012;
+  guideMesh.renderOrder = 4;
+  guideMesh.visible = showPrintGuides;
+  guideMesh.castShadow = false;
+  guideMesh.receiveShadow = false;
+  frontPanel.add(guideMesh);
+  clothSurfaces.push(createBannerClothSurface(guideMesh));
+  drawSurfaceGuideCanvas(guideCanvas, product, selectedLayer, showPrintGuides);
+  guideTexture.needsUpdate = true;
+
+  wrapper.updateMatrixWorld(true);
+  return {
+    group: wrapper,
+    bodyMaterials,
+    accentMaterials,
+    artMaterials,
+    clothSurfaces,
+    chestArtworkMesh: printSurface,
     guideMesh,
     guideCanvas,
     guideTexture,
@@ -1613,14 +1835,12 @@ export const ThreeDProductPreview = forwardRef<ThreeDPreviewHandle, ThreeDProduc
       const pointY = 1 - hits[0].uv.y;
       const localX = dragUsesProductUv ? (pointX * 100 - area.x) / area.width : pointX;
       const localY = dragUsesProductUv ? (pointY * 100 - area.y) / area.height : pointY;
-      const paddingX = Math.min(layer.size / 2, area.width * 0.45);
-      const paddingY = Math.min(layer.size * 0.35, area.height * 0.45);
       const x = area.x + localX * area.width;
       const y = area.y + localY * area.height;
       onMove(
         layer.id,
-        THREE.MathUtils.clamp(x, area.x + paddingX, area.x + area.width - paddingX),
-        THREE.MathUtils.clamp(y, area.y + paddingY, area.y + area.height - paddingY),
+        THREE.MathUtils.clamp(x, area.x, area.x + area.width),
+        THREE.MathUtils.clamp(y, area.y, area.y + area.height),
       );
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -1685,8 +1905,14 @@ export const ThreeDProductPreview = forwardRef<ThreeDPreviewHandle, ThreeDProduc
     resize();
 
     let rafId = 0;
+    let bannerSway = 0;
+    let bannerPhase = 0;
+    let lastFrameTime = performance.now();
     const tick = () => {
       rafId = window.requestAnimationFrame(tick);
+      const now = performance.now();
+      const deltaSeconds = THREE.MathUtils.clamp((now - lastFrameTime) / 1000, 0, 0.05);
+      lastFrameTime = now;
       if (targetCameraPosRef.current) {
         camera.position.lerp(targetCameraPosRef.current, 0.14);
         if (camera.position.distanceTo(targetCameraPosRef.current) < 0.02) {
@@ -1694,8 +1920,20 @@ export const ThreeDProductPreview = forwardRef<ThreeDPreviewHandle, ThreeDProduc
           targetCameraPosRef.current = null;
         }
       }
+      const previousAzimuth = controls.getAzimuthalAngle();
       controls.autoRotate = autoRotateRef.current;
       controls.update();
+      const azimuthDelta = THREE.MathUtils.euclideanModulo(
+        controls.getAzimuthalAngle() - previousAzimuth + Math.PI,
+        Math.PI * 2,
+      ) - Math.PI;
+      const angularVelocity = azimuthDelta / Math.max(deltaSeconds, 1 / 120);
+      const targetSway = THREE.MathUtils.clamp(angularVelocity * 0.14, -1, 1);
+      const response = 1 - Math.exp(-5 * deltaSeconds);
+      bannerSway += (targetSway - bannerSway) * response;
+      bannerPhase = now * 0.003;
+      const bannerCloth = builtInBundleRef.current?.clothSurfaces;
+      if (bannerCloth?.length) updateBannerClothMotion(bannerCloth, bannerSway, bannerPhase);
       if (productRef.current.id === 'sudadera' && !glbExportingRef.current) {
         const horizontalDistance = Math.hypot(camera.position.x, camera.position.z);
         const frontPhotoVisible = Boolean(
@@ -1880,6 +2118,50 @@ export const ThreeDProductPreview = forwardRef<ThreeDPreviewHandle, ThreeDProduc
     setLoadingCustom(false);
     setError('');
 
+    if (product.id === 'banner-arana' && !product.isCustom3D) {
+      setLoadingCustom(true);
+      const installBannerBundle = (bundle: BuiltInModelBundle) => {
+        modelRoot.add(bundle.group);
+        builtInBundleRef.current = bundle;
+        if (artTextureRef.current) {
+          bundle.artMaterials.forEach((material) => {
+            material.map = artTextureRef.current;
+            material.needsUpdate = true;
+          });
+        }
+        const bounds = new THREE.Box3().setFromObject(bundle.group);
+        const size = bounds.getSize(new THREE.Vector3());
+        if (floorRef.current && !bounds.isEmpty()) floorRef.current.position.y = bounds.min.y - 0.008;
+        const dist = Math.max(3.4, Math.max(size.y * 1.95, size.x * 2.5));
+        baseDistanceRef.current = dist;
+        camera.position.set(0, 0.025, dist);
+        controls.target.set(0, 0, 0);
+        controls.update();
+        setLoadingCustom(false);
+      };
+      new GLTFLoader().loadAsync(BUILT_IN_BANNER_X_MODEL_URL)
+        .then((gltf) => {
+          if (cancelled) {
+            disposeObject3D(gltf.scene);
+            return;
+          }
+          const bundle = createImportedBannerXBundle(
+            gltf.scene,
+            productRef.current,
+            appearanceRef.current,
+            selectedLayerRef.current,
+            showPrintGuidesRef.current,
+          );
+          installBannerBundle(bundle);
+        })
+        .catch(() => {
+          if (cancelled) return;
+          installBannerBundle(createBuiltInProductModel(productRef.current, appearanceRef.current));
+          setError(BANNER_X_REFERENCE_NOTICE);
+        });
+      return () => { cancelled = true; };
+    }
+
     if (product.id === 'sudadera' && !product.isCustom3D) {
       setLoadingCustom(true);
       const installHoodieBundle = (bundle: BuiltInModelBundle) => {
@@ -1983,7 +2265,7 @@ export const ThreeDProductPreview = forwardRef<ThreeDPreviewHandle, ThreeDProduc
   // A photorealistic frontal render sits over the matching 3D form for the straight-on studio view.
   useEffect(() => {
     const modelRoot = modelRootRef.current;
-    if (!modelRoot || product.isCustom3D || product.id === 'sudadera' || !frontalMockupUrl || product.model === 'mug') return undefined;
+    if (!modelRoot || product.isCustom3D || product.id === 'sudadera' || product.id === 'banner-arana' || !frontalMockupUrl || product.model === 'mug') return undefined;
 
     let active = true;
     let mockupMesh: THREE.Mesh | null = null;
@@ -2039,9 +2321,9 @@ export const ThreeDProductPreview = forwardRef<ThreeDPreviewHandle, ThreeDProduc
       const nextAccentColor = appearance.mode === 'custom' ? appearance.accentColor : product.defaultAccentColor;
       bundle.bodyMaterials.forEach((mat) => {
         mat.color.set(nextBodyColor);
-        mat.roughness = product.id === 'sudadera' ? 0.88 : finish.roughness;
-        mat.metalness = product.id === 'sudadera' ? 0 : finish.metalness;
-        mat.envMapIntensity = finish.envMapIntensity;
+        mat.roughness = product.id === 'banner-arana' ? 0.94 : product.id === 'sudadera' ? 0.88 : finish.roughness;
+        mat.metalness = product.id === 'banner-arana' || product.id === 'sudadera' ? 0 : finish.metalness;
+        mat.envMapIntensity = product.id === 'banner-arana' ? 0.38 : finish.envMapIntensity;
         mat.needsUpdate = true;
       });
       bundle.accentMaterials.forEach((mat) => {
@@ -2053,8 +2335,8 @@ export const ThreeDProductPreview = forwardRef<ThreeDPreviewHandle, ThreeDProduc
         mat.needsUpdate = true;
       });
       bundle.artMaterials.forEach((mat) => {
-        mat.roughness = product.id === 'sudadera' ? 0.88 : Math.min(0.92, finish.roughness + 0.08);
-        if (product.id === 'sudadera') mat.metalness = 0;
+        mat.roughness = product.id === 'banner-arana' ? 0.92 : product.id === 'sudadera' ? 0.88 : Math.min(0.92, finish.roughness + 0.08);
+        if (product.id === 'banner-arana' || product.id === 'sudadera') mat.metalness = 0;
         mat.needsUpdate = true;
       });
     }
@@ -2104,6 +2386,7 @@ export const ThreeDProductPreview = forwardRef<ThreeDPreviewHandle, ThreeDProduc
       }
       loadedTexture.colorSpace = THREE.SRGBColorSpace;
       loadedTexture.anisotropy = rendererRef.current?.capabilities.getMaxAnisotropy() ?? 4;
+      loadedTexture.needsUpdate = true;
       artTextureRef.current?.dispose();
       artTextureRef.current = loadedTexture;
 
@@ -2289,7 +2572,16 @@ export const ThreeDProductPreview = forwardRef<ThreeDPreviewHandle, ThreeDProduc
         aria-label={`Vista 3D interactiva de ${product.name}. Arrastra para rotar y usa la rueda para acercar.`}
       >
         {loadingCustom && <p className="vc-product-3d-error" role="status">Cargando modelo 3D…</p>}
-        {error && <p className="vc-product-3d-error" role="status">{error}</p>}
+        {error && (
+          <p
+            className={error === BANNER_X_REFERENCE_NOTICE
+              ? 'vc-product-3d-error is-banner-reference'
+              : 'vc-product-3d-error'}
+            role="status"
+          >
+            {error}
+          </p>
+        )}
       </div>
 
       <div className="vc-product-3d-toolbar">

@@ -1,0 +1,55 @@
+body.vc-modeling {
+  color-scheme: dark;
+  background: #13131a;
+  color: #f2eff5;
+}
+
+body.vc-modeling :is(mesh-editor, #app-container) {
+  --bg-primary: #15151e;
+  --bg-panel: #1d1d27;
+  --bg-header: #252530;
+  --bg-dark: #181820;
+  --bg-hover: #ffffff12;
+  --border-color: #383844;
+  --accent-color: #d2a8f0;
+  --accent-hover: #e1c3f6;
+  --accent-active: #684b82;
+  --shadow-elevated: 0 0 0 1px #0003;
+}
+
+body.vc-modeling :is(#top-toolbar, .floating-dialog, .tool-btn, .outliner-item, .modal-content, .dock-tab, .dock-tool-btn),
+body.vc-modeling :is(.tool-btn, .dock-tab, .dock-tool-btn):is(:hover, .active, :focus-visible) {
+  box-shadow: none !important;
+  text-shadow: none;
+}
+
+body.vc-modeling .dock-tool-btn {
+  background: #292934;
+  border-color: #464653;
+}
+
+body.vc-modeling .dock-tool-btn.active,
+body.vc-modeling .dock-tool-btn.active:hover {
+  background: #513964;
+  border-color: #d2a8f0;
+}
+
+body.vc-modeling #app-container :is(.app-icon, .toolbar-app-logo) { filter: none; }
+body.vc-modeling #app-container :focus-visible { outline: 2px solid #e6bcff; outline-offset: 2px; }
+
+.vc-startup-wordmark {
+  display: block;
+  width: min(152px, 55vw);
+  height: auto;
+  margin: 0 0 8px;
+}
+
+.vc-modeling .toolbar-brand > .vc-editor-symbol {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+}
+
+.vc-modeling .about-app-icon > .vc-editor-symbol { width: 100%; height: 100%; object-fit: contain; }
+.vc-modeling #appStartupLoader :is(.me-loader-ambient-glow, .me-mesh-stage) { display: none; }
+.vc-modeling #appStartupLoader .vc-startup-wordmark { width: min(220px, 70vw); margin-inline: auto; }

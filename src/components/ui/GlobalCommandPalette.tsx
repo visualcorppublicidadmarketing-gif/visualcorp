@@ -1,4 +1,6 @@
 import React, {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -18,6 +20,7 @@ import {
   Copy,
   CornerDownLeft,
   ExternalLink,
+  FileImage,
   FileText,
   FolderOpen,
   Layers,
@@ -38,8 +41,10 @@ import {
 import { useWorkspace, formatMoney } from '../../app/workspace';
 import { useAuth } from '../../auth/AuthProvider';
 import { canViewNavigationItem, workspaceNavigation, workspaceNavGroups } from '../../app/navigation';
+import { getMemoryCache, setMemoryCache } from '../../lib/memoryCache';
+import { supabase } from '../../lib/supabaseClient';
 import { useTheme } from '../../app/ThemeProvider';
-import { ChatterDrawer360 } from './ChatterDrawer360';
+const ChatterDrawer360 = lazy(() => import('./ChatterDrawer360').then((module) => ({ default: module.ChatterDrawer360 })));
 import './global-command-palette.css';
 
 const GLOBAL_COMMAND_PALETTE_OPEN_EVENT = 'vc-open-global-command-palette';
@@ -58,13 +63,14 @@ export type CommandCategory =
   | 'todos'
   | 'modulos'
   | 'acciones'
+  | 'artes'
   | 'clientes'
   | 'cotizaciones'
   | 'inventario';
 
 export interface CommandItem {
   id: string;
-  category: 'modulos' | 'acciones' | 'clientes' | 'cotizaciones' | 'inventario';
+  category: 'modulos' | 'acciones' | 'artes' | 'clientes' | 'cotizaciones' | 'inventario';
   title: string;
   subtitle?: string;
   keywords?: string[];
@@ -256,6 +262,19 @@ export function GlobalCommandPalette({
   const navigate = useNavigate();
   const workspace = useSafeWorkspace();
   const { hasPermission } = useAuth();
+  const canViewArtQueue = Boolean(hasPermission('printer_remote', 'view'));
+  const [artQueueItems, setArtQueueItems] = useState<Array<{
+    id: string;
+    file_name: string;
+    job_title?: string | null;
+    material_code?: string | null;
+    advisor_name?: string | null;
+    designer_name?: string | null;
+    status?: string | null;
+    width_cm?: number | null;
+    height_cm?: number | null;
+    copies?: number | null;
+  }>>(() => (canViewArtQueue ? getMemoryCache('cmd-palette-art-queue') || [] : []));
 
   // Estado interno de apertura
   const [internalOpen, setInternalOpen] = useState(false);
@@ -359,6 +378,34 @@ export function GlobalCommandPalette({
       return () => window.clearTimeout(timer);
     }
   }, [open]);
+
+  // Cargar artes en cola con SWR cuando el usuario tiene permiso de Control
+  useEffect(() => {
+    if (!open || !canViewArtQueue || !supabase) return;
+    const cached = getMemoryCache<typeof artQueueItems>('cmd-palette-art-queue');
+    if (cached && cached.length > 0) {
+      setArtQueueItems(cached);
+    }
+    let active = true;
+    void (async () => {
+      try {
+        const { data } = await supabase
+          .from('fleet_art_queue')
+          .select('id,file_name,job_title,material_code,advisor_name,designer_name,status,width_cm,height_cm,copies')
+          .neq('status', 'archived')
+          .order('detected_at', { ascending: false })
+          .limit(40);
+        if (!active || !Array.isArray(data)) return;
+        setMemoryCache('cmd-palette-art-queue', data, 45_000);
+        setArtQueueItems(data);
+      } catch {
+        // Ignorar errores silenciosamente para no interrumpir búsqueda global
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [open, canViewArtQueue]);
 
   // Sincronizar cambios de sucursal
   useEffect(() => {
@@ -854,6 +901,51 @@ export function GlobalCommandPalette({
       });
     });
 
+    if (canViewArtQueue) {
+      artQueueItems.forEach((art) => {
+        const statusLabel =
+          art.status === 'ready'
+            ? 'Miniatura WebP'
+            : art.status === 'processing'
+              ? 'Procesando'
+              : art.status === 'failed'
+                ? 'Error lectura'
+                : 'En cola';
+        const sizeText =
+          art.width_cm && art.height_cm ? `${art.width_cm}×${art.height_cm} cm` : '';
+        const metaParts = [
+          art.material_code || 'ARTE',
+          sizeText,
+          art.advisor_name ? `Asesor: ${art.advisor_name}` : '',
+          art.designer_name ? `Diseño: ${art.designer_name}` : '',
+          art.file_name,
+        ].filter(Boolean);
+        items.push({
+          id: `art-${art.id}`,
+          category: 'artes',
+          title: art.job_title || art.file_name,
+          subtitle: metaParts.join(' · '),
+          keywords: [
+            art.file_name,
+            art.job_title || '',
+            art.material_code || '',
+            art.advisor_name || '',
+            art.designer_name || '',
+            'arte',
+            'cola',
+          ],
+          icon: FileImage,
+          badge: statusLabel,
+          shortcut: art.copies ? `${art.copies}V` : art.material_code || 'ARTE',
+          onSelect: () => {
+            navigate('/operaciones/herramientas/control-impresora?tab=art-queue');
+            handleClose();
+          },
+          extraInfo: { path: '/operaciones/herramientas/control-impresora?tab=art-queue' },
+        });
+      });
+    }
+
     const groupLabelByPath = new Map(
       workspaceNavGroups.flatMap((group) => group.paths.map((path) => [path, group.label] as const)),
     );
@@ -897,6 +989,8 @@ export function GlobalCommandPalette({
     customersList,
     quotesList,
     inventoryList,
+    artQueueItems,
+    canViewArtQueue,
     hasPermission,
   ]);
 
@@ -952,6 +1046,7 @@ export function GlobalCommandPalette({
     'todos',
     'modulos',
     'acciones',
+    ...(canViewArtQueue ? (['artes'] as CommandCategory[]) : []),
     'clientes',
     'cotizaciones',
     'inventario',
@@ -993,6 +1088,7 @@ export function GlobalCommandPalette({
       todos: allItems.length,
       modulos: allItems.filter((i) => i.category === 'modulos').length,
       acciones: allItems.filter((i) => i.category === 'acciones').length,
+      artes: allItems.filter((i) => i.category === 'artes').length,
       clientes: allItems.filter((i) => i.category === 'clientes').length,
       cotizaciones: allItems.filter((i) => i.category === 'cotizaciones').length,
       inventario: allItems.filter((i) => i.category === 'inventario').length,
@@ -1004,6 +1100,7 @@ export function GlobalCommandPalette({
     todos: 'Todos',
     modulos: 'Módulos',
     acciones: 'Acciones',
+    artes: 'Artes',
     clientes: 'Clientes',
     cotizaciones: 'Cotizaciones',
     inventario: 'Inventario',
@@ -1016,7 +1113,7 @@ export function GlobalCommandPalette({
     }
 
     const groups: Array<{ category: CommandCategory; label: string; items: CommandItem[] }> = [];
-    const order: CommandCategory[] = ['acciones', 'modulos', 'clientes', 'cotizaciones', 'inventario'];
+    const order: CommandCategory[] = ['acciones', 'modulos', 'artes', 'clientes', 'cotizaciones', 'inventario'];
 
     order.forEach((cat) => {
       const catItems = filteredItems.filter((item) => item.category === cat);
@@ -1370,15 +1467,17 @@ export function GlobalCommandPalette({
 
       {/* Drawer de Chatter 360° si se selecciona un cliente */}
       {chatterCustomer && (
-        <ChatterDrawer360
-          open={Boolean(chatterCustomer)}
-          onClose={() => setChatterCustomer(null)}
-          recordType="customer"
-          recordId={chatterCustomer.id}
-          recordTitle={chatterCustomer.name}
-          recordSubtitle={chatterCustomer.documentReference || chatterCustomer.phone || 'Cliente Visual Corp'}
-          recordPhone={chatterCustomer.phone}
-        />
+        <Suspense fallback={null}>
+          <ChatterDrawer360
+            open={Boolean(chatterCustomer)}
+            onClose={() => setChatterCustomer(null)}
+            recordType="customer"
+            recordId={chatterCustomer.id}
+            recordTitle={chatterCustomer.name}
+            recordSubtitle={chatterCustomer.documentReference || chatterCustomer.phone || 'Cliente Visual Corp'}
+            recordPhone={chatterCustomer.phone}
+          />
+        </Suspense>
       )}
     </>
   );

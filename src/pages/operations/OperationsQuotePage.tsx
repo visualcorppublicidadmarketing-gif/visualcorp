@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useCommercialStock } from '../../app/useCommercialStock';
+import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowDown, ArrowRight, ArrowUp, ArrowUpRight, Boxes, Calculator, Check, CheckCircle2,
@@ -21,15 +22,17 @@ import { supabase } from '../../lib/supabaseClient';
 import { buildProductWorkflowRecommendations, type FamilyWorkflowRouteRule } from '../../lib/productWorkflowRoutes';
 import { CommercialDocumentDetails } from '../../components/CommercialDocumentDetails';
 import { Sheet, useConfirm } from '../../components/ui/OperationalKit';
+import { ModuleSubTabs, QUOTES_SUB_TABS } from '../../components/ui/ModuleSubTabs';
 import { CommercialAssetsEditor } from '../../components/commercial/CommercialAssetsEditor';
 import { GoogleMapsPreview } from '../../components/commercial/GoogleMapsPreview';
-import { RichTextEditor } from '../../components/studio/RichTextEditor';
+const RichTextEditor = lazy(() => import('../../components/studio/RichTextEditor').then((module) => ({ default: module.RichTextEditor })));
 import { DatePicker } from '../../components/ui/Calendar';
 import { posSaleAssetRecovery } from '../../lib/posSaleAssetRecovery';
 import { commercialAssetManifest, persistCommercialAssets, type CommercialAssetDraft } from '../../lib/commercialAssets';
 import { isGoogleMapsUrl, normalizeGoogleMapsUrl } from '../../lib/maps';
 import { ChatterDrawer360 } from '../../components/ui/ChatterDrawer360';
-import { ExecutiveQuotePdfModal, type QuoteData } from '../../components/ExecutiveQuotePdfModal';
+import type { QuoteData } from '../../components/ExecutiveQuotePdfModal';
+const ExecutiveQuotePdfModal = lazy(() => import('../../components/ExecutiveQuotePdfModal').then((module) => ({ default: module.ExecutiveQuotePdfModal })));
 import { PaymentReceiptModal, type PaymentReceiptRecord } from '../../components/PaymentReceiptModal';
 import { calculateTieredPrice, getNextVolumeTierRecommendation } from '../../lib/volumePricing';
 import { classifyCatalogInventoryProduct } from '../../lib/inventoryProductMetadata.mjs';
@@ -284,8 +287,6 @@ export function OperationsQuotePage() {
   const [documentAssets, setDocumentAssets] = useState<CommercialAssetDraft[]>([]);
   const [centralQuotes, setCentralQuotes] = useState<any[]>([]);
   const [centralSales, setCentralSales] = useState<any[]>([]);
-  const [catalogLinks, setCatalogLinks] = useState<any[]>([]);
-  const [materialRecipes, setMaterialRecipes] = useState<any[]>([]);
   const [productWorkflowRoutes, setProductWorkflowRoutes] = useState<Record<string, string>>({});
   const [familyWorkflowRoutes, setFamilyWorkflowRoutes] = useState<FamilyWorkflowRouteRule[]>([]);
   const [workflowTemplates, setWorkflowTemplates] = useState<Array<{ code: string; name: string }>>([]);
@@ -384,35 +385,36 @@ export function OperationsQuotePage() {
     return () => { active = false; };
   }, [fromRequest, organizationId, data.catalog, flash]);
 
+  const quoteBranches = useMemo(() => (data.branches || []).filter(
+    (branch) => hasPermission('quotes', 'view', branch.id),
+  ), [data.branches, hasPermission]);
   useEffect(() => {
-    if (!data.branches?.length) return;
-    if (data.branches.some((branch: any) => branch.code === branchCode)) return;
-    setBranchCode(data.branches[0].code);
-  }, [data.branches, branchCode]);
+    if (!quoteBranches.length || quoteBranches.some((branch) => branch.code === branchCode)) return;
+    setBranchCode(quoteBranches[0].code);
+  }, [quoteBranches, branchCode]);
 
   const selectedBranch = useMemo(
-    () => (data.branches || []).find((branch: any) => branch.code === branchCode) || { id: '', code: branchCode, name: branchCode === 'GIGA' ? 'Gigaprint' : 'Visual Corp' },
-    [data.branches, branchCode],
+    () => quoteBranches.find((branch) => branch.code === branchCode) || { id: '', code: branchCode, name: branchCode === 'GIGA' ? 'Gigaprint' : 'Visual Corp' },
+    [quoteBranches, branchCode],
   );
   const branchName = selectedBranch.name || 'Visual Corp';
 
-  // Load tax rate, inventory links, and workflow routes (like POS)
+  const { links: catalogLinks, recipes: materialRecipes, inventory: commercialInventory, status: stockStatus } =
+    useCommercialStock('quotes', selectedBranch.id);
+
+  // Load tax rate and workflow routes.
   useEffect(() => {
     if (!supabase || !organizationId) return;
     let active = true;
     Promise.all([
       supabase.from('calculator_settings').select('tax_rate').eq('organization_id', organizationId).eq('id', 'default').maybeSingle(),
-      supabase.from('catalog_inventory_links').select('catalog_product_id,inventory_variant_id,branch_id,location_code,active').eq('organization_id', organizationId).eq('active', true),
-      supabase.from('catalog_material_recipes').select('catalog_product_id,inventory_variant_id,branch_id,location_code,calculation_mode,quantity_per_basis,waste_percent,fulfillment_stage,active').eq('organization_id',organizationId).eq('active',true),
       supabase.from('catalog_product_workflow_routes').select('catalog_product_id,workflow_code').eq('organization_id', organizationId).eq('active', true),
       supabase.from('production_workflow_templates').select('code,name').eq('organization_id', organizationId).eq('active', true).order('name'),
       supabase.from('catalog_family_workflow_routes').select('id,family_name,workflow_code,active').eq('organization_id', organizationId).eq('active', true),
-    ]).then(([taxRes, linksRes, recipesRes, routesRes, templatesRes, familyRes]) => {
+    ]).then(([taxRes, routesRes, templatesRes, familyRes]) => {
       if (!active) return;
       const rate = Number(taxRes.data?.tax_rate);
       if (Number.isFinite(rate) && rate >= 0 && rate <= 100) setConfiguredTaxRate(rate);
-      if (!linksRes.error) setCatalogLinks(linksRes.data || []);
-      if (!recipesRes.error) setMaterialRecipes(recipesRes.data || []);
       if (!routesRes.error) {
         setProductWorkflowRoutes(
           Object.fromEntries((routesRes.data || []).map((row: any) => [row.catalog_product_id, row.workflow_code])),
@@ -485,7 +487,7 @@ export function OperationsQuotePage() {
     if (recipes.length) {
       const components = recipes.map((recipe) => {
         const location = recipe.location_code || 'MAIN';
-        const stock = (data.inventory || []).find((row: any) => row.variantId === recipe.inventory_variant_id && row.branchId === recipe.branch_id && row.location === location && !row.archived);
+        const stock = (commercialInventory || []).find((row: any) => row.variantId === recipe.inventory_variant_id && row.branchId === recipe.branch_id && row.location === location && !row.archived);
         const materialName = stock?.name || 'Material';
         if (recipe.calculation_mode === 'explicit_quantity') return { tone: 'warning' as const, label: `${materialName}: cantidad real al cobrar` };
         const rate = Number(recipe.quantity_per_basis) || 0;
@@ -510,9 +512,10 @@ export function OperationsQuotePage() {
       return { tone: 'neutral' as const, label: 'Servicio o producto bajo pedido · stock directo no aplica' };
     }
     const links = catalogLinks.filter((link) => link.active && link.catalog_product_id === productId && (!branchId || link.branch_id === branchId));
+    if (stockStatus !== 'ready') return { tone: 'warning' as const, label: 'Disponibilidad sin confirmar' };
     if (!links.length) return { tone: 'neutral' as const, label: `Sin vínculo de stock en ${branchName}` };
     const linkedStocks = links.map((link) => {
-      const stock = (data.inventory || []).find((row: any) => row.variantId === link.inventory_variant_id && (!branchId || row.branchId === branchId) && row.location === (link.location_code || 'MAIN') && !row.archived);
+      const stock = (commercialInventory || []).find((row: any) => row.variantId === link.inventory_variant_id && (!branchId || row.branchId === branchId) && row.location === (link.location_code || 'MAIN') && !row.archived);
       if (!stock || stock.sourceStatus) return { link, stock, available: null as number | null };
       return { link, stock, available: Number(stock.availableQuantity ?? (Number(stock.quantity || 0) - Number(stock.reservedQuantity || 0))) };
     });
@@ -778,7 +781,7 @@ export function OperationsQuotePage() {
       workflowLabel,
       title: line.custom ? line.concept.trim() : line.concept.trim() || product?.name || '',
     };
-  }), [lines, data.catalog, data.calculatorSettings, priceTier, catalogLinks, materialRecipes, selectedBranch.id, data.inventory, productWorkflowRoutes, familyWorkflowRoutes, productWorkflowRecommendations, workflowTemplates]);
+  }), [lines, data.catalog, data.calculatorSettings, priceTier, catalogLinks, materialRecipes, selectedBranch.id, commercialInventory, stockStatus, productWorkflowRoutes, familyWorkflowRoutes, productWorkflowRecommendations, workflowTemplates]);
 
   const rawTierTotals = useMemo(() => Object.fromEntries(quoteTiers.map((tier) => {
     const complete = configuredLines.length > 0 && configuredLines.every((line) => (line.custom ? line.title : line.product) && line.hasValidSize && line.hasValidQuantity && line.hasValidServicePackage && line.totals[tier.id] !== null);
@@ -1171,6 +1174,7 @@ export function OperationsQuotePage() {
         </div>
       }
     />
+    <ModuleSubTabs tabs={QUOTES_SUB_TABS} ariaLabel="Cotizador y calculadora" />
 
     {/* Barra de Ecosistema Conectado (como el POS) */}
     <section className="oq-ecosystem-bar" aria-label="Conexiones operativas del Cotizador">
@@ -1179,7 +1183,7 @@ export function OperationsQuotePage() {
         <div className="oq-eco-copy">
           <small>SUCURSAL DE REFERENCIA</small>
           <div className="oq-branch-pills" role="group" aria-label="Cambiar sucursal para consulta de stock">
-            {((data.branches && data.branches.length) ? data.branches : [{ id: 'vis', code: 'VIS', name: 'Visual Corp' }, { id: 'giga', code: 'GIGA', name: 'Gigaprint' }]).map((branch: any) => (
+            {quoteBranches.map((branch: any) => (
               <button
                 key={branch.code}
                 type="button"
@@ -1207,7 +1211,7 @@ export function OperationsQuotePage() {
         <span className="oq-eco-icon is-emerald"><Boxes size={16}/></span>
         <div className="oq-eco-copy">
           <small>STOCK EN VIVO · {branchName.toUpperCase()}</small>
-          <b>{catalogLinks.length} vínculos de inventario activos</b>
+          <b>{stockStatus === 'ready' ? `${catalogLinks.length} vínculos de inventario activos` : stockStatus === 'checking' ? 'Consultando disponibilidad…' : 'Disponibilidad sin confirmar'}</b>
           <Link to="/operaciones/inventario" className="oq-eco-link">Ver existencias y rollos <ArrowUpRight size={12}/></Link>
         </div>
       </div>
@@ -2006,7 +2010,9 @@ export function OperationsQuotePage() {
               <h3>Indicaciones y alcance para el cliente</h3>
             </div>
           </div>
-          <RichTextEditor label="Descripción enriquecida" value={clientBriefHtml} onChange={setClientBriefHtml} placeholder="Describe el trabajo, materiales, estilo o indicaciones…" minHeight={160}/>
+          <Suspense fallback={<div className="muted" role="status">Cargando editor…</div>}>
+            <RichTextEditor label="Descripción enriquecida" value={clientBriefHtml} onChange={setClientBriefHtml} placeholder="Describe el trabajo, materiales, estilo o indicaciones…" minHeight={160}/>
+          </Suspense>
         </section>
 
         <CommercialAssetsEditor value={documentAssets} onChange={setDocumentAssets}/>
@@ -2375,51 +2381,55 @@ export function OperationsQuotePage() {
     )}
 
     {isCurrentPdfOpen && (
-      <ExecutiveQuotePdfModal
-        isOpen={isCurrentPdfOpen}
-        onClose={() => setIsCurrentPdfOpen(false)}
-        quote={{
-          status: 'Borrador',
-          customer_name: customer.trim(),
-          customer_document: customerDocument.trim(),
-          customer_phone: phone.trim(),
-          subtotal: selectedFinancials?.subtotal || 0,
-          discount_amount: selectedFinancials?.discount || 0,
-          discount_percent: discountRate,
-          taxable_base: selectedFinancials?.taxable || 0,
-          tax: applyIVA ? (selectedFinancials?.tax || 0) : 0,
-          subtotal_15: selectedFinancials?.subtotal || 0,
-          subtotal_0: 0,
-          tax_rate: effectiveTaxRate,
-          tax_amount: applyIVA ? (selectedFinancials?.tax || 0) : 0,
-          tax_applied: applyIVA,
-          validity_days: Number(validityDays) || undefined,
-          shipping_cost: extraCost,
-          total: selectedTotal || 0,
-          deposit_amount: depositAmount || 0,
-          remaining_balance: remainingBalance || 0,
-          items: configuredLines.map((l) => ({
-            name: l.title,
-            description: l.option ? `Opción: ${l.option}` : l.additionalDescription || '',
-            unit: l.unit,
-            calcType: l.isAreaMode ? 'm2' : 'unit',
-            width_cm: l.width,
-            height_cm: l.height,
-            area_m2: l.totalArea,
-            quantity: l.pieceQuantity,
-            unit_price: l.unitPrice || 0,
-            line_total: l.totals[priceTier] || 0,
-          })),
-        }}
-      />
+      <Suspense fallback={<div className="muted" role="status">Cargando vista previa PDF…</div>}>
+        <ExecutiveQuotePdfModal
+          isOpen={isCurrentPdfOpen}
+          onClose={() => setIsCurrentPdfOpen(false)}
+          quote={{
+            status: 'Borrador',
+            customer_name: customer.trim(),
+            customer_document: customerDocument.trim(),
+            customer_phone: phone.trim(),
+            subtotal: selectedFinancials?.subtotal || 0,
+            discount_amount: selectedFinancials?.discount || 0,
+            discount_percent: discountRate,
+            taxable_base: selectedFinancials?.taxable || 0,
+            tax: applyIVA ? (selectedFinancials?.tax || 0) : 0,
+            subtotal_15: selectedFinancials?.subtotal || 0,
+            subtotal_0: 0,
+            tax_rate: effectiveTaxRate,
+            tax_amount: applyIVA ? (selectedFinancials?.tax || 0) : 0,
+            tax_applied: applyIVA,
+            validity_days: Number(validityDays) || undefined,
+            shipping_cost: extraCost,
+            total: selectedTotal || 0,
+            deposit_amount: depositAmount || 0,
+            remaining_balance: remainingBalance || 0,
+            items: configuredLines.map((l) => ({
+              name: l.title,
+              description: l.option ? `Opción: ${l.option}` : l.additionalDescription || '',
+              unit: l.unit,
+              calcType: l.isAreaMode ? 'm2' : 'unit',
+              width_cm: l.width,
+              height_cm: l.height,
+              area_m2: l.totalArea,
+              quantity: l.pieceQuantity,
+              unit_price: l.unitPrice || 0,
+              line_total: l.totals[priceTier] || 0,
+            })),
+          }}
+        />
+      </Suspense>
     )}
 
     {selectedQuoteForPdf && (
-      <ExecutiveQuotePdfModal
-        isOpen={Boolean(selectedQuoteForPdf)}
-        onClose={() => setSelectedQuoteForPdf(null)}
-        quote={selectedQuoteForPdf}
-      />
+      <Suspense fallback={<div className="muted" role="status">Cargando vista previa PDF…</div>}>
+        <ExecutiveQuotePdfModal
+          isOpen={Boolean(selectedQuoteForPdf)}
+          onClose={() => setSelectedQuoteForPdf(null)}
+          quote={selectedQuoteForPdf}
+        />
+      </Suspense>
     )}
 
     {receiptModalTarget && (

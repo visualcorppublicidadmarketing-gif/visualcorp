@@ -45,6 +45,55 @@ import './glass-refresh.css';
 const wordmark = '/brand/visualcorp-wordmark.png';
 const familyInfo = (id) => publicServiceFamilies.find((family) => family.id === id);
 const serviceIcons = { impresion: Printer, 'gran-formato': PanelsTopLeft, rotulos: Store, textil: Shirt, corte: Scissors, eventos: ScanLine };
+const ROTULOS_LOCAL_PAGE_URL = 'https://visualcorp-suite.vercel.app/servicios/rotulos';
+const ROTULOS_LOCAL_IMAGE_URL = 'https://visualcorp-suite.vercel.app/images/cases/d-snack-bar-corporeo.jpg';
+const ROTULOS_LOCAL_DESCRIPTION = 'Rótulos luminosos y letras corpóreas en Milagro. Comparte una foto del espacio, medidas aproximadas, logotipo y fecha ideal para orientar tu cotización con Visual Corp.';
+const ROTULOS_LOCAL_WHATSAPP_URL = `https://wa.me/593967872396?text=${encodeURIComponent('Hola, vi el caso de d Snack Bar en la página de rótulos de Visual Corp y quiero consultar una idea. Ciudad o sector: ___. Foto del espacio: ___. Medidas aproximadas: ___. Logotipo o texto: ___. Fecha ideal: ___. Origen: web_visualcorp · campaña: rotulos_milagro_local.')}`;
+const ROTULOS_LOCAL_SCHEMA = {
+  '@context': 'https://schema.org',
+  '@graph': [
+    {
+      '@type': 'LocalBusiness',
+      '@id': 'https://visualcorp-suite.vercel.app/#visual-corp',
+      name: 'Visual Corp',
+      url: 'https://visualcorp-suite.vercel.app/',
+      logo: 'https://visualcorp-suite.vercel.app/brand/visualcorp-wordmark.png',
+      image: ROTULOS_LOCAL_IMAGE_URL,
+      telephone: '+593999430219',
+      address: {
+        '@type': 'PostalAddress',
+        streetAddress: 'Av. Jaime Roldós y General Andrade',
+        addressLocality: 'Milagro',
+        addressRegion: 'Guayas',
+        addressCountry: 'EC',
+      },
+      openingHoursSpecification: [
+        { '@type': 'OpeningHoursSpecification', dayOfWeek: 'https://schema.org/Monday', opens: '09:30', closes: '18:00' },
+        { '@type': 'OpeningHoursSpecification', dayOfWeek: ['https://schema.org/Tuesday', 'https://schema.org/Wednesday', 'https://schema.org/Thursday', 'https://schema.org/Friday'], opens: '08:30', closes: '18:00' },
+        { '@type': 'OpeningHoursSpecification', dayOfWeek: 'https://schema.org/Saturday', opens: '08:30', closes: '12:30' },
+      ],
+    },
+    {
+      '@type': 'Service',
+      name: 'Rótulos luminosos y letras corpóreas en Milagro',
+      serviceType: 'Rótulos luminosos y letras corpóreas',
+      description: ROTULOS_LOCAL_DESCRIPTION,
+      provider: { '@id': 'https://visualcorp-suite.vercel.app/#visual-corp' },
+      areaServed: { '@type': 'City', name: 'Milagro' },
+      image: ROTULOS_LOCAL_IMAGE_URL,
+      url: ROTULOS_LOCAL_PAGE_URL,
+    },
+    {
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        { '@type': 'ListItem', position: 1, name: 'Inicio', item: 'https://visualcorp-suite.vercel.app/' },
+        { '@type': 'ListItem', position: 2, name: 'Servicios', item: 'https://visualcorp-suite.vercel.app/servicios' },
+        { '@type': 'ListItem', position: 3, name: 'Rótulos luminosos y letras corpóreas en Milagro', item: ROTULOS_LOCAL_PAGE_URL },
+      ],
+    },
+  ],
+};
+
 const whatsappHref = (phone: string) => {
   const digits = String(phone || '').replace(/\D/g, '');
   const international = digits.startsWith('593') ? digits : `593${digits.replace(/^0/, '')}`;
@@ -91,6 +140,27 @@ function SocialMark({ platform, size = 16 }: { platform: keyof typeof socialHost
 
 function SiteTitle({ children }) {
   useEffect(() => { document.title = `${children} · Visual Corp`; }, [children]);
+  return null;
+}
+
+function StructuredData({ id, data }: { id: string; data: Record<string, unknown> }) {
+  const serialized = JSON.stringify(data);
+  useEffect(() => {
+    let script = document.getElementById(id) as HTMLScriptElement | null;
+    const created = !script;
+    if (!script) {
+      script = document.createElement('script');
+      script.id = id;
+      script.type = 'application/ld+json';
+      document.head.append(script);
+    }
+    const previous = script.textContent;
+    script.textContent = serialized;
+    return () => {
+      if (created) script?.remove();
+      else if (script && previous !== null) script.textContent = previous;
+    };
+  }, [id, serialized]);
   return null;
 }
 
@@ -756,19 +826,23 @@ export function ServiceDetailPage() {
   const serviceId = service.id as PublicServiceId;
   const keycapColor = getServiceKeycapColor(serviceId);
   const quoteUrl = `/cotizador?servicio=${encodeURIComponent(service.name)}`;
+  const isLocalSignagePage = service.id === 'rotulos';
   const relatedIds: string[] = page?.relatedServices || [];
   const relatedServices = data.services.filter((item) => item.enabled && relatedIds.includes(item.id)).sort((a, b) => relatedIds.indexOf(a.id) - relatedIds.indexOf(b.id));
   return <DirectionalViewTransition><article className={`service-detail-page service-detail-${service.id}`}>
-      <SiteTitle>{service.name}</SiteTitle>
+      {isLocalSignagePage
+        ? <><PageMeta title="Rótulos luminosos y letras corpóreas en Milagro" description={ROTULOS_LOCAL_DESCRIPTION} path="/servicios/rotulos" image={ROTULOS_LOCAL_IMAGE_URL}/><StructuredData id="visualcorp-local-signage-schema" data={ROTULOS_LOCAL_SCHEMA}/></>
+        : <SiteTitle>{service.name}</SiteTitle>}
       <header className="service-detail-hero">
         <nav className="service-detail-breadcrumbs" aria-label="Ruta de navegación"><ViewTransitionLink to="/" transitionType="nav-back">Inicio</ViewTransitionLink><ChevronRight size={14} aria-hidden="true"/><ViewTransitionLink to="/servicios" transitionType="nav-back">Servicios</ViewTransitionLink><ChevronRight size={14} aria-hidden="true"/><span aria-current="page">{service.name}</span></nav>
-        <div className="service-detail-hero-grid"><div className="service-detail-hero-copy"><Eyebrow light>{`SERVICIOS · ${details?.mark || ''}`}</Eyebrow><div className="service-detail-title-3d-wrapper"><Title3D serviceId={service.id as PublicServiceId} variant="hero" priority /><h1 className="sr-only">{service.name}</h1></div><p className="service-detail-hero-description">{page?.headline || service.description}</p><p className="service-detail-hero-intro">{page?.introduction || serviceProjectPrompts[service.id] || 'Cuéntanos qué necesitas y revisaremos contigo los detalles del proyecto.'}</p><div className="service-detail-actions"><Link className="site-primary-button" to={quoteUrl}>Preparar mi cotización <ArrowUpRight size={16}/></Link><a className="site-secondary-button" href="#orientar-proyecto">¿Qué información compartir? <ArrowDownRight size={16}/></a>{(['textil', 'rotulos', 'eventos'] as string[]).includes(service.id) && <CreativeToolLink base={service.id === 'textil' ? 'camiseta' : service.id === 'rotulos' ? 'rotulo' : 'rollup'} returnTo={`/servicios/${service.id}`} label="Probar un mockup"/>}</div><span className="service-detail-hero-footnote"><Check size={14}/> Revisaremos contigo los detalles antes de confirmar tu solicitud.</span></div>
+        <div className="service-detail-hero-grid"><div className="service-detail-hero-copy"><Eyebrow light>{`SERVICIOS · ${details?.mark || ''}`}</Eyebrow><div className="service-detail-title-3d-wrapper"><Title3D serviceId={service.id as PublicServiceId} variant="hero" priority/>{isLocalSignagePage ? <h1 className="service-detail-local-heading">{page?.headline || service.name}</h1> : <h1 className="sr-only">{service.name}</h1>}</div>{!isLocalSignagePage && <p className="service-detail-hero-description">{page?.headline || service.description}</p>}<p className="service-detail-hero-intro">{page?.introduction || serviceProjectPrompts[service.id] || 'Cuéntanos qué necesitas y revisaremos contigo los detalles del proyecto.'}</p><div className="service-detail-actions"><Link className="site-primary-button" to={quoteUrl}>Preparar mi cotización <ArrowUpRight size={16}/></Link><a className="site-secondary-button" href="#orientar-proyecto">¿Qué información compartir? <ArrowDownRight size={16}/></a>{(['textil', 'rotulos', 'eventos'] as string[]).includes(service.id) && <CreativeToolLink base={service.id === 'textil' ? 'camiseta' : service.id === 'rotulos' ? 'rotulo' : 'rollup'} returnTo={`/servicios/${service.id}`} label="Probar un mockup"/>}</div><span className="service-detail-hero-footnote"><Check size={14}/> Revisaremos contigo los detalles antes de confirmar tu solicitud.</span></div>
           <div className="service-detail-visual" style={{ '--detail-accent': keycapColor } as React.CSSProperties} aria-hidden="true"><div className="service-detail-visual-orbit"/><span className="service-detail-visual-number">{details?.mark || 'VC'}</span><ServiceKeycap serviceId={serviceId} className="service-detail-keycap-stage" interactive followPointerOutside/><span className="service-detail-visual-label"><i/> IDEAS QUE TOMAN FORMA</span></div>
         </div>
       </header>
       <section className="service-detail-brief service-detail-section" id="orientar-proyecto" tabIndex={-1} aria-labelledby="service-detail-brief-title"><div className="service-detail-brief-heading"><Eyebrow>PARA EMPEZAR</Eyebrow><h2 id="service-detail-brief-title">Cuéntanos un poco<br/>sobre tu idea.</h2><p>{serviceProjectPrompts[service.id] || 'Comparte el objetivo, el espacio o la necesidad que quieres resolver.'}</p><span>{page?.preparation}</span></div><div className="service-detail-checklist">{(page?.checklist || ['El objetivo que quieres conseguir', 'Las medidas o cantidad aproximadas, si las conoces', 'Una foto, diseño o referencia, si la tienes']).map((item, index) => <div key={item}><span>{String(index + 1).padStart(2, '0')}</span><p>{item}</p><Check size={17} aria-hidden="true"/></div>)}<Link className="site-primary-button" to={quoteUrl}>Continuar al cotizador <ArrowUpRight size={16} aria-hidden="true"/></Link></div></section>
       <section className="service-detail-situations service-detail-section" aria-labelledby="service-detail-intro-title"><div className="service-detail-situations-heading"><div><Eyebrow light>UNA FAMILIA, MUCHAS POSIBILIDADES</Eyebrow><h2 id="service-detail-intro-title">¿Para qué lo tienes<br/>en mente?</h2></div><p>Estas situaciones pueden ayudarte a ubicar tu idea. Cuéntanos qué resultado quieres conseguir; juntas revisaremos la pieza y los detalles que apliquen a tu proyecto.</p></div>{(page?.situations || [service.description, 'Comparte el objetivo que quieres alcanzar', 'Cuéntanos dónde se usará tu proyecto']).map((situation, index) => <article key={situation}><span>{String(index + 1).padStart(2, '0')}</span><Sparkles size={20} aria-hidden="true"/><h3>{situation}</h3><i aria-hidden="true"/></article>)}</section>
       <ServiceVisualShowcase serviceId={service.id as PublicServiceId} serviceName={service.name}/>
+      {isLocalSignagePage && <section className="service-detail-case service-detail-section" aria-labelledby="service-detail-case-title"><div className="service-detail-case-image"><img src="/images/cases/d-snack-bar-corporeo.jpg" alt="Letrero corpóreo luminoso de esquina realizado para d Snack Bar, con letras iluminadas y doble contorno de luz" width="738" height="300" loading="lazy"/><span>PROYECTO REAL · MILAGRO</span></div><div className="service-detail-case-copy"><span className="service-detail-kicker">UN CASO DE VISUAL CORP</span><h2 id="service-detail-case-title">Corpóreo con luz para d Snack Bar</h2><p>El letrero integra el nombre del local y un doble contorno luminoso que acompaña su frente de esquina. Una referencia real para conversar sobre cómo presentar tu negocio.</p><a className="site-primary-button" href={ROTULOS_LOCAL_WHATSAPP_URL} target="_blank" rel="noopener noreferrer">Consultar una idea por WhatsApp <MessageCircle size={17}/></a><small>Para orientar la conversación: comparte ciudad o sector, una foto del espacio, medidas aproximadas, logotipo o texto y fecha ideal. El formato, alcance, valores y tiempos se confirman al revisar cada proyecto.</small></div></section>}
       {relatedServices.length > 0 && <section className="service-detail-related service-detail-section" aria-labelledby="service-detail-related-title"><div className="service-detail-related-heading"><div><span className="service-detail-kicker">SIGUE EXPLORANDO</span><h2 id="service-detail-related-title">Tu proyecto puede<br/>tomar otra forma.</h2></div><Link to="/servicios">Ver todas las familias <ArrowRight size={16}/></Link></div><div className="service-detail-related-grid">{relatedServices.map((item, index) => { const RelatedIcon = serviceIcons[item.id] || Sparkles; return <Link to={`/servicios/${item.id}`} key={item.id}><span>{String(index + 1).padStart(2, '0')}</span><RelatedIcon size={22} aria-hidden="true"/><h3>{item.name}</h3><p>{item.description}</p><ArrowUpRight size={17} aria-hidden="true"/></Link>; })}</div></section>}
       <section className="service-detail-cta service-detail-section" aria-labelledby="service-detail-cta-title"><div><span className="service-detail-kicker">{`VISUAL CORP · ${data.settings.location}`}</span><h2 id="service-detail-cta-title">Toda gran pieza<br/>empieza <em>con una idea.</em></h2><p>Cuéntanos qué imaginas y revisaremos contigo los detalles de tu solicitud.</p></div><Link className="site-primary-button" to={quoteUrl}>Empezar mi cotización <ArrowUpRight size={18} aria-hidden="true"/></Link></section>
     </article>

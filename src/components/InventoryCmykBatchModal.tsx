@@ -12,9 +12,10 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
+import { useAuth } from '../auth/AuthProvider';
 import { supabase } from '../lib/supabaseClient';
 import { Dialog } from './ui/OperationalKit';
-import { CMYK_COLOR_CONFIG } from './InventoryLiveInkMonitor';
+import { CMYK_COLOR_CONFIG } from '../lib/cmykInkConfig';
 
 export type CmykBatchItemResult = {
   id: string;
@@ -64,15 +65,18 @@ export function InventoryCmykBatchModal({
   onSuccess,
   onNotice,
 }: InventoryCmykBatchModalProps) {
+  const { user, hasPermission } = useAuth();
+  const editableBranches = branches.filter(branch => hasPermission('inventory', 'edit', branch.id));
+  const canEditCosts = hasPermission('inventory_costs', 'edit', null) && hasPermission('inventory_costs', 'edit_costs', null);
   const [inkType, setInkType] = useState<'ecosolvente' | 'sublimacion' | 'uv' | 'dtf' | 'acuosa' | 'solvente'>('ecosolvente');
   const [brandName, setBrandName] = useState('Tinta Galaxy Eco-Solvente');
   const [presentation, setPresentation] = useState('Botella 1000ml');
-  const [branchId, setBranchId] = useState(branches[0]?.id || '');
+  const [branchId, setBranchId] = useState(editableBranches[0]?.id || '');
   const [areaId, setAreaId] = useState('');
   const [targetPrinter, setTargetPrinter] = useState(defaultPrinter || '');
   const [includeWandV, setIncludeWandV] = useState(false);
   const [minimumQuantity, setMinimumQuantity] = useState(1);
-  const [unitCost, setUnitCost] = useState('25.00');
+  const [unitCost, setUnitCost] = useState('');
   const [saving, setSaving] = useState(false);
 
   // Cantidades iniciales en bodega por color
@@ -121,12 +125,16 @@ export function InventoryCmykBatchModal({
       return;
     }
 
-    setSaving(true);
+    const selectedBranch = editableBranches.find((branch) => branch.id === branchId);
+    if (!supabase || !organizationId || !user || !selectedBranch || saving) return;
+    const selectedBranchId = selectedBranch.id;
+    const warnings: string[] = [];
     const createdResults: CmykBatchItemResult[] = [];
+    let pendingItem = false;
+    let failure = '';
+    setSaving(true);
 
     try {
-      const selectedBranch = branches.find((b) => b.id === branchId) || branches[0];
-      const selectedBranchId = selectedBranch?.id || branchId;
 
       // Buscar o asignar categoría adecuada (Tintas o Insumos)
       let resolvedCategoryId: string | null = null;
@@ -162,131 +170,116 @@ export function InventoryCmykBatchModal({
           .slice(0, 6);
         const sku = `VC-TIN-${cleanPrefix}-${col.code}-${Date.now().toString(36).slice(-3).toUpperCase()}`;
 
-        let itemId: string = globalThis.crypto?.randomUUID?.() || `item-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-        let variantId: string = globalThis.crypto?.randomUUID?.() || `var-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+        const { data: item, error: itemError } = await supabase
+          .from('inventory_items')
+          .insert({
+            organization_id: organizationId,
+            created_by: user.id,
+            area_id: resolvedAreaId,
+            category_id: resolvedCategoryId,
+            sku,
+            name: fullName,
+            description: notes,
+            item_type: itemType,
+            tags,
+            base_unit: baseUnit,
+            minimum_quantity: minimumQuantity,
+            custom_fields: {
+              initial_branch_id: selectedBranchId,
+              color_code: col.code,
+              color_name: colorCfg.name,
+              color_hex: colorCfg.hex,
+              ink_type: inkType,
+              presentation,
+            },
+          })
+          .select('id')
+          .single();
+        if (itemError) throw itemError;
+        pendingItem = true;
 
-        if (supabase) {
-          // 1. Insertar en inventory_items
-          const { data: itemData, error: itemError } = await supabase
-            .from('inventory_items')
-            .insert({
-              organization_id: organizationId,
-              area_id: resolvedAreaId,
-              category_id: resolvedCategoryId,
-              sku,
-              name: fullName,
-              description: notes,
-              item_type: itemType,
-              tags,
-              base_unit: baseUnit,
-              minimum_quantity: minimumQuantity,
-              custom_fields: {
-                color_code: col.code,
-                color_name: colorCfg.name,
-                color_hex: colorCfg.hex,
-                ink_type: inkType,
-                presentation,
-              },
-            })
-            .select('id')
-            .maybeSingle();
+        const { data: variant, error: variantError } = await supabase
+          .from('inventory_variants')
+          .insert({
+            organization_id: organizationId,
+            item_id: item.id,
+            sku: `${sku}-01`,
+            label: `${colorCfg.name} · ${presentation}`,
+            attributes: {
+              initial_branch_id: selectedBranchId,
+              color_code: col.code,
+              color_name: colorCfg.name,
+              ink_type: inkType,
+              presentation,
+            },
+          })
+          .select('id')
+          .single();
+        if (variantError) throw new Error(`La ficha ${sku} quedó pendiente de variante: ${variantError.message}`);
+        pendingItem = false;
 
-          if (!itemError && itemData?.id) {
-            itemId = itemData.id;
-          }
+        let confirmedQuantity = 0;
+        if (col.quantity > 0) {
+          const { error } = await supabase.rpc('set_inventory_count', {
+            p_variant_id: variant.id,
+            p_branch_id: selectedBranchId,
+            p_counted_quantity: col.quantity,
+            p_location_code: 'MAIN',
+            p_note: `Alta inicial de lote CMYK: ${col.quantity} botellas en bodega`,
+          });
+          if (error) warnings.push(`${col.code}: quedó pendiente el conteo`);
+          else confirmedQuantity = col.quantity;
+        }
 
-          // 2. Insertar variante en inventory_variants
-          const { data: variantData, error: variantError } = await supabase
-            .from('inventory_variants')
-            .insert({
-              organization_id: organizationId,
-              item_id: itemId,
-              sku: `${sku}-01`,
-              label: `${colorCfg.name} · ${presentation}`,
-              attributes: {
-                color_code: col.code,
-                color_name: colorCfg.name,
-                ink_type: inkType,
-                presentation,
-              },
-            })
-            .select('id')
-            .maybeSingle();
+        if (canEditCosts && unitCost.trim() !== '') {
+          const { error } = await supabase.from('inventory_item_costs').upsert({
+            organization_id: organizationId,
+            variant_id: variant.id,
+            unit_cost: Number(unitCost),
+            supplier_name: cleanBrand,
+            updated_by: user.id,
+          }, { onConflict: 'organization_id,variant_id' });
+          if (error) warnings.push(`${col.code}: no se registró el costo`);
+        }
 
-          if (!variantError && variantData?.id) {
-            variantId = variantData.id;
-          }
-
-          // 3. Registrar conteo inicial en bodega (si hay cantidad especificada)
-          if (col.quantity > 0 && selectedBranchId) {
-            try {
-              await supabase.rpc('set_inventory_count', {
-                p_variant_id: variantId,
-                p_branch_id: selectedBranchId,
-                p_counted_quantity: col.quantity,
-                p_location_code: 'MAIN',
-                p_note: `Alta inicial de lote CMYK: ${col.quantity} botellas en bodega`,
-              });
-            } catch {
-              // Ignore RPC failure if mock
-            }
-          }
-
-          // 4. Registrar costo si se especificó
-          if (unitCost && Number(unitCost) > 0) {
-            try {
-              await supabase.rpc('update_inventory_cost', {
-                p_variant_id: variantId,
-                p_unit_cost: Number(unitCost),
-                p_supplier_name: cleanBrand,
-              });
-            } catch {
-              // Ignore cost rpc failure
-            }
-          }
-
-          // 5. Vincular automáticamente a la impresora destino si fue elegida
-          if (targetPrinter) {
-            try {
-              await supabase
-                .from('inventory_active_inks')
-                .update({
-                  variant_id: variantId,
-                  updated_at: new Date().toISOString(),
-                })
-                .eq('organization_id', organizationId)
-                .eq('machine_name', targetPrinter)
-                .eq('color_code', col.code);
-            } catch {
-              // Ignore link error
-            }
-          }
+        if (targetPrinter) {
+          const { data: linked, error } = await supabase.from('inventory_active_inks')
+            .update({ variant_id: variant.id, updated_at: new Date().toISOString() })
+            .eq('organization_id', organizationId)
+            .eq('branch_id', selectedBranchId)
+            .eq('machine_name', targetPrinter)
+            .eq('color_code', col.code)
+            .is('archived_at', null)
+            .select('id');
+          if (error || !linked?.length) warnings.push(`${col.code}: no se vinculó a la impresora`);
         }
 
         createdResults.push({
-          id: itemId,
+          id: item.id,
           name: fullName,
-          variantId,
+          variantId: variant.id,
           colorCode: col.code,
-          quantity: col.quantity,
+          quantity: confirmedQuantity,
         });
       }
 
-      onNotice?.(
-        `¡Lote de ${createdResults.length} tintas creado con éxito en bodega!${
-          targetPrinter ? ` Conectado directamente a “${targetPrinter}”.` : ''
-        }`
-      );
-
-      if (onSuccess) {
-        await onSuccess(createdResults);
-      }
-      onClose();
-    } catch (err: any) {
-      onNotice?.(`Error creando lote de tintas: ${err.message}`);
-    } finally {
-      setSaving(false);
+    } catch (error: any) {
+      failure = error.message;
     }
+
+    if (createdResults.length || pendingItem) {
+      try {
+        await onSuccess?.(createdResults);
+      } catch {
+        warnings.push('Actualiza la vista para consultar lo guardado');
+      }
+    }
+    const summary = failure
+      ? `Se crearon ${createdResults.length} tintas antes del error: ${failure}`
+      : `Lote de ${createdResults.length} tintas creado en bodega.`;
+    onNotice?.([summary, ...warnings].join(' '));
+    if (!failure || createdResults.length || pendingItem) onClose();
+    setSaving(false);
   };
 
   return (
@@ -444,7 +437,7 @@ export function InventoryCmykBatchModal({
                 fontSize: '11px',
               }}
             >
-              {branches.map((b) => (
+              {editableBranches.map((b) => (
                 <option key={b.id} value={b.id}>
                   {b.name}
                 </option>
@@ -572,8 +565,8 @@ export function InventoryCmykBatchModal({
             />
           </label>
 
-          <label style={{ display: 'grid', gap: '4px', fontSize: '11px', fontWeight: 600 }}>
-            Costo Estimado por Botella USD (opcional)
+          {canEditCosts && <label style={{ display: 'grid', gap: '4px', fontSize: '11px', fontWeight: 600 }}>
+            Costo estimado por botella (USD, opcional)
             <input
               type="number"
               step="0.01"
@@ -589,7 +582,7 @@ export function InventoryCmykBatchModal({
                 fontSize: '11px',
               }}
             />
-          </label>
+          </label>}
         </div>
       </form>
     </Dialog>

@@ -1,0 +1,135 @@
+.design-workflow {
+  box-sizing: border-box;
+  display: grid;
+  gap: .7rem;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  padding: .9rem;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--vc-line, var(--line, #e5e0ea));
+  border-radius: var(--vc-radius-md, 12px);
+  background: var(--vc-surface, var(--panel, #fff));
+  color: var(--vc-ink, var(--ink, #191522));
+}
+.design-workflow *, .design-workflow *::before, .design-workflow *::after { box-sizing: border-box; }
+.design-workflow > strong { font-size: .88rem; line-height: 1.4; }
+.design-workflow-heading, .design-workflow-controls {
+  display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; min-width: 0;
+}
+.design-workflow-heading { justify-content: space-between; }
+.design-workflow-heading strong { font-size: .92rem; }
+.design-workflow .button {
+  border-color: var(--vc-line, var(--line, #e5e0ea));
+  background: var(--vc-surface-raised, var(--panel, #fff));
+  color: var(--vc-ink, var(--ink, #191522));
+}
+.design-workflow .button:hover:not(:disabled):not([aria-disabled="true"]) {
+  border-color: var(--vc-brand, #a51091);
+  background: var(--vc-brand-soft, #f5eefa);
+}
+.design-workflow-group {
+  max-width: 100%; padding: .25rem .55rem;
+  border: 1px solid color-mix(in srgb, var(--vc-brand, #a51091) 28%, var(--vc-line, #e5e0ea));
+  border-radius: var(--vc-radius-pill, 999px);
+  background: var(--vc-brand-soft, #f5eefa); color: var(--vc-brand-strong, #7e1977);
+  font-size: .72rem; font-weight: 700;
+}
+.design-workflow-controls .button {
+  flex: 0 1 auto; min-width: 0; max-width: 100%; min-height: 40px; padding: .45rem .65rem;
+  border-color: var(--vc-line, var(--line, #e5e0ea));
+  background: var(--vc-surface-raised, var(--panel, #fff));
+  color: var(--vc-ink, var(--ink, #191522)); font-size: .76rem; white-space: normal;
+}
+.design-workflow-controls .button:hover:not([aria-disabled="true"]) {
+  border-color: var(--vc-brand, #a51091); background: var(--vc-brand-soft, #f5eefa);
+}
+.design-workflow-controls [aria-pressed="true"] {
+  border-color: var(--vc-brand, #a51091); background: var(--vc-brand-soft, #f5eefa);
+  color: var(--vc-brand-strong, #7e1977); font-weight: 750;
+}
+.design-workflow-controls [aria-disabled="true"]:not([aria-pressed="true"]) {
+  border-color: var(--vc-line, var(--line, #e5e0ea));
+  background: var(--vc-surface-soft, var(--surface-soft, #fcfbfe));
+  color: var(--vc-muted, var(--muted, #5e566b)); opacity: 1; cursor: not-allowed;
+}
+.design-workflow kbd {
+  padding: .12rem .3rem; border: 1px solid var(--vc-line, var(--line, #e5e0ea));
+  border-radius: 5px; background: var(--vc-surface-soft, var(--surface-soft, #fcfbfe));
+  color: inherit; font: inherit; font-size: .68rem;
+}
+.design-workflow :is(button, a, textarea):focus-visible {
+  outline: 3px solid var(--vc-focus, #a51091); outline-offset: 2px;
+}
+.design-workflow-request {
+  display: grid; justify-items: start; gap: .55rem; min-width: 0;
+}
+.design-workflow-request label {
+  display: grid; gap: .4rem; width: 100%; min-width: 0;
+  color: var(--vc-ink, var(--ink, #191522)); font-size: .76rem; font-weight: 700;
+}
+.design-workflow-request textarea {
+  display: block; width: 100%; min-width: 0; max-width: 100%; min-height: 4rem;
+  padding: .65rem .75rem; resize: vertical; border: 1px solid var(--vc-line, var(--line, #e5e0ea));
+  border-radius: var(--vc-radius-sm, 8px); background: var(--vc-surface-raised, var(--panel, #fff));
+  color: var(--vc-ink, var(--ink, #191522)); font: inherit; font-size: .8rem; line-height: 1.5;
+}
+.design-workflow-feedback {
+  min-width: 0; padding: .55rem .7rem;
+  border: 1px solid var(--vc-line, var(--line, #e5e0ea)); border-left-width: 3px;
+  border-radius: var(--vc-radius-sm, 8px); font-size: .76rem; line-height: 1.45;
+}
+.design-workflow-feedback:empty { display: none; }
+.design-workflow-feedback.is-success {
+  border-color: color-mix(in srgb, var(--vc-state-success, #16805d) 45%, var(--vc-line, #e5e0ea));
+  background: color-mix(in srgb, var(--vc-state-success, #16805d) 11%, var(--vc-surface, #fff));
+  color: var(--vc-state-success-strong, var(--vc-state-success, #16805d));
+}
+.design-workflow-feedback.is-error {
+  border-color: color-mix(in srgb, var(--vc-state-danger, #bd4052) 48%, var(--vc-line, #e5e0ea));
+  background: color-mix(in srgb, var(--vc-state-danger, #bd4052) 10%, var(--vc-surface, #fff));
+  color: var(--vc-state-danger, #bd4052);
+}
+.design-workflow-feedback.is-pending {
+  border-color: color-mix(in srgb, var(--vc-state-warning, #9a5608) 48%, var(--vc-line, #e5e0ea));
+  background: color-mix(in srgb, var(--vc-state-warning, #9a5608) 10%, var(--vc-surface, #fff));
+  color: var(--vc-state-warning, #9a5608);
+}
+.design-workflow-audit, .design-workflow-empty {
+  color: var(--vc-muted, var(--muted, #5e566b)); font-size: .73rem; line-height: 1.5;
+}
+.design-workflow-brief-content {
+  width: 100%; min-width: 0; max-width: 100%; padding: .75rem; overflow: hidden;
+  border: 1px solid #e5e0ea; border-radius: var(--vc-radius-sm, 8px);
+  background: #fff; color: #191522; color-scheme: light;
+}
+.design-workflow-brief-content .commercial-rich-content {
+  width: 100%; min-width: 0; max-width: 100%; overflow-wrap: anywhere;
+}
+.design-workflow-brief-content .commercial-rich-content a {
+  color: #7e1977; font-weight: 700; text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.design-workflow-attachments a {
+  color: var(--vc-brand-strong, #7e1977); font-weight: 700; text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.design-workflow-attachments {
+  display: grid; gap: .45rem; width: 100%; min-width: 0; max-width: 100%;
+  margin: 0; padding: 0; list-style: none;
+}
+.design-workflow-attachments li {
+  display: grid; gap: .2rem; min-width: 0; max-width: 100%; padding: .55rem .65rem;
+  border: 1px solid var(--vc-line, var(--line, #e5e0ea));
+  border-radius: var(--vc-radius-sm, 8px); background: var(--vc-surface-soft, var(--surface-soft, #fcfbfe));
+  color: var(--vc-ink, var(--ink, #191522)); font-size: .76rem;
+}
+.design-workflow-attachments a { overflow-wrap: anywhere; }
+.design-workflow-attachments small { color: var(--vc-muted, var(--muted, #5e566b)); }
+@media (max-width: 520px) {
+  .design-workflow { padding: .75rem; }
+  .design-workflow-controls .button { flex: 1 1 8.5rem; justify-content: flex-start; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .design-workflow .button { transition: none; }
+}

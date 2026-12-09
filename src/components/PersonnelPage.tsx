@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -6,7 +6,6 @@ import {
   Briefcase,
   Calculator,
   CalendarCheck2,
-  ClipboardList,
   Link2Off,
   Plus,
   RefreshCw,
@@ -60,11 +59,96 @@ import type {
   TeamAreaRotation,
   TeamWorkException,
   TeamWorkHour,
+  PersonnelShiftPattern,
 } from './personnel/personnelTypes';
 import './personnel.css';
 
 type WorkspaceMode = 'directory' | 'rollcall' | 'payroll';
 type DirectoryQuickFilter = 'all' | 'active' | 'inactive' | 'unlinked' | 'incomplete';
+type AttendanceSyncState = 'loading' | 'synced' | 'local';
+type AttendanceAuditEntry = { attendance_id: string; action: 'insert' | 'update'; actor_name: string; changed_at: string };
+
+type AttendanceDbRow = {
+  id: string;
+  personnel_id: string;
+  work_date: string;
+  status: AttendanceEntry['status'];
+  check_in: string | null;
+  check_out: string | null;
+  late_minutes: number;
+  location_note: string | null;
+  note: string | null;
+  origin: AttendanceEntry['origin'];
+  recorded_at: string;
+  source_recorded_at: string | null;
+  updated_at: string;
+  recorded_by: string;
+  updated_by: string;
+  voided_at: string | null;
+  voided_by: string | null;
+  void_reason: string | null;
+};
+
+function attendanceRowsToMap(rows: AttendanceDbRow[]): Record<string, AttendanceEntry[]> {
+  const result: Record<string, AttendanceEntry[]> = {};
+  for (const row of rows) {
+    const list = result[row.personnel_id] || [];
+    list.push({
+      id: row.id,
+      personnelId: row.personnel_id,
+      date: row.work_date,
+      status: row.status,
+      checkIn: row.check_in?.slice(0, 5) || undefined,
+      checkOut: row.check_out?.slice(0, 5) || undefined,
+      lateMinutes: row.late_minutes || 0,
+      locationNote: row.location_note || '',
+      note: row.note || '',
+      origin: row.origin,
+      recordedAt: row.recorded_at,
+      sourceRecordedAt: row.source_recorded_at,
+      updatedAt: row.updated_at,
+      recordedBy: row.recorded_by,
+      updatedBy: row.updated_by,
+      voidedAt: row.voided_at,
+      voidedBy: row.voided_by,
+      voidReason: row.void_reason || '',
+    });
+    result[row.personnel_id] = list;
+  }
+  Object.values(result).forEach((list) => list.sort((a, b) => b.date.localeCompare(a.date)));
+  return result;
+}
+
+function mergeAttendanceMaps(...maps: Record<string, AttendanceEntry[]>[]): Record<string, AttendanceEntry[]> {
+  const result: Record<string, AttendanceEntry[]> = {};
+  for (const map of maps) {
+    for (const [personnelId, entries] of Object.entries(map)) {
+      const byDate = new Map((result[personnelId] || []).map((entry) => [entry.date, entry]));
+      for (const entry of entries) byDate.set(entry.date, entry);
+      result[personnelId] = [...byDate.values()].sort((a, b) => b.date.localeCompare(a.date));
+    }
+  }
+  return result;
+}
+
+async function fetchAttendanceRows(organizationId: string) {
+  if (!supabase) return { data: null as AttendanceDbRow[] | null, error: new Error('Supabase no está configurado.') };
+  const rows: AttendanceDbRow[] = [];
+  const pageSize = 500;
+  for (let offset = 0; ; offset += pageSize) {
+    const { data, error } = await supabase
+      .from('personnel_attendance')
+      .select('id,personnel_id,work_date,status,check_in,check_out,late_minutes,location_note,note,origin,recorded_at,source_recorded_at,updated_at,recorded_by,updated_by,voided_at,voided_by,void_reason')
+      .eq('organization_id', organizationId)
+      .order('work_date', { ascending: false })
+      .range(offset, offset + pageSize - 1);
+    if (error) return { data: null, error };
+    const page = (data || []) as unknown as AttendanceDbRow[];
+    rows.push(...page);
+    if (page.length < pageSize) break;
+  }
+  return { data: rows, error: null };
+}
 
 export function PersonnelPage() {
   const { organizationId, user, roles, hasPermission } = useAuth();
@@ -98,6 +182,8 @@ export function PersonnelPage() {
   const [workHours, setWorkHours] = useState<TeamWorkHour[]>([]);
   const [workExceptions, setWorkExceptions] = useState<TeamWorkException[]>([]);
   const [areaRotations, setAreaRotations] = useState<TeamAreaRotation[]>([]);
+  const [personnelShifts, setPersonnelShifts] = useState<PersonnelShiftPattern[]>([]);
+  const [attendanceAudit, setAttendanceAudit] = useState<AttendanceAuditEntry[]>([]);
 
   const [allCompensation, setAllCompensation] = useState<CompensationEntry[]>([]);
   const [allDeductions, setAllDeductions] = useState<PayrollDeduction[]>([]);
@@ -118,6 +204,9 @@ export function PersonnelPage() {
   const [detailLoading, setDetailLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
+  const [attendanceSyncState, setAttendanceSyncState] = useState<AttendanceSyncState>('loading');
+  const [attendanceSyncError, setAttendanceSyncError] = useState('');
+  const [importingAttendance, setImportingAttendance] = useState(false);
 
   const [accountBusy, setAccountBusy] = useState(false);
   const [compSaving, setCompSaving] = useState(false);
@@ -154,36 +243,74 @@ export function PersonnelPage() {
     productionTasks: [],
   });
 
-  // Attendance state (explicitly localStorage-backed per organization)
+  // Local browser data stays available as a recoverable backup after sync is enabled.
   const [attendanceByPersonnel, setAttendanceByPersonnel] = useState<Record<string, AttendanceEntry[]>>({});
+  const [localAttendanceBackup, setLocalAttendanceBackup] = useState<Record<string, AttendanceEntry[]>>({});
+  const attendanceLoadVersion = useRef(0);
 
   useEffect(() => {
     try {
       const raw = window.localStorage.getItem(attendanceStorageKey);
       if (!raw) {
         setAttendanceByPersonnel({});
+        setLocalAttendanceBackup({});
+        setAttendanceSyncState('loading');
         return;
       }
       const parsed = JSON.parse(raw) as Record<string, AttendanceEntry[]>;
       if (parsed && typeof parsed === 'object') {
         setAttendanceByPersonnel(parsed);
+        setLocalAttendanceBackup(parsed);
       }
+      setAttendanceSyncState('local');
     } catch {
       setAttendanceByPersonnel({});
+      setLocalAttendanceBackup({});
+      setAttendanceSyncState('local');
     }
   }, [attendanceStorageKey]);
 
   const persistAttendance = useCallback(
     (next: Record<string, AttendanceEntry[]>) => {
       setAttendanceByPersonnel(next);
-      try {
-        window.localStorage.setItem(attendanceStorageKey, JSON.stringify(next));
-      } catch {
-        // Private browsing or quota full; keep memory state active.
-      }
+      setLocalAttendanceBackup((previous) => {
+        const merged = mergeAttendanceMaps(previous, next);
+        try { window.localStorage.setItem(attendanceStorageKey, JSON.stringify(merged)); } catch { /* Keep memory state active if local storage is unavailable. */ }
+        return merged;
+      });
     },
     [attendanceStorageKey],
   );
+
+  const loadAttendance = useCallback(async () => {
+    const requestVersion = ++attendanceLoadVersion.current;
+    if (!supabase || !organizationId) {
+      setAttendanceSyncState('local');
+      setAttendanceSyncError('');
+      return;
+    }
+
+    setAttendanceSyncState('loading');
+    setAttendanceSyncError('');
+    try {
+      const { data, error } = await fetchAttendanceRows(organizationId);
+      if (requestVersion !== attendanceLoadVersion.current) return;
+      if (error) {
+        setAttendanceSyncState('local');
+        setAttendanceSyncError(error.message || 'No se pudo consultar la asistencia compartida.');
+        return;
+      }
+
+      setAttendanceByPersonnel(attendanceRowsToMap(data || []));
+      setAttendanceSyncState('synced');
+    } catch (error) {
+      if (requestVersion !== attendanceLoadVersion.current) return;
+      setAttendanceSyncState('local');
+      setAttendanceSyncError(
+        error instanceof Error ? error.message : 'No se pudo consultar la asistencia compartida.',
+      );
+    }
+  }, [organizationId]);
 
   // Sync deep-linked ?ficha=
   useEffect(() => {
@@ -199,12 +326,15 @@ export function PersonnelPage() {
     if (!supabase || !organizationId) {
       setGoogleAccountsLoaded(false);
       setGoogleLinkFilter('all');
+      setAttendanceSyncState('local');
+      setAttendanceSyncError('');
       setLoading(false);
       return;
     }
     setLoading(true);
     setErrorMessage('');
     setGoogleAccountsLoaded(false);
+    void loadAttendance();
     if (!canManageTeam || !canEdit) setGoogleLinkFilter('all');
 
     const personnelPromise = supabase
@@ -292,6 +422,14 @@ export function PersonnelPage() {
           .eq('organization_id', organizationId)
       : Promise.resolve({ data: [] as Array<{ rotation_id: string; user_id: string; position: number }>, error: null });
 
+    const personnelShiftsPromise = canViewSchedule
+      ? supabase
+          .from('personnel_shift_patterns')
+          .select('organization_id,personnel_id,weekday,is_working_day,starts_at,ends_at,note')
+          .eq('organization_id', organizationId)
+          .order('weekday', { ascending: true })
+      : Promise.resolve({ data: [] as PersonnelShiftPattern[], error: null });
+
     const [
       personnelRes,
       employmentPeriodsRes,
@@ -304,6 +442,7 @@ export function PersonnelPage() {
       exceptionsRes,
       rotationsRes,
       rotationMembersRes,
+      personnelShiftsRes,
     ] = await Promise.all([
       personnelPromise,
       employmentPeriodsPromise,
@@ -316,6 +455,7 @@ export function PersonnelPage() {
       exceptionsPromise,
       rotationsPromise,
       rotationMembersPromise,
+      personnelShiftsPromise,
     ]);
 
     const errors: string[] = [];
@@ -327,6 +467,7 @@ export function PersonnelPage() {
     if (compRes.error) errors.push(`Compensación: ${compRes.error.message}`);
     if (dedRes.error) errors.push(`Deducciones: ${dedRes.error.message}`);
     if (hoursRes.error) errors.push(`Horarios: ${hoursRes.error.message}`);
+    if (personnelShiftsRes.error) errors.push(`Turnos personales: ${personnelShiftsRes.error.message}`);
     if (errors.length > 0) {
       setErrorMessage(errors.join(' · '));
     }
@@ -343,7 +484,7 @@ export function PersonnelPage() {
     setAllDeductions((dedRes.data || []) as PayrollDeduction[]);
     setWorkHours((hoursRes.data || []) as TeamWorkHour[]);
     setWorkExceptions((exceptionsRes.data || []) as TeamWorkException[]);
-
+    setPersonnelShifts((personnelShiftsRes.data || []) as PersonnelShiftPattern[]);
     const membersByRotation = new Map<string, Array<{ user_id: string; position: number }>>();
     for (const row of (rotationMembersRes.data || []) as Array<{ rotation_id: string; user_id: string; position: number }>) {
       const list = membersByRotation.get(row.rotation_id) || [];
@@ -365,11 +506,68 @@ export function PersonnelPage() {
     });
 
     setLoading(false);
-  }, [organizationId, canManageTeam, canEdit, canViewCompensation, canViewSchedule]);
+  }, [organizationId, canManageTeam, canEdit, canViewCompensation, canViewSchedule, loadAttendance]);
 
   useEffect(() => {
     void loadWorkspace();
   }, [loadWorkspace]);
+
+  useEffect(() => {
+    if (!supabase || !selectedId || !organizationId) { setAttendanceAudit([]); return; }
+    let current = true;
+    void supabase.rpc('list_personnel_attendance_audit', { p_personnel_id: selectedId }).then(({ data, error }) => {
+      if (!current) return;
+      setAttendanceAudit(error ? [] : (data || []) as AttendanceAuditEntry[]);
+    });
+    return () => { current = false; };
+  }, [organizationId, selectedId]);
+
+  const attendanceImportCandidates = useMemo(() => {
+    if (attendanceSyncState !== 'synced') return [] as AttendanceEntry[];
+    const knownPersonnel = new Set(personnel.map((person) => person.id));
+    const existingDays = new Set(Object.entries(attendanceByPersonnel).flatMap(([personnelId, entries]) => entries.map((entry) => `${personnelId}:${entry.date}`)));
+    const candidates = new Map<string, AttendanceEntry>();
+    for (const [personnelId, entries] of Object.entries(localAttendanceBackup)) {
+      if (!knownPersonnel.has(personnelId)) continue;
+      for (const entry of entries) {
+        const key = `${personnelId}:${entry.date}`;
+        if (!existingDays.has(key)) candidates.set(key, { ...entry, personnelId });
+      }
+    }
+    return [...candidates.values()].sort((a, b) => b.date.localeCompare(a.date));
+  }, [attendanceSyncState, attendanceByPersonnel, localAttendanceBackup, personnel]);
+
+  const handleImportLegacyAttendance = async () => {
+    if (!supabase || !organizationId || !user || !canEdit || attendanceSyncState !== 'synced' || !attendanceImportCandidates.length) return;
+    setImportingAttendance(true);
+    setErrorMessage('');
+    const rows = attendanceImportCandidates.map((entry) => ({
+      organization_id: organizationId,
+      personnel_id: entry.personnelId,
+      work_date: entry.date,
+      status: entry.status,
+      check_in: entry.checkIn || null,
+      check_out: entry.checkOut || null,
+      late_minutes: Math.max(0, Number(entry.lateMinutes) || 0),
+      location_note: entry.locationNote || '',
+      note: entry.note || '',
+      origin: 'imported_backup',
+      source_recorded_at: entry.sourceRecordedAt || entry.recordedAt,
+      voided_at: entry.voidedAt || null,
+      void_reason: entry.voidedAt ? (entry.voidReason || 'Anulación registrada en el respaldo local') : '',
+    }));
+    const { data, error } = await supabase
+      .from('personnel_attendance')
+      .upsert(rows, { onConflict: 'organization_id,personnel_id,work_date', ignoreDuplicates: true })
+      .select('id');
+    if (error) {
+      setErrorMessage(`No se importó el respaldo. El archivo local se conserva: ${error.message}`);
+    } else {
+      setSuccessMessage(`Se importaron ${data?.length || 0} marcaciones. Las fechas que ya existían no se sobrescribieron.`);
+      await loadAttendance();
+    }
+    setImportingAttendance(false);
+  };
 
   const loadOperationalMetrics = useCallback(async () => {
     if (!supabase || !organizationId) return;
@@ -596,11 +794,10 @@ export function PersonnelPage() {
     const map = new Map<string, ReturnType<typeof evaluatePersonnelReadiness>>();
     for (const person of personnel) {
       const account = googleAccountByPersonnelId.get(person.id);
-      const latestComp = (compensationByPersonnel.get(person.id) || [])[0];
-      map.set(person.id, evaluatePersonnelReadiness(person, account, latestComp));
+      map.set(person.id, evaluatePersonnelReadiness(person, account));
     }
     return map;
-  }, [personnel, googleAccountByPersonnelId, compensationByPersonnel]);
+  }, [personnel, googleAccountByPersonnelId]);
 
   const departments = useMemo(
     () => [...new Set(personnel.map((item) => item.department).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es')),
@@ -629,15 +826,17 @@ export function PersonnelPage() {
         workHours,
         workExceptions,
         areaRotations,
+        person.id,
+        personnelShifts,
       );
       if (!canViewSchedule || schedule.isWorkingDay) scheduledToday += 1;
 
       const entries = attendanceByPersonnel[person.id] || [];
-      const todayEntry = entries.find((entry) => entry.date === todayIso);
+      const todayEntry = entries.find((entry) => entry.date === todayIso && !entry.voidedAt);
       if (todayEntry && ['presente', 'en_campo', 'remoto', 'tardanza'].includes(todayEntry.status)) {
         checkedInToday += 1;
       }
-      const monthStats = buildAttendanceSummaryByMonth(entries, periodMonth);
+      const monthStats = buildAttendanceSummaryByMonth(entries.filter((entry) => !entry.voidedAt), periodMonth);
       monthIncidences += monthStats.lateCount + monthStats.absentCount;
     }
 
@@ -647,7 +846,6 @@ export function PersonnelPage() {
       activeCount: activePeople.length,
       checkedInToday,
       scheduledToday,
-      pendingDeductionsAndIncidences: pendingDeductionsCount + monthIncidences,
       pendingDeductionsCount,
       monthIncidences,
       unlinkedCount,
@@ -661,6 +859,7 @@ export function PersonnelPage() {
     workHours,
     workExceptions,
     areaRotations,
+    personnelShifts,
     canViewSchedule,
     attendanceByPersonnel,
     periodMonth,
@@ -1051,30 +1250,102 @@ export function PersonnelPage() {
     await loadWorkspace();
   };
 
-  const handleRecordAttendance = (entry: Omit<AttendanceEntry, 'id' | 'recordedAt'>) => {
-    if (!canEdit) return;
+  const handleRecordAttendance = async (entry: Omit<AttendanceEntry, 'id' | 'recordedAt'>) => {
+    if (!canEdit || attendanceSyncState === 'loading') return;
     const currentList = attendanceByPersonnel[entry.personnelId] || [];
+    const existing = currentList.find((item) => item.date === entry.date);
+    if (existing?.voidedAt) {
+      setErrorMessage('Esta marcación fue anulada y se conserva en el historial. No se reactivó ni modificó; contacta a un administrador para revisar el registro.');
+      return;
+    }
+    const recordedAt = existing?.recordedAt || new Date().toISOString();
     const nextEntry: AttendanceEntry = {
       ...entry,
-      id: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}`,
-      recordedAt: new Date().toISOString(),
+      id: existing?.id || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}`),
+      recordedAt,
+      sourceRecordedAt: existing?.sourceRecordedAt || null,
+      voidedAt: null,
+      voidedBy: null,
+      voidReason: '',
     };
-    const filtered = currentList.filter((item) => !(item.date === entry.date && entry.origin === 'roll_call_quick'));
+    if (attendanceSyncState === 'synced' && supabase && organizationId) {
+      const { data, error } = await supabase.from('personnel_attendance').upsert({
+        organization_id: organizationId,
+        personnel_id: entry.personnelId,
+        work_date: entry.date,
+        status: entry.status,
+        check_in: entry.checkIn || null,
+        check_out: entry.checkOut || null,
+        late_minutes: Math.max(0, Number(entry.lateMinutes) || 0),
+        location_note: entry.locationNote || '',
+        note: entry.note || '',
+        origin: entry.origin || 'manual_supervisor',
+        source_recorded_at: nextEntry.sourceRecordedAt,
+        voided_at: null,
+        void_reason: '',
+      }, { onConflict: 'organization_id,personnel_id,work_date' })
+        .select('id,personnel_id,work_date,status,check_in,check_out,late_minutes,location_note,note,origin,recorded_at,source_recorded_at,updated_at,recorded_by,updated_by,voided_at,voided_by,void_reason')
+        .single();
+      if (error) {
+        if (error.message?.toLowerCase().includes('marcación anulada')) {
+          setErrorMessage('La marcación ya fue anulada en el servidor. No se modificó ni se guardó como una nueva marca; actualiza la página para ver el historial vigente.');
+          return;
+        }
+        const filtered = currentList.filter((item) => item.date !== entry.date);
+        persistAttendance({ ...attendanceByPersonnel, [entry.personnelId]: [nextEntry, ...filtered].sort((a, b) => b.date.localeCompare(a.date)) });
+        setAttendanceSyncState('local');
+        setAttendanceSyncError(error.message || 'No se pudo completar el guardado compartido.');
+        setErrorMessage('No se pudo sincronizar la marcación. Se conservó en este navegador para que puedas exportarla o importarla después.');
+        return;
+      }
+      const serverEntry = data ? attendanceRowsToMap([data as unknown as AttendanceDbRow])[entry.personnelId]?.[0] : undefined;
+      const filtered = currentList.filter((item) => item.date !== entry.date);
+      persistAttendance({ ...attendanceByPersonnel, [entry.personnelId]: [serverEntry || nextEntry, ...filtered].sort((a, b) => b.date.localeCompare(a.date)) });
+      setErrorMessage('');
+      setSuccessMessage(`Marcación sincronizada para el ${entry.date}.`);
+      return;
+    }
+    const filtered = currentList.filter((item) => item.date !== entry.date);
     const nextList = [nextEntry, ...filtered].sort((a, b) => b.date.localeCompare(a.date));
     persistAttendance({
       ...attendanceByPersonnel,
       [entry.personnelId]: nextList,
     });
-    setSuccessMessage(`Marcación guardada para el ${entry.date}.`);
+    setSuccessMessage(`Marcación guardada en este navegador para el ${entry.date}.`);
   };
 
-  const handleDeleteAttendance = (entryId: string) => {
+  const handleVoidAttendance = async (entryId: string) => {
     if (!canEdit || !selected) return;
     const currentList = attendanceByPersonnel[selected.id] || [];
+    const entry = currentList.find((item) => item.id === entryId);
+    if (!entry || entry.voidedAt) return;
+    const reason = window.prompt('Motivo para anular esta marcación. El cambio quedará registrado.', '');
+    if (!reason?.trim()) return;
+    if (reason.trim().length > 500) {
+      setErrorMessage('El motivo debe tener 500 caracteres o menos. La marcación sigue intacta.');
+      return;
+    }
+    const voidedAt = new Date().toISOString();
+    if (attendanceSyncState === 'synced' && supabase && organizationId) {
+      const { data, error } = await supabase.from('personnel_attendance').update({ voided_at: voidedAt, void_reason: reason.trim() })
+        .eq('organization_id', organizationId).eq('id', entryId)
+        .select('id,personnel_id,work_date,status,check_in,check_out,late_minutes,location_note,note,origin,recorded_at,source_recorded_at,updated_at,recorded_by,updated_by,voided_at,voided_by,void_reason').single();
+      if (error) {
+        setErrorMessage(`No se anuló la marcación; no se eliminó ningún dato: ${error.message}`);
+        return;
+      }
+      const updated = data ? attendanceRowsToMap([data as unknown as AttendanceDbRow])[selected.id]?.[0] : undefined;
+      persistAttendance({ ...attendanceByPersonnel, [selected.id]: currentList.map((item) => item.id === entryId ? updated || { ...item, voidedAt, voidedBy: user?.id || null, voidReason: reason.trim() } : item) });
+      setSuccessMessage('Marcación anulada y registrada en el historial.');
+      setErrorMessage('');
+      return;
+    }
+    const nextList = currentList.map((item) => item.id === entryId ? { ...item, voidedAt, voidedBy: user?.id || null, voidReason: reason.trim() } : item);
     persistAttendance({
       ...attendanceByPersonnel,
-      [selected.id]: currentList.filter((item) => item.id !== entryId),
+      [selected.id]: nextList,
     });
+    setSuccessMessage('Marcación anulada en este navegador. Sincroniza la asistencia para compartir el historial.');
   };
 
   const workspaceModeTabs: TabItem<WorkspaceMode>[] = useMemo(
@@ -1097,7 +1368,7 @@ export function PersonnelPage() {
       <PageHeading
         eyebrow="OPERACIONES · GESTIÓN DE EQUIPO"
         title="Personal, asistencia y pre-nómina"
-        description="Directorio laboral separado del acceso digital, pase de lista sincronizado con horarios del local y trazabilidad de compensación y deducciones conforme al Código del Trabajo."
+        description="Directorio y asistencia del equipo. El horario del negocio y los turnos personales se gestionan por separado; compensación y deducciones tienen permisos propios."
         action={
           <div className="personnel-header-actions">
             <button
@@ -1148,28 +1419,25 @@ export function PersonnelPage() {
 
         <button
           type="button"
-          className="personnel-metric-card"
-          onClick={() => {
-            if (kpiSummary.pendingDeductionsCount > 0 && canViewCompensation) {
-              setMode('payroll');
-            } else {
-              setMode('rollcall');
-            }
-          }}
+          className={`personnel-metric-card ${mode === 'rollcall' ? 'is-active' : ''}`}
+          onClick={() => setMode('rollcall')}
         >
           <span className="personnel-metric-icon is-amber">
             <AlertTriangle size={18} aria-hidden="true" />
           </span>
           <div>
-            <span>Incidencias y por autorizar</span>
+            <span>Atrasos y faltas · mes</span>
             <b className="tabular-nums">
-              <NumberTicker value={kpiSummary.pendingDeductionsAndIncidences} />
+              <NumberTicker value={kpiSummary.monthIncidences} />
             </b>
-            <small>
-              {kpiSummary.pendingDeductionsCount} deducciones · {kpiSummary.monthIncidences} atrasos/faltas mes
-            </small>
+            <small>Solo asistencia registrada · abrir pase de lista</small>
           </div>
         </button>
+
+        {canViewCompensation && <button type="button" className="personnel-metric-card" onClick={() => setMode('payroll')}>
+          <span className="personnel-metric-icon is-amber"><AlertTriangle size={18} aria-hidden="true" /></span>
+          <div><span>Deducciones por revisar</span><b className="tabular-nums"><NumberTicker value={kpiSummary.pendingDeductionsCount} /></b><small>Separadas de la asistencia · acceso a pre-nómina</small></div>
+        </button>}
 
         <button
           type="button"
@@ -1193,29 +1461,6 @@ export function PersonnelPage() {
           </div>
         </button>
 
-        <button
-          type="button"
-          className={`personnel-metric-card ${mode === 'directory' && quickFilter === 'incomplete' ? 'is-active' : ''}`}
-          onClick={() => {
-            setMode('directory');
-            setQuickFilter((prev) => (prev === 'incomplete' ? 'active' : 'incomplete'));
-          }}
-        >
-          <span className="personnel-metric-icon is-magenta">
-            <ClipboardList size={18} aria-hidden="true" />
-          </span>
-          <div>
-            <span>Cumplimiento de ficha</span>
-            <b className="tabular-nums">
-              <NumberTicker value={kpiSummary.incompleteCount} />
-            </b>
-            <small>
-              {kpiSummary.incompleteCount === 0
-                ? 'Todas las fichas activas completas'
-                : 'Faltan datos legales, ingreso o sueldo base'}
-            </small>
-          </div>
-        </button>
       </section>
 
       {/* Alerts */}
@@ -1290,7 +1535,7 @@ export function PersonnelPage() {
                   <option value="active">Activos ({personnel.filter((p) => p.status === 'active').length})</option>
                   <option value="inactive">Inactivos ({personnel.filter((p) => p.status === 'inactive').length})</option>
                   <option value="unlinked">Sin cuenta Google ({kpiSummary.unlinkedCount})</option>
-                  <option value="incomplete">Ficha incompleta ({kpiSummary.incompleteCount})</option>
+                  <option value="incomplete">Datos pendientes ({kpiSummary.incompleteCount})</option>
                   <option value="all">Todos ({personnel.length})</option>
                 </select>
 
@@ -1344,7 +1589,7 @@ export function PersonnelPage() {
                 {filteredPersonnel.map((person) => {
                   const account = googleAccountByPersonnelId.get(person.id);
                   const readiness = readinessByPersonnel.get(person.id);
-                  const todayAtt = (attendanceByPersonnel[person.id] || []).find((e) => e.date === todayIso);
+                  const todayAtt = (attendanceByPersonnel[person.id] || []).find((e) => e.date === todayIso && !e.voidedAt);
                   const isSelected = person.id === selectedId;
 
                   return (
@@ -1395,9 +1640,11 @@ export function PersonnelPage() {
             employmentCompensation={selectedEmploymentCompensation}
             deductions={selected ? deductionsByPersonnel.get(selected.id) || [] : []}
             attendanceEntries={selected ? attendanceByPersonnel[selected.id] || [] : []}
+            attendanceAudit={attendanceAudit}
             workHours={workHours}
             workExceptions={workExceptions}
             areaRotations={areaRotations}
+            personnelShifts={personnelShifts}
             operationalMetrics={operationalMetrics}
             detailLoading={detailLoading}
             canEdit={canEdit}
@@ -1405,6 +1652,7 @@ export function PersonnelPage() {
             canEditCompensation={canEditCompensation}
             canManageTeam={canManageTeam}
             canViewSchedule={canViewSchedule}
+            attendanceSyncState={attendanceSyncState}
             employmentSaving={employmentSaving}
             isOwner={isOwner}
             periodMonth={periodMonth}
@@ -1427,8 +1675,8 @@ export function PersonnelPage() {
                 error: '',
               })
             }
-            onRecordAttendance={handleRecordAttendance}
-            onDeleteAttendance={handleDeleteAttendance}
+            onRecordAttendance={(entry) => { void handleRecordAttendance(entry); }}
+            onDeleteAttendance={handleVoidAttendance}
             accountBusy={accountBusy}
             compSaving={compSaving}
             deductionSaving={deductionSaving}
@@ -1438,48 +1686,36 @@ export function PersonnelPage() {
 
       {/* MODE 2: DAILY ROLL CALL */}
       {mode === 'rollcall' && (
-        <>
-          <div className="personnel-sync-callout is-local-attendance" role="note">
-            <div className="personnel-banner-copy">
-              <AlertTriangle size={16} aria-hidden="true" />
-              <div>
-                <b>Asistencia local del navegador vs. registros centrales en Supabase</b>
-                <p>
-                  Las marcaciones de pase de lista se guardan únicamente en este navegador (<code className="personnel-inline-code">localStorage</code>), mientras que las fichas laborales, salarios, deducciones y horarios viven sincronizados en Supabase.
-                </p>
-              </div>
-            </div>
-            {canViewSchedule && (
-              <Link className="site-secondary-button" to="/operaciones/equipo/horarios">
-                <CalendarCheck2 size={14} /> Ver horarios en Supabase
-              </Link>
-            )}
-          </div>
-          <PersonnelDailyRollCall
-            dateIso={rollCallDate}
-            onChangeDate={setRollCallDate}
-            personnel={personnel}
-            googleAccountByPersonnelId={googleAccountByPersonnelId}
-            attendanceEntries={Object.values(attendanceByPersonnel).flat()}
-            workHours={workHours}
-            workExceptions={workExceptions}
-            areaRotations={areaRotations}
-            canViewSchedule={canViewSchedule}
-            canEdit={canEdit}
-            onQuickMark={({ personnelId, date, status, checkIn, lateMinutes, note }) =>
-              handleRecordAttendance({
-                personnelId,
-                date,
-                status,
-                checkIn,
-                lateMinutes,
-                note: note || '',
-                origin: 'roll_call_quick',
-              })
-            }
-            onOpenPersonnel={(id, tab) => handleSelectPerson(id, tab)}
-          />
-        </>
+        <PersonnelDailyRollCall
+          dateIso={rollCallDate}
+          onChangeDate={setRollCallDate}
+          personnel={personnel}
+          googleAccountByPersonnelId={googleAccountByPersonnelId}
+          attendanceEntries={Object.values(attendanceByPersonnel).flat()}
+          workHours={workHours}
+          workExceptions={workExceptions}
+          areaRotations={areaRotations}
+          personnelShifts={personnelShifts}
+          attendanceSyncState={attendanceSyncState}
+          attendanceSyncError={attendanceSyncError}
+          legacyImportCount={attendanceImportCandidates.length}
+          importingLegacy={importingAttendance}
+          canViewSchedule={canViewSchedule}
+          canEdit={canEdit}
+          onImportLegacy={() => { void handleImportLegacyAttendance(); }}
+          onQuickMark={({ personnelId, date, status, checkIn, lateMinutes, note }) => {
+            void handleRecordAttendance({
+              personnelId,
+              date,
+              status,
+              checkIn,
+              lateMinutes,
+              note: note || '',
+              origin: 'roll_call_quick',
+            });
+          }}
+          onOpenPersonnel={(id, tab) => handleSelectPerson(id, tab)}
+        />
       )}
 
       {/* MODE 3: ECUADOR PAYROLL OVERVIEW */}
@@ -1527,3 +1763,4 @@ export function PersonnelPage() {
     </div>
   );
 }
+

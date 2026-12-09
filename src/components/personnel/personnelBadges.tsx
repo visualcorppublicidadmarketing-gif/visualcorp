@@ -145,24 +145,24 @@ export function DeductionStatusBadge({ status }: { status: DeductionStatus }) {
 export function ReadinessBadge({ tier, score, maxScore }: { tier: ReadinessTier; score: number; maxScore: number }) {
   if (tier === 'complete') {
     return (
-      <span className="vc-semiotic-badge is-positive is-pill">
+      <span className="vc-semiotic-badge is-neutral is-pill">
         <CheckCircle2 size={12} aria-hidden="true" />
-        <span>Ficha {score}/{maxScore}</span>
+        <span>Perfil {score}/{maxScore}</span>
       </span>
     );
   }
   if (tier === 'attention') {
     return (
-      <span className="vc-semiotic-badge is-warning is-dashed is-pill">
+      <span className="vc-semiotic-badge is-neutral is-dashed is-pill">
         <AlertTriangle size={12} aria-hidden="true" />
         <span>Acceso pendiente · {score}/{maxScore}</span>
       </span>
     );
   }
   return (
-    <span className="vc-semiotic-badge is-danger is-square">
+    <span className="vc-semiotic-badge is-neutral is-dashed is-pill">
       <OctagonAlert size={12} aria-hidden="true" />
-      <span>Incompleta · {score}/{maxScore}</span>
+      <span>Datos pendientes · {score}/{maxScore}</span>
     </span>
   );
 }

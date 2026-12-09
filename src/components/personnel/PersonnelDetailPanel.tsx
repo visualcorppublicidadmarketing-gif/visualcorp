@@ -25,9 +25,9 @@ import {
   OctagonAlert,
   Phone,
   Plus,
+  RotateCcw,
   Scale,
   ShieldCheck,
-  Trash2,
   TrendingUp,
   Unlink,
   UserCheck,
@@ -85,6 +85,7 @@ import type {
   PersonnelRecord,
   ProfileReadinessBreakdown,
   TeamAreaRotation,
+  PersonnelShiftPattern,
   TeamWorkException,
   TeamWorkHour,
 } from './personnelTypes';
@@ -108,9 +109,11 @@ interface PersonnelDetailPanelProps {
   employmentCompensation: PersonnelEmploymentCompensation[];
   deductions: PayrollDeduction[];
   attendanceEntries: AttendanceEntry[];
+  attendanceAudit: Array<{ attendance_id: string; action: 'insert' | 'update'; actor_name: string; changed_at: string }>;
   workHours: TeamWorkHour[];
   workExceptions: TeamWorkException[];
   areaRotations: TeamAreaRotation[];
+  personnelShifts: PersonnelShiftPattern[];
   operationalMetrics: OperationalMetricsState;
   detailLoading: boolean;
   canEdit: boolean;
@@ -118,6 +121,7 @@ interface PersonnelDetailPanelProps {
   canEditCompensation: boolean;
   canManageTeam: boolean;
   canViewSchedule: boolean;
+  attendanceSyncState: 'loading' | 'synced' | 'local';
   employmentSaving: boolean;
   isOwner: boolean;
   periodMonth: string;
@@ -172,9 +176,11 @@ export function PersonnelDetailPanel({
   employmentCompensation,
   deductions,
   attendanceEntries,
+  attendanceAudit,
   workHours,
   workExceptions,
   areaRotations,
+  personnelShifts,
   operationalMetrics,
   detailLoading,
   canEdit,
@@ -182,6 +188,7 @@ export function PersonnelDetailPanel({
   canEditCompensation,
   canManageTeam,
   canViewSchedule,
+  attendanceSyncState,
   employmentSaving,
   isOwner,
   periodMonth,
@@ -321,8 +328,10 @@ export function PersonnelDetailPanel({
         workHours,
         workExceptions,
         areaRotations,
+        selected?.id,
+        personnelShifts,
       ),
-    [todayIso, linkedAccount?.user_id, workHours, workExceptions, areaRotations],
+    [todayIso, linkedAccount?.user_id, workHours, workExceptions, areaRotations, selected?.id, personnelShifts],
   );
 
   const attendanceMonthSummary = useMemo(
@@ -533,7 +542,7 @@ export function PersonnelDetailPanel({
 
   const handleSubmitAttendance = (event: React.FormEvent) => {
     event.preventDefault();
-    if (!canEdit) return;
+    if (!canEdit || attendanceSyncState === 'loading') return;
     const expectsTime = ATTENDANCE_META[attStatus].expectsTime;
     onRecordAttendance({
       personnelId: selected.id,
@@ -551,7 +560,7 @@ export function PersonnelDetailPanel({
   };
 
   const handleQuickLocalCheckin = (status: AttendanceStatus) => {
-    if (!canEdit) return;
+    if (!canEdit || attendanceSyncState === 'loading') return;
     const nowHm = ecuadorNowTime();
     const expectedStart = todaySchedule.opensAt || '08:00';
     const lateMins = status === 'tardanza' ? Math.max(5, computeLateMinutes(nowHm, expectedStart)) : 0;
@@ -695,11 +704,11 @@ export function PersonnelDetailPanel({
       </header>
 
       {readiness && readiness.missingItems.length > 0 && (
-        <div className="personnel-readiness-strip" aria-label="Pendientes de cumplimiento de ficha">
+        <div className="personnel-readiness-strip" aria-label="Datos útiles por completar">
           <div className="personnel-readiness-progress">
             <span>
-              Completitud ({readiness.legalPayrollComplete}/{readiness.legalPayrollTotal} legal/nómina ·{' '}
-              {readiness.operationalComplete}/{readiness.operationalTotal} operativa)
+              Datos de ficha ({readiness.profileFieldsComplete}/{readiness.profileFieldsTotal} ·{' '}
+              {readiness.operationalComplete}/{readiness.operationalTotal} de acceso digital)
             </span>
             <div className="personnel-progress-track" role="progressbar" aria-valuenow={readiness.percent} aria-valuemin={0} aria-valuemax={100}>
               <div className="personnel-progress-bar" style={{ width: `${readiness.percent}%` }} />
@@ -1475,11 +1484,15 @@ export function PersonnelDetailPanel({
         <div className="personnel-tab-body" role="tabpanel">
           <div className="personnel-rollcall-banner">
             <div className="personnel-banner-copy">
-              <Info size={16} aria-hidden="true" />
+              {attendanceSyncState === 'synced' ? <CheckCircle2 size={16} aria-hidden="true" /> : <Info size={16} aria-hidden="true" />}
               <div>
-                <b>Registro local por navegador (pendiente tabla en Supabase)</b>
+                <b>{attendanceSyncState === 'loading' ? 'Comprobando asistencia compartida…' : attendanceSyncState === 'synced' ? 'Asistencia sincronizada con el equipo' : 'Asistencia guardada en este navegador'}</b>
                 <p>
-                  Las marcaciones se guardan localmente para agilizar el seguimiento diario. Descarga el CSV del mes para respaldo administrativo.
+                  {attendanceSyncState === 'synced'
+                    ? 'Las marcaciones se comparten con el equipo autorizado. Las anulaciones conservan su historial.'
+                    : attendanceSyncState === 'loading'
+                      ? 'Estamos consultando los registros compartidos antes de habilitar cambios.'
+                      : 'La base compartida no está disponible. Puedes seguir trabajando aquí y conservar un respaldo CSV.'}
                 </p>
               </div>
             </div>
@@ -1504,22 +1517,22 @@ export function PersonnelDetailPanel({
                   </small>
                 </div>
                 <div className="personnel-quick-checkin-chips">
-                  <button type="button" className="personnel-chip-btn" onClick={() => handleQuickLocalCheckin('presente')}>
+                  <button type="button" className="personnel-chip-btn" disabled={attendanceSyncState === 'loading'} onClick={() => handleQuickLocalCheckin('presente')}>
                     <CheckCircle2 size={13} /> A tiempo
                   </button>
-                  <button type="button" className="personnel-chip-btn" onClick={() => handleQuickLocalCheckin('en_campo')}>
+                  <button type="button" className="personnel-chip-btn" disabled={attendanceSyncState === 'loading'} onClick={() => handleQuickLocalCheckin('en_campo')}>
                     <Building2 size={13} /> En campo
                   </button>
-                  <button type="button" className="personnel-chip-btn" onClick={() => handleQuickLocalCheckin('remoto')}>
+                  <button type="button" className="personnel-chip-btn" disabled={attendanceSyncState === 'loading'} onClick={() => handleQuickLocalCheckin('remoto')}>
                     <Briefcase size={13} /> Remoto
                   </button>
-                  <button type="button" className="personnel-chip-btn" onClick={() => handleQuickLocalCheckin('tardanza')}>
+                  <button type="button" className="personnel-chip-btn" disabled={attendanceSyncState === 'loading'} onClick={() => handleQuickLocalCheckin('tardanza')}>
                     <Clock size={13} /> Atraso (auto min)
                   </button>
-                  <button type="button" className="personnel-chip-btn" onClick={() => handleQuickLocalCheckin('permiso')}>
+                  <button type="button" className="personnel-chip-btn" disabled={attendanceSyncState === 'loading'} onClick={() => handleQuickLocalCheckin('permiso')}>
                     <Calendar size={13} /> Permiso
                   </button>
-                  <button type="button" className="personnel-chip-btn is-danger" onClick={() => handleQuickLocalCheckin('falta')}>
+                  <button type="button" className="personnel-chip-btn is-danger" disabled={attendanceSyncState === 'loading'} onClick={() => handleQuickLocalCheckin('falta')}>
                     <OctagonAlert size={13} /> Falta
                   </button>
                 </div>
@@ -1613,8 +1626,8 @@ export function PersonnelDetailPanel({
                   </label>
                 </div>
                 <div className="personnel-form-footer">
-                  <button type="submit" className="site-primary-button">
-                    <Plus size={14} /> Guardar marcación
+                  <button type="submit" className="site-primary-button" disabled={attendanceSyncState === 'loading'}>
+                    <Plus size={14} /> {attendanceSyncState === 'loading' ? 'Comprobando…' : 'Guardar marcación'}
                   </button>
                 </div>
               </form>
@@ -1671,7 +1684,8 @@ export function PersonnelDetailPanel({
             <div className="personnel-att-list">
               {attendanceEntries.map((entry) => {
                 const canConvertToDeduction =
-                  canEditCompensation && (entry.status === 'tardanza' || entry.status === 'falta');
+                  !entry.voidedAt && canEditCompensation && (entry.status === 'tardanza' || entry.status === 'falta');
+                const entryAudit = attendanceAudit.filter((item) => item.attendance_id === entry.id).slice(0, 3);
 
                 return (
                   <article key={entry.id} className="personnel-att-row">
@@ -1679,6 +1693,7 @@ export function PersonnelDetailPanel({
                       <div className="personnel-att-row-top">
                         <b>{formatEcuadorDate(entry.date, 'medium')}</b>
                         <AttendanceStatusBadge status={entry.status} />
+                        {entry.voidedAt && <span className="vc-semiotic-badge is-neutral is-dashed is-pill">Anulada</span>}
                         {entry.checkIn && (
                           <span className="personnel-att-time tabular-nums">
                             {entry.checkIn}
@@ -1695,6 +1710,12 @@ export function PersonnelDetailPanel({
                           {entry.note}
                         </small>
                       )}
+                      {entry.voidedAt && <small className="personnel-att-void-note">Motivo de anulación: {entry.voidReason || 'No indicado en el respaldo local.'}</small>}
+                      {entryAudit.length > 0 && <div className="personnel-att-audit" aria-label="Historial de cambios">
+                        {entryAudit.map((audit, index) => <small key={`${audit.attendance_id}-${audit.changed_at}-${index}`}>
+                          {audit.action === 'insert' ? 'Registrada' : 'Corregida'} por {audit.actor_name} · {formatEcuadorDateTime(audit.changed_at)}
+                        </small>)}
+                      </div>}
                     </div>
 
                     <div className="personnel-att-row-actions">
@@ -1707,14 +1728,15 @@ export function PersonnelDetailPanel({
                           Calcular descuento proporcional →
                         </button>
                       )}
-                      {canEdit && (
+                      {canEdit && !entry.voidedAt && (
                         <button
                           type="button"
                           className="personnel-danger-link-btn"
-                          aria-label={`Eliminar marcación del ${entry.date}`}
+                          aria-label={`Anular marcación del ${entry.date}`}
+                          title="Anular marcación y conservar el historial"
                           onClick={() => onDeleteAttendance(entry.id)}
                         >
-                          <Trash2 size={14} />
+                          <RotateCcw size={14} />
                         </button>
                       )}
                     </div>

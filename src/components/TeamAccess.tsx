@@ -24,6 +24,7 @@ import {
   Users,
 } from 'lucide-react';
 import { useAuth } from '../auth/AuthProvider';
+import { DesignWorkgroupsManager } from './DesignWorkgroupsManager';
 import { Avatar } from './ui/Avatar';
 import { useConfirm } from './ui/OperationalKit';
 import { supabase } from '../lib/supabaseClient';
@@ -79,9 +80,7 @@ const ROLE_PRESETS: RolePreset[] = [
       'quotes.edit',
       'cash.view',
       'cash.edit',
-      'catalog_admin.view',
       'workshop.view',
-      'inventory.view',
     ],
   },
   {
@@ -109,16 +108,34 @@ const ROLE_PRESETS: RolePreset[] = [
     name: 'Jefe de Taller y Producción',
     keySuggestion: 'jefe_taller_produccion',
     baseRole: 'production',
-    badge: 'Taller · OT · Inventario',
-    description: 'Coordina órdenes de trabajo, asigna responsables de producción, cambia etapas, cierra órdenes y registra consumo de materiales.',
+    badge: 'Taller · OT · Flota de impresión',
+    description: 'Coordina órdenes de trabajo, asigna responsables de producción, cambia etapas, cierra órdenes, consume materiales y gestiona flota/QR de impresión.',
     permissions: [
       'dashboard.view',
       'workshop.view',
       'workshop.edit',
+      'printer_remote.view',
+      'printer_remote.edit',
+      'printer_remote.manage',
       'inventory.view',
       'inventory.edit',
       'quotes.view',
       'sales.view',
+    ],
+  },
+  {
+    id: 'printer_operator',
+    name: 'Impresor',
+    keySuggestion: 'impresor_control',
+    baseRole: 'production',
+    badge: 'Impresión · Control remoto',
+    description: 'Opera impresoras y envía comandos remotos desde web o celular sin calibrar perfiles, programas ni aprobar equipos QR.',
+    permissions: [
+      'dashboard.view',
+      'workshop.view',
+      'workshop.edit',
+      'printer_remote.view',
+      'printer_remote.edit',
     ],
   },
   {
@@ -178,12 +195,41 @@ const ROLE_PRESETS: RolePreset[] = [
     ],
   },
   {
+    id: 'branch_supervisor',
+    name: 'Encargado de Local / Gerencia',
+    keySuggestion: 'encargado_local_gerencia',
+    baseRole: 'manager',
+    badge: 'Local · Operación · Flota/QR',
+    description: 'Coordina atención comercial, caja operativa, seguimiento de taller, horarios del equipo y gestión completa de flota/QR de impresión.',
+    permissions: [
+      'dashboard.view',
+      'dashboard.edit',
+      'crm.view',
+      'crm.edit',
+      'sales.view',
+      'sales.edit',
+      'quotes.view',
+      'quotes.edit',
+      'purchases.view',
+      'purchases.edit',
+      'workshop.view',
+      'workshop.edit',
+      'printer_remote.view',
+      'printer_remote.edit',
+      'printer_remote.manage',
+      'cash.view',
+      'cash.edit',
+      'team_schedule.view',
+      'team_schedule.edit',
+    ],
+  },
+  {
     id: 'hr_finance_admin',
     name: 'Supervisor: Administración, RR.HH. y Finanzas',
     keySuggestion: 'admin_rrhh_finanzas',
     baseRole: 'manager',
     badge: 'Supervisor · Finanzas · Nómina · Caja',
-    description: 'Supervisa flujo financiero, movimientos de caja, fichas laborales, salarios base, descuentos de nómina, asistencia y tarifas.',
+    description: 'Supervisa flujo financiero, movimientos de caja, fichas laborales, salarios base, descuentos de nómina, asistencia, tarifas y flota de impresión.',
     permissions: [
       'dashboard.view',
       'dashboard.edit',
@@ -215,6 +261,9 @@ const ROLE_PRESETS: RolePreset[] = [
       'catalog_admin.view',
       'catalog_admin.edit',
       'catalog_admin.edit_prices',
+      'printer_remote.view',
+      'printer_remote.edit',
+      'printer_remote.manage',
     ],
   },
 ];
@@ -249,6 +298,7 @@ export function TeamAccess() {
   const canManageProfiles = hasPermission('team', 'manage_profiles', null);
   const canManageMembers = hasPermission('team', 'manage_members');
   const canManageOrgWideMembers = isOwner || hasPermission('team', 'manage_members', null);
+  const canManageDesignGroups = canManageOrgWideMembers || hasPermission('workshop', 'edit');
 
   const [profiles, setProfiles] = useState<any[]>([]);
   const [permissionRows, setPermissionRows] = useState<any[]>([]);
@@ -1426,7 +1476,7 @@ export function TeamAccess() {
                         const canSellPos = account.isOwner || account.effectivePerms.has('sales.edit');
                         const canSettleRefund = account.isOwner || account.effectivePerms.has('sales.settle_refund');
                         const canManageSalaries = account.isOwner || account.effectivePerms.has('personnel.edit_compensation');
-                        const canEditPrices = account.isOwner || account.effectivePerms.has('catalog_admin.edit_prices');
+                        const canEditPrices = account.effectivePerms.has('catalog_admin.edit_prices');
 
                         const inlineBranchValue = canManageOrgWideMembers
                           ? inlineBranchByEmail[account.email] ?? ''
@@ -2024,6 +2074,24 @@ export function TeamAccess() {
                     </section>
                   )}
 
+                  {organizationId && (
+                    <DesignWorkgroupsManager
+                      organizationId={organizationId}
+                      branches={branches}
+                      accounts={accountDirectory.map((account: any) => ({
+                        user_id: account.user_id,
+                        full_name: account.full_name || '',
+                        email: account.email || '',
+                        profileKeys: (account.memberships || [])
+                          .filter((m: any) => m.active)
+                          .map((m: any) => m.access_profiles?.profile_key || m.access_profile_key || '')
+                          .filter(Boolean),
+                      }))}
+                      canManage={canManageDesignGroups}
+                      onChanged={refreshAccess}
+                    />
+                  )}
+
                   <section className="panel team-governance-card" aria-label="Resumen de reglas de descuentos y salarios">
                     <header className="team-panel-heading">
                       <div>
@@ -2394,7 +2462,7 @@ export function TeamAccess() {
                               checked={Boolean(matrix['catalog_admin.edit_prices'])}
                               disabled={
                                 !isOwner &&
-                                (!hasPermission('catalog_admin', 'edit_prices', null) || !hasPermission('catalog_admin', 'edit', null))
+                                !hasPermission('catalog_admin', 'edit_prices', null)
                               }
                               onChange={(e) => setPermission('catalog_admin.edit_prices', e.target.checked)}
                             />
@@ -2475,7 +2543,7 @@ export function TeamAccess() {
                   </div>
 
                   <p className="team-permissions-help">
-                    Activa solo lo que este perfil necesita. Permitir editar habilita también la consulta de ese módulo. El perfil Propietario está protegido.
+                    Activa solo lo que este perfil necesita. Asigna el perfil por sucursal en Usuarios para limitar el acceso a stock, movimientos y recetas. Los productos y precios compartidos se editan con una asignación en toda la organización.
                   </p>
 
                   <div className="table-wrap team-matrix-wrap">
@@ -2541,7 +2609,7 @@ export function TeamAccess() {
                   <details className="team-advanced-permissions" open>
                     <summary>
                       <span>Acciones especiales ({activeMatrixSummary.specialCount} activas)</span>
-                      <small>Permisos concretos para descuentos, devoluciones, costos, salarios, taller y administración</small>
+                      <small>Incluye tarifas de catálogo y costos de inventario. Cada permiso se asigna por separado.</small>
                     </summary>
                     <div className="team-special-grid">
                       {specialActions.map(({ module, action, label }) => (

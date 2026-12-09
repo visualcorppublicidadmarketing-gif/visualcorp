@@ -8,6 +8,7 @@ import { NumberTicker, PulsingBeacon, SpotlightLayer, clearSpotlight, updateSpot
 import { ContextMenu, type ContextMenuAction } from '../components/ui/ContextMenu';
 import { motion, useReducedMotion } from 'motion/react';
 import { canViewNavigationItem, workspaceNavigation, workspaceNavGroups, DEFAULT_NAVIGATION_PREFERENCES, readNavigationPreferences, saveNavigationPreferences, type AppNavLink, type NavigationPreferences } from './navigation';
+import { HOME_PROFILE_PRESETS, orderHomeModules, resolveHomeProfiles } from './homeModules';
 import { Avatar, getGoogleAvatarUrl } from '../components/ui/Avatar';
 import { ProductionAttention } from '../pages/operations/ProductionAttention';
 import { Sidebar } from './Sidebar';
@@ -105,18 +106,22 @@ export function AppFrame({ area, children }: AppFrameProps) {
     return () => window.removeEventListener('keydown', handleShortcut);
   }, [navigationStyle]);
   const nav = workspaceNavigation.filter((link) => canViewNavigationItem(link, hasPermission));
+  const sidebarNav = nav.filter((link) => !link.hiddenFromSidebar);
   const navGroupDefinitions = workspaceNavGroups;
-  const navGroups = navGroupDefinitions.map((group) => ({ ...group, items: nav.filter((link) => group.paths.includes(link.to)) })).filter((group) => group.items.length > 0);
+  const navGroups = navGroupDefinitions
+    .map((group) => ({ ...group, items: sidebarNav.filter((link) => group.paths.includes(link.to)) }))
+    .filter((group) => group.items.length > 0);
   const isNavigationItemActive = (link: AppNavLink) => {
     const matchesPath = (path: string) => link.end ? pathname === path : pathname === path || pathname.startsWith(`${path}/`);
     return matchesPath(link.to) || Boolean(link.aliases?.includes(pathname));
   };
   const currentNavigationItem = nav.filter(isNavigationItemActive).sort((left, right) => right.to.length - left.to.length)[0];
-  const activeNavGroup = navGroups
-    .flatMap((group) => group.items
-      .filter(isNavigationItemActive)
-      .map((link) => ({ group, pathLength: link.to.length })))
-    .sort((left, right) => right.pathLength - left.pathLength)[0]?.group;
+  const activeNavGroupId = navGroupDefinitions
+    .flatMap((group) => nav
+      .filter((link) => group.paths.includes(link.to) && isNavigationItemActive(link))
+      .map((link) => ({ groupId: group.id, pathLength: link.to.length })))
+    .sort((left, right) => right.pathLength - left.pathLength)[0]?.groupId;
+  const activeNavGroup = navGroups.find((group) => group.id === activeNavGroupId);
   const [expandedNavGroups, setExpandedNavGroups] = useState<Record<string, boolean>>(() => activeNavGroup ? { [activeNavGroup.id]: true } : {});
   useEffect(() => {
     if (activeNavGroup) setExpandedNavGroups((current) => ({ ...current, [activeNavGroup.id]: true }));
@@ -125,7 +130,17 @@ export function AppFrame({ area, children }: AppFrameProps) {
   const profileLabel = profiles.map((profile) => profile.name).join(' · ') || roles.join(' · ');
   const userDisplayName = user?.user_metadata?.full_name || user?.user_metadata?.name || user?.email || 'Visual Corp';
   const googleAvatarUrl = getGoogleAvatarUrl(user);
-  const directNavLinks = nav.filter((link) => !navGroupDefinitions.some((group) => group.paths.includes(link.to)));
+  const directNavLinks = sidebarNav.filter((link) => !navGroupDefinitions.some((group) => group.paths.includes(link.to)));
+  const resolvedProfileKeys = resolveHomeProfiles(profiles, roles);
+  const activeProfileKey = resolvedProfileKeys[0] || 'admin';
+  const activeProfilePreset = HOME_PROFILE_PRESETS[activeProfileKey];
+  const profileQuickLinks = sidebarNav.length > 6
+    ? orderHomeModules(
+        nav.filter((link) => link.to !== '/panel').map((link) => ({ ...link, id: link.to })),
+        activeProfilePreset.preferredModuleIds,
+        () => true,
+      ).slice(0, 4)
+    : [];
   const [contextFeedback, setContextFeedback] = useState('');
   const contextFeedbackTimer = useRef<number | null>(null);
   useEffect(() => () => {
@@ -203,6 +218,8 @@ export function AppFrame({ area, children }: AppFrameProps) {
       onNavigationPreferencesChange={saveNavigationSettings}
       activeNavGroup={activeNavGroup}
       directNavLinks={directNavLinks}
+      profileQuickLinks={profileQuickLinks}
+      profileQuickTitle={`Tu perfil · ${activeProfilePreset.label}`}
       userDisplayName={userDisplayName}
       userEmail={user?.email || ''}
       profileLabel={profileLabel}

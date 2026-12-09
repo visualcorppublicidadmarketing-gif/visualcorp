@@ -34,6 +34,8 @@ export type SidebarProps = {
   onNavigationPreferencesChange: (preferences: NavigationPreferences) => void;
   activeNavGroup?: SidebarGroupWithItems;
   directNavLinks: AppNavLink[];
+  profileQuickLinks?: AppNavLink[];
+  profileQuickTitle?: string;
   userDisplayName: string;
   userEmail: string;
   profileLabel: string;
@@ -56,6 +58,8 @@ export function Sidebar({
   onNavigationPreferencesChange,
   activeNavGroup,
   directNavLinks,
+  profileQuickLinks = [],
+  profileQuickTitle = 'Tu perfil',
   userDisplayName,
   userEmail,
   profileLabel,
@@ -300,6 +304,7 @@ export function Sidebar({
         const isExpanded = Boolean(expandedGroups[group.id]);
         const containsCurrentPage = group.id === activeNavGroup?.id;
         const groupControlId = 'nav-grid-group-' + area + '-' + group.id;
+        if (group.items.length === 1) return renderNavLinkItem(group.items[0]);
         return (
           <section key={group.id} className={'sidebar-grid-group' + (containsCurrentPage ? ' has-active-child' : '')}>
             <button
@@ -460,12 +465,25 @@ export function Sidebar({
           {/* Enlaces directos (ej. Inicio) */}
           {directNavLinks.map((link) => renderNavLinkItem(link, false))}
 
+          {!isCollapsed && profileQuickLinks.length > 0 && (
+            <section className="sidebar-profile-shortcuts" aria-label={profileQuickTitle}>
+              <span className="sidebar-section-kicker sidebar-profile-shortcuts-kicker">
+                {profileQuickTitle}
+              </span>
+              <div className="sidebar-profile-shortcuts-list">
+                {profileQuickLinks.map((link) => renderNavLinkItem(link, false))}
+              </div>
+            </section>
+          )}
+
           {/* Grupos de navegación */}
           {navGroups.map((group) => {
             const GroupIcon = group.icon;
             const isExpanded = Boolean(expandedGroups[group.id]);
             const containsCurrentPage = group.id === activeNavGroup?.id;
             const groupControlId = `nav-group-${area}-${group.id}`;
+
+            if (group.items.length === 1) return renderNavLinkItem(group.items[0]);
 
             // En modo compactado (Collapsed)
             if (isCollapsed) {

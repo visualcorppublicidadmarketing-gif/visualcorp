@@ -16,6 +16,7 @@ import {
   Search,
 } from 'lucide-react';
 import { AppFrame, PageHeading } from '../../app/layout';
+import { ProductionModuleSubTabs } from '../../components/ui/ModuleSubTabs';
 import { useAuth } from '../../auth/AuthProvider';
 import { supabase } from '../../lib/supabaseClient';
 import {
@@ -27,6 +28,7 @@ import {
   type ProductionStep,
   type StepStatus,
   AREA_CODE_TO_SLUG,
+  DESIGN_STATUS_LABELS,
   PRODUCTION_AREA_CONFIG,
   PRODUCTION_AREA_LIST,
   STEP_STATUS_LABELS,
@@ -45,6 +47,7 @@ import {
   setProductionViewMode,
   stamp,
   todayKey,
+  useDesignQueueUpdates,
   useProductionSync,
 } from '../../lib/productionHub';
 import { ProductionJobDetailSheet } from './ProductionJobDetailSheet';
@@ -139,10 +142,13 @@ export function ProductionJobsPage() {
   const auth = useAuth();
   const { organizationId, user } = auth;
   const permissions = resolveProductionPermissions(auth);
-
   const areaConfig = areaSlugParam
     ? PRODUCTION_AREA_CONFIG[areaSlugParam as AreaSlug]
     : undefined;
+  const designGroupMissing = areaConfig?.code === 'DIS'
+    && auth.profiles.some((profile) => profile.key === 'disenador_grafico')
+    && !auth.designGroups.some((group) => group.role === 'designer')
+    && !permissions.canCoordinate;
 
   // Parámetros URL sincronizados
   const rawFilter = searchParams.get('filter');
@@ -202,7 +208,13 @@ export function ProductionJobsPage() {
       let loadedJobs: ProductionJob[] = [];
       let targetSteps: ProductionStep[] = [];
 
-      if (areaConfig.code === 'ASE') {
+      if (areaConfig.code === 'DIS') {
+        const result = await client.from('design_queue_jobs').select('*')
+          .eq('organization_id', organizationId)
+          .order('updated_at', { ascending: false }).limit(queueLimit);
+        if (result.error) throw result.error;
+        loadedJobs = (result.data || []) as ProductionJob[];
+      } else if (areaConfig.code === 'ASE') {
         let query = client
           .from('production_jobs')
           .select('*')
@@ -247,7 +259,7 @@ export function ProductionJobsPage() {
       // Soporte para deep-link si el trabajo no estaba entre los más recientes
       if (selectedJobId && !loadedJobs.some((j) => j.id === selectedJobId)) {
         const linkedJobResult = await client
-          .from('production_jobs')
+          .from(areaConfig.code === 'DIS' ? 'design_queue_jobs' : 'production_jobs')
           .select('*')
           .eq('organization_id', organizationId)
           .eq('id', selectedJobId)
@@ -301,6 +313,7 @@ export function ProductionJobsPage() {
   ]);
 
   // Sincronización explícita y detección de datos desactualizados
+  useDesignQueueUpdates(areaConfig?.code === 'DIS' ? organizationId : null, () => void loadData());
   const { refreshing, isStale, triggerRefresh } = useProductionSync({
     onRefresh: loadData,
     staleAfterMs: 120000,
@@ -547,7 +560,7 @@ export function ProductionJobsPage() {
       const isBalanceDue = balanceFlags[item.job.id] ?? false;
 
       let actionLabel: string | undefined;
-      if (permissions.canActInArea(areaConfig.code) && isStepOpen(status)) {
+      if (areaConfig.code !== 'DIS' && permissions.canActInArea(areaConfig.code) && isStepOpen(status)) {
         if (status === 'ready') {
           actionLabel = shownStep?.handoff_status === 'pending' ? 'Recibir etapa' : 'Iniciar etapa';
         } else if (status === 'in_progress') {
@@ -566,6 +579,9 @@ export function ProductionJobsPage() {
         dueKey: dayKey(dueAt),
         status,
         statusLabel: STEP_STATUS_LABELS[status] || status,
+        designStatusLabel: areaConfig.code === 'DIS' && item.job.design_entered_at
+          ? DESIGN_STATUS_LABELS[item.job.design_status]
+          : undefined,
         ownerLabel:
           owner === user?.id ? 'A mi cargo' : owner ? (areaConfig.code === 'ASE' ? item.job.advisor_name : shownStep?.assigned_name) || 'Responsable asignado' : 'Sin responsable',
         overdue: isOverdue,
@@ -574,13 +590,13 @@ export function ProductionJobsPage() {
         artworkLabel: productionArtworkLabel(item.job),
         instructions: shownStep?.notes || String(item.job.specifications?.description || ''),
         stageName: shownStep?.title || item.job.title,
-        areaName: areaConfig.areaName,
+        areaName: areaConfig.code === 'DIS' ? item.job.design_group_name || areaConfig.areaName : areaConfig.areaName,
         balanceDue: isBalanceDue,
         priorityScore: priority.score,
         priorityReason: priority.reason,
         progressCompleted: progress?.completed,
         progressTotal: progress?.total,
-        canAct: permissions.canActInArea(areaConfig.code) && isStepOpen(status),
+        canAct: areaConfig.code !== 'DIS' && permissions.canActInArea(areaConfig.code) && isStepOpen(status),
         actionLabel,
       };
     });
@@ -601,7 +617,7 @@ export function ProductionJobsPage() {
   const hasAreaAccess =
     areaConfig.code === 'ASE'
       ? permissions.canViewSales || permissions.canViewWorkshop
-      : permissions.canViewWorkshop;
+      : permissions.canViewWorkshop || (areaConfig.code === 'DIS' && auth.designGroups.length > 0);
 
   if (!hasAreaAccess) {
     return (
@@ -644,6 +660,7 @@ export function ProductionJobsPage() {
             </div>
           }
         />
+        <ProductionModuleSubTabs />
 
         {/* Navegación declarativa entre áreas según permisos del usuario */}
         <nav className="pj-area-nav" aria-label="Áreas de trabajo">
@@ -745,12 +762,16 @@ export function ProductionJobsPage() {
           <div className="pj-empty">
             <AreaIcon size={24} />
             <b>
-              {queueRows.length
+              {designGroupMissing
+                ? 'Tu perfil aún no tiene un grupo de Diseño asignado'
+                : queueRows.length
                 ? 'No hay trabajos para este filtro'
                 : `No hay trabajos asignados a ${areaConfig.title}`}
             </b>
             <p>
-              {queueRows.length
+              {designGroupMissing
+                ? 'Pide a coordinación que te agregue a un grupo para recibir aquí los trabajos asignados.'
+                : queueRows.length
                 ? 'Cambia el filtro o busca por cliente, venta o producto.'
                 : 'Los nuevos trabajos aparecerán aquí al confirmar una venta con una ruta de producción configurada.'}
             </p>
@@ -808,7 +829,7 @@ export function ProductionJobsPage() {
 
         {/* Ficha Unificada de Trabajo de Producción (Fase 2.1) */}
         <ProductionJobDetailSheet
-          open={Boolean(selectedJobId)}
+          open={Boolean(selectedJobId && (areaConfig.code !== 'DIS' || jobs.some(job => job.id === selectedJobId)))}
           jobId={selectedJobId}
           stepId={selectedStepId}
           contextAreaCode={areaConfig.code}

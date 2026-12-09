@@ -1,19 +1,23 @@
 import { useAuth } from '../../auth/AuthProvider';
 import { AppFrame, PageHeading } from '../../app/layout';
+import { CATALOG_SUB_TABS, ModuleSubTabs } from '../../components/ui/ModuleSubTabs';
 import { ServiceCatalog } from './ServiceCatalog';
 
 export function ServiceCatalogPage() {
-  const { roles } = useAuth();
-  const canManage = roles.includes('owner') || roles.includes('admin');
+  const { hasPermission } = useAuth();
+  const canEdit = hasPermission('catalog_admin', 'edit', null);
+  const canEditPrices = hasPermission('catalog_admin', 'edit_prices', null);
+  const canDelete = hasPermission('catalog_admin', 'delete_records', null);
 
   return <AppFrame area="operations">
     <div className="catalog-page service-catalog-page">
       <PageHeading
         eyebrow="CATÁLOGO COMERCIAL · SERVICIOS"
         title="Servicios para cotizar y vender"
-        description="Define paquetes, tarifas y condiciones desde un solo lugar. Los servicios publicados aparecen en Cotizador y POS; los borradores permanecen solo para administración."
+        description="Consulta paquetes, tarifas y condiciones. Los servicios publicados aparecen en el cotizador y el POS."
       />
-      <ServiceCatalog canManage={canManage}/>
+      <ModuleSubTabs tabs={CATALOG_SUB_TABS} ariaLabel="Secciones de catálogo" />
+      <ServiceCatalog canEdit={canEdit} canEditPrices={canEditPrices} canDelete={canDelete}/>
     </div>
   </AppFrame>;
 }

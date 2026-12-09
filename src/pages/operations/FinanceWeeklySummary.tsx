@@ -6,6 +6,7 @@ import { motion, useReducedMotion } from 'motion/react';
 import { CalendarDays, ChevronLeft, CircleDollarSign, CreditCard, ReceiptText, RotateCcw, RefreshCw, Wallet } from 'lucide-react';
 import { useAuth } from '../../auth/AuthProvider';
 import { useFinancePeriod } from './useFinancePeriod';
+import { FINANCE_SUB_TABS, ModuleSubTabs } from '../../components/ui/ModuleSubTabs';
 import {
   addDays,
   businessDate,
@@ -236,6 +237,7 @@ export function FinanceWeeklySummary() {
 
   return (
     <section className="weekly-finance" aria-busy={loading}>
+      <ModuleSubTabs tabs={FINANCE_SUB_TABS} ariaLabel="Vistas de finanzas" />
       <div className="weekly-finance-toolbar">
         <div className="weekly-finance-range">
           <span className="weekly-finance-range-icon" aria-hidden="true"><CalendarDays size={18} /></span>

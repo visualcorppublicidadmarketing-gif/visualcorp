@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useId, useRef } from 'react';
 import { inventoryUnitIsDiscrete } from '../lib/inventoryProductMetadata.mjs';
 import {
   AlertTriangle,
@@ -6,10 +6,10 @@ import {
   ArrowLeftRight,
   ArrowUpFromLine,
   Check,
+  ChevronDown,
   ClipboardCheck,
   MapPin,
   Minus,
-  Package,
   PackageMinus,
   PackagePlus,
   Plus,
@@ -19,6 +19,7 @@ import {
 export type MovementForm = {
   itemId: string;
   type: string;
+  express?: boolean;
   toBranch?: string;
   toLocation?: string;
   fromLocation?: string;
@@ -46,9 +47,11 @@ export type InventoryItemSummary = {
 
 type Props = {
   movement: MovementForm;
-  item: InventoryItemSummary;
+  item: InventoryItemSummary | undefined;
   branches: string[];
   busy: boolean;
+  retryLocked?: boolean;
+  error?: string;
   onChange: (next: MovementForm) => void;
   onClose: () => void;
   onSubmit: (event: React.FormEvent<HTMLFormElement>) => void;
@@ -66,12 +69,15 @@ const REASON_PRESETS: Record<string, string[]> = {
 };
 
 const ACTOR_PRESETS = ['Esteban', 'Taller', 'Impresión', 'Sublimación', 'Diseño', 'Recepción'];
+const MAX_EXPRESS_QUANTITY = 99_999_999_999.999;
 
 export function InventoryMovementModal({
   movement,
   item,
   branches,
   busy,
+  retryLocked = false,
+  error,
   onChange,
   onClose,
   onSubmit,
@@ -79,6 +85,29 @@ export function InventoryMovementModal({
   currentUserLabel = 'Usuario autenticado',
   locationsForBranch,
 }: Props) {
+  const titleId = useId();
+  const quantityId = useId();
+  const retryNoticeId = useId();
+  const formRef = useRef<HTMLFormElement>(null);
+  const quantityRef = useRef<HTMLInputElement>(null);
+  const submitRef = useRef<HTMLButtonElement>(null);
+  const hasItem = Boolean(item);
+  const controlsLocked = busy || retryLocked;
+
+  useEffect(() => {
+    if (!hasItem) return;
+    const trigger = document.activeElement;
+    quantityRef.current?.focus({ preventScroll: true });
+    return () => {
+      if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({ preventScroll: true });
+    };
+  }, [hasItem]);
+
+  useEffect(() => {
+    if (busy) formRef.current?.focus({ preventScroll: true });
+    else if (retryLocked) submitRef.current?.focus({ preventScroll: true });
+  }, [busy, retryLocked]);
+
   if (!movement || !item) return null;
 
   const currentStock = Number(item.quantity ?? 0);
@@ -100,26 +129,39 @@ export function InventoryMovementModal({
   const isReceipt = movement.type === 'entrada';
   const isWaste = movement.type === 'merma';
   const isConsumption = movement.type === 'consumo';
+  const isExpress = Boolean(movement.express && (isReceipt || isConsumption));
+  const isDiscrete = inventoryUnitIsDiscrete(unit);
+  const quantityLabel = isCount
+    ? 'Cantidad física contada (total real en bodega)'
+    : hasMeasuredRoll
+      ? 'Metros lineales recibidos'
+      : isExpress ? `Cantidad (${unit})` : 'Cantidad';
 
   // Check if requested quantity exceeds available stock (for consumption, waste, or transfer)
   const isReduction = isConsumption || isWaste || isTransfer;
   const isOverAvailable = isReduction && numQty !== null && numQty > availableStock;
-  const isQtyValid = numQty !== null && numQty >= 0 && (isCount || numQty > 0) && (!inventoryUnitIsDiscrete(unit) || Number.isSafeInteger(numQty));
+  const isNonInteger = isDiscrete && numQty !== null && !Number.isSafeInteger(numQty);
+  const exceedsExpressMaximum = isExpress && numQty !== null && numQty > MAX_EXPRESS_QUANTITY;
+  const exceedsExpressPrecision = isExpress && !isDiscrete && numQty !== null && Number(numQty.toFixed(3)) !== numQty;
+  const isQtyValid = numQty !== null && Number.isFinite(numQty) && numQty >= 0
+    && (isCount || numQty > 0) && !isNonInteger && !exceedsExpressMaximum && !exceedsExpressPrecision;
 
   // Computed resulting stock preview
-  const resultingStock = useMemo(() => {
-    if (numQty === null) return null;
-    if (isCount) return numQty;
-    if (isReceipt) return currentStock + numQty;
-    return Math.max(0, currentStock - numQty);
-  }, [numQty, isCount, isReceipt, currentStock]);
+  const resultingStock = numQty === null
+    ? null
+    : isCount
+      ? numQty
+      : isReceipt
+        ? currentStock + numQty
+        : Math.max(0, currentStock - numQty);
 
   const countDelta = isCount && numQty !== null ? numQty - currentStock : null;
 
   // Stepper handlers
   const adjustQty = (delta: number) => {
     const current = numQty === null ? 0 : numQty;
-    const next = Math.max(0, Number((current + delta).toFixed(3)));
+    const stepped = Math.max(0, Number((current + delta).toFixed(3)));
+    const next = isExpress && isReduction && delta > 0 ? Math.min(stepped, availableStock) : stepped;
     onChange({ ...movement, quantity: String(next) });
   };
 
@@ -143,40 +185,106 @@ export function InventoryMovementModal({
   };
 
   // Branch & Location resolution for transfers
-  const originLocations = useMemo(() => {
-    if (!locationsForBranch || !item.branch) return [];
-    return locationsForBranch(item.branch);
-  }, [locationsForBranch, item.branch]);
+  const targetLocations = isTransfer && movement.toBranch
+    ? locationsForBranch?.(movement.toBranch) ?? []
+    : [];
 
-  const targetLocations = useMemo(() => {
-    if (!locationsForBranch || !movement.toBranch) return [];
-    return locationsForBranch(movement.toBranch);
-  }, [locationsForBranch, movement.toBranch]);
+  const handleDialogKeys = (event: React.KeyboardEvent<HTMLFormElement>) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!controlsLocked) onClose();
+      return;
+    }
+    if (event.key !== 'Tab') return;
+    const focusable = [...event.currentTarget.querySelectorAll<HTMLElement>(
+      'button:not(:disabled), input:not(:disabled), select:not(:disabled), summary',
+    )].filter((element) => element.getClientRects().length > 0);
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    const active = document.activeElement;
+    if (!first || active === event.currentTarget || (event.shiftKey ? active === first : active === last)) {
+      event.preventDefault();
+      (event.shiftKey ? last : first)?.focus();
+    }
+  };
 
   const modalTitle = isTransfer
     ? 'Traspaso entre sucursales'
     : isReceipt
-    ? 'Registrar entrada / recepción'
+    ? isExpress ? 'Registrar entrada' : 'Registrar entrada / recepción'
     : isCount
     ? 'Confirmar conteo físico'
     : isWaste
     ? 'Registrar merma o desperdicio'
-    : 'Registrar consumo interno';
+    : isExpress ? 'Registrar consumo' : 'Registrar consumo interno';
+
+  const notesFields = (
+    <>
+      <div className="inventory-movement-field">
+        <label>
+          <span>{isCount ? 'Motivo u observación' : 'Motivo'}</span>
+          <input
+            required={!isExpress}
+            value={movement.reason}
+            onChange={(e) => onChange({ ...movement, reason: e.target.value })}
+            placeholder={
+              isCount
+                ? 'Conteo físico, cuadre o área'
+                : isReceipt
+                ? 'Compra, reposición…'
+                : isTransfer
+                ? 'Reubicación, solicitud…'
+                : 'OT, trabajo, uso o incidencia…'
+            }
+          />
+        </label>
+        {!isExpress && (
+          <div className="inventory-movement-chips" aria-label="Motivos sugeridos">
+            {(REASON_PRESETS[movement.type] || []).map((reason) => (
+              <button
+                key={reason}
+                type="button"
+                className={`inventory-chip ${movement.reason === reason ? 'is-selected' : ''}`}
+                onClick={() => onChange({ ...movement, reason })}
+              >
+                {reason}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+      <label className="inventory-movement-field inventory-movement-reference">
+        <span>
+          Referencia o documento {!isExpress && <em>Opcional</em>}
+        </span>
+        <input
+          value={movement.reference}
+          onChange={(e) => onChange({ ...movement, reference: e.target.value })}
+          placeholder="Número de OT, orden de compra, factura o remisión"
+        />
+      </label>
+    </>
+  );
 
   return (
     <div
       className="inventory-modal-backdrop inventory-movement-backdrop"
       role="presentation"
       onMouseDown={(e) => {
-        if (!busy && e.target === e.currentTarget) onClose();
+        if (!controlsLocked && e.target === e.currentTarget) onClose();
       }}
     >
       <form
-        className="inventory-modal inventory-movement-modal"
+        ref={formRef}
+        className={`inventory-modal inventory-movement-modal${isExpress ? ' is-express' : ''}`}
         onSubmit={onSubmit}
+        onKeyDown={handleDialogKeys}
         role="dialog"
         aria-modal="true"
-        aria-labelledby="inventory-movement-title"
+        aria-labelledby={titleId}
+        aria-describedby={retryLocked ? retryNoticeId : undefined}
+        tabIndex={-1}
       >
         {/* Header */}
         <header className="inventory-movement-header">
@@ -194,10 +302,12 @@ export function InventoryMovementModal({
             )}
           </span>
           <div className="inventory-movement-title-wrap">
-            <span className="inventory-movement-eyebrow">
-              {isCount ? 'CONCILIACIÓN FÍSICA' : isTransfer ? 'LOGÍSTICA INTERNA' : 'MOVIMIENTO DE INVENTARIO'}
-            </span>
-            <h3 id="inventory-movement-title">{modalTitle}</h3>
+            {!isExpress && (
+              <span className="inventory-movement-eyebrow">
+                {isCount ? 'CONCILIACIÓN FÍSICA' : isTransfer ? 'LOGÍSTICA INTERNA' : 'MOVIMIENTO DE INVENTARIO'}
+              </span>
+            )}
+            <h3 id={titleId}>{modalTitle}</h3>
             <p>
               <strong>{item.name}</strong>
               {item.variant ? ` · ${item.variant}` : ''}
@@ -209,7 +319,7 @@ export function InventoryMovementModal({
             className="inventory-movement-close"
             aria-label="Cerrar modal"
             onClick={onClose}
-            disabled={busy}
+            disabled={controlsLocked}
           >
             <X size={17} />
           </button>
@@ -229,7 +339,9 @@ export function InventoryMovementModal({
             </strong>
             {!item.sourceStatus && reservedStock > 0 && (
               <small className="inventory-movement-reserved-hint">
-                Disponible: {numberFormat(availableStock)} {unit} ({numberFormat(reservedStock)} reservado)
+                {isExpress && isConsumption
+                  ? `Reservado: ${numberFormat(reservedStock)} ${unit}`
+                  : `Disponible: ${numberFormat(availableStock)} ${unit} (${numberFormat(reservedStock)} reservado)`}
               </small>
             )}
           </div>
@@ -240,12 +352,18 @@ export function InventoryMovementModal({
           </span>
         </div>
 
+        {retryLocked && (
+          <div className="inventory-movement-retry" id={retryNoticeId} role="status">
+            No se pudo confirmar el resultado. Reintenta el mismo movimiento con los datos enviados.
+          </div>
+        )}
+
         {/* Segmented Movement Type Tabs */}
-        <div className="inventory-movement-type-nav" role="tablist" aria-label="Tipo de movimiento">
+        {!isExpress && <div className="inventory-movement-type-nav" role="group" aria-label="Tipo de movimiento">
           <button
             type="button"
-            role="tab"
-            aria-selected={isConsumption}
+            disabled={controlsLocked}
+            aria-pressed={isConsumption}
             className={`inventory-movement-tab tab-consumo ${isConsumption ? 'is-active' : ''}`}
             onClick={() => handleTypeChange('consumo')}
           >
@@ -254,8 +372,8 @@ export function InventoryMovementModal({
           </button>
           <button
             type="button"
-            role="tab"
-            aria-selected={isReceipt}
+            disabled={controlsLocked}
+            aria-pressed={isReceipt}
             className={`inventory-movement-tab tab-entrada ${isReceipt ? 'is-active' : ''}`}
             onClick={() => handleTypeChange('entrada')}
           >
@@ -264,8 +382,8 @@ export function InventoryMovementModal({
           </button>
           <button
             type="button"
-            role="tab"
-            aria-selected={isCount}
+            disabled={controlsLocked}
+            aria-pressed={isCount}
             className={`inventory-movement-tab tab-ajuste ${isCount ? 'is-active' : ''}`}
             onClick={() => handleTypeChange('ajuste')}
           >
@@ -274,8 +392,8 @@ export function InventoryMovementModal({
           </button>
           <button
             type="button"
-            role="tab"
-            aria-selected={isWaste}
+            disabled={controlsLocked}
+            aria-pressed={isWaste}
             className={`inventory-movement-tab tab-merma ${isWaste ? 'is-active' : ''}`}
             onClick={() => handleTypeChange('merma')}
           >
@@ -284,28 +402,22 @@ export function InventoryMovementModal({
           </button>
           <button
             type="button"
-            role="tab"
-            aria-selected={isTransfer}
+            disabled={controlsLocked}
+            aria-pressed={isTransfer}
             className={`inventory-movement-tab tab-transferencia ${isTransfer ? 'is-active' : ''}`}
             onClick={() => handleTypeChange('transferencia')}
           >
             <ArrowLeftRight size={13} />
             <span>Traspaso</span>
           </button>
-        </div>
+        </div>}
 
         {/* Form Fields */}
-        <div className="inventory-movement-fields">
+        <fieldset className="inventory-movement-fields" disabled={controlsLocked}>
           {/* Quantity Section with Stepper & Quick Presets */}
           <div className="inventory-movement-field inventory-movement-quantity">
             <div className="inventory-movement-label-row">
-              <span>
-                {isCount
-                  ? 'Cantidad física contada (total real en bodega)'
-                  : hasMeasuredRoll
-                  ? 'Metros lineales recibidos'
-                  : 'Cantidad'}
-              </span>
+              <label htmlFor={quantityId}>{quantityLabel}</label>
               {isReduction && (
                 <span className="inventory-movement-avail-badge">
                   Disponible: <b>{numberFormat(availableStock)} {unit}</b>
@@ -325,21 +437,21 @@ export function InventoryMovementModal({
               </button>
               <div className="inventory-movement-quantity-input">
                 <input
-                  autoFocus
+                  ref={quantityRef}
+                  id={quantityId}
                   type="number"
-                  inputMode={inventoryUnitIsDiscrete(unit) ? 'numeric' : 'decimal'}
+                  inputMode={isDiscrete ? 'numeric' : 'decimal'}
                   min="0"
                   max={isReduction ? availableStock : undefined}
-                  step={inventoryUnitIsDiscrete(unit) ? '1' : 'any'}
+                  step={isDiscrete ? '1' : 'any'}
                   required
                   value={movement.quantity}
                   onChange={(e) => onChange({ ...movement, quantity: e.target.value })}
                   placeholder={isCount ? `Total contado en ${unit}` : `Cantidad en ${unit}`}
-                  aria-label={isCount ? 'Cantidad física contada' : 'Cantidad'}
+                  aria-invalid={!retryLocked && (isNonInteger || exceedsExpressMaximum || exceedsExpressPrecision || isOverAvailable) || undefined}
                 />
-                <em>{unit}</em>
+                <em aria-hidden="true">{unit}</em>
               </div>
-              {inventoryUnitIsDiscrete(unit) && numQty !== null && !Number.isSafeInteger(numQty) && <small role="alert">Ingresa un número entero de {unit}.</small>}
               <button
                 type="button"
                 className="inventory-movement-step-btn"
@@ -350,9 +462,16 @@ export function InventoryMovementModal({
                 <Plus size={15} />
               </button>
             </div>
+            {isNonInteger && <small role="alert">Ingresa un número entero de {unit}.</small>}
+            {!retryLocked && exceedsExpressMaximum && (
+              <small role="alert">La cantidad máxima es {numberFormat(MAX_EXPRESS_QUANTITY)} {unit}.</small>
+            )}
+            {!retryLocked && exceedsExpressPrecision && (
+              <small role="alert">Ingresa una cantidad con hasta 3 decimales.</small>
+            )}
 
             {/* Quick numeric presets */}
-            <div className="inventory-movement-presets" aria-label="Presets rápidos de cantidad">
+            {!isExpress && <div className="inventory-movement-presets" aria-label="Presets rápidos de cantidad">
               {isConsumption && (
                 <>
                   {[1, 2, 5, 10].filter((n) => n <= availableStock).map((n) => (
@@ -470,22 +589,22 @@ export function InventoryMovementModal({
                   )}
                 </>
               )}
-            </div>
+            </div>}
 
             {/* Live Calculation / Validation Preview */}
-            {isOverAvailable ? (
+            {!retryLocked && (isOverAvailable ? (
               <div className="inventory-movement-alert danger" role="alert">
                 <AlertTriangle size={15} />
                 <span>
                   Cantidad solicitada (<strong>{numberFormat(numQty || 0)} {unit}</strong>) supera el stock disponible (<strong>{numberFormat(availableStock)} {unit}</strong>).
                 </span>
               </div>
-            ) : resultingStock !== null ? (
+            ) : resultingStock !== null && (!isExpress || isQtyValid) ? (
               <div className="inventory-count-preview" aria-live="polite">
                 <strong>
                   Saldo resultante: {numberFormat(resultingStock)} {unit}
                 </strong>
-                <small>
+                {!isExpress && <small>
                   {isCount
                     ? countDelta === null
                       ? 'Confirmará el saldo físico inicial.'
@@ -495,9 +614,9 @@ export function InventoryMovementModal({
                     : isTransfer
                     ? `Quedarán ${numberFormat(resultingStock)} ${unit} en ${item.branch}.`
                     : `Se descontarán −${numberFormat(numQty || 0)} ${unit} de bodega.`}
-                </small>
+                </small>}
               </div>
-            ) : null}
+            ) : null)}
           </div>
 
           {/* Transfer Route Controls */}
@@ -550,19 +669,21 @@ export function InventoryMovementModal({
           )}
 
           {/* Count authorship comes from the authenticated Supabase user. */}
-          {isCount ? (
+          {isExpress ? null : isCount ? (
             <p className="inventory-movement-actor-auto" role="status">
               Conteo registrado automáticamente a nombre de <strong>{currentUserLabel}</strong>.
             </p>
           ) : (
             <div className="inventory-movement-field">
-              <span>Responsable</span>
-              <input
-                required
-                value={movement.actor}
-                onChange={(e) => onChange({ ...movement, actor: e.target.value })}
-                placeholder="Quién entrega o utiliza"
-              />
+              <label>
+                Responsable
+                <input
+                  required
+                  value={movement.actor}
+                  onChange={(e) => onChange({ ...movement, actor: e.target.value })}
+                  placeholder="Quién entrega o utiliza"
+                />
+              </label>
               <div className="inventory-movement-chips" aria-label="Responsables frecuentes">
                 {ACTOR_PRESETS.map((name) => (
                   <button
@@ -578,68 +699,60 @@ export function InventoryMovementModal({
             </div>
           )}
 
-          {/* Motivo / Reason Field + Quick Chips */}
-          <div className="inventory-movement-field">
-            <span>{isCount ? 'Motivo u observación' : 'Motivo'}</span>
-            <input
-              required
-              value={movement.reason}
-              onChange={(e) => onChange({ ...movement, reason: e.target.value })}
-              placeholder={
-                isCount
-                  ? 'Conteo físico, cuadre o área'
-                  : isReceipt
-                  ? 'Compra, reposición…'
-                  : isTransfer
-                  ? 'Reubicación, solicitud…'
-                  : 'OT, trabajo, uso o incidencia…'
-              }
-            />
-            <div className="inventory-movement-chips" aria-label="Motivos sugeridos">
-              {(REASON_PRESETS[movement.type] || []).map((text) => (
-                <button
-                  key={text}
-                  type="button"
-                  className={`inventory-chip ${movement.reason === text ? 'is-selected' : ''}`}
-                  onClick={() => onChange({ ...movement, reason: text })}
-                >
-                  {text}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Document / Reference Field */}
-          <label className="inventory-movement-field inventory-movement-reference">
-            <span>
-              Referencia o documento <em>Opcional</em>
-            </span>
-            <input
-              value={movement.reference}
-              onChange={(e) => onChange({ ...movement, reference: e.target.value })}
-              placeholder="Número de OT, orden de compra, factura o remisión"
-            />
-          </label>
-        </div>
+          {isExpress ? (
+            <details className="inventory-movement-details">
+              <summary>
+                <span>Motivo y referencia <small>Opcionales</small></span>
+                <ChevronDown size={16} aria-hidden="true" />
+              </summary>
+              <div className="inventory-movement-details-fields">
+                {notesFields}
+              </div>
+            </details>
+          ) : notesFields}
+        </fieldset>
+        {isExpress && !retryLocked && (
+          <button
+            type="button"
+            className="inventory-movement-more-types"
+            disabled={busy}
+            onClick={() => {
+              onChange({ ...movement, express: false });
+              quantityRef.current?.focus({ preventScroll: true });
+            }}
+          >
+            Otros movimientos
+          </button>
+        )}
 
         {/* Footer */}
         <footer className="inventory-movement-footer">
+          {error && (
+            <div className="inventory-movement-save-error" role="alert">
+              <AlertTriangle size={16} aria-hidden="true" />
+              <span>{error}</span>
+            </div>
+          )}
           <button
             type="button"
             className="button button-outline"
             onClick={onClose}
-            disabled={busy}
+            disabled={controlsLocked}
           >
             Cancelar
           </button>
           <button
+            ref={submitRef}
             className="button button-dark"
             type="submit"
-            disabled={busy || !isQtyValid || isOverAvailable}
+            formNoValidate={retryLocked}
+            disabled={busy || (!retryLocked && (!isQtyValid || isOverAvailable))}
           >
             <Check size={14} />
             {busy
               ? 'Guardando…'
+              : retryLocked
+              ? 'Reintentar guardado'
               : isCount
               ? 'Guardar conteo físico'
               : isTransfer

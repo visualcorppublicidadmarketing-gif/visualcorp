@@ -8,22 +8,18 @@ import {
   Clock3,
   Disc3,
   LoaderCircle,
-  MapPin,
   Plus,
   RefreshCw,
   Ruler,
-  Scissors,
   Search,
   Settings2,
-  Sparkles,
   Warehouse,
   X,
-  Zap,
 } from 'lucide-react';
 import { MotionConfig } from 'motion/react';
+import { useAuth } from '../auth/AuthProvider';
 import { supabase } from '../lib/supabaseClient';
 import {
-  computeMeterStepTarget,
   computeMetersForPercent,
   computeRollMetrics,
   inferRollFamily,
@@ -35,13 +31,9 @@ import {
   type RollFamily,
 } from '../lib/inventoryRollHelpers.mjs';
 import { BorderBeam } from './ui/MagicComponents';
+import { InventoryLiveActionBar } from './InventoryLiveActionBar';
 import './InventoryRollBook.css';
 import {
-  RollBranchLocationCard,
-  RollMaterialSelectorCard,
-  RollDimensionsCard,
-  RollTraceabilityCard,
-  RollReceptionFooter,
   RollLiveMetric,
   RollSpoolPreview,
   RollInspectorPanel,
@@ -78,25 +70,13 @@ const rollColumns =
   'id,organization_id,branch_id,variant_id,location_code,machine_name,material_name,material_family,roll_tag,standard_length_m,nominal_width_cm,remaining_m,remaining_percent,remaining_is_estimate,roll_state,status,operator_name,notes,last_measured_at,created_at,updated_at';
 
 const QUICK_ROLL_PRESETS = [
-  { id: 'vin-brill-127', label: 'Vinil Blanco Brillante', width: 127, length: 50, tagPrefix: 'VIN-BRILL', icon: '✨', searchTerms: ['brillante', '127', 'vinil'] },
-  { id: 'vin-mate-127', label: 'Vinil Blanco Mate', width: 127, length: 50, tagPrefix: 'VIN-MATE', icon: '📄', searchTerms: ['mate', '127', 'vinil'] },
-  { id: 'lona-107', label: 'Lona Front 13oz 1.07m', width: 107, length: 50, tagPrefix: 'LONA-107', icon: '📜', searchTerms: ['lona', '107'] },
-  { id: 'lona-310', label: 'Lona Front 3.10m Gran Formato', width: 310, length: 50, tagPrefix: 'LONA-310', icon: '🏗️', searchTerms: ['lona', '310'] },
-  { id: 'micro-152', label: 'Vinil Microperforado 1.52m', width: 152, length: 50, tagPrefix: 'MICRO-152', icon: '🪟', searchTerms: ['microperforado'] },
-  { id: 'arenado-127', label: 'Vinil Arenado / Esmerilado', width: 127, length: 50, tagPrefix: 'AREN-127', icon: '❄️', searchTerms: ['arenado', 'esmerilado'] },
+  { id: 'vin-brill-127', label: 'Vinil Blanco Brillante', width: 127, length: 50, searchTerms: ['brillante', '127', 'vinil'] },
+  { id: 'vin-mate-127', label: 'Vinil Blanco Mate', width: 127, length: 50, searchTerms: ['mate', '127', 'vinil'] },
+  { id: 'lona-107', label: 'Lona Front 13oz 1.07m', width: 107, length: 50, searchTerms: ['lona', '107'] },
+  { id: 'lona-310', label: 'Lona Front 3.10m Gran Formato', width: 310, length: 50, searchTerms: ['lona', '310'] },
+  { id: 'micro-152', label: 'Vinil Microperforado 1.52m', width: 152, length: 50, searchTerms: ['microperforado'] },
+  { id: 'arenado-127', label: 'Vinil Arenado / Esmerilado', width: 127, length: 50, searchTerms: ['arenado', 'esmerilado'] },
 ];
-
-const QUICK_CARD_PERCENTS = [100, 75, 50, 25, 10, 0];
-const SLIDER_COMMIT_KEYS = new Set([
-  'ArrowLeft',
-  'ArrowRight',
-  'ArrowUp',
-  'ArrowDown',
-  'Home',
-  'End',
-  'PageUp',
-  'PageDown',
-]);
 
 export function InventoryRollBook({
   organizationId,
@@ -112,10 +92,14 @@ export function InventoryRollBook({
   const [rolls, setRolls] = useState<RollRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
+  const { hasPermission } = useAuth();
+  const canEditBranch = (id: string) => Boolean(id && canEdit && hasPermission('inventory', 'edit', id));
+  const editableBranches = branches.filter(branch => canEditBranch(branch.id));
+  const canReceive = editableBranches.length > 0;
   const [branchId, setBranchId] = useState('all');
   const [stateFilter, setStateFilter] = useState<
-    'todos' | 'bodega' | 'machine' | 'agotado' | 'bajo' | 'estimado'
-  >('todos');
+    'activos' | 'todos' | 'bodega' | 'machine' | 'agotado' | 'bajo' | 'estimado'
+  >('activos');
   const [familyFilter, setFamilyFilter] = useState<'todos' | RollFamily>('todos');
   const [search, setSearch] = useState('');
   const [machineFilter, setMachineFilter] = useState('all');
@@ -133,33 +117,25 @@ export function InventoryRollBook({
   const [historyRows, setHistoryRows] = useState<RollLogRecord[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState('');
-
-  // Live 60fps card slider preview drafts (commit on release)
-  const [sliderDrafts, setSliderDrafts] = useState<Record<string, number>>({});
+  const [markExhausted, setMarkExhausted] = useState(false);
 
   // Default reception branch
   const defaultBranchId = useMemo(() => {
-    const found = branches.find((b) => b.name?.toLowerCase().includes('visual')) || branches[0];
+    const found = branches.find(b => canEditBranch(b.id) && b.name?.toLowerCase().includes('visual')) || branches.find(b => canEditBranch(b.id));
     return found?.id || '';
-  }, [branches]);
+  }, [branches, canEdit, hasPermission]);
 
   // Reception form state
-  const [formBranchId, setFormBranchId] = useState(defaultBranchId);
+  const [formBranchId, setFormBranchId] = useState('');
   const [rollCondition, setRollCondition] = useState<'full' | 'partial'>('full');
   const [batchCount, setBatchCount] = useState<number>(1);
   const [materialSearchQuery, setMaterialSearchQuery] = useState('');
-  const [materialFilterTab, setMaterialFilterTab] = useState<
-    'todos' | 'vinil' | 'lona' | 'micro' | 'especial'
-  >('todos');
-  const [isChangingMaterial, setIsChangingMaterial] = useState(false);
 
   const [form, setForm] = useState({
     variantId: '',
     width: '',
-    nominal: '50',
-    remainingMode: 'meters' as 'meters' | 'percent',
-    remaining: '50',
-    percent: '100',
+    nominal: '',
+    remaining: '',
     location: 'MAIN',
     tag: '',
     operator: operatorDefaultName,
@@ -204,16 +180,24 @@ export function InventoryRollBook({
 
   const filteredMaterialCandidates = useMemo(() => {
     const q = materialSearchQuery.trim().toLowerCase();
-    return rollItems.filter((item) => {
-      const text = `${item.name} ${item.variant || ''} ${item.sku || ''} ${item.variantSku || ''}`.toLowerCase();
-      if (q && !text.includes(q)) return false;
-      if (materialFilterTab === 'vinil' && !/vinil/i.test(text)) return false;
-      if (materialFilterTab === 'lona' && !/lona|banner/i.test(text)) return false;
-      if (materialFilterTab === 'micro' && !/microperforado|micro/i.test(text)) return false;
-      if (materialFilterTab === 'especial' && /^(vinil|lona)\b/i.test(text)) return false;
-      return true;
+    const candidates = new Map<string, InventoryItem>();
+    for (const item of rollItems) {
+      if (!item.variantId || candidates.has(item.variantId)) continue;
+      const text = [item.name, item.variant, item.sku, item.variantSku].join(' ').toLowerCase();
+      if (item.variantId === form.variantId || !q || text.includes(q)) {
+        candidates.set(item.variantId, item);
+      }
+    }
+    return [...candidates.values()];
+  }, [rollItems, materialSearchQuery, form.variantId]);
+
+  const availableQuickPresets = QUICK_ROLL_PRESETS.flatMap((preset) => {
+    const material = rollItems.find((item) => {
+      const text = [item.name, item.variant, item.sku, item.variantSku].join(' ').toLowerCase();
+      return preset.searchTerms.every((term) => text.includes(term));
     });
-  }, [rollItems, materialSearchQuery, materialFilterTab]);
+    return material ? [{ preset, material }] : [];
+  });
 
   const branchName = useCallback(
     (id: string) => branches.find((branch) => branch.id === id)?.name || 'Sucursal',
@@ -351,7 +335,8 @@ export function InventoryRollBook({
     [organizationId, locationsByBranch]
   );
 
-  const targetFormBranch = formBranchId || (branchId !== 'all' ? branchId : defaultBranchId);
+  const requestedFormBranch = formBranchId || branchId;
+  const targetFormBranch = canEditBranch(requestedFormBranch) ? requestedFormBranch : defaultBranchId;
   const activeLocations = locationsByBranch[targetFormBranch] || [];
 
   useEffect(() => {
@@ -430,7 +415,9 @@ export function InventoryRollBook({
         if (familyFilter !== 'todos' && family !== familyFilter) return false;
 
         const metrics = computeRollMetrics(roll);
-        if (stateFilter === 'agotado' && roll.status !== 'agotado' && metrics.remainingM > 0) return false;
+        const exhausted = roll.status === 'agotado' || metrics.remainingM <= 0;
+        if (stateFilter === 'agotado' && !exhausted) return false;
+        if (stateFilter === 'activos' && exhausted) return false;
         if (
           stateFilter === 'bajo' &&
           (roll.status === 'agotado' || metrics.percent === null || metrics.percent > LOW_ROLL_PERCENT)
@@ -458,7 +445,7 @@ export function InventoryRollBook({
     return metrics.percent !== null && metrics.percent <= LOW_ROLL_PERCENT;
   });
   const exhaustedCount = scopedRolls.filter(
-    (roll) => roll.status === 'agotado' || Number(roll.remaining_m || 0) <= 0
+    (roll) => roll.status === 'agotado' || computeRollMetrics(roll).remainingM <= 0
   ).length;
   const estimatedCount = scopedRolls.filter((roll) => roll.remaining_is_estimate).length;
   const warehouseMeters = scopedRolls
@@ -486,7 +473,7 @@ export function InventoryRollBook({
             candidate.status === 'en_bodega' &&
             Number(candidate.remaining_m || 0) > 0
         )
-        .sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || ''))),
+        .sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')) || a.id.localeCompare(b.id)),
     [scopedRolls]
   );
 
@@ -520,7 +507,8 @@ export function InventoryRollBook({
   );
 
   const openInspector = useCallback(
-    (roll: RollRecord, tab: RollInspectorTab = 'config') => {
+    (roll: RollRecord, tab: RollInspectorTab = 'config', exhausted = false) => {
+      setMarkExhausted(exhausted);
       setInspectedRollId(roll.id);
       setInspectorTab(tab);
       void loadHistory(roll);
@@ -529,60 +517,41 @@ export function InventoryRollBook({
     [loadHistory, ensureBranchLocations]
   );
 
-  const handleSelectMaterial = useCallback(
-    (item: InventoryItem) => {
-      if (!item.variantId) return;
-      const nameLower = `${item.name || ''} ${item.variant || ''} ${item.sku || ''}`.toLowerCase();
-      let detectedWidth = String(item.variantAttributes?.width_cm || '');
-      if (!detectedWidth) {
-        const match = nameLower.match(/\b(107|127|152|310|160|200|320)\s*(?:cm|m)?\b/);
-        if (match) detectedWidth = match[1];
-      }
-      if (!detectedWidth) detectedWidth = '127';
+  const handleSelectMaterial = (item: InventoryItem) => {
+    const { variantId } = item;
+    if (!variantId) return;
+    const nameLower = `${item.name || ''} ${item.variant || ''} ${item.sku || ''}`.toLowerCase();
+    const catalogWidth = Number(item.variantAttributes?.width_cm || item.customFields?.width_cm);
+    const widthInCm = nameLower.match(/\b(\d+(?:[.,]\d+)?)\s*cm\b/);
+    const widthInMeters = nameLower.match(/\b(\d[.,]\d{1,2})\s*m\b/);
+    const detectedWidth = catalogWidth > 0
+      ? String(catalogWidth)
+      : widthInCm
+        ? widthInCm[1].replace(',', '.')
+        : widthInMeters
+          ? String(Math.round(Number(widthInMeters[1].replace(',', '.')) * 100))
+          : '';
 
-      const defaultNominal =
-        Number(item.customFields?.default_nominal_roll_length_m) || 50;
-      const nominalStr = String(defaultNominal);
-      const autoTag = generateTagForMaterial(nameLower);
+    const catalogLength = Number(item.variantAttributes?.length_m || item.customFields?.default_nominal_roll_length_m);
+    const nominal = catalogLength > 0 ? String(catalogLength) : '';
 
-      setForm((current) => ({
-        ...current,
-        variantId: item.variantId!,
-        width: detectedWidth,
-        nominal: nominalStr,
-        remaining: nominalStr,
-        percent: '100',
-        tag: current.tag.trim() || autoTag,
-        reason: current.reason || 'Ingreso de nuevo rollo en bodega',
-      }));
-      setRollCondition('full');
-      setIsChangingMaterial(false);
-    },
-    [generateTagForMaterial]
-  );
+    setForm((current) => ({
+      ...current,
+      variantId,
+      width: detectedWidth,
+      nominal,
+      remaining: '',
+    }));
+    setRollCondition('full');
+  };
 
-  const applyQuickPreset = (preset: (typeof QUICK_ROLL_PRESETS)[0]) => {
-    const found =
-      rollItems.find((item) => {
-        const fullText = `${item.name} ${item.variant || ''} ${item.sku || ''}`.toLowerCase();
-        return preset.searchTerms.every((term) => fullText.includes(term));
-      }) || rollItems[0];
-
-    if (found) {
-      handleSelectMaterial(found);
-      setForm((current) => ({
-        ...current,
-        width: String(preset.width),
-        nominal: String(preset.length),
-        remaining: String(preset.length),
-        tag: generateAutoTag(preset.tagPrefix),
-      }));
-      setShowReceive(true);
-      onNotice?.(`Plantilla cargada: ${preset.label} (${preset.width}cm × ${preset.length}m)`);
-    } else {
-      setShowReceive(true);
-      onNotice?.('Plantilla lista. Selecciona el artículo exacto en la lista.');
-    }
+  const applyQuickPreset = (preset: (typeof QUICK_ROLL_PRESETS)[0], item: InventoryItem) => {
+    handleSelectMaterial(item);
+    setForm((current) => ({
+      ...current,
+      width: String(preset.width),
+      nominal: String(preset.length),
+    }));
   };
 
   const submitReceive = async (event: React.FormEvent) => {
@@ -590,44 +559,36 @@ export function InventoryRollBook({
     if (!canEdit || !supabase || busy) return;
 
     const selected = rollItems.find((item) => item.variantId === form.variantId);
-    const targetBranch = formBranchId || (branchId !== 'all' ? branchId : defaultBranchId);
+    const targetBranch = targetFormBranch;
     const width = Number(form.width);
     const nominal = form.nominal.trim() ? Number(form.nominal) : null;
-    const remaining = Number(form.remaining);
-    const percent = Number(form.percent);
+    const remaining = Number(rollCondition === 'full' ? form.nominal : form.remaining);
 
-    if (!selected || !targetBranch) {
+    if (!selected || !canEditBranch(targetBranch)) {
       return onNotice?.('Selecciona un material de rollo y confirma la sucursal de destino.');
     }
     if (!Number.isFinite(width) || width <= 0) return onNotice?.('Indica el ancho del rollo en centímetros.');
     if (nominal !== null && (!Number.isFinite(nominal) || nominal <= 0)) {
       return onNotice?.('El largo nominal debe ser mayor que cero.');
     }
-    if (form.remainingMode === 'percent' && nominal === null) {
-      return onNotice?.('El porcentaje requiere el largo nominal del rollo.');
-    }
-    if (!form.reason.trim()) return onNotice?.('Indica el motivo de recepción.');
-    if (
-      form.remainingMode === 'meters' &&
-      (!Number.isFinite(remaining) || remaining <= 0 || (nominal !== null && remaining > nominal))
-    ) {
-      return onNotice?.('Revisa los metros restantes. Deben ser mayores que cero y no superar el largo nominal.');
-    }
-    if (form.remainingMode === 'percent' && (!Number.isFinite(percent) || percent <= 0 || percent > 100)) {
-      return onNotice?.('El porcentaje debe estar entre 0 y 100.');
+    if (!Number.isFinite(remaining) || remaining <= 0 || (nominal !== null && remaining > nominal)) {
+      return onNotice?.('Indica un metraje mayor que cero y que no supere el largo nominal.');
     }
 
-    const countToReceive = Math.max(1, Math.min(20, batchCount));
+    if (!Number.isInteger(batchCount) || batchCount < 1 || batchCount > 20) {
+      return onNotice?.('Indica una cantidad de 1 a 20 rollos.');
+    }
+    let receivedCount = 0;
     setBusy('receive');
 
     try {
-      const baseTag = form.tag.trim() || generateAutoTag('ROL');
-      const locationCode = form.location.trim() || selected.location || 'MAIN';
+      const baseTag = form.tag.trim() || generateTagForMaterial(selected.name || '');
+      const locationCode = form.location.trim() || 'MAIN';
       const operator = form.operator.trim() || operatorDefaultName || 'Taller';
       const reason = form.reason.trim() || 'Ingreso de rollo nuevo en bodega';
 
-      for (let i = 0; i < countToReceive; i++) {
-        const itemTag = countToReceive > 1 ? `${baseTag}-${String(i + 1).padStart(2, '0')}` : baseTag;
+      for (let i = 0; i < batchCount; i++) {
+        const itemTag = batchCount > 1 ? `${baseTag}-${String(i + 1).padStart(2, '0')}` : baseTag;
         const { error } = await supabase.rpc('receive_inventory_roll', {
           p_variant_id: selected.variantId,
           p_branch_id: targetBranch,
@@ -635,45 +596,45 @@ export function InventoryRollBook({
           p_roll_tag: itemTag,
           p_nominal_length_m: nominal,
           p_nominal_width_cm: width,
-          p_remaining_m: form.remainingMode === 'meters' ? remaining : null,
-          p_remaining_percent: form.remainingMode === 'percent' ? percent : null,
+          p_remaining_m: remaining,
+          p_remaining_percent: null,
           p_operator: operator,
           p_reason: reason,
           p_work_reference: form.reference.trim(),
         });
         if (error) throw error;
+        receivedCount += 1;
       }
 
       setForm((current) => ({
         ...current,
-        variantId: '',
-        width: '',
-        nominal: '50',
-        remaining: '50',
-        percent: '100',
+        remaining: '',
         tag: '',
         reason: 'Ingreso de nuevo rollo en bodega',
         reference: '',
         operator: operatorDefaultName,
       }));
       setBatchCount(1);
-      setIsChangingMaterial(false);
-      await loadRolls();
-      await onRefreshInventory?.();
-      onNotice?.(
-        countToReceive > 1
-          ? `Se recibieron ${countToReceive} rollos con trazabilidad e IDs secuenciales.`
-          : 'Rollo recibido con éxito y stock conciliado en metros.'
-      );
+      setRollCondition('full');
+      setShowReceive(false);
+      await Promise.allSettled([loadRolls(), Promise.resolve().then(onRefreshInventory)]);
+      onNotice?.(batchCount === 1 ? 'Rollo recibido en bodega.' : 'Rollos recibidos: ' + batchCount + '.');
     } catch (error) {
-      onNotice?.(`No se pudo recibir el rollo: ${errorMessage(error)}`);
+      if (receivedCount > 0) {
+        setBatchCount(batchCount - receivedCount);
+        setForm((current) => ({ ...current, tag: '' }));
+        await Promise.allSettled([loadRolls(), Promise.resolve().then(onRefreshInventory)]);
+        onNotice?.('Se guardaron ' + receivedCount + ' de ' + batchCount + ' rollos. Revisa los pendientes antes de reintentar. ' + errorMessage(error));
+      } else {
+        onNotice?.('No se pudo recibir el rollo: ' + errorMessage(error));
+      }
     } finally {
       setBusy(null);
     }
   };
 
   const applyQuickPercent = async (roll: RollRecord, targetPercent: number) => {
-    if (!canEdit || !supabase || busy) return false;
+    if (!canEditBranch(roll.branch_id) || !supabase || busy) return false;
     if (roll.standard_length_m === null || Number(roll.standard_length_m) <= 0) {
       onNotice?.('Este rollo no tiene largo nominal; registra su medida exacta en metros.');
       return false;
@@ -707,7 +668,7 @@ export function InventoryRollBook({
   };
 
   const applyQuickMeterStep = async (roll: RollRecord, nextMeters: number, label: string) => {
-    if (!canEdit || !supabase || busy) return false;
+    if (!canEditBranch(roll.branch_id) || !supabase || busy) return false;
     setBusy(roll.id);
     try {
       const { error } = await supabase.rpc('update_inventory_roll_remaining', {
@@ -736,7 +697,7 @@ export function InventoryRollBook({
     roll: RollRecord,
     payload: { meters: number; reason: string; workReference: string }
   ) => {
-    if (!canEdit || !supabase || busy) return false;
+    if (!canEditBranch(roll.branch_id) || !supabase || busy) return false;
     setBusy(roll.id);
     try {
       const { error } = await supabase.rpc('update_inventory_roll_remaining', {
@@ -766,7 +727,7 @@ export function InventoryRollBook({
     destination: 'bodega' | 'machine',
     targetMachine?: string
   ) => {
-    if (!canEdit || !supabase || busy) return false;
+    if (!canEditBranch(roll.branch_id) || !supabase || busy) return false;
     const machine = targetMachine || availableMachineNames[0] || 'Plotter';
     const reason =
       destination === 'machine'
@@ -813,7 +774,7 @@ export function InventoryRollBook({
       reason: string;
     }
   ) => {
-    if (!canEdit || !supabase || busy) return false;
+    if (!canEditBranch(roll.branch_id) || !supabase || busy) return false;
     setBusy(roll.id);
     try {
       const { data, error } = await supabase.rpc('update_inventory_roll_config', {
@@ -855,7 +816,7 @@ export function InventoryRollBook({
   };
 
   const replaceRoll = async (roll: RollRecord) => {
-    if (!canEdit || !supabase || busy) return false;
+    if (!canEditBranch(roll.branch_id) || !supabase || busy) return false;
     setBusy(roll.id);
     try {
       const { data, error } = await supabase.rpc('replace_active_roll', {
@@ -886,30 +847,26 @@ export function InventoryRollBook({
 
   return (
     <MotionConfig reducedMotion="user">
-      <main className="roll-book" aria-labelledby="roll-book-title">
-        {/* Cabecera Principal */}
-        <header className="roll-book__header roll-book__header-panel vc-glass-frosted">
-          <div className="roll-book__title-wrap">
-            <span className="roll-book__mark" aria-hidden="true">
-              <Scissors size={20} />
-            </span>
-            <div>
-              <div className="roll-book__eyebrow">
-                <span className={`roll-book__live-dot is-${realtimeState}`} />
-                {realtimeState === 'live'
-                  ? 'Sincronizado en vivo'
-                  : realtimeState === 'connecting'
-                    ? 'Conectando sincronización'
-                    : 'Actualización manual'}
-              </div>
-              <h1 id="roll-book-title">Rollos y bobinas en vivo</h1>
-              <p>
-                Visualiza el nivel físico de cada bobina, sus configuraciones y calibración de 1 toque entre bodega y plotters.
-              </p>
-            </div>
-          </div>
-
-          <div className="roll-book__header-actions">
+      <main className="roll-book" aria-label="Rollos y bobinas en vivo">
+        <InventoryLiveActionBar
+          title="Rollos y bobinas en vivo"
+          actions={[
+            ...(canReceive ? [{
+              label: showReceive ? 'Cerrar recepción' : 'Recibir rollo',
+              icon: showReceive ? X : Plus,
+              primary: true,
+              onClick: () => setShowReceive((value) => !value),
+              disabled: busy === 'receive',
+            }] : []),
+            {
+              label: 'Actualizar',
+              icon: RefreshCw,
+              onClick: () => void loadRolls(),
+              disabled: loading,
+            },
+          ]}
+        >
+          <div className="roll-book__context-line">
             <label className="roll-book__branch">
               Sucursal
               <select
@@ -919,38 +876,148 @@ export function InventoryRollBook({
                   setMachineFilter('all');
                   setLocationFilter('all');
                 }}
-                aria-label="Sucursal de los rollos"
               >
                 <option value="all">Todas las sucursales</option>
                 {branches.map((branch) => (
-                  <option key={branch.id} value={branch.id}>
-                    {branch.name}
-                  </option>
+                  <option key={branch.id} value={branch.id}>{branch.name}</option>
                 ))}
               </select>
             </label>
-            <button
-              className="roll-book__refresh"
-              type="button"
-              onClick={() => void loadRolls()}
-              disabled={loading}
-            >
-              <RefreshCw size={15} className={loading ? 'roll-book__spin' : ''} /> Actualizar
-            </button>
-            {canEdit && (
-              <button
-                className={`roll-book__receive-toggle ${showReceive ? 'is-active' : ''}`}
-                type="button"
-                aria-expanded={showReceive}
-                aria-controls="roll-book-receive-form"
-                onClick={() => setShowReceive((value) => !value)}
-              >
-                {showReceive ? <X size={16} /> : <Plus size={16} />}{' '}
-                {showReceive ? 'Cerrar recepción' : '+ Recibir rollo'}
-              </button>
-            )}
+            <span className="roll-book__eyebrow" role="status">
+              <span className={'roll-book__live-dot is-' + realtimeState} aria-hidden="true" />
+              {realtimeState === 'live' ? 'Sincronizado en vivo' : realtimeState === 'connecting' ? 'Conectando' : 'Actualización manual'}
+            </span>
           </div>
-        </header>
+        </InventoryLiveActionBar>
+
+        {showReceive && canReceive && (
+          <section className="roll-book__receive vc-glass-frosted" aria-labelledby="roll-book-receive-title">
+            <h2 id="roll-book-receive-title">Recibir en bodega</h2>
+            {availableQuickPresets.length > 0 && (
+              <details className="roll-book__disclosure">
+                <summary>Usar plantilla de material</summary>
+                <div className="roll-book__preset-options">
+                  {availableQuickPresets.map(({ preset, material }) => (
+                    <button
+                      key={preset.id}
+                      className="roll-book__inspect-btn"
+                      type="button"
+                      disabled={Boolean(busy)}
+                      onClick={() => applyQuickPreset(preset, material)}
+                    >
+                      {preset.label} · {preset.width} cm × {preset.length} m
+                    </button>
+                  ))}
+                </div>
+              </details>
+            )}
+            <form onSubmit={submitReceive} className="roll-book__receive-form">
+              <fieldset disabled={Boolean(busy)}>
+                <div className="roll-book__receive-fields">
+                  <label>
+                    Buscar material
+                    <input
+                      type="search"
+                      value={materialSearchQuery}
+                      onChange={(event) => setMaterialSearchQuery(event.target.value)}
+                      placeholder="Nombre, variante o SKU"
+                    />
+                  </label>
+                  <label>
+                    Material
+                    <select
+                      required
+                      value={form.variantId}
+                      onChange={(event) => {
+                        const item = filteredMaterialCandidates.find(({ variantId }) => variantId === event.target.value);
+                        if (item) handleSelectMaterial(item);
+                        else setForm((current) => ({ ...current, variantId: '', width: '', nominal: '', remaining: '' }));
+                      }}
+                    >
+                      <option value="">{filteredMaterialCandidates.length ? 'Selecciona un material' : 'Sin materiales disponibles'}</option>
+                      {filteredMaterialCandidates.map((item) => (
+                        <option key={item.variantId} value={item.variantId}>
+                          {[item.name, item.variant, item.variantSku || item.sku].filter(Boolean).join(' · ')}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Sucursal de recepción
+                    <select required value={targetFormBranch} onChange={(event) => setFormBranchId(event.target.value)}>
+                      <option value="" disabled>Selecciona una sucursal</option>
+                      {editableBranches.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+                    </select>
+                  </label>
+                  <label>
+                    Ubicación
+                    <select required value={form.location} onChange={(event) => setForm((current) => ({ ...current, location: event.target.value }))}>
+                      {activeLocations.length
+                        ? activeLocations.map(({ code, name }) => <option key={code} value={code}>{name}</option>)
+                        : <option value="MAIN">Bodega principal</option>}
+                    </select>
+                  </label>
+                  <label>
+                    Condición
+                    <select value={rollCondition} onChange={(event) => setRollCondition(event.target.value === 'partial' ? 'partial' : 'full')}>
+                      <option value="full">Completo</option>
+                      <option value="partial">Empezado</option>
+                    </select>
+                  </label>
+                  <label>
+                    Ancho (cm)
+                    <input required type="number" min="0.01" step="0.01" inputMode="decimal" value={form.width}
+                      onChange={(event) => setForm((current) => ({ ...current, width: event.target.value }))} />
+                  </label>
+                  <label>
+                    Largo nominal (m){rollCondition === 'partial' && ' · opcional'}
+                    <input required={rollCondition === 'full'} type="number" min="0.01" step="0.01" inputMode="decimal" value={form.nominal}
+                      onChange={(event) => setForm((current) => ({ ...current, nominal: event.target.value }))} />
+                  </label>
+                  {rollCondition === 'partial' && (
+                    <label>
+                      Saldo medido (m)
+                      <input required type="number" min="0.001" max={form.nominal || undefined} step="0.001" inputMode="decimal" value={form.remaining}
+                        onChange={(event) => setForm((current) => ({ ...current, remaining: event.target.value }))} />
+                    </label>
+                  )}
+                  <label>
+                    {rollCondition === 'full' ? 'Cantidad de rollos iguales' : 'Cantidad con el mismo saldo'}
+                    <input required type="number" min="1" max="20" step="1" value={Number.isNaN(batchCount) ? '' : batchCount}
+                      onChange={(event) => setBatchCount(event.target.valueAsNumber)} />
+                  </label>
+                </div>
+                <details className="roll-book__disclosure">
+                  <summary>Detalles de trazabilidad</summary>
+                  <div className="roll-book__receive-fields">
+                    <label>
+                      Lote (automático si se deja vacío)
+                      <input value={form.tag} onChange={(event) => setForm((current) => ({ ...current, tag: event.target.value }))} />
+                    </label>
+                    <label>
+                      Operario
+                      <input value={form.operator} onChange={(event) => setForm((current) => ({ ...current, operator: event.target.value }))} />
+                    </label>
+                    <label>
+                      Motivo
+                      <input value={form.reason} onChange={(event) => setForm((current) => ({ ...current, reason: event.target.value }))} />
+                    </label>
+                    <label>
+                      Orden o referencia
+                      <input value={form.reference} onChange={(event) => setForm((current) => ({ ...current, reference: event.target.value }))} />
+                    </label>
+                  </div>
+                </details>
+                <div className="roll-book__receive-actions">
+                  <button className="button button-outline" type="button" onClick={() => setShowReceive(false)}>Cancelar</button>
+                  <button className="button button-dark" type="submit" disabled={!selectedMaterial || !targetFormBranch}>
+                    {busy === 'receive' ? 'Guardando…' : 'Guardar recepción'}
+                  </button>
+                </div>
+              </fieldset>
+            </form>
+          </section>
+        )}
 
         {/* Métricas Generales con NumberFlow */}
         <section className="roll-book__metrics" aria-label="Resumen de rollos">
@@ -1020,35 +1087,6 @@ export function InventoryRollBook({
           </article>
         </section>
 
-        {/* Barra de Plantillas Rápidas con 1-clic */}
-        <section className="roll-book__quick-presets-bar" aria-label="Plantillas rápidas para ingresar rollos">
-          <div className="roll-book__quick-presets-header">
-            <Sparkles size={14} className="roll-book__quick-presets-icon" />
-            <span>
-              <b>Ingreso rápido con 1 clic:</b> Selecciona una plantilla estándar de Visual Corp para prellenar medidas y lote
-            </span>
-          </div>
-          <div className="roll-book__quick-presets-grid">
-            {QUICK_ROLL_PRESETS.map((preset) => (
-              <button
-                key={preset.id}
-                type="button"
-                className="roll-book__quick-preset-btn"
-                onClick={() => applyQuickPreset(preset)}
-                title={`Cargar ${preset.label} (${preset.width}cm)`}
-              >
-                <span className="roll-book__quick-preset-badge">{preset.icon}</span>
-                <div className="roll-book__quick-preset-info">
-                  <b>{preset.label}</b>
-                  <small>
-                    {preset.width} cm · {preset.length} m
-                  </small>
-                </div>
-              </button>
-            ))}
-          </div>
-        </section>
-
         {estimatedCount > 0 && (
           <aside className="roll-book__estimate-notice" aria-label="Saldos estimados pendientes de medición">
             <span className="roll-book__estimate-icon">
@@ -1069,7 +1107,7 @@ export function InventoryRollBook({
         )}
 
         {realtimeState !== 'live' && (
-          <p className="roll-book__sync-note" role="status">
+          <p className="roll-book__sync-note">
             <Clock3 size={14} />{' '}
             {lastUpdatedAt
               ? `Última consulta ${new Date(lastUpdatedAt).toLocaleTimeString('es-EC', {
@@ -1091,116 +1129,10 @@ export function InventoryRollBook({
           </div>
         )}
 
-        {/* PANEL DE RECEPCIÓN EN 4 TARJETAS + VISTA PREVIA EN VIVO */}
-        {showReceive && (
-          <section className="roll-book__receive" aria-labelledby="roll-book-receive-title" id="roll-book-receive-form">
-            <div className="roll-book__section-heading">
-              <div>
-                <span className="roll-book__kicker">Recepción de Rollos · Flujo Rápido</span>
-                <h2 id="roll-book-receive-title">Ingresar rollo a bodega con trazabilidad</h2>
-              </div>
-              <div className="roll-book__receive-top-meta">
-                <span className="roll-book__unit">
-                  <Ruler size={15} /> Metraje en metros lineales (m)
-                </span>
-              </div>
-            </div>
-
-            {!canEdit && (
-              <p className="roll-book__read-only">
-                Tu perfil tiene acceso de consulta. Solicita permiso de edición para registrar y mover rollos.
-              </p>
-            )}
-
-            <form onSubmit={submitReceive} className="roll-reception__form roll-book__form-v2">
-              <RollBranchLocationCard
-                branches={branches}
-                formBranchId={formBranchId}
-                onSelectBranch={setFormBranchId}
-                location={form.location}
-                onChangeLocation={(loc) => setForm((curr) => ({ ...curr, location: loc }))}
-                activeLocations={activeLocations}
-                disabled={!canEdit}
-              />
-
-              <RollMaterialSelectorCard
-                selectedMaterial={selectedMaterial}
-                isChangingMaterial={isChangingMaterial}
-                onToggleChangingMaterial={setIsChangingMaterial}
-                searchQuery={materialSearchQuery}
-                onSearchQueryChange={setMaterialSearchQuery}
-                activeTab={materialFilterTab}
-                onTabChange={setMaterialFilterTab}
-                candidates={filteredMaterialCandidates}
-                selectedVariantId={form.variantId}
-                onSelectMaterial={handleSelectMaterial}
-                width={form.width}
-                disabled={!canEdit}
-              />
-
-              <RollDimensionsCard
-                width={form.width}
-                onWidthChange={(w) => setForm((curr) => ({ ...curr, width: w }))}
-                nominalLength={form.nominal}
-                onNominalLengthChange={(l) =>
-                  setForm((curr) => ({
-                    ...curr,
-                    nominal: l,
-                    remaining: rollCondition === 'full' ? l : curr.remaining,
-                  }))
-                }
-                condition={rollCondition}
-                onConditionChange={setRollCondition}
-                remainingMeters={form.remaining}
-                onRemainingMetersChange={(m) => setForm((curr) => ({ ...curr, remaining: m }))}
-                materialName={selectedMaterial?.name || 'Nuevo rollo a recibir'}
-                materialFamily={
-                  selectedMaterial
-                    ? inferRollFamily(
-                        String(selectedMaterial.customFields?.material_family || ''),
-                        selectedMaterial.name || ''
-                      )
-                    : ''
-                }
-                disabled={!canEdit}
-              />
-
-              <RollTraceabilityCard
-                tag={form.tag}
-                onTagChange={(t) => setForm((curr) => ({ ...curr, tag: t }))}
-                onAutoGenerateTag={() => setForm((curr) => ({ ...curr, tag: generateAutoTag('ROL') }))}
-                batchCount={batchCount}
-                onBatchCountChange={setBatchCount}
-                operator={form.operator}
-                onOperatorChange={(op) => setForm((curr) => ({ ...curr, operator: op }))}
-                operatorDefaultName={operatorDefaultName}
-                reason={form.reason}
-                onReasonChange={(r) => setForm((curr) => ({ ...curr, reason: r }))}
-                reference={form.reference}
-                onReferenceChange={(ref) => setForm((curr) => ({ ...curr, reference: ref }))}
-                disabled={!canEdit}
-              />
-
-              <RollReceptionFooter
-                selectedMaterial={selectedMaterial}
-                batchCount={batchCount}
-                width={form.width}
-                remainingMeters={form.remaining}
-                branchName={branchName(formBranchId)}
-                busy={busy === 'receive'}
-                canEdit={canEdit}
-                hasMaterial={Boolean(form.variantId)}
-                onCancel={() => setShowReceive(false)}
-              />
-            </form>
-          </section>
-        )}
-
         {/* MONITOR EN VIVO + SPLIT STAGE CON INSPECTOR */}
         <section className="roll-book__inventory" aria-labelledby="roll-book-list-title">
           <div className="roll-book__section-heading roll-book__section-heading--list">
             <div>
-              <span className="roll-book__kicker">Monitor visual + trazabilidad en vivo</span>
               <h2 id="roll-book-list-title">
                 Rollos por ubicación <small>{visibleRolls.length}</small>
               </h2>
@@ -1221,7 +1153,12 @@ export function InventoryRollBook({
                   </button>
                 )}
               </label>
+            </div>
+          </div>
 
+          <details className="roll-book__disclosure roll-book__filter-details">
+            <summary>Filtros de ubicación y material</summary>
+            <div className="roll-book__filters">
               <select
                 value={machineFilter}
                 onChange={(event) => setMachineFilter(event.target.value)}
@@ -1248,35 +1185,35 @@ export function InventoryRollBook({
                 ))}
               </select>
             </div>
-          </div>
-
-          {/* Filtros por Familia de Material */}
-          <div className="roll-book__family-filters" role="group" aria-label="Filtrar por familia de material">
-            {(
-              [
-                ['todos', 'Todas las familias'],
-                ['lona', 'Lonas'],
-                ['vinil', 'Viniles'],
-                ['papel', 'Papel'],
-                ['otro', 'Otros'],
-              ] as const
-            ).map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                className={familyFilter === key ? 'is-active' : ''}
-                aria-pressed={familyFilter === key}
-                onClick={() => setFamilyFilter(key)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+            {/* Filtros por Familia de Material */}
+            <div className="roll-book__family-filters" role="group" aria-label="Filtrar por familia de material">
+              {(
+                [
+                  ['todos', 'Todas las familias'],
+                  ['lona', 'Lonas'],
+                  ['vinil', 'Viniles'],
+                  ['papel', 'Papel'],
+                  ['otro', 'Otros'],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  className={familyFilter === key ? 'is-active' : ''}
+                  aria-pressed={familyFilter === key}
+                  onClick={() => setFamilyFilter(key)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </details>
 
           {/* Filtros por Estado */}
           <div className="roll-book__state-filters" role="group" aria-label="Filtrar rollos por estado">
             {(
               [
+                ['activos', 'Activos', scopedRolls.length - exhaustedCount],
                 ['todos', 'Todos', scopedRolls.length],
                 ['machine', 'En máquina', scopedRolls.filter((r) => r.roll_state === 'machine' && r.status !== 'agotado').length],
                 ['bodega', 'En bodega', scopedRolls.filter((r) => r.roll_state === 'bodega').length],
@@ -1306,18 +1243,9 @@ export function InventoryRollBook({
               <div className="roll-book__grid">
                 {visibleRolls.map((roll) => {
                   const baseMetrics = computeRollMetrics(roll);
-                  const draftPct = sliderDrafts[roll.id];
-                  const isDragging = draftPct !== undefined;
-                  const displayPercent =
-                    isDragging && baseMetrics.nominalM !== null ? draftPct : baseMetrics.percent;
-                  const displayMeters =
-                    isDragging && baseMetrics.nominalM !== null
-                      ? computeMetersForPercent(baseMetrics.nominalM, draftPct) ?? baseMetrics.remainingM
-                      : baseMetrics.remainingM;
-                  const displayAreaM2 =
-                    baseMetrics.widthCm !== null
-                      ? Math.round(((baseMetrics.widthCm / 100) * displayMeters + Number.EPSILON) * 100) / 100
-                      : null;
+                  const displayPercent = baseMetrics.percent;
+                  const displayMeters = baseMetrics.remainingM;
+                  const displayAreaM2 = baseMetrics.areaM2;
 
                   const tier = resolveRollHealthTier({
                     status: roll.status,
@@ -1327,7 +1255,6 @@ export function InventoryRollBook({
                   const healthLabel = resolveRollHealthLabel(tier, roll.roll_state);
                   const familyMeta = resolveRollFamilyMeta(roll.material_family, roll.material_name);
                   const replacements = getWarehouseReplacements(roll);
-                  const isBusy = busy === roll.id;
                   const isInspected = inspectedRollId === roll.id;
                   const isCatalogLinked = groupVariantIds.has(roll.variant_id);
 
@@ -1400,7 +1327,7 @@ export function InventoryRollBook({
                               <strong className="roll-book__pct-hero">
                                 <RollLiveMetric
                                   value={displayPercent}
-                                  decimals={isDragging ? 0 : 1}
+                                  decimals={1}
                                   suffix="%"
                                   willChange
                                 />
@@ -1410,9 +1337,11 @@ export function InventoryRollBook({
                                 <RollLiveMetric value={displayMeters} decimals={2} suffix=" m" willChange />
                               </strong>
                             )}
-                            <span className="roll-book__meters-hero">
-                              <RollLiveMetric value={displayMeters} decimals={2} suffix=" m" willChange />
-                            </span>
+                            {displayPercent !== null && (
+                              <span className="roll-book__meters-hero">
+                                <RollLiveMetric value={displayMeters} decimals={2} suffix=" m" willChange />
+                              </span>
+                            )}
                           </div>
 
                           <div className="roll-book__sub-metrics">
@@ -1434,16 +1363,6 @@ export function InventoryRollBook({
                             >
                               {roll.remaining_is_estimate ? 'Saldo estimado' : 'Saldo medido'}
                             </span>
-                            {roll.remaining_is_estimate && canEdit && (
-                              <button
-                                type="button"
-                                className="roll-book__confirm-inline-btn"
-                                onClick={() => openInspector(roll, 'calibrate')}
-                                disabled={isBusy}
-                              >
-                                Confirmar medida
-                              </button>
-                            )}
                           </div>
                         </div>
                       </div>
@@ -1461,172 +1380,6 @@ export function InventoryRollBook({
                         )}
                       </div>
 
-                      {/* Immediate Warehouse Backup Status */}
-                      <div
-                        className={`roll-book__backup-banner ${
-                          replacements.length > 0 ? 'has-stock' : 'no-stock'
-                        } ${tier === 'critical' || tier === 'warning' || tier === 'exhausted' ? 'is-urgent' : ''}`}
-                      >
-                        <Warehouse size={13} aria-hidden="true" />
-                        <span>
-                          {replacements.length > 0
-                            ? `Bodega: ${replacements.length} bobina${replacements.length === 1 ? '' : 's'} de repuesto compatible${replacements.length === 1 ? '' : 's'}`
-                            : 'Bodega: sin repuesto compatible disponible'}
-                        </span>
-                      </div>
-
-                      {/* 1-Touch Calibration Directly on Card */}
-                      {canEdit && (
-                        <div className="roll-book__quick-calibrate">
-                          <div className="roll-book__quick-calibrate-head">
-                            <span>
-                              {baseMetrics.nominalM !== null
-                                ? 'Calibración rápida (%)'
-                                : 'Descuento rápido (m)'}
-                            </span>
-                            {isDragging && <span>Soltar para guardar: {draftPct}%</span>}
-                          </div>
-
-                          {baseMetrics.nominalM !== null ? (
-                            <>
-                              <div className="roll-book__quick-pct-row" role="group" aria-label="Porcentaje rápido">
-                                {QUICK_CARD_PERCENTS.map((pct) => (
-                                  <button
-                                    key={pct}
-                                    type="button"
-                                    className={Math.round(displayPercent ?? -1) === pct ? 'is-selected' : ''}
-                                    disabled={isBusy}
-                                    onClick={() => {
-                                      setSliderDrafts((prev) => {
-                                        const copy = { ...prev };
-                                        delete copy[roll.id];
-                                        return copy;
-                                      });
-                                      void applyQuickPercent(roll, pct);
-                                    }}
-                                  >
-                                    {pct}%
-                                  </button>
-                                ))}
-                              </div>
-
-                              <input
-                                type="range"
-                                className="roll-book__card-slider"
-                                min={0}
-                                max={100}
-                                step={5}
-                                disabled={isBusy}
-                                value={Math.round(displayPercent ?? 0)}
-                                onChange={(e) => {
-                                  const nextVal = Number(e.target.value);
-                                  setSliderDrafts((prev) => ({ ...prev, [roll.id]: nextVal }));
-                                }}
-                                onPointerUp={() => {
-                                  const pending = sliderDrafts[roll.id];
-                                  if (pending === undefined) return;
-                                  setSliderDrafts((prev) => {
-                                    const copy = { ...prev };
-                                    delete copy[roll.id];
-                                    return copy;
-                                  });
-                                  if (busy || Math.round(baseMetrics.percent ?? -1) === pending) return;
-                                  void applyQuickPercent(roll, pending);
-                                }}
-                                onKeyUp={(e) => {
-                                  if (!SLIDER_COMMIT_KEYS.has(e.key)) return;
-                                  const pending = sliderDrafts[roll.id];
-                                  if (pending === undefined) return;
-                                  setSliderDrafts((prev) => {
-                                    const copy = { ...prev };
-                                    delete copy[roll.id];
-                                    return copy;
-                                  });
-                                  if (busy || Math.round(baseMetrics.percent ?? -1) === pending) return;
-                                  void applyQuickPercent(roll, pending);
-                                }}
-                                aria-label={`Calibrar porcentaje restante de ${roll.material_name}`}
-                              />
-                            </>
-                          ) : (
-                            <div className="roll-book__quick-meter-row">
-                              {[-5, -2, -1].map((delta) => (
-                                <button
-                                  key={delta}
-                                  type="button"
-                                  disabled={isBusy || baseMetrics.remainingM <= 0}
-                                  onClick={() =>
-                                    void applyQuickMeterStep(
-                                      roll,
-                                      computeMeterStepTarget(baseMetrics.remainingM, delta, null),
-                                      `Descuento rápido ${delta} m`
-                                    )
-                                  }
-                                >
-                                  {delta} m
-                                </button>
-                              ))}
-                              <button
-                                type="button"
-                                disabled={isBusy}
-                                onClick={() => openInspector(roll, 'calibrate')}
-                              >
-                                Medir
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      )}
-
-                      {/* Quick Bodega <-> Plotter Dispatch */}
-                      {canEdit && (
-                        <div className="roll-book__quick-actions-bar">
-                          {roll.roll_state === 'bodega' ? (
-                            <div className="roll-book__quick-machine-dispatch">
-                              <span className="roll-book__quick-action-title">
-                                <Zap size={13} /> Cargar a plotter con 1 clic:
-                              </span>
-                              <div className="roll-book__machine-pills-row">
-                                {availableMachineNames.slice(0, 3).map((machineName) => (
-                                  <button
-                                    key={machineName}
-                                    type="button"
-                                    className="roll-book__machine-dispatch-btn"
-                                    onClick={() => void quickMoveRoll(roll, 'machine', machineName)}
-                                    disabled={isBusy}
-                                    title={`Montar en ${machineName}`}
-                                  >
-                                    {isBusy ? <LoaderCircle className="roll-book__spin" size={12} /> : null}
-                                    {machineName.replace(/plotter\s*/i, '')}
-                                  </button>
-                                ))}
-                                {availableMachineNames.length > 3 && (
-                                  <button
-                                    type="button"
-                                    className="roll-book__machine-dispatch-btn"
-                                    onClick={() => openInspector(roll, 'config')}
-                                    disabled={isBusy}
-                                  >
-                                    + Elegir plotter
-                                  </button>
-                                )}
-                              </div>
-                            </div>
-                          ) : (
-                            <div className="roll-book__quick-return-box">
-                              <button
-                                type="button"
-                                className="roll-book__quick-return-btn"
-                                onClick={() => void quickMoveRoll(roll, 'bodega')}
-                                disabled={isBusy}
-                              >
-                                <Warehouse size={13} /> Desmontar a bodega
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      )}
-
                       <div className="roll-book__card-meta">
                         <span>
                           <Clock3 size={12} />{' '}
@@ -1641,27 +1394,81 @@ export function InventoryRollBook({
                       </div>
 
                       <div className="roll-book__card-actions-foot">
+                        {canEditBranch(roll.branch_id) && (
+                          <>
+                            <button
+                              type="button"
+                              className="roll-book__inspect-btn is-primary"
+                              disabled={Boolean(busy)}
+                              onClick={() => openInspector(roll, 'calibrate')}
+                            >
+                              <Ruler size={15} aria-hidden="true" /> Medir saldo
+                            </button>
+                            <button
+                              type="button"
+                              className="roll-book__inspect-btn"
+                              disabled={Boolean(busy)}
+                              onClick={() => openInspector(roll, 'config')}
+                            >
+                              <Settings2 size={15} aria-hidden="true" /> Editar
+                            </button>
+                            {roll.roll_state === 'machine' && (
+                              <button
+                                type="button"
+                                className="roll-book__inspect-btn"
+                                disabled={Boolean(busy)}
+                                onClick={() => void quickMoveRoll(roll, 'bodega')}
+                              >
+                                <Warehouse size={15} aria-hidden="true" /> Desmontar
+                              </button>
+                            )}
+                            {roll.roll_state === 'bodega' && tier !== 'exhausted' && availableMachineNames.length === 1 && (
+                              <button
+                                type="button"
+                                className="roll-book__inspect-btn"
+                                disabled={Boolean(busy)}
+                                onClick={() => void quickMoveRoll(roll, 'machine', availableMachineNames[0])}
+                              >
+                                <ArrowDownToLine size={15} aria-hidden="true" /> Montar en {availableMachineNames[0]}
+                              </button>
+                            )}
+                          </>
+                        )}
                         <button
                           type="button"
-                          className={`roll-book__inspect-btn ${isInspected ? 'is-active' : ''}`}
-                          onClick={() =>
-                            isInspected ? setInspectedRollId(null) : openInspector(roll, 'config')
-                          }
+                          className="roll-book__inspect-btn"
+                          onClick={() => openInspector(roll, 'traceability')}
                         >
-                          <Settings2 size={14} aria-hidden="true" />
-                          {isInspected ? 'Inspector abierto' : 'Configurar y trazabilidad'}
+                          <Clock3 size={15} aria-hidden="true" /> Historial
                         </button>
-                        {roll.roll_state === 'machine' && replacements.length > 0 && canEdit && (
-                          <button
-                            type="button"
-                            className="roll-book__inspect-btn"
-                            onClick={() => openInspector(roll, 'traceability')}
-                            title="Intercambiar por bobina compatible de bodega"
-                          >
-                            <ArrowRightLeft size={14} aria-hidden="true" /> Intercambiar
-                          </button>
-                        )}
                       </div>
+                      {canEditBranch(roll.branch_id) && (tier !== 'exhausted' || replacements.length > 0 && roll.roll_state === 'machine') && (
+                        <details className="roll-book__disclosure roll-book__card-more">
+                          <summary>Más acciones</summary>
+                          <div className="roll-book__card-actions-foot">
+                            {tier !== 'exhausted' && (
+                              <button
+                                type="button"
+                                className="roll-book__inspect-btn"
+                                disabled={Boolean(busy)}
+                                onClick={() => openInspector(roll, 'calibrate', true)}
+                              >
+                                Marcar agotado
+                              </button>
+                            )}
+                            {roll.roll_state === 'machine' && replacements.length > 0 && (
+                              <button
+                                type="button"
+                                className="roll-book__inspect-btn"
+                                disabled={Boolean(busy)}
+                                onClick={() => openInspector(roll, 'traceability')}
+                              >
+                                <ArrowRightLeft size={15} aria-hidden="true" /> Intercambiar ({replacements.length})
+                              </button>
+                            )}
+                          </div>
+                        </details>
+                      )}
                     </article>
                   );
                 })}
@@ -1670,12 +1477,13 @@ export function InventoryRollBook({
               {/* Dedicated Inspector Panel (Sticky Desktop / Sheet Tablet / Vaul Mobile) */}
               <RollInspectorPanel
                 roll={inspectedRoll}
+                measureAsExhausted={markExhausted}
                 open={Boolean(inspectedRoll)}
                 activeTab={inspectorTab}
                 onTabChange={setInspectorTab}
                 onClose={() => setInspectedRollId(null)}
-                canEdit={canEdit}
-                busy={Boolean(inspectedRoll && busy === inspectedRoll.id)}
+                canEdit={Boolean(inspectedRoll && canEditBranch(inspectedRoll.branch_id))}
+                busy={Boolean(busy)}
                 isCatalogLinked={Boolean(inspectedRoll && groupVariantIds.has(inspectedRoll.variant_id))}
                 branchName={inspectedRoll ? branchName(inspectedRoll.branch_id) : 'Sucursal'}
                 availableMachines={availableMachineNames}
@@ -1697,7 +1505,7 @@ export function InventoryRollBook({
           ) : scopedRolls.length > 0 ? (
             <div className="roll-book__empty">
               <Search size={21} />
-              <b>No hay rollos que coincidan</b>
+              <b>{stateFilter === 'activos' && exhaustedCount === scopedRolls.length ? 'No hay rollos activos' : 'No hay rollos que coincidan'}</b>
               <span>Ajusta la búsqueda o los filtros para ver los rollos de esta sucursal.</span>
               <button
                 type="button"
@@ -1718,7 +1526,7 @@ export function InventoryRollBook({
               <ArrowDownToLine size={21} />
               <b>Aún no hay rollos identificados</b>
               <span>Registra cada unidad física con su metraje real o estimado para comenzar el control.</span>
-              {canEdit && (
+              {canReceive && (
                 <button
                   type="button"
                   className="roll-book__clear-filters"

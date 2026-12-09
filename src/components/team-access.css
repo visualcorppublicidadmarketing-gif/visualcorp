@@ -1844,6 +1844,12 @@
   font-size: 11px;
 }
 
+.team-matrix-search:focus-within {
+  border-color: var(--vc-focus, #a51091);
+  outline: 3px solid color-mix(in srgb, var(--vc-focus, #a51091) 36%, transparent);
+  outline-offset: 2px;
+}
+
 .team-matrix-bulk-buttons {
   display: flex;
   align-items: center;
@@ -2323,4 +2329,193 @@
   .team-requests-refresh svg.is-spinning {
     animation: none !important;
   }
+}
+
+/* Grupos de Diseño (Asesor – Diseñador) */
+.team-design-groups-card {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.team-design-group-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  min-width: 0;
+}
+
+.team-design-group-field {
+  display: grid;
+  gap: 5px;
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+.team-design-group-field > span {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--vc-muted, var(--muted));
+}
+
+.team-design-group-field input,
+.team-design-group-field select,
+.team-design-member-add select {
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  padding: 7px 10px;
+  border: 1px solid var(--team-border);
+  border-radius: 10px;
+  background: var(--team-surface-clear);
+  color: var(--vc-ink, var(--ink));
+  font: inherit;
+  font-size: 13px;
+}
+
+.team-design-groups-empty {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px dashed var(--team-border);
+  border-radius: 12px;
+  color: var(--vc-muted, var(--muted));
+  font-size: 13px;
+}
+
+.team-design-groups-list {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.team-design-group-item {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--team-border);
+  border-radius: 14px;
+  background: var(--team-surface-clear);
+}
+
+.team-design-group-item.is-paused {
+  opacity: 0.78;
+}
+
+.team-design-group-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  min-width: 0;
+}
+
+.team-design-group-head strong {
+  display: block;
+  font-size: 14px;
+  color: var(--vc-ink, var(--ink));
+}
+
+.team-design-group-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--vc-muted, var(--muted));
+}
+
+.team-design-group-status {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.team-design-group-status.is-active {
+  color: var(--team-success);
+  background: color-mix(in srgb, var(--team-success) 14%, transparent);
+}
+
+.team-design-group-status.is-paused {
+  color: var(--team-warning);
+  background: color-mix(in srgb, var(--team-warning) 14%, transparent);
+}
+
+.team-design-group-toggle {
+  min-height: 32px;
+  padding: 5px 10px;
+  font-size: 12px;
+}
+
+.team-design-member-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.team-design-member-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  padding: 7px 10px;
+  border: 1px solid var(--team-border);
+  border-radius: 10px;
+  background: var(--team-surface);
+}
+
+.team-design-member-info {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.team-design-member-info b {
+  display: block;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.team-design-member-info small {
+  display: block;
+  font-size: 11.5px;
+  color: var(--vc-muted, var(--muted));
+  overflow-wrap: anywhere;
+}
+
+.team-design-member-remove {
+  min-height: 30px;
+  padding: 4px 8px;
+  flex: none;
+}
+
+.team-design-member-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+}
+
+.team-design-member-add select:first-child {
+  flex: 2 1 170px;
+}
+
+.team-design-member-add select:nth-child(2) {
+  flex: 1 1 110px;
+}
+
+.team-design-member-add button {
+  min-height: 36px;
+  flex: none;
 }
