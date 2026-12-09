@@ -5,6 +5,75 @@ const maxBodyBytes = 4096;
 const encoder = new TextEncoder();
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const dnsSuffix = /^[a-z0-9][a-z0-9-]{0,62}\.ts\.net$/;
+const tailscaleSecretPattern = /^tskey-(?:auth|client)-[A-Za-z0-9_-]{10,240}$/;
+const tailscaleAuthKeyPattern = /^tskey-auth-[A-Za-z0-9_-]{10,240}$/;
+const oauthTagPattern = /^tag:[a-z0-9][a-z0-9_-]{0,48}$/;
+
+async function mintAuthKeyFromOAuthClient(clientSecret: string, oauthTag: string) {
+  const match = clientSecret.match(/^tskey-client-([^-]+)-/);
+  if (!match) return null;
+  const clientId = match[1];
+  const tokenBody = new URLSearchParams({
+    client_id: clientId,
+    client_secret: clientSecret,
+    grant_type: 'client_credentials',
+  });
+  const tokenResp = await fetch('https://api.tailscale.com/api/v2/oauth/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: tokenBody.toString(),
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!tokenResp.ok) return null;
+  const tokenJson = await tokenResp.json().catch(() => null);
+  const accessToken = typeof tokenJson?.access_token === 'string' ? tokenJson.access_token : '';
+  if (!accessToken) return null;
+
+  const cleanTag = oauthTagPattern.test(oauthTag) ? oauthTag : 'tag:visualcorp';
+  const keyResp = await fetch('https://api.tailscale.com/api/v2/tailnet/-/keys', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      capabilities: {
+        devices: {
+          create: {
+            reusable: false,
+            ephemeral: false,
+            preauthorized: true,
+            tags: [cleanTag],
+          },
+        },
+      },
+      expirySeconds: 3600,
+      description: 'Visual Corp Control Auto-Enroll',
+    }),
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!keyResp.ok) return null;
+  const keyJson = await keyResp.json().catch(() => null);
+  const authKey = typeof keyJson?.key === 'string' ? keyJson.key.trim() : '';
+  if (!tailscaleAuthKeyPattern.test(authKey)) return null;
+  const expiresAt = typeof keyJson?.expires === 'string' && Date.parse(keyJson.expires) > Date.now()
+    ? keyJson.expires
+    : new Date(Date.now() + 3600 * 1000).toISOString();
+  return { authKey, expiresAt };
+}
+
+async function resolveUsableAuthKey(storedKey: unknown, storedExpiresAt: unknown, oauthTag: unknown) {
+  if (typeof storedKey !== 'string' || !tailscaleSecretPattern.test(storedKey)) {
+    return null;
+  }
+  if (storedKey.startsWith('tskey-client-')) {
+    return await mintAuthKeyFromOAuthClient(storedKey, typeof oauthTag === 'string' ? oauthTag : 'tag:visualcorp');
+  }
+  if (typeof storedExpiresAt !== 'string' || !(Date.parse(storedExpiresAt) > Date.now())) {
+    return null;
+  }
+  return { authKey: storedKey, expiresAt: storedExpiresAt };
+}
 
 const corsHeaders: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
@@ -157,9 +226,11 @@ Deno.serve(async (request) => {
           : '';
         const rawAuthKey = typeof body?.authKey === 'string' ? body.authKey.trim() : '';
         const rawPin = typeof body?.pin === 'string' ? body.pin.trim() : '';
-        const expiresDays = typeof body?.expiresDays === 'number' ? Math.round(body.expiresDays) : 85;
+        const expiresDays = typeof body?.expiresDays === 'number' ? Math.round(body.expiresDays) : 0;
         const enabled = body?.enabled === undefined ? true : Boolean(body.enabled);
         const autoEnrollEnabled = body?.autoEnrollEnabled === undefined ? true : Boolean(body.autoEnrollEnabled);
+        const rawTag = typeof body?.oauthTag === 'string' ? body.oauthTag.trim().toLowerCase() : 'tag:visualcorp';
+        const normalizedTag = rawTag ? (rawTag.startsWith('tag:') ? rawTag : `tag:${rawTag}`) : 'tag:visualcorp';
 
         if (!dnsSuffix.test(rawSuffix)) {
           return json({ error: 'invalid_tailnet_suffix' }, 400);
@@ -170,7 +241,7 @@ Deno.serve(async (request) => {
           proofHex = await pinProof(rawPin, secret);
           if (!proofHex) return json({ error: 'unavailable' }, 503);
         }
-        if (rawAuthKey.length > 0 && !/^tskey-auth-[A-Za-z0-9_-]{10,240}$/.test(rawAuthKey)) {
+        if (rawAuthKey.length > 0 && !tailscaleSecretPattern.test(rawAuthKey)) {
           return json({ error: 'invalid_auth_key' }, 400);
         }
 
@@ -183,6 +254,7 @@ Deno.serve(async (request) => {
           p_expires_days: expiresDays,
           p_enabled: enabled,
           p_auto_enroll_enabled: autoEnrollEnabled,
+          p_oauth_tag: oauthTagPattern.test(normalizedTag) ? normalizedTag : 'tag:visualcorp',
         });
         if (error || !data || typeof data !== 'object') return json({ error: 'unavailable' }, 503);
         if (data.error) return json({ error: data.error }, data.error === 'access_denied' ? 403 : 400);
@@ -253,11 +325,11 @@ Deno.serve(async (request) => {
       if (typeof autoData.tailnetDnsSuffix !== 'string' || !dnsSuffix.test(autoData.tailnetDnsSuffix)) {
         return json({ error: 'unavailable' }, 503);
       }
-      if (typeof autoData.authKey !== 'string' || !/^tskey-auth-[A-Za-z0-9_-]{10,240}$/.test(autoData.authKey) ||
-        typeof autoData.expiresAt !== 'string' || !(Date.parse(autoData.expiresAt) > Date.now())) {
+      const issued = await resolveUsableAuthKey(autoData.authKey, autoData.expiresAt, autoData.oauthTag);
+      if (!issued) {
         return json({ error: 'unavailable' }, 503);
       }
-      return json({ authKey: autoData.authKey, tailnetDnsSuffix: autoData.tailnetDnsSuffix, expiresAt: autoData.expiresAt });
+      return json({ authKey: issued.authKey, tailnetDnsSuffix: autoData.tailnetDnsSuffix, expiresAt: issued.expiresAt });
     }
 
     const proof = action === 'redeem' ? await pinProof(pin, secret) : null;
@@ -296,11 +368,11 @@ Deno.serve(async (request) => {
         autoEnrollEnabled: data.autoEnrollEnabled === undefined ? true : Boolean(data.autoEnrollEnabled),
       });
     }
-    if (typeof data.authKey !== 'string' || !/^tskey-auth-[A-Za-z0-9_-]{10,240}$/.test(data.authKey) ||
-      typeof data.expiresAt !== 'string' || !(Date.parse(data.expiresAt) > Date.now())) {
+    const issued = await resolveUsableAuthKey(data.authKey, data.expiresAt, data.oauthTag);
+    if (!issued) {
       return json({ error: 'unavailable' }, 503);
     }
-    return json({ authKey: data.authKey, tailnetDnsSuffix: data.tailnetDnsSuffix, expiresAt: data.expiresAt });
+    return json({ authKey: issued.authKey, tailnetDnsSuffix: data.tailnetDnsSuffix, expiresAt: issued.expiresAt });
   } catch {
     return json({ error: 'unavailable' }, 503);
   }
