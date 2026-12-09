@@ -4161,6 +4161,13 @@
   gap: 8px;
 }
 
+.vc-pr-art-alerts-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
 .vc-pr-art-alerts-list {
   display: flex;
   flex-wrap: wrap;

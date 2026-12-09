@@ -189,6 +189,13 @@ export function ArtQueuePanel({ organizationId, branchId }: ArtQueuePanelProps) 
       return 'cards';
     }
   });
+  const [alertsCollapsed, setAlertsCollapsed] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('vc_suite_art_alerts_collapsed') === '1';
+    } catch {
+      return false;
+    }
+  });
   const [search, setSearch] = useState('');
   const [materialFilter, setMaterialFilter] = useState('all');
   const [advisorFilter, setAdvisorFilter] = useState('all');
@@ -565,33 +572,53 @@ export function ArtQueuePanel({ organizationId, branchId }: ArtQueuePanelProps) 
                 {urgentAlerts.length} urgentes o con demora · {notifications.length} avisos nuevos
               </span>
             </strong>
-            {notifications.length > 0 && (
+            <div className="vc-pr-art-alerts-actions">
+              {notifications.length > 0 && (
+                <button
+                  type="button"
+                  className="vc-pr-glass-btn"
+                  onClick={() => void handleMarkNotificationsRead()}
+                >
+                  Marcar avisos leídos
+                </button>
+              )}
               <button
                 type="button"
                 className="vc-pr-glass-btn"
-                onClick={() => void handleMarkNotificationsRead()}
+                aria-expanded={!alertsCollapsed}
+                onClick={() => {
+                  const next = !alertsCollapsed;
+                  setAlertsCollapsed(next);
+                  try {
+                    window.localStorage.setItem('vc_suite_art_alerts_collapsed', next ? '1' : '0');
+                  } catch {
+                    // Ignore storage errors
+                  }
+                }}
               >
-                Marcar avisos leídos
+                {alertsCollapsed ? 'Expandir ▸' : 'Minimizar ▾'}
               </button>
-            )}
+            </div>
           </div>
-          <div className="vc-pr-art-alerts-list">
-            {urgentAlerts.slice(0, 5).map((u) => {
-              const wait = computeWaitingInfo(u, Date.now());
-              return (
-                <span key={u.id} className="vc-pr-art-alert-chip">
-                  <AlertTriangle size={12} style={{ verticalAlign: 'middle', marginRight: 4 }} aria-hidden="true" />
-                  {u.is_urgent ? 'URGENTE' : `Esperando ${wait.label}`}: {u.job_title || u.file_name}
-                  {u.advisor_name ? ` (${u.advisor_name})` : ''}
+          {!alertsCollapsed && (
+            <div className="vc-pr-art-alerts-list">
+              {urgentAlerts.slice(0, 5).map((u) => {
+                const wait = computeWaitingInfo(u, Date.now());
+                return (
+                  <span key={u.id} className="vc-pr-art-alert-chip">
+                    <AlertTriangle size={12} style={{ verticalAlign: 'middle', marginRight: 4 }} aria-hidden="true" />
+                    {u.is_urgent ? 'URGENTE' : `Esperando ${wait.label}`}: {u.job_title || u.file_name}
+                    {u.advisor_name ? ` (${u.advisor_name})` : ''}
+                  </span>
+                );
+              })}
+              {notifications.slice(0, 4).map((n) => (
+                <span key={n.id} className="vc-pr-art-alert-chip">
+                  {n.title} · {n.message}
                 </span>
-              );
-            })}
-            {notifications.slice(0, 4).map((n) => (
-              <span key={n.id} className="vc-pr-art-alert-chip">
-                {n.title} · {n.message}
-              </span>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </section>
       )}
 
