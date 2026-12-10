@@ -1,17 +1,20 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  ArrowLeftRight,
   ArrowUpRight,
   Calculator,
   Check,
   Copy,
   Download,
   Eraser,
+  FileImage,
   Grid2X2,
   Layers3,
   Loader2,
   Lock,
   Maximize2,
+  RotateCcw,
   RotateCw,
   Ruler,
   Scissors,
@@ -24,6 +27,7 @@ import { processImageToPng, readFileAsDataUrl } from '../bg-remover/bgRemoverEng
 import type { LabelArtworkHandoff } from '../bg-remover/BackgroundRemoverStudio';
 import {
   analyzeAlphaMaskFromImage,
+  buildFullSheetSignMasterSvg,
   buildSignMasterCutGeometry,
   buildSignMasterSvgDocument,
   CUT_FINISH_OPTIONS,
@@ -42,6 +46,7 @@ import {
   calculateReverseSheets,
   calculateSheetFit,
   calculateStandardYields,
+  evaluatePrintDpi,
   INTERNAL_SHEET_PRESETS,
   PUBLIC_SHEET_PRESETS,
   type LabelShape,
@@ -89,6 +94,7 @@ type Props = {
 type CalcDirection = 'by-sheet' | 'by-quantity';
 type PreviewTab = 'contour' | 'sheet';
 type StageBackdrop = 'checker' | 'dark' | 'light' | 'vinyl';
+type MeasureUnit = 'cm' | 'mm';
 
 const SHAPE_OPTIONS: Array<{ id: LabelShape; label: string; hint: string }> = [
   { id: 'cuadrada', label: 'Cuadrada', hint: 'Lados iguales' },
@@ -99,6 +105,251 @@ const SHAPE_OPTIONS: Array<{ id: LabelShape; label: string; hint: string }> = [
 ];
 
 const formatMoney = (value: number) => `$${value.toFixed(2)}`;
+
+const formatNumericDisplay = (value: number, integer = false) => {
+  if (!Number.isFinite(value)) return '';
+  if (integer) return String(Math.round(value));
+  return String(Number(value.toFixed(2)));
+};
+
+function EditableNumberInput({
+  value,
+  onCommit,
+  min,
+  max,
+  fallback,
+  integer = false,
+  clearSignal = 0,
+  placeholder,
+  ariaLabel,
+}: {
+  value: number;
+  onCommit: (next: number) => void;
+  min: number;
+  max: number;
+  fallback: number;
+  integer?: boolean;
+  clearSignal?: number;
+  placeholder?: string;
+  ariaLabel?: string;
+}) {
+  const [text, setText] = useState<string>(() => formatNumericDisplay(value, integer));
+  const focusedRef = useRef<boolean>(false);
+  const lastClearSignal = useRef<number>(clearSignal);
+
+  useEffect(() => {
+    if (clearSignal !== lastClearSignal.current) {
+      lastClearSignal.current = clearSignal;
+      setText('');
+      return;
+    }
+    if (!focusedRef.current) {
+      setText(formatNumericDisplay(value, integer));
+    }
+  }, [clearSignal, integer, value]);
+
+  const handleChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const raw = event.target.value;
+    setText(raw);
+    const normalized = raw.replace(',', '.').trim();
+    if (!normalized || normalized === '.' || normalized === '-') return;
+    const parsed = Number(normalized);
+    if (!Number.isFinite(parsed)) return;
+    const clean = integer ? Math.floor(parsed) : parsed;
+    if (clean >= min && clean <= max) {
+      onCommit(clean);
+    }
+  };
+
+  const handleBlur = () => {
+    focusedRef.current = false;
+    const normalized = text.replace(',', '.').trim();
+    const parsed = Number(normalized);
+    if (!normalized || !Number.isFinite(parsed)) {
+      const safe = Math.max(min, Math.min(max, integer ? Math.round(fallback) : fallback));
+      onCommit(safe);
+      setText(formatNumericDisplay(safe, integer));
+      return;
+    }
+    const clamped = Math.max(min, Math.min(max, integer ? Math.round(parsed) : parsed));
+    onCommit(clamped);
+    setText(formatNumericDisplay(clamped, integer));
+  };
+
+  return (
+    <input
+      type="text"
+      inputMode={integer ? 'numeric' : 'decimal'}
+      value={text}
+      placeholder={placeholder}
+      aria-label={ariaLabel}
+      onFocus={() => {
+        focusedRef.current = true;
+      }}
+      onChange={handleChange}
+      onBlur={handleBlur}
+    />
+  );
+}
+
+function drawSheetToCanvas(
+  canvas: HTMLCanvasElement,
+  params: {
+    fit: ReturnType<typeof calculateSheetFit>;
+    shape: LabelShape;
+    cornerRadiusMm: number;
+    artworkImg: HTMLImageElement | null;
+    finish: CutFinishStyle;
+    offsetMm: number;
+    maxPx?: number;
+    headerText?: string;
+  },
+) {
+  const { fit, shape, cornerRadiusMm, artworkImg, finish, offsetMm, maxPx = 560, headerText } = params;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  const headerH = headerText ? 48 : 0;
+  const aspect = fit.sheetWidthCm / Math.max(1, fit.sheetHeightCm);
+  const drawW = aspect >= 1 ? maxPx : Math.max(220, Math.round(maxPx * aspect));
+  const drawH = aspect >= 1 ? Math.max(180, Math.round(maxPx / aspect)) : maxPx;
+  const dpr = headerText ? 2 : Math.min(2, window.devicePixelRatio || 1);
+
+  canvas.width = drawW * dpr;
+  canvas.height = (drawH + headerH) * dpr;
+  if (!headerText) {
+    canvas.style.width = '100%';
+    canvas.style.maxWidth = `${drawW}px`;
+    canvas.style.aspectRatio = `${drawW} / ${drawH}`;
+  }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  if (headerText) {
+    ctx.fillStyle = '#11121b';
+    ctx.fillRect(0, 0, drawW, headerH);
+    ctx.fillStyle = '#f472b6';
+    ctx.font = '700 12px sans-serif';
+    ctx.fillText('VISUAL CORP · DISTRIBUCIÓN DE ETIQUETAS', 14, 19);
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = '600 12px sans-serif';
+    ctx.fillText(headerText, 14, 37);
+  }
+
+  ctx.save();
+  ctx.translate(0, headerH);
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(0, 0, drawW, drawH);
+
+  const pxPerCm = drawW / fit.sheetWidthCm;
+  ctx.strokeStyle = 'rgba(15, 23, 42, 0.06)';
+  ctx.lineWidth = 1;
+  const gridStepCm = fit.sheetWidthCm >= 90 ? 10 : 5;
+  for (let x = gridStepCm; x < fit.sheetWidthCm; x += gridStepCm) {
+    const gx = x * pxPerCm;
+    ctx.beginPath();
+    ctx.moveTo(gx, 0);
+    ctx.lineTo(gx, drawH);
+    ctx.stroke();
+  }
+  for (let y = gridStepCm; y < fit.sheetHeightCm; y += gridStepCm) {
+    const gy = y * pxPerCm;
+    ctx.beginPath();
+    ctx.moveTo(0, gy);
+    ctx.lineTo(drawW, gy);
+    ctx.stroke();
+  }
+
+  if (fit.marginMm > 0) {
+    const mPx = (fit.marginMm / 10) * pxPerCm;
+    ctx.strokeStyle = 'rgba(14, 165, 233, 0.45)';
+    ctx.setLineDash([4, 3]);
+    ctx.strokeRect(mPx, mPx, drawW - mPx * 2, drawH - mPx * 2);
+    ctx.setLineDash([]);
+  }
+
+  if (fit.totalLabels <= 0) {
+    ctx.fillStyle = '#b91c1c';
+    ctx.font = '600 13px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('La etiqueta supera el área útil de esta plancha', drawW / 2, drawH / 2);
+    ctx.restore();
+    return;
+  }
+
+  const gapCm = fit.gapMm / 10;
+  const stepX = (fit.placedWidthCm + gapCm) * pxPerCm;
+  const stepY = (fit.placedHeightCm + gapCm) * pxPerCm;
+  const cellW = fit.placedWidthCm * pxPerCm;
+  const cellH = fit.placedHeightCm * pxPerCm;
+
+  const totalUsedW = fit.columns * cellW + Math.max(0, fit.columns - 1) * gapCm * pxPerCm;
+  const totalUsedH = fit.rows * cellH + Math.max(0, fit.rows - 1) * gapCm * pxPerCm;
+  const startX = (drawW - totalUsedW) / 2;
+  const startY = (drawH - totalUsedH) / 2;
+
+  const drawDetailed = fit.totalLabels <= 900;
+  const cornerPx =
+    shape === 'cuadrada-redondeada'
+      ? Math.min(cellW / 2, cellH / 2, (cornerRadiusMm / 10) * pxPerCm)
+      : finish === 'redondeado'
+        ? Math.min(cellW / 2, cellH / 2, 0.4 * pxPerCm)
+        : 0;
+
+  ctx.lineWidth = Math.max(0.7, Math.min(1.5, cellW * 0.03));
+
+  for (let r = 0; r < fit.rows; r++) {
+    for (let c = 0; c < fit.columns; c++) {
+      const x = startX + c * stepX;
+      const y = startY + r * stepY;
+
+      if (!drawDetailed) {
+        ctx.fillStyle = 'rgba(229, 0, 126, 0.14)';
+        ctx.strokeStyle = '#e5007e';
+        ctx.fillRect(x, y, Math.max(1, cellW), Math.max(1, cellH));
+        if (cellW > 4 && cellH > 4) {
+          ctx.strokeRect(x, y, cellW, cellH);
+        }
+        continue;
+      }
+
+      ctx.save();
+      ctx.beginPath();
+      if (shape === 'circular') {
+        ctx.ellipse(x + cellW / 2, y + cellH / 2, cellW / 2, cellH / 2, 0, 0, Math.PI * 2);
+      } else if (cornerPx > 0.5 && typeof ctx.roundRect === 'function') {
+        ctx.roundRect(x, y, cellW, cellH, cornerPx);
+      } else {
+        ctx.rect(x, y, cellW, cellH);
+      }
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+
+      if (artworkImg && cellW >= 8 && cellH >= 8) {
+        ctx.save();
+        ctx.clip();
+        if (fit.rotated) {
+          ctx.translate(x + cellW / 2, y + cellH / 2);
+          ctx.rotate(Math.PI / 2);
+          ctx.drawImage(artworkImg, -cellH / 2, -cellW / 2, cellH, cellW);
+        } else {
+          ctx.drawImage(artworkImg, x, y, cellW, cellH);
+        }
+        ctx.restore();
+      } else {
+        ctx.fillStyle = 'rgba(229, 0, 126, 0.1)';
+        ctx.fill();
+      }
+
+      ctx.strokeStyle = offsetMm >= 0 ? '#e5007e' : '#0284c7';
+      if (finish === 'punteado') ctx.setLineDash([2, 2]);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  ctx.restore();
+}
 
 function SheetGridCanvasPreview({
   fit,
@@ -120,133 +371,14 @@ function SheetGridCanvasPreview({
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    const maxPx = 560;
-    const aspect = fit.sheetWidthCm / Math.max(1, fit.sheetHeightCm);
-    const drawW = aspect >= 1 ? maxPx : Math.max(220, Math.round(maxPx * aspect));
-    const drawH = aspect >= 1 ? Math.max(180, Math.round(maxPx / aspect)) : maxPx;
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-
-    canvas.width = drawW * dpr;
-    canvas.height = drawH * dpr;
-    canvas.style.width = '100%';
-    canvas.style.maxWidth = `${drawW}px`;
-    canvas.style.aspectRatio = `${drawW} / ${drawH}`;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-    // Sheet background
-    ctx.fillStyle = '#f8fafc';
-    ctx.fillRect(0, 0, drawW, drawH);
-
-    // Subtle cm grid
-    const pxPerCm = drawW / fit.sheetWidthCm;
-    ctx.strokeStyle = 'rgba(15, 23, 42, 0.06)';
-    ctx.lineWidth = 1;
-    const gridStepCm = fit.sheetWidthCm >= 90 ? 10 : 5;
-    for (let x = gridStepCm; x < fit.sheetWidthCm; x += gridStepCm) {
-      const gx = x * pxPerCm;
-      ctx.beginPath();
-      ctx.moveTo(gx, 0);
-      ctx.lineTo(gx, drawH);
-      ctx.stroke();
-    }
-    for (let y = gridStepCm; y < fit.sheetHeightCm; y += gridStepCm) {
-      const gy = y * pxPerCm;
-      ctx.beginPath();
-      ctx.moveTo(0, gy);
-      ctx.lineTo(drawW, gy);
-      ctx.stroke();
-    }
-
-    // Margin guide (if internal registration margin > 0)
-    if (fit.marginMm > 0) {
-      const mPx = (fit.marginMm / 10) * pxPerCm;
-      ctx.strokeStyle = 'rgba(14, 165, 233, 0.45)';
-      ctx.setLineDash([4, 3]);
-      ctx.strokeRect(mPx, mPx, drawW - mPx * 2, drawH - mPx * 2);
-      ctx.setLineDash([]);
-    }
-
-    if (fit.totalLabels <= 0) {
-      ctx.fillStyle = '#b91c1c';
-      ctx.font = '600 13px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('La etiqueta supera el área útil de esta plancha', drawW / 2, drawH / 2);
-      return;
-    }
-
-    const gapCm = fit.gapMm / 10;
-    const stepX = (fit.placedWidthCm + gapCm) * pxPerCm;
-    const stepY = (fit.placedHeightCm + gapCm) * pxPerCm;
-    const cellW = fit.placedWidthCm * pxPerCm;
-    const cellH = fit.placedHeightCm * pxPerCm;
-
-    const totalUsedW = fit.columns * cellW + Math.max(0, fit.columns - 1) * gapCm * pxPerCm;
-    const totalUsedH = fit.rows * cellH + Math.max(0, fit.rows - 1) * gapCm * pxPerCm;
-    const startX = (drawW - totalUsedW) / 2;
-    const startY = (drawH - totalUsedH) / 2;
-
-    const drawDetailed = fit.totalLabels <= 900;
-    const cornerPx =
-      shape === 'cuadrada-redondeada'
-        ? Math.min(cellW / 2, cellH / 2, (cornerRadiusMm / 10) * pxPerCm)
-        : finish === 'redondeado'
-          ? Math.min(cellW / 2, cellH / 2, 0.4 * pxPerCm)
-          : 0;
-
-    ctx.lineWidth = Math.max(0.7, Math.min(1.5, cellW * 0.03));
-
-    for (let r = 0; r < fit.rows; r++) {
-      for (let c = 0; c < fit.columns; c++) {
-        const x = startX + c * stepX;
-        const y = startY + r * stepY;
-
-        if (!drawDetailed) {
-          ctx.fillStyle = 'rgba(229, 0, 126, 0.14)';
-          ctx.strokeStyle = '#e5007e';
-          ctx.fillRect(x, y, Math.max(1, cellW), Math.max(1, cellH));
-          if (cellW > 4 && cellH > 4) {
-            ctx.strokeRect(x, y, cellW, cellH);
-          }
-          continue;
-        }
-
-        ctx.save();
-        ctx.beginPath();
-        if (shape === 'circular') {
-          ctx.ellipse(x + cellW / 2, y + cellH / 2, cellW / 2, cellH / 2, 0, 0, Math.PI * 2);
-        } else if (cornerPx > 0.5 && typeof ctx.roundRect === 'function') {
-          ctx.roundRect(x, y, cellW, cellH, cornerPx);
-        } else {
-          ctx.rect(x, y, cellW, cellH);
-        }
-        ctx.fillStyle = '#ffffff';
-        ctx.fill();
-
-        if (artworkImg && cellW >= 8 && cellH >= 8) {
-          ctx.save();
-          ctx.clip();
-          if (fit.rotated) {
-            ctx.translate(x + cellW / 2, y + cellH / 2);
-            ctx.rotate(Math.PI / 2);
-            ctx.drawImage(artworkImg, -cellH / 2, -cellW / 2, cellH, cellW);
-          } else {
-            ctx.drawImage(artworkImg, x, y, cellW, cellH);
-          }
-          ctx.restore();
-        } else {
-          ctx.fillStyle = 'rgba(229, 0, 126, 0.1)';
-          ctx.fill();
-        }
-
-        ctx.strokeStyle = offsetMm >= 0 ? '#e5007e' : '#0284c7';
-        if (finish === 'punteado') ctx.setLineDash([2, 2]);
-        ctx.stroke();
-        ctx.restore();
-      }
-    }
+    drawSheetToCanvas(canvas, {
+      fit,
+      shape,
+      cornerRadiusMm,
+      artworkImg,
+      finish,
+      offsetMm,
+    });
   }, [artworkImg, cornerRadiusMm, finish, fit, offsetMm, shape]);
 
   return <canvas ref={canvasRef} className="vc-label-sheet-canvas" aria-label="Vista previa de distribución en plancha" />;
@@ -260,12 +392,15 @@ export function LabelStudio({
   quotePath = '/cotizador',
 }: Props) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const stickerShadowId = useId().replace(/:/g, '');
   const sheetPresets = mode === 'internal' ? INTERNAL_SHEET_PRESETS : PUBLIC_SHEET_PRESETS;
 
   const [direction, setDirection] = useState<CalcDirection>('by-sheet');
   const [shape, setShape] = useState<LabelShape>('cuadrada-redondeada');
+  const [measureUnit, setMeasureUnit] = useState<MeasureUnit>('cm');
   const [labelWidthCm, setLabelWidthCm] = useState<number>(5);
   const [labelHeightCm, setLabelHeightCm] = useState<number>(5);
+  const [clearDimSignal, setClearDimSignal] = useState<number>(0);
   const [cornerRadiusMm, setCornerRadiusMm] = useState<number>(4);
   const [lockAspectRatio, setLockAspectRatio] = useState<boolean>(true);
   const [naturalAspectRatio, setNaturalAspectRatio] = useState<number>(1);
@@ -284,6 +419,8 @@ export function LabelStudio({
 
   const [cutFinish, setCutFinish] = useState<CutFinishStyle>('normal');
   const [cutOffsetMm, setCutOffsetMm] = useState<number>(1.5);
+  const [simulateSticker, setSimulateSticker] = useState<boolean>(true);
+  const [includeRegMarks, setIncludeRegMarks] = useState<boolean>(true);
   const [previewTab, setPreviewTab] = useState<PreviewTab>('contour');
   const [backdrop, setBackdrop] = useState<StageBackdrop>('checker');
   const [previewZoom, setPreviewZoom] = useState<number>(1);
@@ -318,12 +455,11 @@ export function LabelStudio({
         setArtworkImg(img);
         setNaturalAspectRatio(ratio);
 
-        // Suggest physical dimensions preserving natural aspect ratio
         const baseW = Math.max(1.5, Math.min(30, Number((natW / 118.11).toFixed(1)) || 5));
         const nextW = baseW >= 2 && baseW <= 25 ? baseW : 6;
         const nextH = Number((nextW / ratio).toFixed(2));
         setLabelWidthCm(nextW);
-        setLabelHeightCm(Math.max(0.5, nextH));
+        setLabelHeightCm(Math.max(0.3, nextH));
 
         const analysis = analyzeAlphaMaskFromImage(img, nextW * 10, nextH * 10);
         setAlphaAnalysis(analysis);
@@ -339,7 +475,6 @@ export function LabelStudio({
     [],
   );
 
-  // Receive PNG directly from BackgroundRemoverStudio
   useEffect(() => {
     if (incomingArtwork?.dataUrl) {
       void loadArtworkFromDataUrl(incomingArtwork.dataUrl, incomingArtwork.name, true);
@@ -372,23 +507,33 @@ export function LabelStudio({
     }
   };
 
-  const handleWidthChange = (raw: number) => {
-    const nextW = Math.max(0.5, Math.min(90, Number(raw) || 0.5));
-    setLabelWidthCm(nextW);
+  const handleWidthCmChange = (nextCm: number) => {
+    const safeW = Math.max(0.3, Math.min(90, nextCm));
+    setLabelWidthCm(safeW);
     if (shape === 'cuadrada' || shape === 'cuadrada-redondeada') {
-      setLabelHeightCm(nextW);
+      setLabelHeightCm(safeW);
     } else if (lockAspectRatio && naturalAspectRatio > 0) {
-      setLabelHeightCm(Math.max(0.5, Number((nextW / naturalAspectRatio).toFixed(2))));
+      setLabelHeightCm(Math.max(0.3, Number((safeW / naturalAspectRatio).toFixed(2))));
     }
   };
 
-  const handleHeightChange = (raw: number) => {
-    const nextH = Math.max(0.5, Math.min(90, Number(raw) || 0.5));
-    setLabelHeightCm(nextH);
+  const handleHeightCmChange = (nextCm: number) => {
+    const safeH = Math.max(0.3, Math.min(90, nextCm));
+    setLabelHeightCm(safeH);
     if (shape === 'cuadrada' || shape === 'cuadrada-redondeada') {
-      setLabelWidthCm(nextH);
+      setLabelWidthCm(safeH);
     } else if (lockAspectRatio && naturalAspectRatio > 0) {
-      setLabelWidthCm(Math.max(0.5, Number((nextH * naturalAspectRatio).toFixed(2))));
+      setLabelWidthCm(Math.max(0.3, Number((safeH * naturalAspectRatio).toFixed(2))));
+    }
+  };
+
+  const handleSwapDimensions = () => {
+    const prevW = labelWidthCm;
+    const prevH = labelHeightCm;
+    setLabelWidthCm(prevH);
+    setLabelHeightCm(prevW);
+    if (naturalAspectRatio > 0) {
+      setNaturalAspectRatio(1 / naturalAspectRatio);
     }
   };
 
@@ -397,9 +542,13 @@ export function LabelStudio({
     if (nextShape === 'cuadrada' || nextShape === 'cuadrada-redondeada') {
       setLabelHeightCm(labelWidthCm);
     } else if (nextShape === 'personalizada-png' && lockAspectRatio && artworkDimsPx) {
-      setLabelHeightCm(Math.max(0.5, Number((labelWidthCm / naturalAspectRatio).toFixed(2))));
+      setLabelHeightCm(Math.max(0.3, Number((labelWidthCm / naturalAspectRatio).toFixed(2))));
     }
   };
+
+  const unitFactor = measureUnit === 'mm' ? 10 : 1;
+  const dimMin = measureUnit === 'mm' ? 3 : 0.3;
+  const dimMax = measureUnit === 'mm' ? 900 : 90;
 
   const activePreset = useMemo(
     () => sheetPresets.find((preset) => preset.id === selectedPresetId) || sheetPresets[0],
@@ -459,7 +608,11 @@ export function LabelStudio({
     [activePreset.kind, activeSheetDims, allowRotation, gapMm, labelHeightCm, labelWidthCm, mode, sheetMarginMm, targetLabels],
   );
 
-  // Recompute SDF when dimensions change so cellsPerMm stays exact
+  const dpiEvaluation = useMemo(() => {
+    if (!artworkDimsPx) return null;
+    return evaluatePrintDpi(artworkDimsPx.w, artworkDimsPx.h, labelWidthCm, labelHeightCm);
+  }, [artworkDimsPx, labelHeightCm, labelWidthCm]);
+
   useEffect(() => {
     if (!artworkImg) return;
     const analysis = analyzeAlphaMaskFromImage(artworkImg, labelWidthCm * 10, labelHeightCm * 10);
@@ -480,7 +633,9 @@ export function LabelStudio({
     [alphaAnalysis, cornerRadiusMm, cutFinish, cutOffsetMm, labelHeightCm, labelWidthCm, shape],
   );
 
-  // Commercial price calculation
+  const finalCutWidthCm = Math.max(0.2, Number((labelWidthCm + (cutOffsetMm * 2) / 10).toFixed(2)));
+  const finalCutHeightCm = Math.max(0.2, Number((labelHeightCm + (cutOffsetMm * 2) / 10).toFixed(2)));
+
   const pricingSummary = useMemo(() => {
     if (direction === 'by-quantity') {
       const optimal = reversePlan.optimalByMaterial[material];
@@ -545,7 +700,7 @@ export function LabelStudio({
 
   const technicalSummary = useMemo(() => {
     const lines = [
-      `Etiquetas ${labelWidthCm}×${labelHeightCm} cm · Forma: ${SHAPE_OPTIONS.find((s) => s.id === shape)?.label || shape}`,
+      `Etiquetas ${labelWidthCm}×${labelHeightCm} cm (corte final ${finalCutWidthCm}×${finalCutHeightCm} cm) · Forma: ${SHAPE_OPTIONS.find((s) => s.id === shape)?.label || shape}`,
       `Material: ${materialMeta.label} · Separación: ${gapMm} mm`,
       `SignMaster: Acabado ${finishMeta.label} (${finishMeta.signMasterName}) · Desfase/Expansión ${cutOffsetMm >= 0 ? `+${cutOffsetMm}` : cutOffsetMm} mm`,
       direction === 'by-quantity'
@@ -568,6 +723,8 @@ export function LabelStudio({
     artworkName,
     cutOffsetMm,
     direction,
+    finalCutHeightCm,
+    finalCutWidthCm,
     finishMeta.label,
     finishMeta.signMasterName,
     gapMm,
@@ -596,6 +753,40 @@ export function LabelStudio({
     link.download = `signmaster-corte-${labelWidthCm}x${labelHeightCm}cm-${cutFinish}.svg`;
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 4000);
+  };
+
+  const handleDownloadFullSheetSvg = () => {
+    const svg = buildFullSheetSignMasterSvg({
+      fit: activeFit,
+      geometry: cutGeometry,
+      artworkDataUrl: artworkUrl || null,
+      includeRegistrationMarks: includeRegMarks,
+    });
+    const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `signmaster-plancha-${activeFit.sheetWidthCm}x${activeFit.sheetHeightCm}cm-${activeFit.totalLabels}uds.svg`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  };
+
+  const handleDownloadSheetPng = () => {
+    const offscreen = document.createElement('canvas');
+    drawSheetToCanvas(offscreen, {
+      fit: activeFit,
+      shape,
+      cornerRadiusMm,
+      artworkImg,
+      finish: cutFinish,
+      offsetMm: cutOffsetMm,
+      maxPx: 920,
+      headerText: `Plancha ${activeFit.sheetWidthCm}×${activeFit.sheetHeightCm} cm · ${activeFit.totalLabels} uds (${labelWidthCm}×${labelHeightCm} cm · sep. ${gapMm} mm) · ${materialMeta.shortLabel}`,
+    });
+    const link = document.createElement('a');
+    link.href = offscreen.toDataURL('image/png');
+    link.download = `visualcorp-plancha-${activeFit.sheetWidthCm}x${activeFit.sheetHeightCm}cm-${activeFit.totalLabels}uds.png`;
+    link.click();
   };
 
   const handleCopySpec = async () => {
@@ -665,7 +856,7 @@ export function LabelStudio({
           <h2 id="vc-label-studio-title">Calcula tus planchas y previsualiza el corte real</h2>
           <p>
             Calcula cuántas etiquetas entran en plancha (90×90 cm), media o cuarto de plancha, o cuántas planchas
-            necesitas para un lote exacto. Sube tu PNG para detectar la máscara y ajustar el corte tipo SignMaster.
+            necesitas para un lote exacto. Sube tu PNG para detectar la máscara, validar DPI y ajustar el corte tipo SignMaster.
           </p>
         </div>
         <div className="vc-label-direction-tabs" role="tablist" aria-label="Modo de cálculo">
@@ -743,6 +934,11 @@ export function LabelStudio({
                         : ' · Sin fondo transparente'
                       : ''}
                   </small>
+                  {dpiEvaluation && (
+                    <span className={`vc-label-dpi-badge is-${dpiEvaluation.quality}`}>
+                      {dpiEvaluation.label}
+                    </span>
+                  )}
                 </div>
                 {alphaAnalysis && !alphaAnalysis.hasTransparency && (
                   <button
@@ -762,58 +958,94 @@ export function LabelStudio({
             )}
           </div>
 
-          {/* 2. Dimensions, Aspect Lock & Gap */}
+          {/* 2. Dimensions, Unit cm/mm, Aspect Lock & Gap */}
           <div className="vc-label-card-box">
             <div className="vc-label-box-head">
               <b>2. Medidas de etiqueta y separación</b>
-              <button
-                type="button"
-                className={`vc-label-lock-btn${lockAspectRatio ? ' is-locked' : ''}`}
-                disabled={shape === 'cuadrada' || shape === 'cuadrada-redondeada'}
-                onClick={() => setLockAspectRatio((prev) => !prev)}
-                title="Mantener o liberar la proporción entre ancho y alto"
-              >
-                {lockAspectRatio ? <Lock size={13} /> : <Unlock size={13} />}
-                {shape === 'cuadrada' || shape === 'cuadrada-redondeada'
-                  ? 'Lados iguales'
-                  : lockAspectRatio
-                    ? 'Con proporción'
-                    : 'Medida libre'}
-              </button>
+              <div className="vc-label-dim-tools">
+                <div className="vc-label-unit-switch" role="group" aria-label="Unidad de medida">
+                  {(['cm', 'mm'] as const).map((unit) => (
+                    <button
+                      key={unit}
+                      type="button"
+                      className={measureUnit === unit ? 'is-active' : ''}
+                      onClick={() => setMeasureUnit(unit)}
+                    >
+                      {unit}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  className="vc-label-icon-pill"
+                  onClick={handleSwapDimensions}
+                  title="Intercambiar ancho y alto"
+                  aria-label="Intercambiar ancho y alto"
+                >
+                  <ArrowLeftRight size={13} />
+                </button>
+                <button
+                  type="button"
+                  className="vc-label-icon-pill"
+                  onClick={() => setClearDimSignal((n) => n + 1)}
+                  title="Borrar campos de ancho y alto para escribir desde cero"
+                >
+                  <RotateCcw size={13} /> Limpiar
+                </button>
+                <button
+                  type="button"
+                  className={`vc-label-lock-btn${lockAspectRatio ? ' is-locked' : ''}`}
+                  disabled={shape === 'cuadrada' || shape === 'cuadrada-redondeada'}
+                  onClick={() => setLockAspectRatio((prev) => !prev)}
+                  title="Mantener o liberar la proporción entre ancho y alto"
+                >
+                  {lockAspectRatio ? <Lock size={13} /> : <Unlock size={13} />}
+                  {shape === 'cuadrada' || shape === 'cuadrada-redondeada'
+                    ? 'Lados iguales'
+                    : lockAspectRatio
+                      ? 'Con proporción'
+                      : 'Medida libre'}
+                </button>
+              </div>
             </div>
 
             <div className="vc-label-fields-3">
               <label>
-                <span>Ancho (cm)</span>
-                <input
-                  type="number"
-                  min={0.5}
-                  max={90}
-                  step={0.1}
-                  value={labelWidthCm}
-                  onChange={(event) => handleWidthChange(Number(event.target.value))}
+                <span>Ancho ({measureUnit})</span>
+                <EditableNumberInput
+                  value={Number((labelWidthCm * unitFactor).toFixed(2))}
+                  min={dimMin}
+                  max={dimMax}
+                  fallback={5 * unitFactor}
+                  clearSignal={clearDimSignal}
+                  placeholder={measureUnit === 'mm' ? 'Ej. 50' : 'Ej. 5'}
+                  ariaLabel={`Ancho de etiqueta en ${measureUnit}`}
+                  onCommit={(val) => handleWidthCmChange(val / unitFactor)}
                 />
               </label>
               <label>
-                <span>Alto (cm)</span>
-                <input
-                  type="number"
-                  min={0.5}
-                  max={90}
-                  step={0.1}
-                  value={labelHeightCm}
-                  onChange={(event) => handleHeightChange(Number(event.target.value))}
+                <span>Alto ({measureUnit})</span>
+                <EditableNumberInput
+                  value={Number((labelHeightCm * unitFactor).toFixed(2))}
+                  min={dimMin}
+                  max={dimMax}
+                  fallback={5 * unitFactor}
+                  clearSignal={clearDimSignal}
+                  placeholder={measureUnit === 'mm' ? 'Ej. 50' : 'Ej. 5'}
+                  ariaLabel={`Alto de etiqueta en ${measureUnit}`}
+                  onCommit={(val) => handleHeightCmChange(val / unitFactor)}
                 />
               </label>
               <label>
                 <span>Separación (mm)</span>
-                <input
-                  type="number"
-                  min={0}
-                  max={25}
-                  step={0.5}
+                <EditableNumberInput
                   value={gapMm}
-                  onChange={(event) => setGapMm(Math.max(0, Math.min(25, Number(event.target.value) || 0)))}
+                  min={0}
+                  max={30}
+                  fallback={1}
+                  placeholder="1"
+                  ariaLabel="Separación entre etiquetas en milímetros"
+                  onCommit={(val) => setGapMm(val)}
                 />
               </label>
             </div>
@@ -837,15 +1069,23 @@ export function LabelStudio({
 
             <div className="vc-label-preset-chips" role="group" aria-label="Medidas rápidas de etiqueta">
               {[
-                { w: 4, h: 4, label: '4×4' },
-                { w: 5, h: 5, label: '5×5' },
-                { w: 6, h: 4, label: '6×4' },
-                { w: 7, h: 7, label: '7×7' },
-                { w: 10, h: 5, label: '10×5' },
+                { w: 3, h: 3 },
+                { w: 4, h: 4 },
+                { w: 5, h: 5 },
+                { w: 6, h: 4 },
+                { w: 7, h: 7 },
+                { w: 8, h: 5 },
+                { w: 10, h: 5 },
+                { w: 10, h: 10 },
               ].map((preset) => (
                 <button
-                  key={preset.label}
+                  key={`${preset.w}x${preset.h}`}
                   type="button"
+                  className={
+                    Math.abs(labelWidthCm - preset.w) < 0.01 && Math.abs(labelHeightCm - preset.h) < 0.01
+                      ? 'is-active'
+                      : ''
+                  }
                   onClick={() => {
                     setLabelWidthCm(preset.w);
                     setLabelHeightCm(preset.h);
@@ -854,7 +1094,9 @@ export function LabelStudio({
                     }
                   }}
                 >
-                  {preset.label} cm
+                  {measureUnit === 'mm'
+                    ? `${preset.w * 10}×${preset.h * 10} mm`
+                    : `${preset.w}×${preset.h} cm`}
                 </button>
               ))}
               <label className="vc-label-rotate-toggle">
@@ -895,32 +1137,38 @@ export function LabelStudio({
                   <div className="vc-label-fields-3">
                     <label>
                       <span>Plancha ancho (cm)</span>
-                      <input
-                        type="number"
+                      <EditableNumberInput
+                        value={customSheetWidthCm}
                         min={10}
                         max={320}
-                        value={customSheetWidthCm}
-                        onChange={(event) => setCustomSheetWidthCm(Math.max(10, Number(event.target.value) || 100))}
+                        fallback={100}
+                        placeholder="100"
+                        ariaLabel="Ancho de plancha personalizada en centímetros"
+                        onCommit={(val) => setCustomSheetWidthCm(val)}
                       />
                     </label>
                     <label>
                       <span>Plancha alto (cm)</span>
-                      <input
-                        type="number"
+                      <EditableNumberInput
+                        value={customSheetHeightCm}
                         min={10}
                         max={500}
-                        value={customSheetHeightCm}
-                        onChange={(event) => setCustomSheetHeightCm(Math.max(10, Number(event.target.value) || 100))}
+                        fallback={100}
+                        placeholder="100"
+                        ariaLabel="Alto de plancha personalizada en centímetros"
+                        onCommit={(val) => setCustomSheetHeightCm(val)}
                       />
                     </label>
                     <label>
                       <span>Margen marcas (mm)</span>
-                      <input
-                        type="number"
-                        min={0}
-                        max={40}
+                      <EditableNumberInput
                         value={sheetMarginMm}
-                        onChange={(event) => setSheetMarginMm(Math.max(0, Math.min(40, Number(event.target.value) || 0)))}
+                        min={0}
+                        max={50}
+                        fallback={0}
+                        placeholder="0"
+                        ariaLabel="Margen de marcas de registro en milímetros"
+                        onCommit={(val) => setSheetMarginMm(val)}
                       />
                     </label>
                   </div>
@@ -975,13 +1223,15 @@ export function LabelStudio({
                           {qty}
                         </button>
                       ))}
-                      <input
-                        type="number"
+                      <EditableNumberInput
+                        value={selectedSheetQty}
                         min={1}
                         max={500}
-                        value={selectedSheetQty}
-                        onChange={(event) => setSelectedSheetQty(Math.max(1, Math.floor(Number(event.target.value) || 1)))}
-                        aria-label="Cantidad personalizada de planchas"
+                        fallback={1}
+                        integer
+                        placeholder="Cant."
+                        ariaLabel="Cantidad personalizada de planchas"
+                        onCommit={(val) => setSelectedSheetQty(val)}
                       />
                     </div>
                   </label>
@@ -1005,13 +1255,15 @@ export function LabelStudio({
                       {qty}
                     </button>
                   ))}
-                  <input
-                    type="number"
+                  <EditableNumberInput
+                    value={targetLabels}
                     min={1}
                     max={100000}
-                    value={targetLabels}
-                    onChange={(event) => setTargetLabels(Math.max(1, Math.floor(Number(event.target.value) || 1)))}
-                    aria-label="Cantidad exacta de etiquetas"
+                    fallback={100}
+                    integer
+                    placeholder="Ej. 1000"
+                    ariaLabel="Cantidad exacta de etiquetas"
+                    onCommit={(val) => setTargetLabels(val)}
                   />
                 </div>
 
@@ -1190,7 +1442,25 @@ export function LabelStudio({
                   role="img"
                   aria-label="Vista previa ampliada de trazo de corte SignMaster"
                 >
-                  {/* Reference bounding box */}
+                  <defs>
+                    <filter id={stickerShadowId} x="-15%" y="-15%" width="130%" height="130%">
+                      <feDropShadow dx="0" dy="1.1" stdDeviation="1.4" floodColor="#000000" floodOpacity="0.34" />
+                    </filter>
+                  </defs>
+
+                  {simulateSticker &&
+                    cutGeometry.paths.map((d, index) => (
+                      <path
+                        key={`base-${index}`}
+                        d={d}
+                        fill="#ffffff"
+                        stroke="rgba(15, 23, 42, 0.14)"
+                        strokeWidth={0.3}
+                        strokeLinejoin={cutGeometry.strokeLinejoin}
+                        filter={`url(#${stickerShadowId})`}
+                      />
+                    ))}
+
                   <rect
                     x={cutGeometry.imageOffsetXMm}
                     y={cutGeometry.imageOffsetYMm}
@@ -1219,14 +1489,14 @@ export function LabelStudio({
                         width={cutGeometry.imageWidthMm}
                         height={cutGeometry.imageHeightMm}
                         rx={shape === 'cuadrada-redondeada' ? cornerRadiusMm : shape === 'circular' ? Math.max(cutGeometry.imageWidthMm, cutGeometry.imageHeightMm) / 2 : 0}
-                        fill="rgba(255,255,255,0.12)"
+                        fill={simulateSticker ? 'rgba(229, 0, 126, 0.08)' : 'rgba(255,255,255,0.12)'}
                       />
                       <text
                         x={cutGeometry.viewBoxWidthMm / 2}
                         y={cutGeometry.viewBoxHeightMm / 2}
                         textAnchor="middle"
                         dominantBaseline="middle"
-                        fill={backdrop === 'light' || backdrop === 'vinyl' ? '#334155' : '#e2e8f0'}
+                        fill={simulateSticker || backdrop === 'light' || backdrop === 'vinyl' ? '#334155' : '#e2e8f0'}
                         fontSize={Math.max(2.6, Math.min(cutGeometry.imageWidthMm, cutGeometry.imageHeightMm) * 0.14)}
                         fontWeight="700"
                       >
@@ -1235,10 +1505,9 @@ export function LabelStudio({
                     </g>
                   )}
 
-                  {/* CutContour line (SignMaster) */}
                   {cutGeometry.paths.map((d, index) => (
                     <path
-                      key={index}
+                      key={`cut-${index}`}
                       d={d}
                       fill="none"
                       stroke="#ff009d"
@@ -1251,11 +1520,22 @@ export function LabelStudio({
                 </svg>
 
                 <span className="vc-label-cut-legend">
-                  <i /> Línea magenta = trayectoria de corte SignMaster ({cutOffsetMm >= 0 ? `+${cutOffsetMm}` : cutOffsetMm} mm)
+                  <i /> Trazo SignMaster ({cutOffsetMm >= 0 ? `+${cutOffsetMm}` : cutOffsetMm} mm) · Arte {labelWidthCm}×{labelHeightCm} → Corte {finalCutWidthCm}×{finalCutHeightCm} cm
                 </span>
               </div>
 
               <div className="vc-label-signmaster-controls">
+                <div className="vc-label-sim-row">
+                  <label className="vc-label-sim-toggle">
+                    <input
+                      type="checkbox"
+                      checked={simulateSticker}
+                      onChange={(event) => setSimulateSticker(event.target.checked)}
+                    />
+                    <span>Simular sticker físico (base vinil blanco con sombra)</span>
+                  </label>
+                </div>
+
                 <div>
                   <span className="vc-label-control-title">Tipo de acabado de corte (SignMaster)</span>
                   <div className="vc-label-finish-pills" role="group" aria-label="Tipo de acabado de corte">
@@ -1324,7 +1604,7 @@ export function LabelStudio({
                     className="vc-label-export-btn"
                     onClick={handleDownloadSignMasterSvg}
                   >
-                    <Download size={15} /> Descargar SVG CutContour (SignMaster)
+                    <Download size={15} /> Descargar SVG CutContour (1 etiqueta)
                   </button>
                   <button
                     type="button"
@@ -1339,6 +1619,19 @@ export function LabelStudio({
             </div>
           ) : (
             <div className="vc-label-sheet-panel">
+              <div className="vc-label-sheet-switch-bar" role="group" aria-label="Cambiar vista de plancha">
+                {sheetPresets.slice(0, mode === 'internal' ? 5 : 3).map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    className={selectedPresetId === preset.id ? 'is-active' : ''}
+                    onClick={() => setSelectedPresetId(preset.id)}
+                  >
+                    {preset.shortLabel}
+                  </button>
+                ))}
+              </div>
+
               <div className="vc-label-sheet-metrics">
                 <span><Ruler size={14} /> Plancha: <b>{activeFit.sheetWidthCm} × {activeFit.sheetHeightCm} cm</b></span>
                 <span><Grid2X2 size={14} /> Distribución: <b>{activeFit.columns} cols × {activeFit.rows} filas = {activeFit.totalLabels} uds</b></span>
@@ -1354,6 +1647,36 @@ export function LabelStudio({
                   finish={cutFinish}
                   offsetMm={cutOffsetMm}
                 />
+              </div>
+
+              <div className="vc-label-sheet-export-controls">
+                <label className="vc-label-sim-toggle">
+                  <input
+                    type="checkbox"
+                    checked={includeRegMarks}
+                    onChange={(event) => setIncludeRegMarks(event.target.checked)}
+                  />
+                  <span>Incluir marcas de registro SignMaster en el SVG</span>
+                </label>
+
+                <div className="vc-label-export-row">
+                  <button
+                    type="button"
+                    className="vc-label-export-btn"
+                    disabled={activeFit.totalLabels <= 0}
+                    onClick={handleDownloadFullSheetSvg}
+                  >
+                    <Download size={15} /> Descargar plancha SVG (SignMaster)
+                  </button>
+                  <button
+                    type="button"
+                    className="vc-label-copy-btn"
+                    disabled={activeFit.totalLabels <= 0}
+                    onClick={handleDownloadSheetPng}
+                  >
+                    <FileImage size={15} /> Descargar muestra PNG (cliente)
+                  </button>
+                </div>
               </div>
 
               <p className="vc-label-sheet-footnote">

@@ -9,9 +9,11 @@ import {
   calculateReverseSheets,
   calculateSheetFit,
   calculateStandardYields,
+  evaluatePrintDpi,
 } from '../src/features/tools/label-studio/sheetCalculator.ts';
 import {
   analyzeAlphaMaskFromRgba,
+  buildFullSheetSignMasterSvg,
   buildSignMasterCutGeometry,
   buildSignMasterSvgDocument,
 } from '../src/features/tools/label-studio/contourEngine.ts';
@@ -175,4 +177,52 @@ test('contourEngine extracts SignMaster CutContour SVG paths with positive and n
   assert.ok(svg.includes('id="CutContour"'));
   assert.ok(svg.includes('#FF00FF'));
   assert.ok(svg.includes('mm"'));
+});
+
+test('evaluatePrintDpi classifies optimal, acceptable, and low resolution accurately', () => {
+  // 1200px on 10cm (~305 DPI) -> optimal
+  const opt = evaluatePrintDpi(1200, 1200, 10, 10);
+  assert.equal(opt.quality, 'optimal');
+  assert.ok(opt.effectiveDpi >= 300);
+
+  // 400px on 10cm (~102 DPI) -> low
+  const low = evaluatePrintDpi(400, 400, 10, 10);
+  assert.equal(low.quality, 'low');
+  assert.ok(low.effectiveDpi < 150);
+  assert.ok(low.maxRecommendedWidthCm < 4);
+});
+
+test('buildFullSheetSignMasterSvg emits full sheet dimensions, CutContour instances, and registration marks', () => {
+  const fit = calculateSheetFit({
+    sheetWidthCm: 90,
+    sheetHeightCm: 45,
+    labelWidthCm: 10,
+    labelHeightCm: 10,
+    gapMm: 1,
+    allowRotation: false,
+  });
+  // floor(90.1 / 10.1) = 8, floor(45.1 / 10.1) = 4 -> 32 labels
+  assert.equal(fit.totalLabels, 32);
+
+  const geom = buildSignMasterCutGeometry({
+    shape: 'cuadrada-redondeada',
+    labelWidthCm: 10,
+    labelHeightCm: 10,
+    cornerRadiusMm: 4,
+    offsetMm: 1.5,
+    finish: 'redondeado',
+  });
+
+  const sheetSvg = buildFullSheetSignMasterSvg({
+    fit,
+    geometry: geom,
+    includeRegistrationMarks: true,
+  });
+
+  assert.ok(sheetSvg.includes('width="900.00mm"'));
+  assert.ok(sheetSvg.includes('height="450.00mm"'));
+  assert.ok(sheetSvg.includes('id="RegistrationMarks"'));
+  assert.ok(sheetSvg.includes('id="CutContour"'));
+  const pathCount = (sheetSvg.match(/<path /g) || []).length;
+  assert.equal(pathCount, 32);
 });

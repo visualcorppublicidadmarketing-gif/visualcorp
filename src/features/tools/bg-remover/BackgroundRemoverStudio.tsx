@@ -73,6 +73,7 @@ export function BackgroundRemoverStudio({ variant = 'public', onSendToLabelStudi
   const [edgeRefinement, setEdgeRefinement] = useState<number>(38);
   const [autoTrim, setAutoTrim] = useState<boolean>(true);
   const [trimPaddingPx, setTrimPaddingPx] = useState<number>(12);
+  const [trimPaddingInput, setTrimPaddingInput] = useState<string>('12');
   const [previewBg, setPreviewBg] = useState<PreviewBg>('checker');
   const [comparePosition, setComparePosition] = useState<number>(52);
   const [isDragging, setIsDragging] = useState<boolean>(false);
@@ -394,11 +395,27 @@ export function BackgroundRemoverStudio({ variant = 'public', onSendToLabelStudi
                 <label className="vc-bg-pad-input">
                   <span>Margen (px)</span>
                   <input
-                    type="number"
-                    min={0}
-                    max={80}
-                    value={trimPaddingPx}
-                    onChange={(event) => setTrimPaddingPx(Math.max(0, Math.min(80, Number(event.target.value) || 0)))}
+                    type="text"
+                    inputMode="numeric"
+                    value={trimPaddingInput}
+                    onChange={(event) => {
+                      const raw = event.target.value;
+                      setTrimPaddingInput(raw);
+                      if (raw.trim() === '') return;
+                      const parsed = Number(raw);
+                      if (Number.isFinite(parsed)) {
+                        setTrimPaddingPx(Math.max(0, Math.min(80, Math.round(parsed))));
+                      }
+                    }}
+                    onBlur={() => {
+                      const parsed = Number(trimPaddingInput);
+                      const normalized =
+                        trimPaddingInput.trim() !== '' && Number.isFinite(parsed)
+                          ? Math.max(0, Math.min(80, Math.round(parsed)))
+                          : 0;
+                      setTrimPaddingPx(normalized);
+                      setTrimPaddingInput(String(normalized));
+                    }}
                   />
                 </label>
               )}
