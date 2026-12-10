@@ -93,6 +93,18 @@
 .pos-review-actions>.button{min-height:40px}
 .pos-product-browser{grid-template-columns:minmax(0,1fr) minmax(155px,.33fr);width:100%;max-width:100%;min-width:0}
 .pos-product-grid{width:100%;max-width:100%;min-width:0}
+.pos-quick-access{display:grid;gap:7px;width:100%;max-width:100%;min-width:0;padding:9px 10px;border:1px solid color-mix(in srgb,var(--pos-accent) 20%,var(--pos-line));border-radius:12px;background:color-mix(in srgb,var(--pos-accent-soft) 55%,var(--pos-surface));}
+.pos-quick-access-heading{display:flex;align-items:baseline;flex-wrap:wrap;gap:5px 8px;min-width:0;max-width:100%;}
+.pos-quick-access-heading strong{color:var(--pos-ink);font-size:11px;font-weight:800;}
+.pos-quick-access-heading small{color:var(--pos-muted);font-size:9.5px;line-height:1.25;}
+.pos-quick-access-list{display:flex;align-items:stretch;flex-wrap:wrap;gap:6px;width:100%;max-width:100%;min-width:0;}
+.pos-quick-access-item{display:flex;flex:1 1 126px;flex-direction:column;align-items:flex-start;justify-content:center;gap:3px;width:auto;max-width:100%;min-width:0;min-height:44px;padding:7px 9px;border:1px solid var(--pos-line);border-radius:10px;background:var(--pos-surface);color:var(--pos-ink);font:inherit;text-align:left;cursor:pointer;transition:border-color .15s ease,background-color .15s ease,box-shadow .15s ease;}
+.pos-quick-access-item:hover{border-color:color-mix(in srgb,var(--pos-accent) 52%,var(--pos-line));background:color-mix(in srgb,var(--pos-accent-soft) 65%,var(--pos-surface));}
+.pos-quick-access-item:focus-visible{outline:2px solid var(--pos-accent);outline-offset:2px;}
+.pos-quick-access-type{max-width:100%;color:var(--pos-muted);font-size:9px;font-weight:700;line-height:1.15;}
+.pos-quick-access-name{display:block;width:100%;max-width:100%;min-width:0;overflow-wrap:anywhere;white-space:normal;color:var(--pos-ink);font-size:10.5px;font-weight:780;line-height:1.2;}
+.pos-direct-payment-button{display:flex;align-items:center;justify-content:center;gap:7px;width:100%;max-width:100%;min-width:0;min-height:40px;white-space:normal;text-align:center;}
+.pos-direct-payment-button:focus-visible{outline:2px solid var(--pos-accent);outline-offset:2px;}
 .pos-workspace-shell .pos-product-browser>:is(.pos-scan-hint,.pos-catalog-count,.pos-product-grid,.pos-catalog-empty,.pos-favorite-storage-note){grid-column:1/-1;width:100%;max-width:100%;min-width:0}
 .pos-product-browser{container-type:inline-size;container-name:pos-product-browser}
 @container pos-checkout-form (max-width: 1100px){

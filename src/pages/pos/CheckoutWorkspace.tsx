@@ -15,6 +15,7 @@ import { calculatePOSLine, formatPOSLineDescription } from '../../lib/posPricing
 import { CommercialFinishingControls } from '../../components/CommercialFinishingControls';
 import { calculateCommercialFinishing, emptyCommercialFinishing, sanitizeCommercialFinishing, snapshotCommercialFinishing, type CommercialFinishingValue } from '../../lib/commercialFinishing';
 import { calculatePOSPaymentBreakdown, clearPendingPOSBalancePayment, createPOSBalancePaymentKey, isDefinitivePOSBalancePaymentError, loadPendingPOSBalancePayments, savePendingPOSBalancePayment, type PendingPOSBalancePayment } from '../../lib/posPayments';
+import { prefillPrimaryPaymentAmount, selectPOSQuickAccessItems } from '../../lib/posQuickSale';
 import { CommercialDocumentDetails, type CommercialDocumentKind } from '../../components/CommercialDocumentDetails';
 import { Dialog, Kbd, Sheet, useConfirm } from '../../components/ui/OperationalKit';
 import { LabelStudio, type LabelOrderPayload } from '../../features/tools/label-studio/LabelStudio';
@@ -1509,6 +1510,7 @@ export function PosPage() {
   const paymentBreakdown=calculatePOSPaymentBreakdown(activeTotal,payments);
   const paymentPreview=paymentBreakdown.applied;
   const selectedCartProduct=data.catalog.find((product)=>product.id===cartProductId);
+  const quickAccessProducts=useMemo(()=>selectPOSQuickAccessItems(data.catalog,favoriteIds,isPOSServiceProduct),[data.catalog,favoriteIds]);
   const catalogKindProducts=useMemo(()=>data.catalog.filter(product=>catalogKind==='service'?isPOSServiceProduct(product):!isPOSServiceProduct(product)),[data.catalog,catalogKind]);
   const catalogContextCounts=useMemo(()=>catalogContexts.map(({kind,mode})=>data.catalog.filter(product=>
     isPOSServiceProduct(product)===(kind==='service')&&(product.mode==='area'?'area':'quantity')===mode).length),[data.catalog]);
@@ -2786,6 +2788,21 @@ export function PosPage() {
                   onClick={()=>changeCatalogContext(kind,mode)}>{label} ({catalogContextCounts[index]})</button>;
               })}
             </div>
+            {quickAccessProducts.length>0&&<section className="pos-quick-access" aria-labelledby="pos-quick-access-title">
+              <div className="pos-quick-access-heading">
+                <strong id="pos-quick-access-title">Acceso rápido</strong>
+                <small>{quickAccessProducts.some((product)=>favoriteIds.has(product.id))?'Tus favoritos':'Productos confirmados'}</small>
+              </div>
+              <div className="pos-quick-access-list" role="group" aria-label="Productos y servicios de acceso rápido">
+                {quickAccessProducts.map((product)=>{
+                  const quickAccessType=isPOSServiceProduct(product)?'Servicio':product.mode==='area'?'Producto · m²':'Producto · und';
+                  return <button key={product.id} type="button" className="pos-quick-access-item" onClick={()=>chooseCartProduct(product)} title={`Seleccionar ${product.name}`}>
+                    <span className="pos-quick-access-type">{quickAccessType}</span>
+                    <span className="pos-quick-access-name">{product.name}</span>
+                  </button>;
+                })}
+              </div>
+            </section>}
             <POSProductSearch
               contextKey={`${catalogKind}:${cartMode}`}
               inputRef={productSearchInputRef}
@@ -2958,6 +2975,7 @@ export function PosPage() {
               </section>}
           {!form.quoteId&&cart.length>0&&<section className="pos-discount-editor" aria-labelledby="pos-discount-title"><div className="pos-discount-heading"><div><span className="eyebrow">AJUSTE COMERCIAL</span><h3 id="pos-discount-title">Descuento de la venta</h3></div><div className="pos-discount-heading-actions"><strong>{manualDiscountPercent}%</strong><button className="pos-discount-visibility-toggle" type="button" aria-expanded={discountControlsVisible} aria-controls="pos-discount-controls" aria-label={`${discountControlsVisible?'Ocultar':'Mostrar'} controles de descuento`} onClick={()=>setDiscountControlsVisible(visible=>!visible)}>{discountControlsVisible?'Ocultar':'Mostrar'}<ChevronDown size={13} aria-hidden="true"/></button></div></div><div id="pos-discount-controls" className="pos-discount-controls" hidden={!discountControlsVisible}><div className="pos-discount-slider-row"><label htmlFor="pos-discount-percent">Porcentaje de descuento <span>Hasta 40%</span></label><input id="pos-discount-percent" type="range" min="0" max="40" step="1" value={manualDiscountPercent} onChange={(event)=>setDiscountPercent(event.target.value)} aria-describedby="pos-discount-hint"/><div className="pos-discount-milestones">{[0,5,10,15,20,40].map((value)=><button key={value} type="button" className={manualDiscountPercent===value?'is-active':''} onClick={()=>setDiscountPercent(String(value))}>{value}%</button>)}</div></div>{manualDiscountAmount>0&&<label className="pos-discount-reason" htmlFor="pos-discount-reason">Motivo del descuento <span>Obligatorio · {discountReason.trim().length}/300</span><input id="pos-discount-reason" type="text" maxLength={300} value={discountReason} onChange={(event)=>setDiscountReason(event.target.value)} aria-invalid={!discountReasonValid} placeholder="Ej.: cliente frecuente, volumen acordado"/></label>}<p id="pos-discount-hint" className="pos-discount-hint">El descuento se registra en la venta y requiere un motivo. Las cotizaciones aprobadas conservan su desglose.</p></div></section>}
           {(form.quoteId||cart.length>0)&&<POSFinancialBreakdown subtotal={activeSubtotal} lineDiscount={activeLineDiscount} discount={activeDiscount} discountLabel={form.quoteId?'Descuento':'Descuento de la venta'} taxRate={activeTaxRate} taxAmount={activeTaxAmount} total={activeTotal} shipping={activeShipping} taxApplied={activeTaxApplied} taxLabel={activeTaxLabel} className="pos-sidebar-financial"/>}
+          {cart.length>0&&!fulfillment.installationRequired&&<button type="button" className="button button-outline pos-direct-payment-button" disabled={pendingSaleRecoveryMode} title={pendingSaleRecoveryMode?'Resuelve la recuperación pendiente antes de editar el cobro':undefined} onClick={()=>{setPayments((current)=>prefillPrimaryPaymentAmount(current,activeTotal));continueToPayment();}}>Ir directo a cobrar <ChevronRight size={15} aria-hidden="true"/></button>}
         <section className="pos-payment-section" hidden={checkoutStep!=='payment'}>
           <div className="pos-payment-title"><div><span className="eyebrow">COBRO Y RECAUDACIÓN</span><h3>Forma de pago</h3></div><label className="pos-charge-toggle"><input type="checkbox" checked={chargeNow} onChange={(event)=>setChargeNow(event.target.checked)}/> Cobrar ahora</label></div>
           {chargeNow?<>
