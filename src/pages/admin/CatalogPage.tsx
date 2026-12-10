@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  AlertTriangle,
   ArrowRight,
   BadgeCheck,
   BriefcaseBusiness,
@@ -27,6 +28,7 @@ import { useAuth } from '../../auth/AuthProvider';
 import { NumberTicker } from '../../components/ui/MagicComponents';
 import { CATALOG_SUB_TABS, ModuleSubTabs } from '../../components/ui/ModuleSubTabs';
 import { supabase } from '../../lib/supabaseClient';
+import { getCatalogCommercialHealthIssues, type CatalogCommercialHealthIssue } from '../../public-site/storefrontCatalog';
 import { StandardCustomProducts } from './StandardCustomProducts';
 import { CatalogProductCode, CatalogProductDetailDialog } from './CatalogProductDetailDialog';
 import './catalog-page.css';
@@ -34,6 +36,14 @@ import './catalog-page.css';
 type PriceTierDraft = { min_qty: string; normal: string; installation: string; corporate: string };
 type PricingDraft = { normal: string; installation: string; corporate: string; tiers: PriceTierDraft[] };
 type CatalogView = 'table' | 'cards' | 'list';
+type CommercialHealthFilter = 'all' | 'attention' | 'healthy';
+type InventoryLinkStatus = 'loading' | 'ready' | 'error' | 'unavailable';
+
+function commercialIssueLabel(issue: CatalogCommercialHealthIssue, branchName = '') {
+  if (issue === 'missing-price') return 'Sin precio base ni escala válida';
+  if (issue === 'missing-options') return 'Sin precios de opciones requeridos';
+  return branchName ? `Sin vínculo de inventario en ${branchName}` : 'Sin vínculo de inventario en sucursal';
+}
 
 const catalogViewOptions: Array<{ id: CatalogView; label: string; Icon: typeof Table2 }> = [
   { id: 'table', label: 'Tabla', Icon: Table2 },
@@ -139,6 +149,11 @@ export function CatalogPage() {
   const [sortBy, setSortBy] = useState('name');
   const [groupByFamily, setGroupByFamily] = useState(true);
   const [selectedProduct, setSelectedProduct] = useState<any | null>(null);
+  const [inventoryLinks, setInventoryLinks] = useState<any[]>([]);
+  const [inventoryLinkStatus, setInventoryLinkStatus] = useState<InventoryLinkStatus>('loading');
+  const [inventoryLinkError, setInventoryLinkError] = useState('');
+  const [inventoryHealthBranchId, setInventoryHealthBranchId] = useState('all');
+  const [healthFilter, setHealthFilter] = useState<CommercialHealthFilter>('all');
   const [skuStatus, setSkuStatus] = useState<'hidden' | 'loading' | 'ready' | 'saving' | 'error'>('loading');
   const [legacySkuCount, setLegacySkuCount] = useState(0);
   const [skuStatusMessage, setSkuStatusMessage] = useState('');
@@ -154,7 +169,29 @@ export function CatalogPage() {
   const canViewCatalog = hasPermission('catalog_admin', 'view');
   const currentCatalog = internalCatalog?.organizationId === organizationId ? internalCatalog : null;
   const catalog = currentCatalog?.items ?? data.catalog;
-  const productCatalog = useMemo(() => catalog.filter((item) => item.productKind !== 'service'), [catalog]);
+  // These two groups already have their own lists and editors below or on the services route.
+  const productCatalog = useMemo(() => catalog.filter((item) => item.productKind !== 'service' && item.productKind !== 'standard_custom'), [catalog]);
+  const commercialCatalog = useMemo(() => catalog.filter((item) => item.published !== false), [catalog]);
+  const healthBranches = useMemo(() => (data.branches || []).filter((branch: any) => hasPermission('catalog_admin', 'view', branch.id)), [data.branches, hasPermission]);
+  const selectedHealthBranch = healthBranches.find((branch: any) => branch.id === inventoryHealthBranchId);
+  const commercialHealthById = useMemo(() => Object.fromEntries(commercialCatalog.map((item) => [
+    item.id,
+    getCatalogCommercialHealthIssues(item, inventoryLinkStatus === 'ready' ? inventoryLinks : null, selectedHealthBranch?.id || null),
+  ])) as Record<string, CatalogCommercialHealthIssue[]>, [commercialCatalog, inventoryLinkStatus, inventoryLinks, selectedHealthBranch?.id]);
+  const healthSummary = useMemo(() => {
+    const items = commercialCatalog;
+    const issueItems = items.filter((item) => (commercialHealthById[item.id] || []).length > 0);
+    return {
+      total: items.length,
+      needsAttention: issueItems.length,
+      missingPrice: issueItems.filter((item) => commercialHealthById[item.id]?.includes('missing-price')).length,
+      missingOptions: issueItems.filter((item) => commercialHealthById[item.id]?.includes('missing-options')).length,
+      missingInventory: issueItems.filter((item) => commercialHealthById[item.id]?.includes('missing-inventory-link')).length,
+      uncheckedInventory: inventoryLinkStatus === 'ready' ? 0 : items.filter((item) => String(item.productType || item.product_type || '').toLowerCase() === 'physical').length,
+      services: issueItems.filter((item) => item.productKind === 'service'),
+      standardProducts: issueItems.filter((item) => item.productKind === 'standard_custom'),
+    };
+  }, [commercialCatalog, commercialHealthById, inventoryLinkStatus]);
   const serviceCount = catalog.filter((item) => item.productKind === 'service' && item.published).length;
 
   useEffect(() => {
@@ -181,6 +218,32 @@ export function CatalogPage() {
       });
     return () => controller.abort();
   }, [organizationId, canViewCatalog, data.catalog]);
+
+  useEffect(() => {
+    if (!supabase || !organizationId || !canViewCatalog) {
+      setInventoryLinkStatus('unavailable');
+      return;
+    }
+    let active = true;
+    setInventoryLinkStatus('loading');
+    setInventoryLinkError('');
+    void supabase.from('catalog_inventory_links')
+      .select('catalog_product_id,branch_id,active')
+      .eq('organization_id', organizationId)
+      .eq('active', true)
+      .then(({ data: rows, error }) => {
+        if (!active) return;
+        if (error) {
+          setInventoryLinks([]);
+          setInventoryLinkError(error.message);
+          setInventoryLinkStatus('error');
+          return;
+        }
+        setInventoryLinks(rows || []);
+        setInventoryLinkStatus('ready');
+      });
+    return () => { active = false; };
+  }, [organizationId, canViewCatalog]);
 
   useEffect(() => {
     let active = true;
@@ -225,7 +288,7 @@ export function CatalogPage() {
   // Determine if we are in category drilldown, active search, or showing all
   const isSearchActive = search.trim().length > 0;
   const isViewingCategory = selectedFamily !== null;
-  const showCategoryGrid = !isSearchActive && !isViewingCategory;
+  const showCategoryGrid = !isSearchActive && !isViewingCategory && healthFilter === 'all';
 
   const filtered = useMemo(() => {
     const query = normalizeCatalogSearchText(search.trim());
@@ -234,6 +297,11 @@ export function CatalogPage() {
       if (selectedFamily && selectedFamily !== 'Todas' && itemFamily !== selectedFamily) {
         return false;
       }
+      const healthIssues = commercialHealthById[item.id] || [];
+      const physicalHealthUnknown = String(item.productType || item.product_type || '').toLowerCase() === 'physical' && inventoryLinkStatus !== 'ready';
+      if (healthFilter !== 'all' && item.published === false) return false;
+      if (healthFilter === 'attention' && healthIssues.length === 0) return false;
+      if (healthFilter === 'healthy' && (healthIssues.length > 0 || physicalHealthUnknown)) return false;
       if (!query) return true;
       return normalizeCatalogSearchText(`${item.name} ${item.family} ${item.description || ''} ${item.unit || ''} ${item.sku || item.id || ''}`).includes(query);
     });
@@ -246,7 +314,7 @@ export function CatalogPage() {
       }
       return a.name.localeCompare(b.name, 'es');
     });
-  }, [productCatalog, search, selectedFamily, sortBy]);
+  }, [productCatalog, search, selectedFamily, sortBy, healthFilter, commercialHealthById, inventoryLinkStatus]);
 
   const grouped = useMemo<Array<[string, any[]]>>(() => {
     if (!groupByFamily) return [['Resultados del catálogo', filtered]];
@@ -332,7 +400,6 @@ export function CatalogPage() {
         eyebrow="CATÁLOGO DE OPERACIONES"
         title="Catálogo de productos y artículos"
         description="Consulta artículos por familia y administra las fichas y tarifas según los permisos de tu perfil."
-        action={<div className="catalog-heading-actions"><span className="rate-pending"><BadgeCheck size={15}/> {productCatalog.length} productos · {serviceCount} servicios publicados</span><Link className="button button-outline" to="/operaciones/servicios"><BriefcaseBusiness size={15}/> Abrir servicios</Link></div>}
       />
       <ModuleSubTabs tabs={CATALOG_SUB_TABS} ariaLabel="Secciones de catálogo" />
       {currentCatalog?.error && <p role="alert">{currentCatalog.error}</p>}
@@ -340,7 +407,7 @@ export function CatalogPage() {
       <section className="catalog-overview" aria-label="Resumen del catálogo">
         <article className="panel"><span><Layers3 size={17}/></span><div><small>FAMILIAS DISPONIBLES</small><b><NumberTicker value={families.length}/></b><small>Categorías organizadas</small></div></article>
         <article className="panel"><span><Grid2X2 size={17}/></span><div><small>{showCategoryGrid ? 'PRODUCTOS CATALOGADOS' : isSearchActive ? 'RESULTADOS EN VISTA' : `PRODUCTOS EN ${selectedFamily?.toUpperCase()}`}</small><b><NumberTicker value={showCategoryGrid ? productCatalog.length : filtered.length}/></b><small>{showCategoryGrid ? `En ${families.length} familias` : `${filtered.length} de ${productCatalog.length} productos`}</small></div></article>
-        <article className="panel catalog-service-overview"><span><BriefcaseBusiness size={17}/></span><div><small>SERVICIOS PUBLICADOS</small><b><NumberTicker value={serviceCount}/></b><small>Paquetes conectados con POS</small></div><Link to="/operaciones/servicios" aria-label="Administrar catálogo de servicios"><ArrowRight size={15}/></Link></article>
+        <article className="panel catalog-service-overview"><span><BriefcaseBusiness size={17}/></span><div><small>SERVICIOS PUBLICADOS</small><b><NumberTicker value={serviceCount}/></b><small>Paquetes conectados con POS</small></div></article>
       </section>
 
       {canEditProducts && skuStatus !== 'hidden' && <section className={`catalog-sku-panel panel${legacySkuCount ? ' has-pending' : ''}`} aria-label="Códigos de identificación del catálogo">
@@ -353,7 +420,43 @@ export function CatalogPage() {
         {legacySkuCount > 0 && <button className="button button-outline catalog-sku-assign" type="button" disabled={skuStatus === 'saving' || skuStatus === 'loading'} onClick={() => void assignShortProductCodes()}><ScanLine size={15}/> Asignar códigos a {legacySkuCount}</button>}
       </section>}
 
-      <StandardCustomProducts key={standardProductsRevision} editable={canEditProducts} editablePrices={canEditPrices} />
+      <section className="panel" aria-labelledby="catalog-health-title" style={{ display: 'grid', gap: 12, minWidth: 0, maxWidth: '100%', padding: '14px 16px', boxSizing: 'border-box' }}>
+        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, minWidth: 0 }}>
+          <div style={{ minWidth: 0, flex: '1 1 260px' }}>
+            <h2 id="catalog-health-title" style={{ display: 'flex', alignItems: 'center', gap: 8, margin: 0, fontSize: 15 }}><BadgeCheck size={17}/> Salud comercial</h2>
+            <p style={{ margin: '4px 0 0', color: 'var(--vc-muted,#777986)', fontSize: 11, lineHeight: 1.5 }}>{healthSummary.needsAttention} de {healthSummary.total} artículos publicados requieren revisión antes de venderse.{healthSummary.uncheckedInventory ? ` ${healthSummary.uncheckedInventory} vínculo(s) físicos todavía no se pueden comprobar.` : ''}</p>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 10, minWidth: 0 }}>
+            <label className="catalog-sort">Mostrar productos
+              <select aria-label="Filtrar productos por salud comercial" value={healthFilter} onChange={(event) => setHealthFilter(event.target.value as CommercialHealthFilter)}>
+                <option value="all">Todos</option><option value="attention">Requieren atención</option><option value="healthy">En regla</option>
+              </select>
+            </label>
+            {healthBranches.length > 0 && <label className="catalog-sort">Sucursal de inventario
+              <select aria-label="Comprobar vínculos para sucursal" value={selectedHealthBranch?.id || 'all'} onChange={(event) => setInventoryHealthBranchId(event.target.value)}>
+                <option value="all">Cualquier sucursal</option>{healthBranches.map((branch: any) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+              </select>
+            </label>}
+          </div>
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,165px),1fr))', gap: 8, minWidth: 0 }}>
+          <span className="catalog-category-badge" style={{ padding: '7px 9px' }}>Sin tarifa base o escala: {healthSummary.missingPrice}</span>
+          <span className="catalog-category-badge" style={{ padding: '7px 9px' }}>Sin precios de opciones: {healthSummary.missingOptions}</span>
+          <span className="catalog-category-badge" style={{ padding: '7px 9px' }}>Sin vínculo en sucursal: {healthSummary.missingInventory}</span>
+        </div>
+        {healthSummary.services.length > 0 && <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, minWidth: 0 }}>
+          <p className="catalog-rate-feedback error" role="status" style={{ minWidth: 0, flex: '1 1 280px' }}>
+            <AlertTriangle size={13}/> Servicios publicados que requieren revisión: {healthSummary.services.slice(0, 4).map((item) => item.name).join(', ')}{healthSummary.services.length > 4 ? ` y ${healthSummary.services.length - 4} más` : ''}.
+          </p>
+          <Link className="catalog-product-details-button" to="/operaciones/servicios">Revisar servicios</Link>
+        </div>}
+        {healthSummary.standardProducts.length > 0 && <p style={{ margin: 0, color: 'var(--vc-muted,#777986)', fontSize: 10 }}>Hay {healthSummary.standardProducts.length} plantilla(s) publicada(s) con tarifa incompleta; sus fichas están marcadas en Productos Estándar / Personalizados.</p>}
+        {inventoryLinkStatus === 'loading' && <p role="status" style={{ margin: 0, color: 'var(--vc-muted,#777986)', fontSize: 10 }}>Comprobando vínculos de inventario por sucursal…</p>}
+        {(inventoryLinkStatus === 'error' || inventoryLinkStatus === 'unavailable') && <p role="status" style={{ display: 'flex', gap: 6, margin: 0, color: 'var(--vc-muted,#777986)', fontSize: 10, overflowWrap: 'anywhere' }}><AlertTriangle size={13}/> No se pudo comprobar el vínculo de inventario; el recuento de faltantes puede estar incompleto.{inventoryLinkError ? ` ${inventoryLinkError}` : ''}</p>}
+        {healthSummary.uncheckedInventory > 0 && inventoryLinkStatus === 'loading' && <small>{healthSummary.uncheckedInventory} producto(s) físico(s) quedarán por validar cuando termine la consulta.</small>}
+      </section>
+
+      <StandardCustomProducts key={standardProductsRevision} editable={canEditProducts} editablePrices={canEditPrices} commercialHealthById={commercialHealthById} healthFilter={healthFilter} />
 
       {/* Main Exploration Section */}
       <section className="catalog-browser panel" aria-label="Exploración por categorías y búsqueda">
@@ -544,6 +647,7 @@ export function CatalogPage() {
                           {item.published === false ? ' · Borrador' : ''}
                           {item.description ? ` · ${item.description}` : ''}
                         </small>
+                        {(commercialHealthById[item.id] || []).length > 0 && <small className="catalog-rate-feedback error" title={(commercialHealthById[item.id] || []).map((issue) => commercialIssueLabel(issue, selectedHealthBranch?.name)).join('. ')}><AlertTriangle size={12}/> Requiere revisión: {(commercialHealthById[item.id] || []).map((issue) => commercialIssueLabel(issue, selectedHealthBranch?.name)).join('; ')}</small>}
                         <span className="catalog-product-row-actions">
                           <CatalogProductCode value={item.sku || item.id} showBarcode barcodeValue={item.sku || ''}/>
                           <button
