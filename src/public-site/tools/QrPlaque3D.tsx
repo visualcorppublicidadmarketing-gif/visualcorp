@@ -3,10 +3,11 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 
 export type PlaqueItem = { id: string; svg: string; label: string };
-export type PlaqueShape = 'rounded' | 'arched' | 'hexagonal' | 'straight' | 'cut' | 'oval' | 'asymmetric';
+import { plaqueLayout, type PlaqueShape } from './qrPlaqueLayout';
+export type { PlaqueShape } from './qrPlaqueLayout';
 export type PlaqueFinish = 'dark' | 'light' | 'clear' | 'mdf' | 'cintra-white' | 'cintra-black';
-type Props = { items: PlaqueItem[]; title: string; finish: PlaqueFinish; base: 'black' | 'gold' | 'wood'; shape: PlaqueShape };
-type SceneState = { plate: THREE.Mesh<THREE.ExtrudeGeometry, THREE.MeshPhysicalMaterial>; stand: THREE.Mesh<THREE.BoxGeometry, THREE.MeshStandardMaterial>; texture: THREE.CanvasTexture; woodTexture: THREE.CanvasTexture; canvas: HTMLCanvasElement; render: () => void; rotate: (direction: number) => void; reset: () => void };
+type Props = { items: PlaqueItem[]; title: string; finish: PlaqueFinish; base: 'black' | 'gold' | 'wood'; shape: PlaqueShape; widthMm: number; heightMm: number; baseWidthMm: number; baseDepthMm: number };
+type SceneState = { plate: THREE.Mesh<THREE.ExtrudeGeometry, THREE.MeshPhysicalMaterial>; stand: THREE.Mesh<THREE.BoxGeometry, THREE.MeshStandardMaterial>; foot: THREE.Mesh<THREE.BoxGeometry, THREE.MeshStandardMaterial>; surface: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>; texture: THREE.CanvasTexture; woodTexture: THREE.CanvasTexture; canvas: HTMLCanvasElement; render: () => void; fit: (span: number) => void; rotate: (direction: number) => void; reset: () => void };
 
 /** Normalized, editable visual geometry; not a dimensioned manufacturing model. */
 function makePlaqueGeometry(shapeType: PlaqueShape) {
@@ -29,7 +30,7 @@ function makePlaqueGeometry(shapeType: PlaqueShape) {
     shape.moveTo(x + r, y); shape.lineTo(x + w - r, y);
     shape.quadraticCurveTo(x + w, y, x + w, y + r);
     if (shapeType === 'asymmetric') {
-      shape.lineTo(x + w, y + h - 0.12); shape.quadraticCurveTo(x + w, y + h + 0.12, x + w - 0.32, y + h - 0.03);
+      shape.lineTo(x + w, y + h - 0.12); shape.quadraticCurveTo(x + w, y + h, x + w - 0.32, y + h - 0.03);
       shape.lineTo(x + 0.16, y + h - 0.38); shape.quadraticCurveTo(x, y + h - 0.42, x, y + h - 0.6);
     } else if (shapeType === 'arched') {
       shape.lineTo(x + w, y + h - w / 2); shape.quadraticCurveTo(x + w, y + h, 0, y + h);
@@ -45,7 +46,7 @@ function makePlaqueGeometry(shapeType: PlaqueShape) {
   return geometry;
 }
 
-export default function QrPlaque3D({ items, title, finish, base, shape }: Props) {
+export default function QrPlaque3D({ items, title, finish, base, shape, widthMm, heightMm, baseWidthMm, baseDepthMm }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<SceneState | null>(null);
   const [failed, setFailed] = useState(false);
@@ -92,7 +93,7 @@ export default function QrPlaque3D({ items, title, finish, base, shape }: Props)
     const foot = new THREE.Mesh(new THREE.BoxGeometry(2.44, 0.045, 0.7), new THREE.MeshStandardMaterial({ color: '#25232a', roughness: 0.55 })); foot.position.y = 0.075; group.add(foot);
     const canvas = document.createElement('canvas'); canvas.width = 1024; canvas.height = 1380;
     const texture = new THREE.CanvasTexture(canvas); texture.colorSpace = THREE.SRGBColorSpace; texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-    const surface = new THREE.Mesh(new THREE.PlaneGeometry(2.05, 2.76), new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, toneMapped: false })); surface.position.set(0, 1.72, 0.057); group.add(surface);
+    const surface = new THREE.Mesh(new THREE.PlaneGeometry(2.15, 2.9), new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, toneMapped: false })); surface.position.set(0, 1.72, 0.057); group.add(surface);
     let frame = 0, disposed = false;
     const draw = () => { frame = 0; if (disposed) return; controls.update(); renderer.render(scene, camera); };
     const render = () => { if (!disposed && !frame) frame = requestAnimationFrame(draw); };
@@ -102,13 +103,20 @@ export default function QrPlaque3D({ items, title, finish, base, shape }: Props)
     const lost = (event: Event) => { event.preventDefault(); setFailed(true); };
     renderer.domElement.addEventListener('webglcontextlost', lost);
     const rotate = (direction: number) => { const offset = camera.position.clone().sub(controls.target); offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), direction * Math.PI / 6); camera.position.copy(controls.target).add(offset); controls.update(); render(); };
-    const reset = () => { camera.position.set(3.1, 2.5, 5.8); controls.target.set(0, 1.45, 0); controls.update(); render(); };
-    sceneRef.current = { plate, stand, texture, woodTexture, canvas, render, rotate, reset };
+    let fitSpan = 3;
+    const fit = (span: number) => { fitSpan = span; const distance = Math.max(6.8, span / (2 * Math.tan(THREE.MathUtils.degToRad(18)) * Math.min(camera.aspect, 1)) * 1.35); const offset = camera.position.clone().sub(controls.target).normalize().multiplyScalar(distance); camera.position.copy(controls.target).add(offset); camera.far = Math.max(50, distance * 4); camera.updateProjectionMatrix(); controls.update(); render(); };
+    const reset = () => { camera.position.set(3.1, 2.5, 5.8); controls.target.set(0, 1.45, 0); fit(fitSpan); };
+    sceneRef.current = { plate, stand, foot, surface, texture, woodTexture, canvas, render, fit, rotate, reset };
     return () => { disposed = true; sceneRef.current = null; cancelAnimationFrame(frame); observer.disconnect(); controls.removeEventListener('change', render); controls.dispose(); renderer.domElement.removeEventListener('webglcontextlost', lost); group.traverse(object => { if (object instanceof THREE.Mesh) { object.geometry.dispose(); const materials = Array.isArray(object.material) ? object.material : [object.material]; materials.forEach(material => material.dispose()); } }); texture.dispose(); woodTexture.dispose(); renderer.dispose(); renderer.domElement.remove(); };
   }, []);
   useEffect(() => {
     const state = sceneRef.current; if (!state) return;
     const previous = state.plate.geometry; state.plate.geometry = makePlaqueGeometry(shape); previous.dispose();
+    const horizontalScale = (widthMm / heightMm) / (2.15 / 2.9);
+    state.plate.scale.x = horizontalScale; state.surface.scale.x = horizontalScale;
+    state.stand.scale.set((baseWidthMm * 2.9 / heightMm) / 2.55, 1, (baseDepthMm * 2.9 / heightMm) / 0.82);
+    state.foot.scale.set(state.stand.scale.x, 1, state.stand.scale.z);
+    state.fit(Math.max(3.1, widthMm * 2.9 / heightMm, baseWidthMm * 2.9 / heightMm, baseDepthMm * 2.9 / heightMm));
     const material = state.plate.material;
     material.color.set(finish === 'dark' || finish === 'cintra-black' ? '#111722' : finish === 'mdf' ? '#ffffff' : finish === 'clear' ? '#c7e9f4' : '#f4f0e8');
     material.metalness = finish === 'dark' ? 0.1 : 0; material.roughness = finish === 'clear' ? 0.13 : finish === 'mdf' ? 0.85 : finish.startsWith('cintra') ? 0.75 : 0.3;
@@ -117,7 +125,7 @@ export default function QrPlaque3D({ items, title, finish, base, shape }: Props)
     material.transparent = finish === 'clear'; material.opacity = finish === 'clear' ? 0.55 : 1; material.needsUpdate = true;
     state.stand.material.color.set(base === 'gold' ? '#bd9a50' : base === 'wood' ? '#a8794e' : '#222127');
     state.stand.material.metalness = base === 'gold' ? 0.72 : 0.1; state.stand.material.roughness = base === 'gold' ? 0.28 : 0.5; state.render();
-  }, [finish, base, shape]);
+  }, [finish, base, shape, widthMm, heightMm, baseWidthMm, baseDepthMm]);
   useEffect(() => {
     const state = sceneRef.current; if (!state) return;
     const ctx = state.canvas.getContext('2d'); if (!ctx) return;
@@ -129,18 +137,15 @@ export default function QrPlaque3D({ items, title, finish, base, shape }: Props)
       ctx.fillStyle = finish === 'dark' || finish === 'cintra-black' ? '#ffffff' : '#17202b'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.font = 'bold 64px sans-serif'; ctx.fillText(title || 'ESCANEA AQUÍ', 512, shape === 'oval' ? 260 : shape === 'arched' || shape === 'asymmetric' ? 210 : 120, shape === 'oval' ? 600 : 760);
       if (!items.length) { ctx.font = '42px sans-serif'; ctx.fillText('Agrega un QR a tu placa', 512, 680, 720); }
-      const columns = items.length === 1 ? 1 : 2, rows = Math.ceil(items.length / columns);
-      const size = shape === 'oval' ? (items.length === 1 ? 450 : 270) : items.length === 1 ? 570 : Math.min(350, Math.floor(760 / rows));
+      const positions = plaqueLayout(shape, items.length, widthMm, heightMm);
       items.forEach((item, i) => {
-        const col = i % columns, row = Math.floor(i / columns);
-        const x = columns === 1 ? 512 : (shape === 'oval' ? 335 + col * 354 : 305 + col * 414);
-        const y = items.length === 1 ? 710 : (shape === 'oval' ? 500 + row * (size + 120) : 435 + row * (size + 125));
-        if (loaded[i]) ctx.drawImage(loaded[i]!, x - size / 2, y - size / 2, size, size);
-        ctx.font = 'bold 38px sans-serif'; ctx.fillText(item.label, x, y + size / 2 + 40, columns === 1 ? 700 : 390);
+        const position = positions[i];
+        if (loaded[i]) ctx.drawImage(loaded[i]!, position.x, position.y, position.width, position.height);
+        ctx.font = 'bold 38px sans-serif'; ctx.fillText(item.label, position.labelX, position.labelY, items.length === 1 ? 700 : 390);
       });
       state.texture.needsUpdate = true; state.render();
     });
     return () => { cancelled = true; };
-  }, [items, title, finish, shape]);
+  }, [items, title, finish, shape, widthMm, heightMm]);
   return <div className="vc-qr-3d-viewer"><div ref={host} className="vc-qr-3d-canvas" role="img" aria-label="Vista tridimensional interactiva de la placa; arrastra para girar">{failed && <p role="alert">No se pudo mostrar la vista 3D en este dispositivo. Puedes seguir usando el archivo de impresión.</p>}</div><div className="vc-qr-3d-view-buttons" aria-label="Controles de vista 3D"><button type="button" onClick={() => sceneRef.current?.rotate(-1)}>Girar a la izquierda</button><button type="button" onClick={() => sceneRef.current?.reset()}>Restablecer vista</button><button type="button" onClick={() => sceneRef.current?.rotate(1)}>Girar a la derecha</button></div></div>;
 }
