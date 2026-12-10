@@ -6,6 +6,49 @@ export type ColorConfig = {
   textDark?: boolean;
 };
 
+export type CmykInkStockLevel = 'empty' | 'critical' | 'low' | 'optimal' | 'unknown';
+
+export const CMYK_INK_STOCK_THRESHOLDS = Object.freeze({
+  criticalMaxPercent: 15,
+  lowMaxPercent: 30,
+});
+
+export function getCmykInkStockPercent(value: unknown): number | null {
+  if (value === null || value === undefined || value === '') return null;
+  const percent = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(percent)) return null;
+  return Math.max(0, Math.min(100, percent));
+}
+
+export function getCmykInkStockLevel(value: unknown): CmykInkStockLevel {
+  const percent = getCmykInkStockPercent(value);
+  if (percent === null) return 'unknown';
+  if (percent === 0) return 'empty';
+  if (percent <= CMYK_INK_STOCK_THRESHOLDS.criticalMaxPercent) return 'critical';
+  if (percent <= CMYK_INK_STOCK_THRESHOLDS.lowMaxPercent) return 'low';
+  return 'optimal';
+}
+
+export function getCmykInkStockLabel(level: CmykInkStockLevel): string {
+  switch (level) {
+    case 'empty': return 'Terminado';
+    case 'critical': return 'Crítico';
+    case 'low': return 'Bajo';
+    case 'optimal': return 'Óptimo';
+    default: return 'Sin medición';
+  }
+}
+
+export function getCmykInkStatusClass(level: CmykInkStockLevel): string {
+  switch (level) {
+    case 'empty':
+    case 'critical': return 'is-critical';
+    case 'low': return 'is-warning';
+    case 'optimal': return 'is-healthy';
+    default: return 'is-unknown';
+  }
+}
+
 export const CMYK_COLOR_CONFIG: Record<string, ColorConfig> = {
   C: {
     name: 'Cian',
