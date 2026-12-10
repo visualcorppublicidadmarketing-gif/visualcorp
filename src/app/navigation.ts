@@ -138,8 +138,8 @@ export const workspaceNavigation: AppNavLink[] = [
   { to: '/panel', aliases: ['/admin/presentacion'], label: 'Inicio', icon: LayoutDashboard, module: 'dashboard', end: true },
   // A personal overview is a frequent shortcut, not a sales category.
   { to: '/operaciones/mi-semana', label: 'Mi semana', icon: ChartNoAxesCombined, module: 'sales' },
-  { to: '/operaciones/pos', label: 'Punto de venta', icon: ShoppingCart, module: 'sales' },
-  { to: '/operaciones/cotizador', label: 'Cotizador', icon: FileText, module: 'quotes' },
+  { to: '/operaciones/pos', label: 'POS y Cotizador', icon: ShoppingCart, module: 'sales', anyOf: ['sales', 'quotes'] },
+  { to: '/operaciones/cotizador', label: 'Cotizador', icon: FileText, module: 'quotes', hiddenFromSidebar: true },
   { to: '/operaciones/calculadora-expres', label: 'Calculadora Exprés', icon: Calculator, module: 'quotes', hiddenFromSidebar: true, keywords: ['calculadora', 'rapida', 'exprés', 'm2', 'medidas', 'pvp'] },
   { to: '/operaciones/crm', label: 'Solicitudes', icon: Inbox, module: 'crm' },
   { to: '/operaciones/clientes', label: 'Directorio de clientes', icon: Users, module: 'crm', hiddenFromSidebar: true },

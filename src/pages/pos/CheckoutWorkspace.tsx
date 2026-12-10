@@ -29,7 +29,7 @@ const RichTextEditor = lazy(() => import('../../components/studio/RichTextEditor
 import { commercialAssetManifest, persistCommercialAssets, type CommercialAssetDraft } from '../../lib/commercialAssets';
 import { posSaleAssetRecovery } from '../../lib/posSaleAssetRecovery';
 import { clearPendingPOSCashMovement, createPOSCashMovementKey, loadPendingPOSCashMovement, savePendingPOSCashMovement, type PendingPOSCashMovement } from '../../lib/posCashMovementRecovery';
-import { normalizeGoogleMapsUrl } from '../../lib/maps';
+import { isGoogleMapsUrl, normalizeGoogleMapsUrl } from '../../lib/maps';
 import { POSCustomerPicker } from './components/POSCustomerPicker';
 import { POSCheckoutSteps, type POSCheckoutStep } from './components/POSCheckoutSteps';
 import { POSProductSearch, type POSStockSemanticMeta } from './components/POSProductSearch';
@@ -38,12 +38,12 @@ import type { QuoteData } from '../../components/ExecutiveQuotePdfModal';
 const ExecutiveQuotePdfModal = lazy(() => import('../../components/ExecutiveQuotePdfModal').then((module) => ({ default: module.ExecutiveQuotePdfModal })));
 import { AdvisorProductFavoriteButton } from '../../components/AdvisorProductFavoriteButton';
 import { useAdvisorProductFavorites } from '../../hooks/useAdvisorProductFavorites';
-import { buildPOSWhatsAppMessage, copyTextToClipboard } from '../../lib/whatsapp';
+import { buildOperationalQuoteWhatsAppMessage, buildPOSWhatsAppMessage, copyTextToClipboard } from '../../lib/whatsapp';
 import { getProductionDetails, isProductionWorkflowCode, POSProductionDetails, type ProductionDetailsValue, type ProductionLine, type ProductionWorkflowCode } from './POSProductionDetails';
 import { POSSaleEditorModal } from './components/POSSaleEditorModal';
 import { canAdminDeleteSales } from '../../lib/adminCashSalesControl';
 import { AdminDeleteRecordModal, type AdminDeleteTarget } from '../../components/AdminDeleteRecordModal';
-import { consumeCommercialHandoff, resolveAutoOptionChoice } from '../../lib/commercialHandoff';
+import { consumeCommercialHandoff, resolveAutoOptionChoice, resolveDepositPercent } from '../../lib/commercialHandoff';
 import './pos-fulfillment.css';
 import './checkout-workspace.css';
 import './pos-material-usage.css';
@@ -735,17 +735,21 @@ function POSMaterialUsage({ lines, recipes, inventory, branchId, values, status,
   </section>;
 }
 
-export function PosPage() {
+export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialMode?: 'sale' | 'quote' } = {}) {
   const { theme } = useTheme();
   const confirmDialog=useConfirm();
   const { data, add, update, flash, refreshRemote }=useWorkspace();
   const { organizationId, user, roles, hasPermission }=useAuth();
+  const [commercialMode, setCommercialMode] = useState<'sale' | 'quote'>(initialCommercialMode);
+  useEffect(() => { setCommercialMode(initialCommercialMode); }, [initialCommercialMode]);
   const [entryParams] = useSearchParams();
   const navigate = useNavigate();
   const appliedEntryQuote = useRef('');
   const appliedExpressRef = useRef('');
+  const appliedRequestRef = useRef('');
   const fetchedMissingQuotesRef = useRef(new Set<string>());
   const canViewCatalog = hasPermission('catalog_admin', 'view');
+  const canEditQuotes = hasPermission('quotes', 'edit');
   const { favoriteIds, toggleFavorite, status: favoriteStorageStatus }=useAdvisorProductFavorites(organizationId, user?.id);
   const productSearchInputRef = useRef<HTMLInputElement>(null);
   const [form,setForm]=useState({total:'',amountPaid:'',method:'Efectivo',customer:'',customerId:'',customerPhone:'',customerEmail:'',customerDocumentReference:'',description:'',productId:'',branchCode:'VIS',quantity:'1',quoteId:''});
@@ -805,6 +809,15 @@ export function PosPage() {
   const [centralQuotes,setCentralQuotes]=useState([]);
   const [configuredTaxRate,setConfiguredTaxRate]=useState(15);
   const [taxConfigurationStatus,setTaxConfigurationStatus]=useState<'loading'|'ready'|'error'>('loading');
+  const [sourceRequestId, setSourceRequestId] = useState('');
+  const [quoteValidityDays, setQuoteValidityDays] = useState('15');
+  const [quoteDepositPercent, setQuoteDepositPercent] = useState('50');
+  const [quoteApplyIva, setQuoteApplyIva] = useState(true);
+  const [quoteNotes, setQuoteNotes] = useState('');
+  const [quoteHistoryQuery, setQuoteHistoryQuery] = useState('');
+  const [savingQuote, setSavingQuote] = useState(false);
+  const [acceptingQuoteId, setAcceptingQuoteId] = useState('');
+  const [lastSavedQuote, setLastSavedQuote] = useState<{ id: string; quote_code: string; status?: string; total?: number } | null>(null);
   const [paymentTarget,setPaymentTarget]=useState(null);
   const [paymentForm,setPaymentForm]=useState<{amount:string;method:PendingPOSBalancePayment['method'];reference:string;note:string}>({amount:'',method:'Efectivo',reference:'',note:''});
   const paymentRecoveryScopeKey=organizationId&&user?.id?`${organizationId}:${user.id}`:'';
@@ -1082,12 +1095,13 @@ export function PosPage() {
     setCustomerQuery('');setSelectedCustomerSnapshot(null);setCart([]);setDiscountPercent('0');setDiscountReason('');setMaterialRequestsByLine({});setProductionByLine({});setActiveParkedOrderId('');setChargeNow(true);setPayments([{id:'payment-1',method:'Efectivo',amount:'',reference:'',note:''}]);
     setCartProductId('');setCartVariantId('');setSelectedQuoteVariants({});setCartItemName('');setCartQuantity('1');setCartUnitPrice('');setCartWidthCm('100');setCartHeightCm('100');setCartPriceTier('pvp');setCartOptionChoice('');setCartCustomUnitPrice('');
     setFulfillment({installationRequired:false,installationAddress:'',latitude:'',longitude:'',installationAt:'',deliveryAt:''});setWorkOrderShortName('');setSelectedWorkAreas([]);setStructureSpecs({dimensions:'',structureType:'',materials:'',notes:''});setInstallNotes('');setMapLink('');setClientBriefHtml('<p></p>');saleAssets.forEach(asset=>asset.previewUrl&&URL.revokeObjectURL(asset.previewUrl));setSaleAssets([]);setMobileSummaryOpen(false);setPaymentTarget(null);
+    setSourceRequestId('');setQuoteNotes('');
     setCheckoutStep('order');
   };
   useEffect(()=>{
     if(!supabase||!organizationId)return;
     let active=true;
-    supabase.from('central_quotes').select('*').eq('organization_id',organizationId).eq('status','accepted').eq('price_confirmed',true).order('updated_at',{ascending:false}).limit(200).then(async (quotes)=>{
+    supabase.from('central_quotes').select('*').eq('organization_id',organizationId).in('status',['draft','sent','accepted']).order('updated_at',{ascending:false}).limit(200).then(async (quotes)=>{
       if(!active)return;
       if(quotes.error){
         flash(`No se pudieron cargar cotizaciones centrales: ${quotes.error.message}`);
@@ -1194,6 +1208,53 @@ export function PosPage() {
     setCashMovementReason(pendingCashMovement.reason);
     setShowCashMovementModal(true);
   },[pendingCashMovement?.idempotencyKey]);
+  const ensureOpenCashSession = async (branchCode: string): Promise<string | null> => {
+    if (cashierSession.session?.id && cashierSession.branch?.code === branchCode) {
+      return cashierSession.session.id;
+    }
+    if (!supabase || !organizationId || !user?.id) return null;
+    const { data: branch, error: branchError } = await supabase
+      .from('branches')
+      .select('id,code,name')
+      .eq('organization_id', organizationId)
+      .eq('code', branchCode)
+      .maybeSingle();
+    if (branchError || !branch?.id) return null;
+    const { data: existingShift } = await supabase
+      .from('cash_sessions')
+      .select('id,opened_at,opening_cash,status')
+      .eq('organization_id', organizationId)
+      .eq('branch_id', branch.id)
+      .eq('opened_by', user.id)
+      .eq('status', 'open')
+      .maybeSingle();
+    if (existingShift?.id) {
+      setCashierSession({ loading: false, session: existingShift, branch, error: '' });
+      return existingShift.id;
+    }
+    const { data: opened, error: openError } = await supabase.rpc('open_pos_cash_session', {
+      p_branch_id: branch.id,
+      p_opening_cash: 0,
+    });
+    if (openError) throw openError;
+    const { data: confirmedShift } = await supabase
+      .from('cash_sessions')
+      .select('id,opened_at,opening_cash,status')
+      .eq('organization_id', organizationId)
+      .eq('branch_id', branch.id)
+      .eq('opened_by', user.id)
+      .eq('status', 'open')
+      .maybeSingle();
+    const sessionObj = confirmedShift || {
+      id: opened?.id || opened?.session_id || 'auto',
+      opened_at: new Date().toISOString(),
+      opening_cash: Number(opened?.opening_cash ?? 0),
+      status: 'open',
+    };
+    setCashierSession({ loading: false, session: sessionObj, branch, error: '' });
+    setCashReloadTick((tick) => tick + 1);
+    return sessionObj?.id || null;
+  };
   const openCashSessionFromPOS = async (overrideAmount?: number) => {
     if (!supabase || !organizationId || !user || openingQuickCash) return;
     const openingAmount = overrideAmount !== undefined ? overrideAmount : Number(quickCashAmount);
@@ -1498,17 +1559,21 @@ export function PosPage() {
   const manualDiscountPercent=Math.min(40,Math.max(0,Math.round(Number(discountPercent)||0)));
   const manualDiscountAmount=roundMoney(cartTotal*manualDiscountPercent/100);
   const discountedSubtotal=roundMoney(Math.max(0,cartTotal-manualDiscountAmount));
-  const manualTaxAmount=roundMoney(discountedSubtotal*configuredTaxRate/100);
+  const quoteEffectiveTaxRate = commercialMode === 'quote' && !quoteApplyIva ? 0 : configuredTaxRate;
+  const manualTaxAmount=roundMoney(discountedSubtotal*quoteEffectiveTaxRate/100);
   const discountReasonValid=Boolean(form.quoteId||manualDiscountAmount===0||(discountReason.trim().length>=3&&discountReason.trim().length<=300));
   const activeTotal=form.quoteId?Number(form.total)||0:roundMoney(discountedSubtotal+manualTaxAmount);
   const activeSubtotal=form.quoteId?quoteSubtotal:cartGrossSubtotal;
   const activeLineDiscount=form.quoteId?0:cartLineDiscountTotal;
   const activeDiscount=form.quoteId?quoteDiscount:manualDiscountAmount;
-  const activeTaxRate=form.quoteId?quoteTaxRate:configuredTaxRate;
+  const activeTaxRate=form.quoteId?quoteTaxRate:quoteEffectiveTaxRate;
   const activeTaxAmount=form.quoteId?quoteTaxAmount:manualTaxAmount;
   const activeShipping=form.quoteId?quoteShipping:0;
-  const activeTaxApplied=form.quoteId?quoteTaxApplied:true;
+  const activeTaxApplied=form.quoteId?quoteTaxApplied:(commercialMode==='sale'||quoteApplyIva);
   const activeTaxLabel=form.quoteId?(quoteHasFinancial?'No aplicado':'No consta en la cotización'):'No aplicado';
+  const quoteDepositRate = resolveDepositPercent(quoteDepositPercent, 50);
+  const quoteDepositAmount = roundMoney((activeTotal * quoteDepositRate) / 100);
+  const quoteBalanceAmount = roundMoney(Math.max(0, activeTotal - quoteDepositAmount));
   const paymentBreakdown=calculatePOSPaymentBreakdown(activeTotal,payments);
   const paymentPreview=paymentBreakdown.applied;
   const selectedCartProduct=data.catalog.find((product)=>product.id===cartProductId);
@@ -1676,6 +1741,16 @@ export function PosPage() {
     return [product.id,{tone:'available',label:`En stock: ${available} ${unit}${variantSummary}`,availableQuantity:available,unit,locationCode:primaryLink.location_code||'',linked:true}];
   })),[data.catalog,linksByProduct,commercialInventory]);
   const acceptedQuotes=useMemo(()=>centralQuotes.filter((quote)=>quote.status==='accepted'&&quote.price_confirmed&&quote.selected_total!==null),[centralQuotes]);
+  const filteredRecentQuotes=useMemo(()=>{
+    const q=quoteHistoryQuery.trim().toLocaleLowerCase('es');
+    const list=centralQuotes.filter((quote:any)=>quote?.status!=='cancelled');
+    if(!q)return list.slice(0,20);
+    return list.filter((quote:any)=>
+      String(quote.quote_code||'').toLocaleLowerCase('es').includes(q)||
+      String(quote.customer_name||'').toLocaleLowerCase('es').includes(q)||
+      String(quote.notes||'').toLocaleLowerCase('es').includes(q)
+    ).slice(0,25);
+  },[centralQuotes,quoteHistoryQuery]);
   const filteredAcceptedQuotes=useMemo(()=>{
     if(!quoteSearchQuery.trim())return acceptedQuotes;
     const q=quoteSearchQuery.trim().toLocaleLowerCase('es');
@@ -1696,13 +1771,10 @@ export function PosPage() {
     });
   },[parkedOrders,parkedSearchQuery,centralQuotes,branchNames]);
   const filteredRecentSales=salesToday;
-  const needsCashShift=chargeNow&&payments.some(payment=>payment.method==='Efectivo');
-  const cashShiftPending=needsCashShift&&(!pendingSaleRecoveryMode||pendingSaleSnapshotMissing)&&cashierSession.loading;
-  const cashShiftUnavailable=needsCashShift&&(!pendingSaleRecoveryMode||pendingSaleSnapshotMissing)&&!cashierSession.loading&&!cashierSession.session;
   const missingCartAccessoryLink=cart.some(line=>trackedAccessoryProductIds.has(line.productId)&&!catalogLinks.some(link=>link.active&&link.branch_id===selectedBranchId&&link.catalog_product_id===line.productId));
   const saleAssetsNotDurable=saleAssets.length>0&&saleAssetsRecoveryStatus!=='ready';
-  const canSubmitSale=Boolean(supabase&&user&&organizationId&&selectedBranchId&&saleAssetsRecoveryStatus!=='loading'&&saleAssetsRecoveryStatus!=='saving'&&!saleAssetsRecoveryMustResolve&&!saleAssetsNotDurable&&catalogLinkStatus==='ready'&&workflowRouteStatus==='ready'&&(form.quoteId||taxConfigurationStatus==='ready')&&(!saleMaterialLines.some((line)=>line.catalog_product_id)||materialRecipesStatus==='ready')&&!previewConfigurationIssues.length&&!missingCartAccessoryLink&&!backorderPermissionMissing&&!pendingSaleRecoveryError&&(!pendingSaleSnapshotMissing||pendingSaleSnapshotReviewed)&&!pendingOperationChanged&&!duplicateCustomer&&!customerLookupPending&&!customerLookupFailed&&!customerNameMissing&&discountReasonValid&&activeTotal>0&&(form.quoteId||cart.length>0)&&!savingSale&&!cashShiftPending&&!cashShiftUnavailable);
-  const submitBlockReason=pendingSaleRecoveryError||(pendingSaleSnapshotMissing&&!pendingSaleSnapshotReviewed?'Se perdió el snapshot. Reconstruye y coteja el pedido original; confirma la revisión para reintentar con la misma clave protegida.':saleAssetsRecoveryStatus==='loading'?'Recuperando los adjuntos guardados…':saleAssetsRecoveryStatus==='saving'?'Guardando copia recuperable de los adjuntos…':saleAssetsRecoveryMustResolve?'No continuaré con esta venta hasta comprobar o recuperar los adjuntos pendientes. Recarga para volver a intentarlo.':saleAssetsNotDurable?'No confirmaré con adjuntos hasta guardar su copia recuperable en este navegador.':pendingOperationChanged?'Los datos de la operación o de la cotización cambiaron mientras la venta estaba pendiente. Recarga para restaurar la versión original antes de reintentar.':savingSale?'Guardando la venta…':!discountReasonValid?'Escribe el motivo del descuento (mínimo 3 y máximo 300 caracteres).':!form.quoteId&&taxConfigurationStatus==='loading'?'Consultando la tasa de IVA de la organización…':!form.quoteId&&taxConfigurationStatus==='error'?'No se pudo verificar la tasa de IVA. Recarga antes de confirmar la venta.':!selectedBranchId?'Cargando la sucursal seleccionada…':catalogLinkStatus==='checking'?'Comprobando los vínculos de inventario…':catalogLinkStatus==='error'?'No se pudieron consultar los vínculos de inventario. Recarga antes de confirmar.':saleMaterialLines.some((line)=>line.catalog_product_id)&&materialRecipesStatus!=='ready'?(materialRecipesStatus==='checking'?'Comprobando las recetas de materiales de esta sucursal…':'No se pudieron verificar las recetas. Vuelve a Detalles del trabajo y reintenta la consulta.'):previewConfigurationIssues.length?'Corrige los vínculos y datos de inventario indicados antes de cobrar.':missingCartAccessoryLink?'Vincula los ojales con su variante de inventario antes de confirmar esta venta.':backorderPermissionMissing?'Hay artículos sin conteo o materiales con existencias insuficientes. Se requiere permiso de edición de compras para confirmar una compra urgente.':duplicateCustomer?`Ya existe ${duplicateCustomer.name} con ese teléfono, correo o identificación. Selecciónalo para evitar crear un duplicado.`:customerLookupFailed?'No se pudo verificar si el cliente ya existe. Reintenta la búsqueda antes de confirmar.':customerLookupPending?'Buscando coincidencias del cliente…':customerNameMissing?'Completa el nombre del cliente o limpia la búsqueda si será una venta de mostrador.':cashShiftPending?'Verificando el turno de caja…':cashShiftUnavailable?'Abre un turno de caja para registrar pagos en efectivo.':!form.quoteId&&!cart.length?'Agrega al menos un artículo al carrito para habilitar la venta.':activeTotal<=0?'La orden necesita un total mayor que cero.':!supabase||!user||!organizationId?'No se pudo validar la sesión para guardar la venta.':'');
+  const canSubmitSale=Boolean(supabase&&user&&organizationId&&selectedBranchId&&saleAssetsRecoveryStatus!=='loading'&&saleAssetsRecoveryStatus!=='saving'&&!saleAssetsRecoveryMustResolve&&!saleAssetsNotDurable&&catalogLinkStatus==='ready'&&workflowRouteStatus==='ready'&&(form.quoteId||taxConfigurationStatus==='ready')&&(!saleMaterialLines.some((line)=>line.catalog_product_id)||materialRecipesStatus==='ready')&&!previewConfigurationIssues.length&&!missingCartAccessoryLink&&!backorderPermissionMissing&&!pendingSaleRecoveryError&&(!pendingSaleSnapshotMissing||pendingSaleSnapshotReviewed)&&!pendingOperationChanged&&!duplicateCustomer&&!customerLookupPending&&!customerLookupFailed&&!customerNameMissing&&discountReasonValid&&activeTotal>0&&(form.quoteId||cart.length>0)&&!savingSale);
+  const submitBlockReason=pendingSaleRecoveryError||(pendingSaleSnapshotMissing&&!pendingSaleSnapshotReviewed?'Se perdió el snapshot. Reconstruye y coteja el pedido original; confirma la revisión para reintentar con la misma clave protegida.':saleAssetsRecoveryStatus==='loading'?'Recuperando los adjuntos guardados…':saleAssetsRecoveryStatus==='saving'?'Guardando copia recuperable de los adjuntos…':saleAssetsRecoveryMustResolve?'No continuaré con esta venta hasta comprobar o recuperar los adjuntos pendientes. Recarga para volver a intentarlo.':saleAssetsNotDurable?'No confirmaré con adjuntos hasta guardar su copia recuperable en este navegador.':pendingOperationChanged?'Los datos de la operación o de la cotización cambiaron mientras la venta estaba pendiente. Recarga para restaurar la versión original antes de reintentar.':savingSale?'Guardando la venta…':!discountReasonValid?'Escribe el motivo del descuento (mínimo 3 y máximo 300 caracteres).':!form.quoteId&&taxConfigurationStatus==='loading'?'Consultando la tasa de IVA de la organización…':!form.quoteId&&taxConfigurationStatus==='error'?'No se pudo verificar la tasa de IVA. Recarga antes de confirmar la venta.':!selectedBranchId?'Cargando la sucursal seleccionada…':catalogLinkStatus==='checking'?'Comprobando los vínculos de inventario…':catalogLinkStatus==='error'?'No se pudieron consultar los vínculos de inventario. Recarga antes de confirmarlo.':saleMaterialLines.some((line)=>line.catalog_product_id)&&materialRecipesStatus!=='ready'?(materialRecipesStatus==='checking'?'Comprobando las recetas de materiales de esta sucursal…':'No se pudieron verificar las recetas. Vuelve a Detalles del trabajo y reintenta la consulta.'):previewConfigurationIssues.length?'Corrige los vínculos y datos de inventario indicados antes de cobrar.':missingCartAccessoryLink?'Vincula los ojales con su variante de inventario antes de confirmar esta venta.':backorderPermissionMissing?'Hay artículos sin conteo o materiales con existencias insuficientes. Se requiere permiso de edición de compras para confirmar una compra urgente.':duplicateCustomer?`Ya existe ${duplicateCustomer.name} con ese teléfono, correo o identificación. Selecciónalo para evitar crear un duplicado.`:customerLookupFailed?'No se pudo verificar si el cliente ya existe. Reintenta la búsqueda antes de confirmar.':customerLookupPending?'Buscando coincidencias del cliente…':customerNameMissing?'Completa el nombre del cliente o limpia la búsqueda si será una venta de mostrador.':!form.quoteId&&!cart.length?'Agrega al menos un artículo al carrito para habilitar la venta.':activeTotal<=0?'La orden necesita un total mayor que cero.':!supabase||!user||!organizationId?'No se pudo validar la sesión para guardar la venta.':'');
   const cartQuantityNumber=Number(cartQuantity);
   const cartWidthNumber=Number(cartWidthCm);
   const cartHeightNumber=Number(cartHeightCm);
@@ -2096,6 +2168,323 @@ export function PosPage() {
     }
     navigate('/operaciones/pos', { replace: true });
   }, [entryParams, data.catalog, catalogLinks, selectedBranchId, pendingSaleRecoveryMode, saleAssetsRecoveryStatus, navigate]);
+  useEffect(() => {
+    const fromRequest = entryParams.get('fromRequest');
+    if (!fromRequest || appliedRequestRef.current === fromRequest || !supabase || !organizationId || !(data.catalog || []).length) return;
+    appliedRequestRef.current = fromRequest;
+    let active = true;
+    void (async () => {
+      try {
+        const { data: req, error } = await supabase
+          .from('public_requests')
+          .select('*')
+          .eq('organization_id', organizationId)
+          .eq('id', fromRequest)
+          .maybeSingle();
+        if (!active || error || !req) return;
+        setCommercialMode('quote');
+        setSourceRequestId(req.id);
+        setForm((current) => ({
+          ...current,
+          quoteId: '',
+          customerId: req.customer_id || current.customerId,
+          customer: req.name || current.customer,
+          customerPhone: req.phone || current.customerPhone,
+          customerEmail: req.email || current.customerEmail,
+          description: req.message || current.description,
+        }));
+        if (req.name) setCustomerQuery(req.name);
+        if (req.message) setQuoteNotes(String(req.message).slice(0, 1000));
+        const quoteReq = req.quote_data?.request || req.quote_data || null;
+        const rawItems = Array.isArray(quoteReq?.items) && quoteReq.items.length > 0
+          ? quoteReq.items
+          : quoteReq && (quoteReq.productName || quoteReq.productId || quoteReq.width || quoteReq.height)
+            ? [quoteReq]
+            : [];
+        if (rawItems.length > 0) {
+          const importedCartLines = rawItems.map((item: any) => {
+            const matched = (data.catalog || []).find((p: any) =>
+              (item.productId && (p.source_key === item.productId || p.id === item.productId))
+              || (item.productName && String(p.name || '').toLowerCase().trim() === String(item.productName || '').toLowerCase().trim()),
+            );
+            const qty = Math.max(1, Math.floor(Number(item.quantity || item.piece_quantity) || 1));
+            const widthCm = Math.max(1, Number(item.widthCm || item.width) || 100);
+            const heightCm = Math.max(1, Number(item.heightCm || item.height) || 100);
+            const isArea = matched ? matched.mode === 'area' : Boolean(item.widthCm || item.heightCm || item.width || item.height);
+            const calc = matched ? calculatePOSLine({
+              product: matched,
+              mode: isArea ? 'area' : 'quantity',
+              quantity: qty,
+              widthCm: isArea ? widthCm : undefined,
+              heightCm: isArea ? heightCm : undefined,
+              tier: 'pvp',
+              optionChoice: resolveAutoOptionChoice(matched, String(item.option || '')),
+            }) : null;
+            const unitPrice = calc ? calc.unitPrice : Math.max(0, Number(item.unitPrice || item.customUnitPrice) || 0);
+            const billed = calc ? calc.billedQuantity : (isArea ? Math.round(((widthCm * heightCm) / 10000) * qty * 10000) / 10000 : qty);
+            const lineTotal = calc ? calc.total : roundMoney(billed * unitPrice);
+            return {
+              key: globalThis.crypto?.randomUUID?.() || `req-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+              productId: matched?.id || '',
+              sku: matched?.sku || 'SOLICITUD',
+              name: matched?.name || String(item.productName || item.name || req.service || 'Artículo solicitado'),
+              family: matched?.family || 'Solicitud web',
+              image: matched?.image || '',
+              inventoryVariantId: '',
+              mode: isArea ? 'area' : 'quantity',
+              quantity: qty,
+              billingQuantity: billed,
+              unit: isArea ? 'm²' : matched?.unit || 'unidad',
+              unitPrice,
+              baseUnitPrice: calc ? calc.baseUnitPrice : unitPrice,
+              total: lineTotal,
+              finishing: snapshotCommercialFinishing(item.finishing, qty, data.calculatorSettings || {}),
+              widthCm: isArea ? widthCm : null,
+              heightCm: isArea ? heightCm : null,
+              areaPerPiece: calc ? calc.areaPerPiece : null,
+              areaTotal: calc ? calc.areaTotal : null,
+              pricingTier: 'pvp',
+              pricingTierLabel: 'Normal',
+              optionChoice: String(item.option || ''),
+              customUnitPriceApplied: !calc,
+              description: String(item.description || item.productName || req.service || 'Solicitud web'),
+            };
+          }).filter((line: any) => line.total > 0 || line.productId);
+          if (importedCartLines.length) setCart(importedCartLines);
+        }
+        flash('Solicitud web cargada en modo Cotización.');
+      } catch { /* ignore request lookup issue */ }
+    })();
+    return () => { active = false; };
+  }, [entryParams, organizationId, data.catalog, data.calculatorSettings]);
+  const copyQuickProductWhatsApp = async () => {
+    if (!selectedCartProduct || !cartCalculation) return;
+    const tierLabel = { pvp: 'Normal', instalacion: 'Con instalación', corporativo: 'Corporativo' }[cartPriceTier] || 'Normal';
+    const itemSubtotal = roundMoney(cartCalculation.total + cartFinishingEstimate.total);
+    const taxRateApplied = commercialMode === 'quote' && !quoteApplyIva ? 0 : configuredTaxRate;
+    const taxAmountVal = roundMoney((itemSubtotal * taxRateApplied) / 100);
+    const grandVal = roundMoney(itemSubtotal + taxAmountVal);
+    const message = buildOperationalQuoteWhatsAppMessage({
+      advisor: advisorDisplayName,
+      customer: form.customer.trim(),
+      tierLabel,
+      items: [{
+        name: selectedCartProduct.name,
+        dimensions: cartMode === 'area' ? `${cartWidthNumber} × ${cartHeightNumber} cm` : '',
+        areaPerPiece: cartCalculation.areaPerPiece || 0,
+        totalArea: cartCalculation.areaTotal || 0,
+        quantity: cartQuantityNumber,
+        unit: cartMode === 'area' ? 'pieza' : selectedCartProduct.unit || 'unidad',
+        rate: cartCalculation.baseUnitPrice,
+        rateUnit: cartMode === 'area' ? 'm²' : selectedCartProduct.unit || 'unidad',
+        option: cartOptionChoice || undefined,
+        description: cartFinishingEstimate.summary.filter(Boolean).join(' · '),
+        lineTotal: itemSubtotal,
+      }],
+      subtotal: itemSubtotal,
+      discountAmount: 0,
+      discountPercent: 0,
+      taxRate: taxRateApplied,
+      taxAmount: taxAmountVal,
+      otherCharges: 0,
+      total: grandVal,
+    });
+    try {
+      await copyTextToClipboard(message);
+      flash('Cálculo exprés copiado para WhatsApp.');
+    } catch (err: any) {
+      flash(err?.message || 'No se pudo copiar para WhatsApp.');
+    }
+  };
+  const acceptAndLoadQuote = async (quoteDoc: any) => {
+    if (!quoteDoc?.id) return;
+    setCommercialMode('sale');
+    setCheckoutStep('order');
+    if (quoteDoc.status === 'accepted' && quoteDoc.price_confirmed) {
+      await handleQuoteSelection(quoteDoc.id);
+      return;
+    }
+    if (!supabase || !canEditQuotes || acceptingQuoteId) return;
+    setAcceptingQuoteId(quoteDoc.id);
+    try {
+      const { error } = await supabase.rpc('update_central_quote_status', {
+        p_quote: quoteDoc.id,
+        p_status: 'accepted',
+        p_note: 'Aceptada y enviada a cobro desde POS y Cotizador',
+      });
+      if (error) throw error;
+      const updated = { ...quoteDoc, status: 'accepted', price_confirmed: true };
+      setCentralQuotes((rows: any) => rows.map((row: any) => row.id === quoteDoc.id ? updated : row));
+      setLastSavedQuote((cur) => cur?.id === quoteDoc.id ? { ...cur, status: 'accepted' } : cur);
+      await handleQuoteSelection(quoteDoc.id);
+      flash(`Cotización ${quoteDoc.quote_code} aceptada y lista para cobrar.`);
+    } catch (err: any) {
+      flash(err?.message || 'No se pudo aceptar la cotización.');
+    } finally {
+      setAcceptingQuoteId('');
+    }
+  };
+  const saveCartAsQuote = async () => {
+    if (!supabase || !organizationId || !user?.id || savingQuote) return;
+    if (!canEditQuotes) { flash('No tienes permiso para guardar cotizaciones.'); return; }
+    if (!cart.length) { flash('Agrega al menos un artículo antes de guardar la cotización.'); return; }
+    if (!discountReasonValid) { focusCheckoutField('#pos-discount-reason'); flash('Escribe el motivo del descuento antes de guardar.'); return; }
+    if (mapLink && !isGoogleMapsUrl(mapLink) && !normalizeGoogleMapsUrl(mapLink)) { focusCheckoutField('.pos-map-dialog input[inputmode="url"]'); flash('Revisa el enlace de Google Maps antes de guardar.'); return; }
+    setSavingQuote(true);
+    try {
+      const ratePct = quoteApplyIva ? configuredTaxRate : 0;
+      const discPct = manualDiscountPercent;
+      const computeTierCartSubtotal = (tierId: 'pvp' | 'instalacion' | 'corporativo') => {
+        let sum = 0;
+        for (const line of cart) {
+          const prod = line.productId ? data.catalog.find((p: any) => p.id === line.productId) : null;
+          if (!prod || line.customUnitPriceApplied) {
+            sum += Number(line.total) || (Number(line.quantity) * Number(line.unitPrice));
+            continue;
+          }
+          const finishingCalc = calculateCommercialFinishing(line.finishing, line.quantity, data.calculatorSettings || {});
+          const calc = calculatePOSLine({
+            product: prod,
+            mode: line.mode === 'area' ? 'area' : 'quantity',
+            quantity: line.quantity,
+            widthCm: line.widthCm || undefined,
+            heightCm: line.heightCm || undefined,
+            tier: tierId,
+            optionChoice: line.optionChoice || '',
+            lineDiscountPercent: line.lineDiscountPercent || 0,
+          });
+          if (!calc) return null;
+          sum += roundMoney(calc.total + finishingCalc.total);
+        }
+        const disc = roundMoney((sum * discPct) / 100);
+        const taxable = roundMoney(Math.max(0, sum - disc));
+        const tax = roundMoney((taxable * ratePct) / 100);
+        return roundMoney(taxable + tax);
+      };
+      const normalTotal = computeTierCartSubtotal('pvp') ?? activeTotal;
+      const installTotal = computeTierCartSubtotal('instalacion');
+      const corpTotal = computeTierCartSubtotal('corporativo');
+      const itemPayload = cart.map((line: any) => {
+        const sub = roundMoney(Number(line.total) || (Number(line.quantity) * Number(line.unitPrice)));
+        const discAmt = roundMoney((sub * discPct) / 100);
+        const taxAmt = roundMoney((Math.max(0, sub - discAmt) * ratePct) / 100);
+        const lineTot = roundMoney(sub - discAmt + taxAmt);
+        const fin = calculateCommercialFinishing(line.finishing, line.quantity, data.calculatorSettings || {});
+        return {
+          product_id: line.productId || null,
+          name: line.name,
+          description: line.description || '',
+          category: line.family || 'General',
+          quantity: line.mode === 'area' ? (line.billingQuantity || line.quantity) : line.quantity,
+          piece_quantity: line.quantity,
+          unit: line.mode === 'area' ? 'm²' : (line.unit || 'unidad'),
+          unit_price: line.baseUnitPrice ?? line.unitPrice,
+          total: lineTot,
+          subtotal: sub,
+          discount_amount: discAmt,
+          tax_rate: ratePct,
+          tax_amount: taxAmt,
+          shipping_share: 0,
+          price_tier: line.pricingTier || 'pvp',
+          option: line.optionChoice || null,
+          finishing: {
+            eyelet_type: fin.eyeletType,
+            eyelets_per_piece: fin.eyeletsPerPiece,
+            eyelet_unit_price: fin.eyeletUnitPrice,
+            eyelet_total_count: fin.eyeletTotalCount,
+            eyelet_total: fin.eyeletTotal,
+            design_service: fin.designService,
+            design_label: fin.designLabel,
+            design_total: fin.designTotal,
+            total: fin.total,
+          },
+          dimensions: line.mode === 'area' ? { width_cm: line.widthCm, height_cm: line.heightCm, area_per_piece: line.areaPerPiece, total_area: line.areaTotal } : null,
+        };
+      });
+      const chosenTierAlias = cart.some((l: any) => l.pricingTier === 'instalacion') || fulfillment.installationRequired
+        ? 'installation'
+        : cart.some((l: any) => l.pricingTier === 'corporativo')
+          ? 'corporate'
+          : 'normal';
+      const documentDetails = {
+        schema_version: 1,
+        branch_code: form.branchCode,
+        customer_document: form.customerDocumentReference.trim(),
+        customer_email: form.customerEmail.trim(),
+        job_name: workOrderShortName.trim(),
+        delivery_date: fulfillment.deliveryAt || '',
+        validity_days: Number(quoteValidityDays) || 15,
+        deposit_percent: quoteDepositRate,
+        financial: {
+          chosen_tier: chosenTierAlias,
+          subtotal: activeSubtotal,
+          discount_percent: discPct,
+          discount_amount: activeDiscount,
+          discount_reason: discountReason.trim(),
+          iva_applied: quoteApplyIva,
+          iva_rate: ratePct,
+          iva_amount: activeTaxAmount,
+          taxable_subtotal: discountedSubtotal,
+          shipping_cost: 0,
+          total: activeTotal,
+          deposit_percent: quoteDepositRate,
+          deposit_amount: quoteDepositAmount,
+          balance_amount: quoteBalanceAmount,
+        },
+        installation: {
+          required: fulfillment.installationRequired,
+          address: fulfillment.installationAddress.trim(),
+          maps_url: mapLink ? normalizeGoogleMapsUrl(mapLink) : '',
+        },
+        notes: quoteNotes.trim(),
+      };
+      const itemsWithDetails = itemPayload.map((item, idx) => idx === 0 ? { ...item, document_details: documentDetails } : item);
+      const operationKey = globalThis.crypto?.randomUUID?.() || `quote-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      const { data: created, error } = await supabase.rpc('create_commercial_quote_durable', {
+        p_payload: {
+          p_customer_id: form.customerId || null,
+          p_customer_name: form.customer.trim() || 'Cliente por confirmar',
+          p_customer_phone: form.customerPhone.trim(),
+          p_items: itemsWithDetails,
+          p_normal: normalTotal,
+          p_installation: installTotal,
+          p_corporate: corpTotal,
+          p_chosen: chosenTierAlias,
+          p_selected: activeTotal,
+          p_confirmed: true,
+          p_notes: quoteNotes.trim(),
+          p_client_brief_html: clientBriefHtml,
+          p_public_request_id: sourceRequestId || null,
+        },
+        p_operation_key: operationKey,
+        p_manifest: await commercialAssetManifest(saleAssets),
+        p_source_quote_id: form.quoteId || null,
+      });
+      if (error) throw error;
+      if (!created?.id || !created?.quote_code) throw new Error('El servidor no devolvió el código de la cotización.');
+      if (saleAssets.length) {
+        await persistCommercialAssets({ organizationId, documentId: created.id, kind: 'quote', assets: saleAssets });
+        await posSaleAssetRecovery.clear(posSaleAssetScopeKey);
+      }
+      const { data: refreshedQuote } = await supabase
+        .from('central_quotes')
+        .select('*')
+        .eq('organization_id', organizationId)
+        .eq('id', created.id)
+        .maybeSingle();
+      if (refreshedQuote) {
+        setCentralQuotes((prev: any) => [refreshedQuote, ...prev.filter((q: any) => q.id !== refreshedQuote.id)]);
+      }
+      const savedTotal = activeTotal;
+      resetCheckout();
+      setLastSavedQuote({ id: created.id, quote_code: created.quote_code, status: refreshedQuote?.status || 'draft', total: savedTotal });
+      flash(`Cotización ${created.quote_code} guardada (${formatMoney(savedTotal)}). Ya puedes aceptarla y cobrar aquí mismo.`);
+    } catch (err: any) {
+      flash(`No se pudo guardar la cotización: ${err?.message || 'Error desconocido'}`);
+    } finally {
+      setSavingQuote(false);
+    }
+  };
   const addCartLine=()=>{
     const quantity=cartQuantityNumber;
     if(!Number.isSafeInteger(quantity)||quantity<1){flash('La cantidad debe ser un número entero mayor que cero.');return;}
@@ -2324,7 +2713,9 @@ export function PosPage() {
     try{
       if(form.quoteId&&quote?.status==='converted'&&pendingSaleRecoveryMode&&pendingSaleKey.current){const {data:existingSale,error:existingSaleError}=await supabase.from('sales').select('id,central_quote_id').eq('organization_id',organizationId).eq('idempotency_key',pendingSaleKey.current).maybeSingle();if(existingSaleError){flash(`No pude comprobar si la cotización ya quedó vinculada: ${existingSaleError.message}. La operación permanece protegida.`);return;}quoteAlreadyLinked=Boolean(existingSale?.central_quote_id===form.quoteId);}
       if(form.quoteId&&(!quote||(!quoteAlreadyLinked&&quote.status!=='accepted')||!quote.price_confirmed||Math.round(Number(quote.selected_total)*100)!==Math.round(total*100))){flash('La cotización debe seguir aceptada y el total debe coincidir exactamente antes de confirmar.');return;}
-      if(salePayments.some(payment=>payment.method==='cash')&&!(pendingSaleRecoveryMode&&pendingSaleKey.current&&!pendingSaleSnapshotMissing)){const {data:branch}=await supabase.from('branches').select('id').eq('organization_id',organizationId).eq('code',form.branchCode).maybeSingle();const {data:shift,error:shiftError}=await supabase.from('cash_sessions').select('id').eq('organization_id',organizationId).eq('branch_id',branch?.id||'').eq('opened_by',user.id).eq('status','open').maybeSingle();if(shiftError)throw shiftError;if(!shift){flash('Abre primero tu turno de caja en Caja y producción para registrar cualquier parte en efectivo.');return;}}
+      if(salePayments.some(payment=>payment.method==='cash')&&!(pendingSaleRecoveryMode&&pendingSaleKey.current&&!pendingSaleSnapshotMissing)){
+        await ensureOpenCashSession(form.branchCode);
+      }
       await saleAssetDraftWriteRef.current;
       if(!pendingSaleKey.current)pendingSaleKey.current=globalThis.crypto?.randomUUID?.()||`sale-${Date.now()}-${Math.random().toString(36).slice(2)}`;
       if(saleAssets.length)await posSaleAssetRecovery.save(posSaleAssetScopeKey,saleAssets,pendingSaleKey.current);
@@ -2441,6 +2832,9 @@ export function PosPage() {
         setBalancePaymentRecovery(current=>({...current,pending:{...current.pending,[sale.id]:intent}}));
       }
       const methodMap:Record<PendingPOSBalancePayment['method'],'cash'|'transfer'|'card'|'other'>={Efectivo:'cash',Transferencia:'transfer',Tarjeta:'card',Otro:'other'};
+      if (intent.method === 'Efectivo') {
+        await ensureOpenCashSession(form.branchCode);
+      }
       requestStarted=true;
       const {error}=await supabase.rpc('record_sale_payment',{p_idempotency_key:intent.idempotencyKey,p_sale_id:intent.saleId,p_method:methodMap[intent.method],p_amount:intent.appliedCents/100,p_reference:intent.reference,p_note:intent.note});
       if(error){
@@ -2488,15 +2882,52 @@ export function PosPage() {
   return <AppFrame area="operations">
     <div className="pos-workspace-shell" data-vc-theme={theme}>
       <PageHeading
-        eyebrow="PUNTO DE VENTA · SISTEMA CONECTADO"
-        title="Caja y ventas"
-        description="Arma el pedido, verifica existencias en vivo, asigna rutas de producción y confirma el cobro."
+        eyebrow="COMERCIAL · POS Y COTIZADOR UNIFICADO"
+        title={commercialMode === 'quote' ? 'Mostrador · Cotización / Proforma' : 'Mostrador · Venta y Caja'}
+        description="Cotiza al instante, envía por WhatsApp, guarda proformas con PDF o confirma la venta con Orden de Trabajo sin cambiar de pantalla."
         action={<div className="pos-heading-actions">
+          <div className="pos-mode-switch pos-commercial-mode-switch" role="group" aria-label="Modo del mostrador comercial">
+            <button
+              type="button"
+              className={commercialMode === 'sale' ? 'active' : ''}
+              aria-pressed={commercialMode === 'sale'}
+              onClick={() => { setCommercialMode('sale'); }}
+            >
+              <ShoppingCart size={14} aria-hidden="true" /> Venta directa (POS)
+            </button>
+            <button
+              type="button"
+              className={commercialMode === 'quote' ? 'active' : ''}
+              aria-pressed={commercialMode === 'quote'}
+              onClick={() => { setCommercialMode('quote'); setCheckoutStep('order'); }}
+            >
+              <FileText size={14} aria-hidden="true" /> Cotización / Proforma
+            </button>
+          </div>
           <UiBadge tone={catalogLinkStatus==='ready'?'success':catalogLinkStatus==='error'?'danger':'neutral'} className="pos-heading-link-badge">
             <span className="status-dot"/> {catalogLinkStatus==='ready'?`${linksByProduct.size} vínculos activos en ${branchName}`:catalogLinkStatus==='error'?'No se pudieron consultar los vínculos':'Consultando vínculos de inventario'}
           </UiBadge>
         </div>}
       />
+      {lastSavedQuote && (
+        <section className="pos-sale-success" role="status" aria-live="polite">
+          <span className="pos-sale-success-icon"><FileText size={19}/></span>
+          <div className="pos-sale-success-copy">
+            <small>COTIZACIÓN GUARDADA · {branchName}</small>
+            <h2>{lastSavedQuote.quote_code}</h2>
+            <span>Total {formatMoney(lastSavedQuote.total || 0)} · Lista para compartir o convertir a venta</span>
+          </div>
+          <button
+            className="button button-dark"
+            type="button"
+            disabled={acceptingQuoteId === lastSavedQuote.id}
+            onClick={() => void acceptAndLoadQuote({ id: lastSavedQuote.id, quote_code: lastSavedQuote.quote_code, status: lastSavedQuote.status })}
+          >
+            <ShoppingCart size={15}/> {acceptingQuoteId === lastSavedQuote.id ? 'Preparando…' : 'Cobrar ahora en POS'}
+          </button>
+          <button className="icon-button" type="button" aria-label="Cerrar aviso de cotización" onClick={() => setLastSavedQuote(null)}><X size={16}/></button>
+        </section>
+      )}
       {lastSaleConfirmation&&<section className="pos-sale-success" role="status" aria-live="polite"><span className="pos-sale-success-icon"><Check size={19}/></span><div className="pos-sale-success-copy"><small>VENTA REGISTRADA · {lastSaleConfirmation.branch}</small><h2>{lastSaleConfirmation.code}</h2><span>Total {formatMoney(lastSaleConfirmation.total)} · Aplicado {formatMoney(lastSaleConfirmation.paid)} · Saldo {formatMoney(lastSaleConfirmation.balance)}{lastSaleConfirmation.change>0?` · Vuelto ${formatMoney(lastSaleConfirmation.change)}`:''}</span></div><button className="button button-outline" type="button" onClick={async()=>{const tpl=`VN ${lastSaleConfirmation.code} ${String(lastSaleConfirmation.customer||'CLIENTE').trim().toUpperCase().slice(0,28)}`.replace(/\s+/g,' ').trim();try{await copyTextToClipboard(tpl);flash(`Plantilla para Diseño copiada: ${tpl}`);}catch(err:any){flash(err?.message||'No se pudo copiar la plantilla.');}}}><Copy size={15}/> Copiar plantilla para Diseño</button><button className="icon-button" type="button" aria-label="Cerrar confirmación de venta" onClick={()=>setLastSaleConfirmation(null)}><X size={16}/></button></section>}
 
       <section className="pos-counter-strip" aria-label="Cinta operativa de mostrador">
@@ -2571,19 +3002,16 @@ export function PosPage() {
         {cashMovementRecoveryMatches&&cashMovementRecovery.status==='error'&&<span className="inventory-status pending" title={cashMovementRecovery.error}>Hay una recuperación de caja que requiere revisión</span>}
         {cashMovementRecoveryMatches&&cashMovementRecovery.status==='loading'&&<span className="inventory-status pending">Revisando movimientos pendientes…</span>}
         {pendingCashMovement&&<span className="inventory-status pending">Movimiento pendiente · reintenta antes de registrar otro</span>}
-        {cashierSession.loading?<span className="inventory-status pending">Consultando turno…</span>:cashierSession.session?<>
-          <span className="inventory-status available">Caja abierta · {new Date(cashierSession.session.opened_at).toLocaleTimeString('es-EC',{hour:'2-digit',minute:'2-digit'})}{Number.isFinite(Number(cashierSession.session.opening_cash))?` · Base ${formatMoney(Number(cashierSession.session.opening_cash))}`:''}</span>
+        {cashierSession.loading?<span className="inventory-status pending">Verificando caja…</span>:cashierSession.session?<>
+          <span className="inventory-status available">Turno activo · {new Date(cashierSession.session.opened_at).toLocaleTimeString('es-EC',{hour:'2-digit',minute:'2-digit'})}{Number.isFinite(Number(cashierSession.session.opening_cash))?` · Base ${formatMoney(Number(cashierSession.session.opening_cash))}`:''}</span>
           <button type="button" className="button button-outline pos-cashier-ctrl-btn" onClick={()=>{setNewBaseAmount(String(cashierSession.session.opening_cash||'0'));setShowEditBaseModal(true);}}><Pencil size={12}/> Editar base</button>
           <button type="button" className="button button-outline pos-cashier-ctrl-btn is-in" disabled={!cashMovementRecoveryReady||Boolean(pendingCashMovement)} onClick={()=>{setCashMovementDirection('in');setCashMovementAmount('');setCashMovementReason('');setShowCashMovementModal(true);}}><Plus size={12}/> + Entrada</button>
           <button type="button" className="button button-outline pos-cashier-ctrl-btn is-out" disabled={!cashMovementRecoveryReady||Boolean(pendingCashMovement)} onClick={()=>{setCashMovementDirection('out');setCashMovementAmount('');setCashMovementReason('');setShowCashMovementModal(true);}}><Minus size={12}/> - Retiro</button>
-          <Link to="/operaciones/flujos?tab=cash" className="button button-outline">Arqueo / Cerrar turno <ArrowUpRight size={14}/></Link>
-          {hasPermission('cash', 'view') && <Link to="/operaciones/cajas-abiertas" className="button button-outline">Control cajas abiertas <ArrowUpRight size={14}/></Link>}
-        </>:cashierSession.error?<span className="inventory-status pending" title={cashierSession.error}>No se pudo verificar el turno</span>:<>
-          <span className="inventory-status pending">Sin turno abierto en {branchName}</span>
-          <div className="pos-cashier-quick-presets" role="group" aria-label="Apertura rápida de caja en 1 clic">
-            {['0','20','50','100'].map((val)=><button key={val} type="button" className="button button-outline pos-cashier-quick-chip" disabled={openingQuickCash} onClick={()=>void openCashSessionFromPOS(Number(val))}>Iniciar ${val}</button>)}
-          </div>
-          <button type="button" className="button button-dark pos-quick-cash-trigger" onClick={()=>setShowQuickCashOpen((open)=>!open)}><Wallet size={14}/> {showQuickCashOpen?'Ocultar':'Otro fondo'}</button>
+          <Link to="/operaciones/flujos?tab=cash" className="button button-outline">Arqueo / Cerrar <ArrowUpRight size={14}/></Link>
+          {hasPermission('cash', 'view') && <Link to="/operaciones/cajas-abiertas" className="button button-outline">Cajas abiertas <ArrowUpRight size={14}/></Link>}
+        </>:<>
+          <span className="inventory-status available">Caja automática · se inicia sola al cobrar en {branchName}</span>
+          <button type="button" className="button button-outline pos-quick-cash-trigger" onClick={()=>setShowQuickCashOpen((open)=>!open)}><Wallet size={14}/> {showQuickCashOpen?'Ocultar base':'Declarar base'}</button>
           <Link to="/operaciones/flujos?tab=cash" className="button button-outline">Flujos de caja <ArrowUpRight size={14}/></Link>
           {hasPermission('cash', 'view') && <Link to="/operaciones/cajas-abiertas" className="button button-outline">Cajas abiertas <ArrowUpRight size={14}/></Link>}
         </>}
@@ -2892,7 +3320,10 @@ export function PosPage() {
             </>}
             {(selectedCartProduct||cartEntryType==='custom-area'||cartEntryType==='custom-quantity')&&<CommercialFinishingControls value={cartFinishing} onChange={setCartFinishing} quantity={cartQuantityNumber} prices={data.calculatorSettings||{}} allowEyelets={cartMode==='area'&&(cartEntryType!=='catalog'||selectedCartProduct?.customOptions?.allow_eyelets!==false)} allowDesign={selectedCartProduct?.customOptions?.allow_design!==false} idPrefix="pos-cart-finishing"/>}
             {selectedCartProduct&&cartCalculation&&<div className="pos-calculation-total"><span>{cartMode==='area'?`${cartAreaPerPiece.toFixed(4)} m² por pieza × ${cartQuantityNumber} · ${cartCalculation.billedQuantity.toFixed(4)} m² en total`:`${cartQuantityNumber} ${selectedCartProduct.unit||'unidades'} · tarifa por ${selectedCartProduct.unit||'unidad'}`}</span><strong>{formatMoney(cartCalculation.total+cartFinishingEstimate.total)}</strong></div>}
-            <button className="button button-outline pos-add-item" type="button" onClick={addCartLine} disabled={Boolean(selectedCartProduct&&!cartPriceAvailable)||Boolean(invalidMeasurementStockLink)}><Plus size={15}/> Agregar al carrito</button>
+            <div className="pos-builder-action-row">
+              <button className="button button-outline pos-add-item" type="button" onClick={addCartLine} disabled={Boolean(selectedCartProduct&&!cartPriceAvailable)||Boolean(invalidMeasurementStockLink)}><Plus size={15}/> Agregar al carrito</button>
+              {selectedCartProduct&&cartCalculation&&<button className="button button-outline" type="button" onClick={()=>void copyQuickProductWhatsApp()} title="Copiar cálculo rápido para WhatsApp sin agregar al carrito"><Copy size={14}/> WhatsApp rápido</button>}
+            </div>
            </section>
          </>}
          <div className="pos-step-actions">
@@ -2984,7 +3415,36 @@ export function PosPage() {
               </section>}
           {!form.quoteId&&cart.length>0&&<section className="pos-discount-editor" aria-labelledby="pos-discount-title"><div className="pos-discount-heading"><div><span className="eyebrow">AJUSTE COMERCIAL</span><h3 id="pos-discount-title">Descuento de la venta</h3></div><div className="pos-discount-heading-actions"><strong>{manualDiscountPercent}%</strong><button className="pos-discount-visibility-toggle" type="button" aria-expanded={discountControlsVisible} aria-controls="pos-discount-controls" aria-label={`${discountControlsVisible?'Ocultar':'Mostrar'} controles de descuento`} onClick={()=>setDiscountControlsVisible(visible=>!visible)}>{discountControlsVisible?'Ocultar':'Mostrar'}<ChevronDown size={13} aria-hidden="true"/></button></div></div><div id="pos-discount-controls" className="pos-discount-controls" hidden={!discountControlsVisible}><div className="pos-discount-slider-row"><label htmlFor="pos-discount-percent">Porcentaje de descuento <span>Hasta 40%</span></label><input id="pos-discount-percent" type="range" min="0" max="40" step="1" value={manualDiscountPercent} onChange={(event)=>setDiscountPercent(event.target.value)} aria-describedby="pos-discount-hint"/><div className="pos-discount-milestones">{[0,5,10,15,20,40].map((value)=><button key={value} type="button" className={manualDiscountPercent===value?'is-active':''} onClick={()=>setDiscountPercent(String(value))}>{value}%</button>)}</div></div>{manualDiscountAmount>0&&<label className="pos-discount-reason" htmlFor="pos-discount-reason">Motivo del descuento <span>Obligatorio · {discountReason.trim().length}/300</span><input id="pos-discount-reason" type="text" maxLength={300} value={discountReason} onChange={(event)=>setDiscountReason(event.target.value)} aria-invalid={!discountReasonValid} placeholder="Ej.: cliente frecuente, volumen acordado"/></label>}<p id="pos-discount-hint" className="pos-discount-hint">El descuento se registra en la venta y requiere un motivo. Las cotizaciones aprobadas conservan su desglose.</p></div></section>}
           {(form.quoteId||cart.length>0)&&<POSFinancialBreakdown subtotal={activeSubtotal} lineDiscount={activeLineDiscount} discount={activeDiscount} discountLabel={form.quoteId?'Descuento':'Descuento de la venta'} taxRate={activeTaxRate} taxAmount={activeTaxAmount} total={activeTotal} shipping={activeShipping} taxApplied={activeTaxApplied} taxLabel={activeTaxLabel} className="pos-sidebar-financial"/>}
-          {cart.length>0&&!fulfillment.installationRequired&&<button type="button" className="button button-outline pos-direct-payment-button" disabled={pendingSaleRecoveryMode} title={pendingSaleRecoveryMode?'Resuelve la recuperación pendiente antes de editar el cobro':undefined} onClick={()=>{setPayments((current)=>prefillPrimaryPaymentAmount(current,activeTotal));continueToPayment();}}>Ir directo a cobrar <ChevronRight size={15} aria-hidden="true"/></button>}
+          {commercialMode==='quote'&&!form.quoteId&&(
+            <section className="pos-quote-options-card" aria-label="Condiciones de cotización y proforma">
+              <div className="pos-quote-options-head">
+                <span className="eyebrow">CONDICIONES DE PROFORMA</span>
+                <label className="pos-quote-iva-toggle">
+                  <input type="checkbox" checked={quoteApplyIva} onChange={(e)=>setQuoteApplyIva(e.target.checked)}/>
+                  <span>Incluir IVA ({configuredTaxRate}%)</span>
+                </label>
+              </div>
+              <div className="pos-quote-options-grid">
+                <label>
+                  <span>Validez (días)</span>
+                  <input type="number" min={1} max={180} value={quoteValidityDays} onChange={(e)=>setQuoteValidityDays(e.target.value)}/>
+                </label>
+                <label>
+                  <span>Anticipo (%)</span>
+                  <input type="number" min={0} max={100} value={quoteDepositPercent} onChange={(e)=>setQuoteDepositPercent(e.target.value)}/>
+                </label>
+              </div>
+              {cart.length>0&&<div className="pos-quote-deposit-summary">
+                <span>Anticipo ({quoteDepositRate}%): <b>{formatMoney(quoteDepositAmount)}</b></span>
+                <span>Saldo contra entrega: <b>{formatMoney(quoteBalanceAmount)}</b></span>
+              </div>}
+              <label className="pos-quote-notes-field">
+                <span>Notas de la propuesta</span>
+                <textarea rows={2} maxLength={1200} value={quoteNotes} onChange={(e)=>setQuoteNotes(e.target.value)} placeholder="Condiciones comerciales, tiempos de entrega o garantías…"/>
+              </label>
+            </section>
+          )}
+          {commercialMode==='sale'&&cart.length>0&&!fulfillment.installationRequired&&<button type="button" className="button button-outline pos-direct-payment-button" disabled={pendingSaleRecoveryMode} title={pendingSaleRecoveryMode?'Resuelve la recuperación pendiente antes de editar el cobro':undefined} onClick={()=>{setPayments((current)=>prefillPrimaryPaymentAmount(current,activeTotal));continueToPayment();}}>Ir directo a cobrar <ChevronRight size={15} aria-hidden="true"/></button>}
         <section className="pos-payment-section" hidden={checkoutStep!=='payment'}>
           <div className="pos-payment-title"><div><span className="eyebrow">COBRO Y RECAUDACIÓN</span><h3>Forma de pago</h3></div><label className="pos-charge-toggle"><input type="checkbox" checked={chargeNow} onChange={(event)=>setChargeNow(event.target.checked)}/> Cobrar ahora</label></div>
           {chargeNow?<>
@@ -3018,13 +3478,22 @@ export function PosPage() {
               <span className={paymentBreakdown.balance>0?'pos-balance-pending':''}>Saldo pendiente: <b>{formatMoney(paymentBreakdown.balance)}</b></span>
             </div>
             {paymentBreakdown.nonCashOverpayment>0&&<p className="pos-checkout-guidance" role="alert">Los pagos con tarjeta o transferencia superan el total. Ajusta esos importes; el vuelto se calcula para efectivo.</p>}{paymentBreakdown.cashWithoutBalance&&<p className="pos-checkout-guidance" role="alert">Tarjeta o transferencia ya cubren el total. Quita el efectivo adicional.</p>}
-            {cashShiftUnavailable&&<div className="pos-checkout-guidance" role="status"><CircleHelp size={15}/><span>{cashierSession.error?'No se pudo verificar tu turno. Vuelve a cargar la página o revisa la sucursal.':'Para recibir efectivo, primero abre tu turno de caja.'}</span>{!cashierSession.error&&<div className="pos-guidance-actions"><button type="button" className="button button-outline" onClick={()=>{setShowQuickCashOpen(true);window.scrollTo({top:0,behavior:'smooth'});}}>Abrir turno aquí</button><Link to="/operaciones/flujos?tab=cash">Ir a Flujos</Link></div>}</div>}
           </>:<p className="pos-credit-note">La orden se registrará como crédito / cuenta por cobrar con saldo pendiente ({formatMoney(activeTotal)}) y sin pagos iniciales.</p>}
         </section>
         {activeParkedOrderId&&<div className="pos-parked-active"><span>ORDEN RECUPERADA</span><b>Se conserva en espera hasta confirmar la venta.</b></div>}
         <div className="pos-submit-actions">
           <button className="button button-outline" type="button" disabled={parking||(pendingSaleRecoveryMode&&!activeParkedOrderId)||(!form.quoteId&&!cart.length)||(!form.quoteId&&taxConfigurationStatus!=='ready')} onClick={parkCurrentOrder}>{parking?'Guardando…':activeParkedOrderId?'Actualizar orden en espera':'Guardar en espera'} <ClipboardList size={15}/></button>
-          {checkoutStep==='order'?<button className="button button-dark" type="button" onClick={advanceFromOrder}>{requiresWorkDetails?'Ir a detalles':'Revisar y cobrar'} <ChevronRight size={15}/></button>:checkoutStep==='details'?<button className="button button-dark" type="button" onClick={continueToPayment}>Revisar y cobrar <ChevronRight size={15}/></button>:<button className="button button-dark form-submit" type="submit" disabled={!canSubmitSale}>{savingSale?'Guardando venta…':'Confirmar orden'} <Check size={16}/></button>}
+          {commercialMode==='quote' && canEditQuotes && !form.quoteId && (
+            <button className="button button-dark" type="button" disabled={savingQuote||!cart.length||activeSubtotal<=0} onClick={()=>void saveCartAsQuote()}>
+              <FileText size={15}/> {savingQuote?'Guardando…':'Guardar cotización'}
+            </button>
+          )}
+          {commercialMode==='quote' && cart.length>0 && (
+            <button className="button button-outline" type="button" onClick={()=>{setCommercialMode('sale'); advanceFromOrder();}}>
+              <ShoppingCart size={15}/> Pasar a cobro
+            </button>
+          )}
+          {commercialMode==='sale' && (checkoutStep==='order'?<button className="button button-dark" type="button" onClick={advanceFromOrder}>{requiresWorkDetails?'Ir a detalles':'Revisar y cobrar'} <ChevronRight size={15}/></button>:checkoutStep==='details'?<button className="button button-dark" type="button" onClick={continueToPayment}>Revisar y cobrar <ChevronRight size={15}/></button>:<button className="button button-dark form-submit" type="submit" disabled={!canSubmitSale}>{savingSale?'Guardando venta…':'Confirmar orden'} <Check size={16}/></button>)}
         </div>
         {submitBlockReason&&<p className="pos-submit-guidance" role="status">{submitBlockReason}</p>}
         </aside>
@@ -3054,6 +3523,31 @@ export function PosPage() {
           <button className="button button-dark" type="submit" disabled={savingBalancePayment===sale.id||!balancePaymentRecoveryReady}>{savingBalancePayment===sale.id?'Guardando…':pendingBalancePaymentBySale[sale.id]?'Reintentar abono pendiente':'Guardar abono'}</button>
          </form>}</article>)}</div>}
         {posSalesStatus==='ready'&&posSalesHasMore&&<div className="pos-recent-pagination"><span>Mostrando {posSalesPage*40+salesToday.length} de {posSalesSummary.totalCount}</span><button type="button" className="button button-outline" onClick={()=>setPosSalesPage((page)=>page+1)}>Cargar más ventas</button></div>}
+      </section>
+      <section className="panel pos-quotes-panel" aria-label="Cotizaciones recientes">
+        <div className="panel-heading"><div><span className="eyebrow">PROFORMAS Y COTIZACIONES</span><h2>Cotizaciones recientes</h2></div><span className="muted-count">{filteredRecentQuotes.length} visibles</span></div>
+        <div className="pos-parked-toolbar"><div className="search-input"><Search size={14}/><input type="search" value={quoteHistoryQuery} onChange={(e)=>setQuoteHistoryQuery(e.target.value)} placeholder="Buscar código COT-, cliente o nota…" aria-label="Buscar cotizaciones recientes"/></div></div>
+        {filteredRecentQuotes.length===0?<EmptyState icon={FileText} title="Sin cotizaciones recientes" text="Cambia arriba a «Cotización / Proforma» para guardar presupuestos con 1 clic."/>:<div className="activity-list">{filteredRecentQuotes.map((quote:any)=>{
+          const isAccepted=quote.status==='accepted'&&quote.price_confirmed;
+          return <article className="sale-activity pos-parked-card" key={quote.id}>
+            <div className="sale-row">
+              <span className="sale-icon"><FileText size={17}/></span>
+              <span>
+                <b>{quote.quote_code||'COT'} · {quote.customer_name||'Cliente'}</b>
+                <small>{isAccepted?'Aceptada para POS':quote.status==='draft'?'Borrador / propuesta':quote.status} · {quote.updated_at?new Date(quote.updated_at).toLocaleString('es-EC',{dateStyle:'short',timeStyle:'short'}):''}</small>
+              </span>
+              <strong>{formatMoney(quote.selected_total??quote.normal_total??0)}</strong>
+            </div>
+            <div className="pos-sale-card-actions">
+              <button className="button button-dark" type="button" disabled={acceptingQuoteId===quote.id} onClick={()=>void acceptAndLoadQuote(quote)}>
+                <ShoppingCart size={13}/> {acceptingQuoteId===quote.id?'Cargando…':isAccepted?'Cobrar en POS':'Aceptar y cobrar'}
+              </button>
+              <button className="button button-outline" type="button" onClick={()=>setDetailTarget({kind:'quote',id:quote.id,code:quote.quote_code||'COT'})}>
+                Ver ficha
+              </button>
+            </div>
+          </article>;
+        })}</div>}
       </section>
     </div><div className="notice-box"><span><CircleHelp size={17}/></span><div><b>Antes de confirmar</b><p>Los vínculos conectan productos con variantes de inventario; la disponibilidad depende de un conteo físico registrado por sucursal. Si falta el conteo o la existencia no alcanza, el POS lo muestra como pendiente y permite marcar la compra urgente al confirmar. Las órdenes en espera no reservan existencias y esta pantalla no emite comprobantes tributarios.</p></div></div>
      {isExecutivePreviewOpen && (
