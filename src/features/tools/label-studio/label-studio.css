@@ -1,0 +1,894 @@
+.vc-label-studio {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.vc-label-studio *,
+.vc-label-studio *::before,
+.vc-label-studio *::after {
+  box-sizing: border-box;
+}
+
+.vc-label-direction-tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 5px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(11, 12, 18, 0.65);
+}
+
+.vc-label-direction-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: rgba(248, 247, 250, 0.78);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.vc-label-direction-tabs button.is-active {
+  background: linear-gradient(135deg, #e5007e, #a100ff);
+  color: #ffffff;
+}
+
+.vc-label-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  gap: 22px;
+  min-width: 0;
+}
+
+.vc-label-controls,
+.vc-label-preview-col {
+  display: grid;
+  gap: 16px;
+  align-content: start;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.vc-label-card-box {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.03);
+  min-width: 0;
+}
+
+.vc-label-box-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.vc-label-box-head b {
+  font-size: 13.5px;
+  color: #ffffff;
+}
+
+.vc-label-subbadge {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #f3c2e1;
+}
+
+.vc-label-upload-btn,
+.vc-label-lock-btn,
+.vc-label-inline-ai-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.07);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.vc-label-lock-btn.is-locked {
+  border-color: rgba(244, 155, 215, 0.55);
+  background: rgba(229, 0, 126, 0.18);
+}
+
+.vc-label-inline-ai-btn {
+  border-color: #ff42aa;
+  background: rgba(229, 0, 126, 0.24);
+}
+
+.vc-label-shape-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+  gap: 8px;
+}
+
+.vc-label-shape-grid button,
+.vc-label-sheet-presets button {
+  display: grid;
+  gap: 2px;
+  text-align: left;
+  padding: 9px 10px;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  background: rgba(12, 13, 21, 0.72);
+  color: #f8f7fa;
+  cursor: pointer;
+}
+
+.vc-label-shape-grid button.is-active,
+.vc-label-sheet-presets button.is-active {
+  border-color: #ff2b9c;
+  background: rgba(229, 0, 126, 0.2);
+}
+
+.vc-label-shape-grid button b,
+.vc-label-sheet-presets button b {
+  font-size: 12px;
+}
+
+.vc-label-shape-grid button small,
+.vc-label-sheet-presets button small {
+  font-size: 10.5px;
+  color: rgba(248, 247, 250, 0.68);
+}
+
+.vc-label-artwork-pill {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(10, 11, 18, 0.75);
+}
+
+.vc-label-artwork-pill img {
+  width: 42px;
+  height: 42px;
+  border-radius: 8px;
+  object-fit: contain;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.vc-label-artwork-pill > div {
+  flex: 1 1 140px;
+  min-width: 0;
+  display: grid;
+}
+
+.vc-label-artwork-pill b {
+  font-size: 12.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vc-label-artwork-pill small {
+  font-size: 11px;
+  color: rgba(248, 247, 250, 0.7);
+}
+
+.vc-label-error-text {
+  margin: 0;
+  color: #fca5a5;
+  font-size: 12px;
+}
+
+.vc-label-fields-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.vc-label-fields-3 label {
+  display: grid;
+  gap: 5px;
+  font-size: 12px;
+  color: rgba(248, 247, 250, 0.85);
+}
+
+.vc-label-fields-3 input,
+.vc-label-qty-pills input {
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(10, 11, 18, 0.86);
+  color: #ffffff;
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.vc-label-preset-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+
+.vc-label-preset-chips > button {
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.05);
+  color: #f8f7fa;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.vc-label-rotate-toggle {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.vc-label-sheet-presets {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
+}
+
+.vc-label-yield-strip,
+.vc-label-reverse-results {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.vc-label-yield-strip > div,
+.vc-label-reverse-results > div {
+  display: grid;
+  gap: 2px;
+  padding: 10px;
+  border-radius: 12px;
+  background: rgba(10, 11, 18, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.vc-label-yield-strip small,
+.vc-label-reverse-results small {
+  font-size: 11px;
+  color: rgba(248, 247, 250, 0.68);
+}
+
+.vc-label-yield-strip strong,
+.vc-label-reverse-results strong {
+  font-size: 16px;
+  color: #ffffff;
+}
+
+.vc-label-yield-strip span,
+.vc-label-reverse-results span {
+  font-size: 11px;
+  color: #f3a6d4;
+}
+
+.vc-label-qty-row {
+  display: grid;
+  gap: 8px;
+  font-size: 12.5px;
+}
+
+.vc-label-qty-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+
+.vc-label-qty-pills button {
+  min-width: 44px;
+  min-height: 36px;
+  padding: 0 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.05);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.vc-label-qty-pills button.is-active {
+  border-color: #ff2b9c;
+  background: rgba(229, 0, 126, 0.24);
+}
+
+.vc-label-qty-pills input {
+  width: 96px;
+}
+
+.vc-label-material-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.vc-label-material-cards button {
+  display: grid;
+  gap: 5px;
+  text-align: left;
+  padding: 12px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  background: rgba(12, 13, 21, 0.78);
+  color: #ffffff;
+  cursor: pointer;
+}
+
+.vc-label-material-cards button.is-active {
+  border-color: #ff2b9c;
+  background: rgba(229, 0, 126, 0.18);
+}
+
+.vc-label-mat-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.vc-label-mat-head b {
+  font-size: 13px;
+}
+
+.vc-label-mat-head span {
+  font-size: 12px;
+  font-weight: 800;
+  color: #f49bd7;
+}
+
+.vc-label-material-cards small {
+  font-size: 11px;
+  line-height: 1.35;
+  color: rgba(248, 247, 250, 0.72);
+}
+
+.vc-label-design-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(11, 12, 19, 0.6);
+  cursor: pointer;
+}
+
+.vc-label-design-toggle input {
+  margin-top: 3px;
+  accent-color: #e5007e;
+}
+
+.vc-label-design-toggle b {
+  display: block;
+  font-size: 12.5px;
+}
+
+.vc-label-design-toggle small {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  line-height: 1.35;
+  color: rgba(248, 247, 250, 0.72);
+}
+
+.vc-label-quarter-note {
+  display: grid;
+  gap: 4px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(251, 191, 36, 0.35);
+  background: rgba(245, 158, 11, 0.1);
+}
+
+.vc-label-quarter-note b {
+  font-size: 13px;
+  color: #fde68a;
+}
+
+.vc-label-quarter-note small {
+  font-size: 12px;
+  color: #fef3c7;
+}
+
+.vc-label-total-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(244, 155, 215, 0.34);
+  background: linear-gradient(135deg, rgba(229, 0, 126, 0.16), rgba(99, 102, 241, 0.14));
+}
+
+.vc-label-total-bar > div {
+  display: grid;
+  gap: 2px;
+}
+
+.vc-label-total-bar small {
+  font-size: 11.5px;
+  color: rgba(248, 247, 250, 0.8);
+}
+
+.vc-label-total-bar strong {
+  font-size: 20px;
+  color: #ffffff;
+}
+
+.vc-label-total-bar span {
+  font-size: 11.5px;
+  color: #f3c2e1;
+}
+
+.vc-label-cta-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 0 18px;
+  border-radius: 12px;
+  border: 1px solid #ff42aa;
+  background: linear-gradient(135deg, #e5007e, #a100ff);
+  color: #ffffff;
+  font-size: 13.5px;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.vc-label-cta-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.vc-label-preview-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.vc-label-preview-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.vc-label-preview-tabs button,
+.vc-label-backdrop-pills button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.05);
+  color: #f8f7fa;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.vc-label-preview-tabs button.is-active,
+.vc-label-backdrop-pills button.is-active {
+  border-color: #ff2b9c;
+  background: rgba(229, 0, 126, 0.24);
+}
+
+.vc-label-backdrop-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.vc-label-contour-panel,
+.vc-label-sheet-panel {
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+  border-radius: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.vc-label-contour-stage {
+  position: relative;
+  min-height: 320px;
+  max-height: 430px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+}
+
+.vc-label-contour-stage.is-backdrop-checker {
+  background-color: #1c1f2b;
+  background-image:
+    linear-gradient(45deg, rgba(255, 255, 255, 0.08) 25%, transparent 25%),
+    linear-gradient(-45deg, rgba(255, 255, 255, 0.08) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, rgba(255, 255, 255, 0.08) 75%),
+    linear-gradient(-45deg, transparent 75%, rgba(255, 255, 255, 0.08) 75%);
+  background-size: 20px 20px;
+  background-position: 0 0, 0 10px, 10px -10px, -10px 0;
+}
+
+.vc-label-contour-stage.is-backdrop-dark {
+  background: #090a10;
+}
+
+.vc-label-contour-stage.is-backdrop-light {
+  background: #ffffff;
+}
+
+.vc-label-contour-stage.is-backdrop-vinyl {
+  background: linear-gradient(135deg, #e5e7eb, #cbd5e1);
+}
+
+.vc-label-contour-svg {
+  width: min(100%, 300px);
+  max-height: 290px;
+  height: auto;
+  transition: transform 0.15s ease;
+}
+
+.vc-label-cut-legend {
+  position: absolute;
+  bottom: 10px;
+  left: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(11, 12, 18, 0.85);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.vc-label-cut-legend i {
+  display: inline-block;
+  width: 12px;
+  height: 3px;
+  border-radius: 2px;
+  background: #ff009d;
+}
+
+.vc-label-signmaster-controls {
+  display: grid;
+  gap: 14px;
+}
+
+.vc-label-control-title {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 700;
+  margin-bottom: 8px;
+}
+
+.vc-label-finish-pills,
+.vc-label-offset-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.vc-label-finish-pills button,
+.vc-label-offset-presets button {
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(14, 15, 24, 0.78);
+  color: #f8f7fa;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.vc-label-finish-pills button.is-active,
+.vc-label-offset-presets button.is-active {
+  border-color: #ff2b9c;
+  background: rgba(229, 0, 126, 0.24);
+}
+
+.vc-label-finish-desc {
+  display: block;
+  margin-top: 6px;
+  font-size: 11.5px;
+  color: rgba(248, 247, 250, 0.72);
+}
+
+.vc-label-offset-grid {
+  display: grid;
+  gap: 12px;
+}
+
+.vc-label-range {
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.vc-label-range > div:first-child {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.vc-label-range input[type='range'] {
+  width: 100%;
+  accent-color: #e5007e;
+}
+
+.vc-label-export-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.vc-label-export-btn,
+.vc-label-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 0 14px;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.vc-label-sheet-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  font-size: 12.5px;
+  color: rgba(248, 247, 250, 0.85);
+}
+
+.vc-label-sheet-metrics span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.vc-label-sheet-canvas-wrap {
+  display: grid;
+  place-items: center;
+  padding: 12px;
+  border-radius: 14px;
+  background: rgba(10, 11, 18, 0.8);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.vc-label-sheet-canvas {
+  display: block;
+  border-radius: 8px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+
+.vc-label-sheet-footnote {
+  margin: 0;
+  font-size: 12px;
+  color: rgba(248, 247, 250, 0.72);
+}
+
+.vc-label-studio.is-internal {
+  background: var(--surface, #131622);
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.14));
+  border-radius: 20px;
+  padding: 22px;
+  color: var(--ink, #f5f7fb);
+}
+
+@media (max-width: 1180px) {
+  .vc-label-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .vc-label-fields-3,
+  .vc-label-yield-strip,
+  .vc-label-reverse-results,
+  .vc-label-material-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+html[data-public-theme="light"] .public-site .vc-label-studio,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal {
+  background: #ffffff;
+  color: #1f1928;
+  border-color: #dfd4ea;
+}
+
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-tool-card-head h2,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-tool-card-head h2,
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-box-head b,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-box-head b,
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-yield-strip strong,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-yield-strip strong,
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-reverse-results strong,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-reverse-results strong,
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-total-bar strong,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-total-bar strong {
+  color: #1f1928;
+}
+
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-tool-kicker,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-tool-kicker,
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-mat-head span,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-mat-head span,
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-yield-strip span,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-yield-strip span,
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-reverse-results span,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-reverse-results span,
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-total-bar span,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-total-bar span {
+  color: #9e1268;
+}
+
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-card-box,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-card-box,
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-contour-panel,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-contour-panel,
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-sheet-panel,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-sheet-panel {
+  background: #faf7fd;
+  border-color: #dfd3ea;
+}
+
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-direction-tabs,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-direction-tabs {
+  background: #f3edf9;
+  border-color: #dfd3ea;
+}
+
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-direction-tabs button:not(.is-active),
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-direction-tabs button:not(.is-active) {
+  color: #3e334d;
+}
+
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-shape-grid button,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-shape-grid button,
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-sheet-presets button,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-sheet-presets button,
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-material-cards button,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-material-cards button,
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-fields-3 input,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-fields-3 input,
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-qty-pills input,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-qty-pills input,
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-qty-pills button,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-qty-pills button,
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-preset-chips > button,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-preset-chips > button,
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-preview-tabs button,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-preview-tabs button,
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-backdrop-pills button,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-backdrop-pills button,
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-finish-pills button,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-finish-pills button,
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-offset-presets button,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-offset-presets button,
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-upload-btn,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-upload-btn,
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-lock-btn,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-lock-btn,
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-export-btn,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-export-btn,
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-copy-btn,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-copy-btn,
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-yield-strip > div,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-yield-strip > div,
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-reverse-results > div,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-reverse-results > div,
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-design-toggle,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-design-toggle,
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-artwork-pill,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-artwork-pill {
+  background: #ffffff;
+  border-color: #d7cae4;
+  color: #241d2e;
+}
+
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-shape-grid button.is-active,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-shape-grid button.is-active,
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-sheet-presets button.is-active,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-sheet-presets button.is-active,
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-material-cards button.is-active,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-material-cards button.is-active,
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-qty-pills button.is-active,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-qty-pills button.is-active,
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-preview-tabs button.is-active,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-preview-tabs button.is-active,
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-backdrop-pills button.is-active,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-backdrop-pills button.is-active,
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-finish-pills button.is-active,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-finish-pills button.is-active,
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-offset-presets button.is-active,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-offset-presets button.is-active {
+  background: #fdf0f8;
+  border-color: #d1177f;
+}
+
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-fields-3 label,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-fields-3 label,
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-shape-grid button small,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-shape-grid button small,
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-sheet-presets button small,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-sheet-presets button small,
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-material-cards small,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-material-cards small,
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-design-toggle small,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-design-toggle small,
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-finish-desc,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-finish-desc,
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-sheet-metrics,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-sheet-metrics,
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-sheet-footnote,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-sheet-footnote,
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-yield-strip small,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-yield-strip small,
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-reverse-results small,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-reverse-results small,
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-total-bar small,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-total-bar small {
+  color: #5b4e6b;
+}
+
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-subbadge,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-subbadge {
+  background: #f5e6f0;
+  color: #931361;
+}
+
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-quarter-note b,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-quarter-note b {
+  color: #92400e;
+}
+
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-quarter-note small,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-quarter-note small {
+  color: #78350f;
+}

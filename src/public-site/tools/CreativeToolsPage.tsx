@@ -1,15 +1,22 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowRight, ArrowUpRight, FileCheck2, QrCode, Smartphone, Sparkles } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Eraser, FileCheck2, QrCode, Smartphone, Sparkles, Tag } from 'lucide-react';
 import { AmbientVideoLayer } from '../AmbientVideoLayer';
 import { ProductDesignStudio } from './ProductDesignStudio';
 import { QrPrintStudio } from './QrPrintStudio';
 import { ArtworkPreflightDropzone } from '../quote/ArtworkPreflightDropzone';
+import { LabelStudio } from '../../features/tools/label-studio/LabelStudio';
+import {
+  BackgroundRemoverStudio,
+  type LabelArtworkHandoff,
+} from '../../features/tools/bg-remover/BackgroundRemoverStudio';
 
 export function CreativeToolsPage() {
   const [searchParams] = useSearchParams();
   const initialBaseId = searchParams.get('base') || undefined;
   const returnTo = searchParams.get('returnTo');
+  const [labelArtwork, setLabelArtwork] = useState<LabelArtworkHandoff | null>(null);
+
   useEffect(() => {
     const prev = document.title;
     document.title = 'Herramientas creativas gratis · Visual Corp';
@@ -17,6 +24,13 @@ export function CreativeToolsPage() {
       document.title = prev;
     };
   }, []);
+
+  const handleSendToLabelStudio = (artwork: LabelArtworkHandoff) => {
+    setLabelArtwork(artwork);
+    window.setTimeout(() => {
+      document.getElementById('calculadora-etiquetas')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
+  };
 
   return (
     <div className="vc-tools-page">
@@ -39,9 +53,15 @@ export function CreativeToolsPage() {
             </Link>
           )}
           <p>
-              Compón una propuesta con imágenes, textos y formas sobre productos, crea un QR vectorial y comprueba la resolución de tu archivo antes de cotizar. Todo funciona gratis y en tu navegador.
+            Calcula etiquetas por plancha con vista previa de corte tipo SignMaster, convierte imágenes a PNG sin fondo por lote, compón propuestas sobre productos, crea un QR vectorial y verifica la resolución de tus archivos.
           </p>
           <nav className="vc-tools-jump-nav" aria-label="Saltar a una herramienta">
+            <a href="#calculadora-etiquetas">
+              <Tag size={15} aria-hidden="true" /> Etiquetas y planchas
+            </a>
+            <a href="#quitar-fondo">
+              <Eraser size={15} aria-hidden="true" /> PNG y quitar fondo
+            </a>
             <a href="#probador-logo">
               <Sparkles size={15} aria-hidden="true" /> Editor de diseño
             </a>
@@ -52,13 +72,15 @@ export function CreativeToolsPage() {
               <FileCheck2 size={15} aria-hidden="true" /> Verificador DPI
             </a>
             <Link to="/control-impresora">
-              <Smartphone size={15} aria-hidden="true" /> Control
+              <Smartphone size={15} aria-hidden="true" /> Visual Corp Control
             </Link>
           </nav>
         </div>
       </header>
 
       <div className="vc-tools-workspace">
+        <LabelStudio mode="public" incomingArtwork={labelArtwork} quotePath="/cotizador" />
+        <BackgroundRemoverStudio variant="public" onSendToLabelStudio={handleSendToLabelStudio} />
         <ProductDesignStudio initialBaseId={initialBaseId} />
         <QrPrintStudio />
 
@@ -76,7 +98,7 @@ export function CreativeToolsPage() {
               <br />a <em>lo tangible.</em>
             </h2>
             <p>
-              Si ya tienes tu vista previa, QR o archivo verificado, compártelo con nuestro equipo en Milagro y te ayudamos a definir materiales, cantidades y acabados.
+              Si ya tienes tus etiquetas calculadas, vista previa, QR o archivo verificado, compártelo con nuestro equipo en Milagro y te ayudamos a definir materiales, cantidades y acabados.
             </p>
           </div>
           <div className="vc-tools-footer-actions">

@@ -1,4 +1,4 @@
-import { ArrowUpRight, Box, Layers3, Printer, Smartphone, Type, Wrench } from 'lucide-react';
+import { ArrowUpRight, Box, Eraser, Layers3, Printer, Scissors, Smartphone, Tag, Type, Wrench } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { AppFrame, PageHeading } from '../../app/layout';
 import './tools-hub-page.css';
@@ -14,9 +14,59 @@ export function ToolsHubPage() {
       <section className="tools-hub" aria-label="Herramientas disponibles">
         <div className="tools-hub__intro">
           <div><span className="tools-hub__intro-icon"><Wrench size={18} aria-hidden="true" /></span><p>Las herramientas que creemos para Visual Corp aparecerán aquí.</p></div>
-          <span className="tools-hub__count">4 disponibles</span>
+          <span className="tools-hub__count">6 disponibles</span>
         </div>
         <div className="tools-hub__grid">
+          <Link className="tools-hub__card" to="/operaciones/herramientas/etiquetas">
+            <div
+              className="tools-hub__card-art"
+              aria-hidden="true"
+              style={{
+                background:
+                  'radial-gradient(ellipse at 50% 45%, rgba(229, 0, 126, 0.38), transparent 65%), linear-gradient(140deg, #1b1124, #0f101a)',
+                color: '#f48fd0',
+              }}
+            >
+              <div className="tools-hub__art-grid" />
+              <div className="tools-hub__box-drawing" style={{ transform: 'none' }}>
+                <Tag size={70} strokeWidth={1.15} />
+              </div>
+              <span className="tools-hub__art-tag"><Scissors size={12} /> Planchas + SignMaster SVG</span>
+            </div>
+            <div className="tools-hub__card-content">
+              <div>
+                <span className="tools-hub__status"><i /> Disponible · Nuevo</span>
+                <h2>Etiquetas y planchas</h2>
+                <p>Calcula planchas 90×90 o medidas internas personalizadas, sube PNG y genera trazado de corte SignMaster.</p>
+              </div>
+              <span className="tools-hub__open"><span>Abrir herramienta</span><ArrowUpRight size={17} aria-hidden="true" /></span>
+            </div>
+          </Link>
+          <Link className="tools-hub__card" to="/operaciones/herramientas/quitar-fondo">
+            <div
+              className="tools-hub__card-art"
+              aria-hidden="true"
+              style={{
+                background:
+                  'radial-gradient(ellipse at 50% 45%, rgba(16, 185, 129, 0.34), transparent 65%), linear-gradient(140deg, #0f2222, #0d131d)',
+                color: '#6ee7b7',
+              }}
+            >
+              <div className="tools-hub__art-grid" />
+              <div className="tools-hub__box-drawing" style={{ transform: 'none' }}>
+                <Eraser size={70} strokeWidth={1.15} />
+              </div>
+              <span className="tools-hub__art-tag"><Layers3 size={12} /> PNG + IA WebGPU + ZIP</span>
+            </div>
+            <div className="tools-hub__card-content">
+              <div>
+                <span className="tools-hub__status"><i /> Disponible · Nuevo</span>
+                <h2>PNG y quitafondos por lote</h2>
+                <p>Convierte JPG o WebP a PNG transparente con IA local en el navegador y descarga individual o en ZIP.</p>
+              </div>
+              <span className="tools-hub__open"><span>Abrir herramienta</span><ArrowUpRight size={17} aria-hidden="true" /></span>
+            </div>
+          </Link>
           <Link className="tools-hub__card" to="/operaciones/herramientas/solidos-3d">
             <div className="tools-hub__card-art" aria-hidden="true">
               <div className="tools-hub__art-grid" />

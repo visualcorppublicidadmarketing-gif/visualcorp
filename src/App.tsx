@@ -80,6 +80,8 @@ const VisualCorpVault = lazy(() => import('./components/VisualCorpVault').then((
 const ClientOrderPortalPage = lazy(() => import('./pages/ClientOrderPortalPage').then((module) => ({ default: module.ClientOrderPortalPage })));
 const ShopFloorKiosk = lazy(() => import('./components/ShopFloorKiosk').then((module) => ({ default: module.ShopFloorKiosk })));
 const ToolsHub = lazy(() => import('./pages/operations/ToolsHubPage').then((module) => ({ default: module.ToolsHubPage })));
+const LabelStudioPage = lazy(() => import('./pages/operations/LabelStudioPage').then((module) => ({ default: module.LabelStudioPage })));
+const BackgroundRemoverPage = lazy(() => import('./pages/operations/BackgroundRemoverPage').then((module) => ({ default: module.BackgroundRemoverPage })));
 const BoxGeneratorPage = lazy(() => import('./pages/operations/BoxGeneratorPage').then((module) => ({ default: module.BoxGeneratorPage })));
 const MonogramGeneratorPage = lazy(() => import('./pages/operations/MonogramGeneratorPage').then((module) => ({ default: module.MonogramGeneratorPage })));
 const VectorModelPage = lazy(() => import('./pages/operations/VectorModelPage').then((module) => ({ default: module.VectorModelPage })));
@@ -180,6 +182,8 @@ function AppRouter() {
     <Route path="/admin/manual-aprendizaje/*" element={<ProtectedPage area="website"><ManualLearningPage area="admin"/></ProtectedPage>}/>
     <Route path="/operaciones/manual-aprendizaje/*" element={<ProtectedPage area="operations"><ManualLearningPage area="operations"/></ProtectedPage>}/>
     <Route path="/operaciones/herramientas" element={<ProtectedPage area="operations"><ToolsHub/></ProtectedPage>}/>
+    <Route path="/operaciones/herramientas/etiquetas" element={<ProtectedPage area="operations"><LabelStudioPage/></ProtectedPage>}/>
+    <Route path="/operaciones/herramientas/quitar-fondo" element={<ProtectedPage area="operations"><BackgroundRemoverPage/></ProtectedPage>}/>
     <Route path="/operaciones/herramientas/generador-cajas" element={<ProtectedPage area="operations"><BoxGeneratorPage/></ProtectedPage>}/>
     <Route path="/operaciones/herramientas/monogramas" element={<ProtectedPage area="operations"><MonogramGeneratorPage/></ProtectedPage>}/>
     <Route path="/operaciones/herramientas/vector-modelo" element={<ProtectedPage area="operations"><VectorModelPage/></ProtectedPage>}/>

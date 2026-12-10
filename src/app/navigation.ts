@@ -1,7 +1,7 @@
 import {
   BookOpen, Boxes, BriefcaseBusiness, Calculator, ChartNoAxesCombined,
   CalendarClock, CalendarDays, ClipboardList, Database, FileText, FolderOpen, Globe2, History, Image, Inbox, LayoutDashboard, Megaphone,
-  Newspaper, Palette, Printer, ShieldCheck, ShoppingBag, ShoppingCart, Sparkles, Target, Truck, Users, Wallet, Radio, Workflow, MapPin, Monitor, Box, Type, Wrench, Lightbulb, Layers3, Shapes, Download, type LucideIcon,
+  Newspaper, Palette, Printer, ShieldCheck, ShoppingBag, ShoppingCart, Sparkles, Tag, Target, Truck, Users, Wallet, Radio, Workflow, MapPin, Monitor, Box, Eraser, Type, Wrench, Lightbulb, Layers3, Shapes, Download, type LucideIcon,
 } from 'lucide-react';
 
 export type AppNavLink = {
@@ -153,6 +153,8 @@ export const workspaceNavigation: AppNavLink[] = [
   { to: '/operaciones/cajas-abiertas', label: 'Cajas abiertas', icon: Radio, module: 'sales', anyOf: ['sales', 'cash'], hiddenFromSidebar: true },
   { to: '/operaciones/rutas-productos', label: 'Rutas por producto', icon: Workflow, module: 'workshop', anyOf: ['sales', 'workshop'], hiddenFromSidebar: true },
   { to: '/operaciones/herramientas', label: 'Herramientas creativas', icon: Wrench, module: 'workshop', keywords: ['generadores', 'caja', 'monogramas', 'fabricación', 'corte láser'] },
+  { to: '/operaciones/herramientas/etiquetas', label: 'Etiquetas y planchas', icon: Tag, module: 'workshop', hiddenFromSidebar: true, keywords: ['etiquetas', 'stickers', 'plancha', 'signmaster', 'troquel', 'vinil'] },
+  { to: '/operaciones/herramientas/quitar-fondo', label: 'PNG y quitafondos IA', icon: Eraser, module: 'workshop', hiddenFromSidebar: true, keywords: ['png', 'quitar fondo', 'lote', 'transparente', 'webp', 'jpg'] },
   { to: '/operaciones/herramientas/generador-cajas', label: 'Generador de cajas', icon: Box, module: 'workshop', hiddenFromSidebar: true, keywords: ['caja', 'cajas', 'encastres', 'nesting', 'láser', 'CAM', 'MakerCase'] },
   { to: '/operaciones/herramientas/monogramas', label: 'Editor de monogramas', icon: Type, module: 'workshop', hiddenFromSidebar: true, keywords: ['monograma', 'monogramas', 'iniciales', 'texto', 'tipografía', 'SVG', 'corte láser'] },
   { to: '/operaciones/herramientas/vector-modelo', label: 'Importador vectorial', icon: Layers3, module: 'workshop', hiddenFromSidebar: true, keywords: ['vector', 'vectorial', 'SVG', 'EPS', 'AI', 'capas', 'extrusión', 'JSON', '3D'] },
@@ -201,7 +203,7 @@ export const workspaceNavigation: AppNavLink[] = [
 export const workspaceNavGroups: AppNavGroup[] = [
   { id: 'control', label: 'Control', icon: Printer, paths: ['/operaciones/herramientas/control-impresora', '/operaciones/taller-tv', '/admin/aplicaciones'] },
   { id: 'production', label: 'Taller y Producción', icon: Workflow, paths: ['/operaciones/coordinacion-trabajos', '/operaciones/archivos', '/operaciones/trabajos/diseno', '/operaciones/trabajos/impresion', '/operaciones/trabajos/sublimacion', '/operaciones/trabajos/laser', '/operaciones/trabajos/taller', '/operaciones/cartelera-taller', '/operaciones/rutas-productos', '/operaciones/kiosk', '/operaciones/flujos', '/operaciones/automatizaciones'] },
-  { id: 'tools', label: 'Herramientas Creativas', icon: Wrench, paths: ['/operaciones/herramientas', '/operaciones/herramientas/generador-cajas', '/operaciones/herramientas/monogramas', '/operaciones/herramientas/vector-modelo', '/operaciones/herramientas/solidos-3d'] },
+  { id: 'tools', label: 'Herramientas Creativas', icon: Wrench, paths: ['/operaciones/herramientas', '/operaciones/herramientas/etiquetas', '/operaciones/herramientas/quitar-fondo', '/operaciones/herramientas/generador-cajas', '/operaciones/herramientas/monogramas', '/operaciones/herramientas/vector-modelo', '/operaciones/herramientas/solidos-3d'] },
   { id: 'finance', label: 'Finanzas', icon: Wallet, paths: ['/operaciones/finanzas', '/operaciones/finanzas/resumen-diario', '/operaciones/finanzas/resumen-semanal', '/operaciones/cajas-abiertas'] },
   { id: 'catalog', label: 'Catálogo', icon: ShoppingBag, paths: ['/operaciones/catalogo', '/operaciones/servicios'] },
   { id: 'inventory-purchasing', label: 'Inventario y compras', icon: Boxes, paths: ['/operaciones/inventario', '/operaciones/solicitudes-compras', '/operaciones/compras', '/operaciones/equipos'] },
@@ -220,7 +222,7 @@ export const permissionByPath: Record<string, string> = Object.fromEntries(
       [to, module],
       ...(aliases || []).map((alias) => [alias, module]),
     ]),
-    ['/operaciones/herramientas/', 'workshop'], ['/operaciones/herramientas/generador-cajas/', 'workshop'], ['/operaciones/herramientas/monogramas/', 'workshop'], ['/operaciones/herramientas/vector-modelo/', 'workshop'], ['/operaciones/herramientas/solidos-3d/', 'workshop'], ['/operaciones/herramientas/control-impresora/', 'printer_remote'], ['/operaciones/taller-tv', 'printer_remote'], ['/operaciones/taller-tv/', 'printer_remote'], ['/admin/aplicaciones/', 'dashboard'],
+    ['/operaciones/herramientas/', 'workshop'], ['/operaciones/herramientas/etiquetas/', 'workshop'], ['/operaciones/herramientas/quitar-fondo/', 'workshop'], ['/operaciones/herramientas/generador-cajas/', 'workshop'], ['/operaciones/herramientas/monogramas/', 'workshop'], ['/operaciones/herramientas/vector-modelo/', 'workshop'], ['/operaciones/herramientas/solidos-3d/', 'workshop'], ['/operaciones/herramientas/control-impresora/', 'printer_remote'], ['/operaciones/taller-tv', 'printer_remote'], ['/operaciones/taller-tv/', 'printer_remote'], ['/admin/aplicaciones/', 'dashboard'],
     ['/admin/solicitudes', 'crm'], ['/admin/marketing', 'marketing'],
     ['/admin/cambios', 'team'], ['/admin/catalogo', 'catalog_admin'],
     ['/admin', 'dashboard'], ['/operaciones', 'dashboard'],

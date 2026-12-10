@@ -9,6 +9,7 @@ import {
   RefreshCw,
   Ruler,
   ShoppingCart,
+  Tag,
 } from 'lucide-react';
 import { AppFrame, PageHeading } from '../../app/layout';
 import { formatMoney, useWorkspace } from '../../app/workspace';
@@ -24,6 +25,8 @@ import {
 } from '../../lib/commercialFinishing';
 import { CommercialFinishingControls } from '../../components/CommercialFinishingControls';
 import { ModuleSubTabs, QUOTES_SUB_TABS } from '../../components/ui/ModuleSubTabs';
+import { Dialog } from '../../components/ui/OperationalKit';
+import { LabelStudio, type LabelOrderPayload } from '../../features/tools/label-studio/LabelStudio';
 import {
   isServiceLikeCatalogProduct,
   resolveAutoOptionChoice,
@@ -64,6 +67,7 @@ export function ExpressCalculatorPage() {
   const [finishing, setFinishing] = useState(() => ({ ...emptyCommercialFinishing }));
   const [copied, setCopied] = useState<boolean>(false);
   const [copyError, setCopyError] = useState<string>('');
+  const [showLabelStudio, setShowLabelStudio] = useState<boolean>(false);
 
   const selectedProduct = useMemo(
     () => catalog.find((item: any) => item.id === selectedProductId),
@@ -226,6 +230,32 @@ export function ExpressCalculatorPage() {
     }
   };
 
+  const handleApplyLabelsToExpress = (payload: LabelOrderPayload) => {
+    const matched = catalog.find(
+      (item: any) =>
+        item.id === payload.catalogProductId ||
+        String(item.sku || '').toUpperCase() === payload.catalogProductSku.toUpperCase(),
+    );
+    if (matched) {
+      setSelectedProductId(matched.id);
+      setSelectedOption(resolveAutoOptionChoice(matched, ''));
+    }
+    const sheetsQty = payload.fullSheets > 0 ? payload.fullSheets : Math.max(1, payload.halfSheets);
+    setQuantity(String(sheetsQty));
+    setPriceTier('pvp');
+    if (payload.includeDesign) {
+      setFinishing({
+        ...emptyCommercialFinishing,
+        designService: 'custom',
+        designLabel: 'Diseño de etiqueta (desde $5 según complejidad)',
+        designAmount: payload.suggestedDesignFee,
+      });
+    } else {
+      setFinishing({ ...emptyCommercialFinishing });
+    }
+    setShowLabelStudio(false);
+  };
+
   return (
     <AppFrame area="operations">
       <div className="express-calc-page">
@@ -243,12 +273,22 @@ export function ExpressCalculatorPage() {
                 <Calculator size={18} aria-hidden="true" />
                 <h2>Material o producto</h2>
               </div>
-              {selectedProduct && (
-                <button type="button" className="button button-outline express-calc-reset" onClick={handleReset}>
-                  <RefreshCw size={14} aria-hidden="true" />
-                  <span>Reiniciar</span>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                <button
+                  type="button"
+                  className="button button-outline"
+                  onClick={() => setShowLabelStudio(true)}
+                >
+                  <Tag size={14} aria-hidden="true" />
+                  <span>Etiquetas</span>
                 </button>
-              )}
+                {selectedProduct && (
+                  <button type="button" className="button button-outline express-calc-reset" onClick={handleReset}>
+                    <RefreshCw size={14} aria-hidden="true" />
+                    <span>Reiniciar</span>
+                  </button>
+                )}
+              </div>
             </div>
 
             <QuoteProductPicker
@@ -530,6 +570,19 @@ export function ExpressCalculatorPage() {
           </aside>
         </div>
       </div>
+      <Dialog
+        open={showLabelStudio}
+        onOpenChange={setShowLabelStudio}
+        size="xl"
+        title="Calculadora de etiquetas y trazo SignMaster"
+        description="Calcula planchas 90×90 o medidas personalizadas y cárgalo directo en la Calculadora Exprés."
+      >
+        <LabelStudio
+          mode="internal"
+          integrationMode="public-quote"
+          onApplyCalculation={handleApplyLabelsToExpress}
+        />
+      </Dialog>
     </AppFrame>
   );
 }
