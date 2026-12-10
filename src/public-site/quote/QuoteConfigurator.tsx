@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, ArrowUpRight, CircleHelp, MapPin, Plus, Printer, RotateCcw, Ruler, Sparkles, Tag, Trash2, Wrench, X } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, CircleHelp, MapPin, MessageCircle, Plus, Printer, RotateCcw, Ruler, Sparkles, Tag, Trash2, Wrench, X } from 'lucide-react';
 import { getGoogleMapsOpenUrl, isGoogleMapsUrl } from '../../lib/maps';
 import './quote-calculator.css';
 import { calculateScenario, loadQuoteProducts, type PricingMode, type QuoteProduct } from './pricing';
@@ -82,6 +82,7 @@ export type QuoteDraft = {
 
 type Props = {
   services: QuoteService[];
+  whatsappBaseUrl?: string;
   initialService?: string;
   initialProducts?: string[];
   initialProductSkus?: string[];
@@ -344,6 +345,11 @@ function QuoteItemEditor({ item, index, services, products, canRemove, onUpdate,
     installation: basePricePreview.installation === null ? null : basePricePreview.installation + extraAmount,
     corporate: basePricePreview.corporate === null ? null : basePricePreview.corporate + extraAmount,
   } : null;
+  const unitBasis = basisOf(item);
+  const unitLabel = item.calculationMode === 'area' ? 'm²' : 'unidad';
+  const rateFor = (amount: number | null | undefined) => amount == null || !Number.isFinite(amount) || !Number.isFinite(unitBasis) || unitBasis <= 0
+    ? 'Tarifa pendiente'
+    : formatPrice(amount / unitBasis);
 
   return <article className="quote-item-card" aria-labelledby={`quote-item-title-${item.id}`}>
     <header className="quote-item-heading">
@@ -462,6 +468,8 @@ function QuoteItemEditor({ item, index, services, products, canRemove, onUpdate,
 
     {selectedProduct && item.calculationMode !== 'unknown' && <div className="quote-item-price" aria-live="polite">
       <span className="site-eyebrow"><i/> REFERENCIA PARA ESTE ARTÍCULO</span>
+      <div className="quote-item-unit-estimate"><span>Equivalente estimado por {unitLabel}</span><b>{rateFor(basePricePreview?.normal)}</b></div>
+      {item.installation && <div className="quote-item-unit-estimate"><span>Con instalación por {unitLabel}</span><b>{rateFor(basePricePreview?.installation)}</b></div>}
       <div><span>Normal</span><b>{pricePreview?.normal == null ? 'Tarifa pendiente' : `${formatPrice(pricePreview.normal)} · estimado`}</b></div>
       {item.installation && <div><span>Con instalación</span><b>{pricePreview?.installation == null ? 'Tarifa pendiente' : `${formatPrice(pricePreview.installation)} · estimado`}</b></div>}
       <small>{selectedProduct.confirmed ? 'Tarifa del catálogo; Visual Corp confirma disponibilidad y alcance.' : 'Tarifa referencial pendiente de validación por Visual Corp.'}</small>
@@ -469,7 +477,7 @@ function QuoteItemEditor({ item, index, services, products, canRemove, onUpdate,
   </article>;
 }
 
-export function QuoteConfigurator({ services, initialService = '', initialProducts = [], initialProductSkus = [], initialItemServices = [], initialQuantityRanges = [], sourceChannel = 'quote_page', draftKey = 'default', validationMessage = '', onChange }: Props) {
+export function QuoteConfigurator({ services, whatsappBaseUrl = '', initialService = '', initialProducts = [], initialProductSkus = [], initialItemServices = [], initialQuantityRanges = [], sourceChannel = 'quote_page', draftKey = 'default', validationMessage = '', onChange }: Props) {
   const initialProductsKey = initialProducts.join('\u001f');
   const initialProductSkusKey = initialProductSkus.join('\u001f');
   const initialItemServicesKey = initialItemServices.join('\u001f');
@@ -755,6 +763,16 @@ export function QuoteConfigurator({ services, initialService = '', initialProduc
       ? normalizedDraft.items.reduce((sum, item) => sum + (item.pricePreview?.[tier] || 0), 0)
       : null,
   }));
+  const normalEstimate = summaryTotals.find((total) => total.tier === 'normal')?.amount ?? null;
+  const whatsappMessage = [
+    'Hola, quiero solicitar una cotización desde el cotizador de Visual Corp.',
+    ...items.map((item, index) => `${index + 1}. ${item.project.trim() || 'Artículo por definir'} — ${itemSummary(item)}`),
+    `Estimado referencial normal: ${normalEstimate == null ? 'pendiente de revisión' : formatPrice(normalEstimate)}.`,
+    'Por favor, ayúdenme a confirmar el alcance y el valor final.',
+  ].join('\n');
+  const whatsappHrefWithQuote = whatsappBaseUrl
+    ? `${whatsappBaseUrl}?text=${encodeURIComponent(whatsappMessage)}`
+    : '#formulario-cotizacion';
   const mapsUrlInvalid = location.mapsUrl.trim().length > 0 && !isGoogleMapsUrl(location.mapsUrl.trim());
 
   const printSummary = () => {
@@ -860,6 +878,13 @@ export function QuoteConfigurator({ services, initialService = '', initialProduc
       <div className="quote-summary-price"><CircleHelp size={17}/><span><b>Estimado sujeto a validación</b><small>Los valores por artículo son referenciales. La instalación y los acabados se confirman según el lugar y el alcance.</small></span></div>
       <a className="quote-continue-button" href="#formulario-cotizacion"><span><b>Continuar con mis datos</b><small>El equipo revisará tu solicitud y te responderá.</small></span><ArrowRight size={17} aria-hidden="true"/></a>
       <button type="button" className="quote-print-button" onClick={printSummary}><Printer size={16}/> Imprimir resumen</button>
+    </aside>
+
+    <aside className="quote-mobile-cta" aria-label="Solicitar cotización">
+      <div className="quote-mobile-cta-estimate"><small>Estimado normal</small><b>{normalEstimate == null ? 'Por confirmar' : formatPrice(normalEstimate)}</b></div>
+      <a href={whatsappHrefWithQuote} className="quote-mobile-cta-action" {...(whatsappBaseUrl ? { target: '_blank', rel: 'noopener noreferrer' } : {})}>
+        <MessageCircle size={17} aria-hidden="true"/><span>{whatsappBaseUrl ? 'Solicitar por WhatsApp' : 'Continuar con mis datos'}</span>
+      </a>
     </aside>
 
     <article className="quote-print-sheet" aria-hidden="true">
