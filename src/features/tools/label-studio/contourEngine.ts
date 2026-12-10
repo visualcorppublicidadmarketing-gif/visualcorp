@@ -1,4 +1,4 @@
-import type { LabelShape } from './sheetCalculator.ts';
+import type { LabelShape, SheetFitResult } from './sheetCalculator.ts';
 
 export type CutFinishStyle = 'normal' | 'redondeado' | 'inglete' | 'bisel' | 'punteado';
 
@@ -674,3 +674,102 @@ ${cutTags}
   </g>
 </svg>`;
 }
+
+export function buildFullSheetSignMasterSvg(params: {
+  fit: SheetFitResult;
+  geometry: SignMasterCutGeometry;
+  artworkDataUrl?: string | null;
+  includeRegistrationMarks?: boolean;
+}): string {
+  const { fit, geometry, artworkDataUrl, includeRegistrationMarks = true } = params;
+  const sheetWmm = Math.max(10, fit.sheetWidthCm * 10);
+  const sheetHmm = Math.max(10, fit.sheetHeightCm * 10);
+  const cellWmm = fit.placedWidthCm * 10;
+  const cellHmm = fit.placedHeightCm * 10;
+  const gapMm = fit.gapMm;
+
+  const totalUsedW = fit.columns * cellWmm + Math.max(0, fit.columns - 1) * gapMm;
+  const totalUsedH = fit.rows * cellHmm + Math.max(0, fit.rows - 1) * gapMm;
+  const startX = (sheetWmm - totalUsedW) / 2;
+  const startY = (sheetHmm - totalUsedH) / 2;
+
+  const strokeDashAttr = geometry.strokeDasharray
+    ? ` stroke-dasharray="${geometry.strokeDasharray}"`
+    : '';
+
+  const includeArtworkInstances = Boolean(artworkDataUrl) && fit.totalLabels <= 400;
+  const defs = includeArtworkInstances
+    ? `  <defs>
+    <image id="label-art" href="${artworkDataUrl!.replace(/"/g, '&quot;')}" x="0" y="0" width="${geometry.imageWidthMm.toFixed(2)}" height="${geometry.imageHeightMm.toFixed(2)}" preserveAspectRatio="none" />
+  </defs>\n`
+    : '';
+
+  const artUses: string[] = [];
+  const cutInstances: string[] = [];
+
+  for (let r = 0; r < fit.rows; r++) {
+    for (let c = 0; c < fit.columns; c++) {
+      const cellX = startX + c * (cellWmm + gapMm);
+      const cellY = startY + r * (cellHmm + gapMm);
+
+      let transformAttr: string;
+      if (fit.rotated) {
+        const cx = cellX + cellWmm / 2;
+        const cy = cellY + cellHmm / 2;
+        const imgCx = geometry.imageOffsetXMm + geometry.imageWidthMm / 2;
+        const imgCy = geometry.imageOffsetYMm + geometry.imageHeightMm / 2;
+        transformAttr = `translate(${cx.toFixed(2)}, ${cy.toFixed(2)}) rotate(90) translate(${(-imgCx).toFixed(2)}, ${(-imgCy).toFixed(2)})`;
+      } else {
+        const tx = cellX - geometry.imageOffsetXMm;
+        const ty = cellY - geometry.imageOffsetYMm;
+        transformAttr = `translate(${tx.toFixed(2)}, ${ty.toFixed(2)})`;
+      }
+
+      if (includeArtworkInstances) {
+        const artTransform = fit.rotated
+          ? `translate(${(cellX + cellWmm / 2).toFixed(2)}, ${(cellY + cellHmm / 2).toFixed(2)}) rotate(90) translate(${(-geometry.imageWidthMm / 2).toFixed(2)}, ${(-geometry.imageHeightMm / 2).toFixed(2)})`
+          : `translate(${cellX.toFixed(2)}, ${cellY.toFixed(2)})`;
+        artUses.push(`    <use href="#label-art" transform="${artTransform}" />`);
+      }
+
+      for (const d of geometry.paths) {
+        cutInstances.push(
+          `    <path d="${d}" transform="${transformAttr}" fill="none" stroke="#FF00FF" stroke-width="0.25" stroke-linejoin="${geometry.strokeLinejoin}" stroke-linecap="round"${strokeDashAttr} />`,
+        );
+      }
+    }
+  }
+
+  let regMarks = '';
+  if (includeRegistrationMarks) {
+    const m = Math.max(4, fit.marginMm > 0 ? fit.marginMm / 2 : 5);
+    const arm = 2.5;
+    const corners = [
+      [m, m],
+      [sheetWmm - m, m],
+      [m, sheetHmm - m],
+      [sheetWmm - m, sheetHmm - m],
+    ];
+    regMarks = `  <g id="RegistrationMarks" stroke="#000000" stroke-width="0.35" fill="none">
+${corners
+  .map(
+    ([cx, cy]) =>
+      `    <circle cx="${cx.toFixed(2)}" cy="${cy.toFixed(2)}" r="1.4" /><line x1="${(cx - arm).toFixed(2)}" y1="${cy.toFixed(2)}" x2="${(cx + arm).toFixed(2)}" y2="${cy.toFixed(2)}" /><line x1="${cx.toFixed(2)}" y1="${(cy - arm).toFixed(2)}" x2="${cx.toFixed(2)}" y2="${(cy + arm).toFixed(2)}" />`,
+  )
+  .join('\n')}
+  </g>\n`;
+  }
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="${sheetWmm.toFixed(2)}mm" height="${sheetHmm.toFixed(2)}mm" viewBox="0 0 ${sheetWmm.toFixed(2)} ${sheetHmm.toFixed(2)}">
+  <!-- Visual Corp · Plancha SignMaster ${fit.sheetWidthCm}x${fit.sheetHeightCm}cm (${fit.totalLabels} etiquetas) -->
+${defs}${regMarks}${
+    includeArtworkInstances
+      ? `  <g id="Artwork">\n${artUses.join('\n')}\n  </g>\n`
+      : ''
+  }  <g id="CutContour">
+${cutInstances.join('\n')}
+  </g>
+</svg>`;
+}
+

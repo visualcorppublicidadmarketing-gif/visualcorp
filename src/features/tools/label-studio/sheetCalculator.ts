@@ -274,3 +274,67 @@ export function calculateReverseSheets(params: {
 export function describeLabelMaterialComparison(labelsCount: number, material: LabelMaterialId) {
   return `${LABEL_PRICING[material].shortLabel} · ${labelsCount} etiquetas`;
 }
+
+export type PrintDpiQuality = 'optimal' | 'acceptable' | 'low';
+
+export type PrintDpiEvaluation = {
+  dpiX: number;
+  dpiY: number;
+  effectiveDpi: number;
+  quality: PrintDpiQuality;
+  label: string;
+  maxRecommendedWidthCm: number;
+  maxRecommendedHeightCm: number;
+};
+
+export function evaluatePrintDpi(
+  widthPx: number,
+  heightPx: number,
+  widthCm: number,
+  heightCm: number,
+): PrintDpiEvaluation {
+  const safePxW = Math.max(1, Number(widthPx) || 1);
+  const safePxH = Math.max(1, Number(heightPx) || 1);
+  const safeCmW = Math.max(0.1, Number(widthCm) || 0.1);
+  const safeCmH = Math.max(0.1, Number(heightCm) || 0.1);
+
+  const dpiX = Math.round(safePxW / (safeCmW / 2.54));
+  const dpiY = Math.round(safePxH / (safeCmH / 2.54));
+  const effectiveDpi = Math.min(dpiX, dpiY);
+
+  const maxRecommendedWidthCm = Number(((safePxW / 300) * 2.54).toFixed(1));
+  const maxRecommendedHeightCm = Number(((safePxH / 300) * 2.54).toFixed(1));
+
+  if (effectiveDpi >= 300) {
+    return {
+      dpiX,
+      dpiY,
+      effectiveDpi,
+      quality: 'optimal',
+      label: `Óptimo para impresión (${effectiveDpi} DPI)`,
+      maxRecommendedWidthCm,
+      maxRecommendedHeightCm,
+    };
+  }
+  if (effectiveDpi >= 150) {
+    return {
+      dpiX,
+      dpiY,
+      effectiveDpi,
+      quality: 'acceptable',
+      label: `Aceptable (${effectiveDpi} DPI)`,
+      maxRecommendedWidthCm,
+      maxRecommendedHeightCm,
+    };
+  }
+  return {
+    dpiX,
+    dpiY,
+    effectiveDpi,
+    quality: 'low',
+    label: `Resolución baja (${effectiveDpi} DPI · ideal ≤ ${maxRecommendedWidthCm}×${maxRecommendedHeightCm} cm)`,
+    maxRecommendedWidthCm,
+    maxRecommendedHeightCm,
+  };
+}
+

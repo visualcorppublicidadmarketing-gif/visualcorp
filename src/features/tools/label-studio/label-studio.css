@@ -892,3 +892,160 @@ html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-quarter-
 .work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-quarter-note small {
   color: #78350f;
 }
+
+.vc-label-dim-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.vc-label-unit-switch {
+  display: inline-flex;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  overflow: hidden;
+  background: rgba(10, 11, 18, 0.7);
+}
+
+.vc-label-unit-switch button {
+  padding: 4px 10px;
+  border: 0;
+  background: transparent;
+  color: rgba(248, 247, 250, 0.78);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.vc-label-unit-switch button.is-active {
+  background: #e5007e;
+  color: #ffffff;
+}
+
+.vc-label-icon-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.06);
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.vc-label-preset-chips > button.is-active {
+  border-color: #ff2b9c;
+  background: rgba(229, 0, 126, 0.24);
+}
+
+.vc-label-dpi-badge {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  margin-top: 4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.vc-label-dpi-badge.is-optimal {
+  background: rgba(16, 185, 129, 0.2);
+  color: #6ee7b7;
+}
+
+.vc-label-dpi-badge.is-acceptable {
+  background: rgba(245, 158, 11, 0.2);
+  color: #fde68a;
+}
+
+.vc-label-dpi-badge.is-low {
+  background: rgba(239, 68, 68, 0.22);
+  color: #fca5a5;
+}
+
+.vc-label-sim-row,
+.vc-label-sheet-export-controls {
+  display: grid;
+  gap: 10px;
+}
+
+.vc-label-sim-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.vc-label-sim-toggle input {
+  accent-color: #e5007e;
+}
+
+.vc-label-sheet-switch-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.vc-label-sheet-switch-bar button {
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.05);
+  color: #f8f7fa;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.vc-label-sheet-switch-bar button.is-active {
+  border-color: #ff2b9c;
+  background: rgba(229, 0, 126, 0.24);
+}
+
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-unit-switch,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-unit-switch,
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-icon-pill,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-icon-pill,
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-sheet-switch-bar button,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-sheet-switch-bar button {
+  background: #ffffff;
+  border-color: #d7cae4;
+  color: #241d2e;
+}
+
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-unit-switch button:not(.is-active),
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-unit-switch button:not(.is-active) {
+  color: #463a52;
+}
+
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-sheet-switch-bar button.is-active,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-sheet-switch-bar button.is-active {
+  background: #fdf0f8;
+  border-color: #d1177f;
+}
+
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-dpi-badge.is-optimal,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-dpi-badge.is-optimal {
+  background: #dcfce7;
+  color: #166534;
+}
+
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-dpi-badge.is-acceptable,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-dpi-badge.is-acceptable {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+html[data-public-theme="light"] .public-site .vc-label-studio .vc-label-dpi-badge.is-low,
+.work-app:not(.theme-dark) .vc-label-studio.is-internal .vc-label-dpi-badge.is-low {
+  background: #fee2e2;
+  color: #991b1b;
+}
