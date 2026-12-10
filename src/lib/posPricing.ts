@@ -1,4 +1,4 @@
-import { calculateQuotePrice, getQuoteBasis } from './quotePricing';
+import { calculateQuotePrice, getQuoteBasis } from './quotePricing.ts';
 
 export type POSPriceTier = 'pvp' | 'instalacion' | 'corporativo';
 
@@ -21,17 +21,18 @@ export function calculatePOSLine(input: POSLineCalculationInput) {
   const { product, mode, quantity, tier, optionChoice = '' } = input;
   if (!product || !Number.isSafeInteger(quantity) || quantity < 1) return null;
 
-  const areaPerPiece = mode === 'area'
-    ? roundQuantity((Number(input.widthCm) * Number(input.heightCm)) / 10000)
+  const exactAreaPerPiece = mode === 'area'
+    ? (Number(input.widthCm) * Number(input.heightCm)) / 10000
     : 0;
-  if (mode === 'area' && (!Number.isFinite(areaPerPiece) || areaPerPiece <= 0)) return null;
+  const areaPerPiece = mode === 'area' ? roundQuantity(exactAreaPerPiece) : 0;
+  if (mode === 'area' && (!Number.isFinite(exactAreaPerPiece) || exactAreaPerPiece <= 0)) return null;
 
   const basis = getQuoteBasis(
     { ...product, mode: mode === 'area' ? 'area' : 'quantity' },
-    { quantity, area: areaPerPiece },
+    { quantity, area: exactAreaPerPiece },
   );
 
-  const billedQuantity = mode === 'area' ? roundQuantity(areaPerPiece * quantity) : quantity;
+  const billedQuantity = mode === 'area' ? roundQuantity(exactAreaPerPiece * quantity) : quantity;
   if (billedQuantity <= 0) return null;
 
   let rawTotal: number | null = null;
