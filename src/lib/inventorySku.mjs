@@ -1,15 +1,23 @@
+import { normalizeInventoryIdentityKey } from './inventoryProductMetadata.mjs';
+
+export const normalizeInventorySku = normalizeInventoryIdentityKey;
+
 export function nextInventorySku(prefix, itemSkus, variantSkus) {
-  const escapedPrefix = prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const normalizedPrefix = normalizeInventorySku(prefix);
+  const escapedPrefix = normalizedPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const pattern = new RegExp(`^${escapedPrefix}(\\d+)$`);
   let next = itemSkus.reduce((maximum, sku) => {
-    const match = String(sku || '').match(pattern);
+    const match = normalizeInventorySku(sku).match(pattern);
     return match ? Math.max(maximum, Number(match[1])) : maximum;
   }, 0) + 1;
 
-  const itemCodes = new Set(itemSkus.map((sku) => String(sku || '').toUpperCase()));
-  const variantCodes = new Set(variantSkus.map((sku) => String(sku || '').toUpperCase()));
+  const itemCodes = new Set(itemSkus.map(normalizeInventorySku).filter(Boolean));
+  const variantCodes = new Set(variantSkus.map(normalizeInventorySku).filter(Boolean));
   let candidate = `${prefix}${String(next).padStart(3, '0')}`;
-  while (itemCodes.has(candidate.toUpperCase()) || variantCodes.has(`${candidate}-01`.toUpperCase())) {
+  while (itemCodes.has(normalizeInventorySku(candidate))
+    || variantCodes.has(normalizeInventorySku(candidate))
+    || itemCodes.has(normalizeInventorySku(`${candidate}-01`))
+    || variantCodes.has(normalizeInventorySku(`${candidate}-01`))) {
     next += 1;
     candidate = `${prefix}${String(next).padStart(3, '0')}`;
   }

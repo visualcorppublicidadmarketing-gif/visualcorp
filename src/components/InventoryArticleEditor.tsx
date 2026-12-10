@@ -31,6 +31,7 @@ import { InventoryOptionPicker } from './InventoryOptionPicker';
 import { InventoryProductImageGallery } from './InventoryProductImageGallery';
 import type { InventoryGalleryImage } from './inventoryImageUtils';
 import type { InventoryGroup } from './InventoryGroupsPanel';
+import { findInventoryIdentityConflicts, type InventoryEntry } from '../lib/inventoryModel';
 import './InventoryArticleEditor.css';
 
 type ReferenceImage = { path: string; label: string; series?: string };
@@ -77,6 +78,8 @@ type Draft = {
   inventoryGroupId: string;
   variantAttributes: InventorySpecificationDraft & Record<string, unknown>;
   sourceItem: ArticleSource;
+  duplicateCandidates?: InventoryEntry[];
+  onOpenExisting?: (item: InventoryEntry) => void;
 };
 
 type EditorSectionFilter = 'all' | 'identity' | 'specs' | 'media' | 'stock' | 'purchase';
@@ -191,6 +194,18 @@ export function InventoryArticleEditor({
   const patchCustom = (key: string, next: string) => update({ customFields: { ...(value.customFields || {}), [key]: next } });
   const patchSpec = (patch: InventorySpecificationDraft) => update({ variantAttributes: { ...(value.variantAttributes || {}), ...patch } });
   const sourceItem = value.sourceItem;
+  const identityConflicts = useMemo(() => findInventoryIdentityConflicts(value.duplicateCandidates || [], {
+    name: value.name,
+    variant: value.variant,
+    sku: sourceItem?.sku,
+    variantSku: sourceItem?.variantSku,
+    branchId: sourceItem?.branchId,
+    branch: sourceItem?.branch,
+    excludeRemoteItemId: value.remoteItemId,
+    excludeVariantId: value.variantId,
+  }), [value.duplicateCandidates, value.name, value.variant, value.remoteItemId, value.variantId, sourceItem?.sku, sourceItem?.variantSku, sourceItem?.branchId, sourceItem?.branch]);
+  const identityConflictTarget = identityConflicts.skuMatches[0] || identityConflicts.nameVariantMatches[0];
+  const hasIdentityConflict = identityConflicts.skuMatches.length > 0 || identityConflicts.nameVariantMatches.length > 0;
   const hasCountedStock = Boolean(sourceItem?.branchId && !sourceItem.sourceStatus);
   const filteredProducts = libraryProducts.filter((product) =>
     `${product.name} ${product.images.map((image) => image.label).join(' ')}`.toLocaleLowerCase('es').includes(libraryTerm.trim().toLocaleLowerCase('es')),
@@ -346,7 +361,11 @@ export function InventoryArticleEditor({
     >
       <form
         className="inventory-article-editor"
-        onSubmit={onSave}
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (hasIdentityConflict) return;
+          onSave(event);
+        }}
         role="dialog"
         aria-modal="true"
         aria-labelledby="inventory-editor-title"
@@ -556,6 +575,10 @@ export function InventoryArticleEditor({
                     <p>Clasifica el artículo por nombre, marca, categoría y etiquetas para encontrarlo al instante.</p>
                   </div>
                 </div>
+                {hasIdentityConflict && <div className="inventory-catalog-integrity is-error inventory-editor-wide" role="alert" aria-live="polite" style={{display:'flex',alignItems:'center',flexWrap:'wrap'}}>
+                  <span style={{minWidth:0,flex:'1 1 220px',overflowWrap:'anywhere'}}>Este SKU o la combinación de nombre y variante ya existe en {identityConflictTarget?.branch || sourceItem?.branch || 'esta sucursal'}. Corrige la identidad antes de guardar.</span>
+                  {identityConflictTarget && value.onOpenExisting && <button type="button" className="button button-outline" style={{maxWidth:'100%',whiteSpace:'normal'}} onClick={() => value.onOpenExisting?.(identityConflictTarget)}>Abrir artículo existente</button>}
+                </div>}
                 <div className="inventory-editor-grid">
                   <label>
                     Nombre del producto
@@ -1062,7 +1085,7 @@ export function InventoryArticleEditor({
               <button type="button" className="button button-outline" disabled={saving} onClick={onClose}>
                 Cancelar
               </button>
-              <button type="submit" className="button button-dark" disabled={saving}>
+              <button type="submit" className="button button-dark" disabled={saving || hasIdentityConflict}>
                 <Check size={15} />
                 {saving ? 'Guardando…' : 'Guardar cambios'}
               </button>

@@ -1,5 +1,8 @@
+import { normalizeInventoryIdentityKey } from './inventoryProductMetadata.mjs';
+
 export type InventoryEntry = {
   id: string;
+  remoteItemId?: string;
   name: string;
   description?: string;
   variantId?: string;
@@ -13,6 +16,7 @@ export type InventoryEntry = {
   productImages?: Array<{ path?: string; url?: string; label?: string }>;
   branchId?: string | null;
   branch?: string;
+  inventoryGroupId?: string | null;
   area?: string;
   location?: string;
   unit?: string;
@@ -75,7 +79,194 @@ export const inventoryStatusTone = (item: InventoryEntry) => {
 
 export const needsInventoryReplenishment = (item: InventoryEntry) => !item.archived && !['healthy', 'unverified'].includes(getInventoryPriority(item));
 
-export const normalizeInventorySearch = (value: unknown) => String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('es').trim();
+export const normalizeInventorySearch = normalizeInventoryIdentityKey;
+
+export type InventoryIdentityCandidate = {
+  name?: unknown;
+  variant?: unknown;
+  sku?: unknown;
+  variantSku?: unknown;
+  branchId?: string | null;
+  branch?: string;
+  excludeRemoteItemId?: string | null;
+  excludeVariantId?: string | null;
+};
+
+export type InventoryIdentityConflicts = {
+  skuMatches: InventoryEntry[];
+  nameVariantMatches: InventoryEntry[];
+};
+
+export type InventoryDuplicateGroup =
+  | { kind: 'sku'; key: string; value: string; count: number; records: InventoryEntry[] }
+  | { kind: 'name-variant'; key: string; name: string; variant: string; branchId: string | null; branch: string; count: number; records: InventoryEntry[] };
+
+const inventoryBranchKey = (item: Pick<InventoryEntry, 'branchId' | 'branch'>) => {
+  if (item.branchId) return `id:${String(item.branchId).trim().toLocaleLowerCase('en')}`;
+  const branch = normalizeInventoryIdentityKey(item.branch);
+  return branch ? `name:${branch}` : '';
+};
+
+const inventoryVariantIdentity = (item: InventoryEntry) => String(item.variantId || item.remoteItemId || item.id || '');
+const inventoryItemIdentity = (item: InventoryEntry) => String(item.remoteItemId || item.id || '');
+
+function uniqueInventoryBranchVariants(items: InventoryEntry[]) {
+  const rows = new Map<string, InventoryEntry>();
+  for (const item of items || []) {
+    if (!item || item.archived) continue;
+    const variant = inventoryVariantIdentity(item);
+    const branch = inventoryBranchKey(item);
+    const key = `${variant}\u0000${branch}`;
+    if (!rows.has(key)) rows.set(key, item);
+  }
+  return [...rows.values()];
+}
+
+export function findInventoryIdentityConflicts(items: InventoryEntry[], candidate: InventoryIdentityCandidate): InventoryIdentityConflicts {
+  const rows = uniqueInventoryBranchVariants(items || []);
+  const targetCodes = [
+    { value: candidate.sku, owner: candidate.excludeRemoteItemId ? `item:${candidate.excludeRemoteItemId}` : '' },
+    { value: candidate.variantSku, owner: candidate.excludeVariantId ? `variant:${candidate.excludeVariantId}` : '' },
+  ].map(code => ({ ...code, key: normalizeInventoryIdentityKey(code.value) })).filter(code => code.key);
+  const skuMatches = new Map<string, InventoryEntry>();
+
+  for (const item of rows) {
+    const existingCodes = [
+      { value: item.sku, owner: `item:${inventoryItemIdentity(item)}` },
+      { value: item.variantSku, owner: `variant:${inventoryVariantIdentity(item)}` },
+    ].map(code => ({ ...code, key: normalizeInventoryIdentityKey(code.value) })).filter(code => code.key);
+    if (existingCodes.some(existing => targetCodes.some(target => existing.key === target.key && (!target.owner || target.owner !== existing.owner)))) {
+      skuMatches.set(`${inventoryVariantIdentity(item)}\u0000${inventoryBranchKey(item)}`, item);
+    }
+  }
+
+  const nameKey = normalizeInventoryIdentityKey(candidate.name);
+  const proposedNameTargets = candidate.excludeRemoteItemId
+    ? rows.filter(item => inventoryItemIdentity(item) === candidate.excludeRemoteItemId).map(item => ({
+      branch: item.branch,
+      branchId: item.branchId,
+      variant: item.variantId === candidate.excludeVariantId ? candidate.variant : item.variant,
+      excludeVariantId: item.variantId,
+    }))
+    : [{ branch: candidate.branch, branchId: candidate.branchId, variant: candidate.variant, excludeVariantId: candidate.excludeVariantId }];
+  const nameVariantMatchesByOwner = new Map<string, InventoryEntry>();
+  for (const target of proposedNameTargets) {
+    const targetBranch = inventoryBranchKey(target);
+    const variantKey = normalizeInventoryIdentityKey(target.variant);
+    if (!nameKey || !targetBranch) continue;
+    for (const item of rows) {
+      if (inventoryBranchKey(item) !== targetBranch || item.variantId === target.excludeVariantId) continue;
+      if (normalizeInventoryIdentityKey(item.name) !== nameKey || normalizeInventoryIdentityKey(item.variant) !== variantKey) continue;
+      nameVariantMatchesByOwner.set(`${inventoryVariantIdentity(item)}\u0000${targetBranch}`, item);
+    }
+  }
+  const nameVariantMatches = [...nameVariantMatchesByOwner.values()];
+
+  return { skuMatches: [...skuMatches.values()], nameVariantMatches };
+}
+
+export function findInventoryDuplicateGroups(items: InventoryEntry[]): InventoryDuplicateGroup[] {
+  const rows = uniqueInventoryBranchVariants(items || []);
+  const skuOwners = new Map<string, { value: string; owners: Map<string, InventoryEntry> }>();
+  const nameVariantOwners = new Map<string, { name: string; variant: string; branchId: string | null; branch: string; owners: Map<string, InventoryEntry> }>();
+
+  for (const item of rows) {
+    for (const code of [
+      { value: item.sku, owner: `item:${inventoryItemIdentity(item)}` },
+      { value: item.variantSku, owner: `variant:${inventoryVariantIdentity(item)}` },
+    ]) {
+      const key = normalizeInventoryIdentityKey(code.value);
+      if (!key) continue;
+      const group = skuOwners.get(key) || { value: String(code.value).trim(), owners: new Map<string, InventoryEntry>() };
+      if (!group.owners.has(code.owner)) group.owners.set(code.owner, item);
+      skuOwners.set(key, group);
+    }
+
+    const branchKey = inventoryBranchKey(item);
+    const name = normalizeInventoryIdentityKey(item.name);
+    const variant = normalizeInventoryIdentityKey(item.variant);
+    if (!branchKey || !name) continue;
+    const key = `${branchKey}\u0000${name}\u0000${variant}`;
+    const group = nameVariantOwners.get(key) || {
+      name: String(item.name || '').trim(),
+      variant: String(item.variant || '').trim(),
+      branchId: item.branchId || null,
+      branch: String(item.branch || 'Sucursal sin nombre'),
+      owners: new Map<string, InventoryEntry>(),
+    };
+    const owner = inventoryVariantIdentity(item);
+    if (!group.owners.has(owner)) group.owners.set(owner, item);
+    nameVariantOwners.set(key, group);
+  }
+
+  const groups: InventoryDuplicateGroup[] = [];
+  for (const [key, group] of skuOwners) {
+    if (group.owners.size > 1) {
+      groups.push({ kind: 'sku', key: `sku:${key}`, value: group.value, count: group.owners.size, records: [...new Set(group.owners.values())] });
+    }
+  }
+  for (const [key, group] of nameVariantOwners) {
+    if (group.owners.size > 1) {
+      groups.push({ kind: 'name-variant', key: `name-variant:${key}`, name: group.name, variant: group.variant, branchId: group.branchId, branch: group.branch, count: group.owners.size, records: [...group.owners.values()] });
+    }
+  }
+  const label = (group: InventoryDuplicateGroup) => group.kind === 'sku'
+    ? group.value
+    : `${group.name} ${group.variant} ${group.branch}`;
+  return groups.sort((a, b) => a.kind.localeCompare(b.kind, 'es') || label(a).localeCompare(label(b), 'es'));
+}
+
+export type CatalogInventoryLinkEntry = {
+  id?: string;
+  catalog_product_id?: string | null;
+  inventory_variant_id?: string | null;
+  branch_id?: string | null;
+  location_code?: string | null;
+  active?: boolean;
+};
+
+export type DuplicateCatalogInventoryLinkGroup = {
+  key: string;
+  catalogProductId: string;
+  inventoryVariantId: string;
+  branchId: string;
+  locationCode: string;
+  locationCodes: string[];
+  count: number;
+  activeCount: number;
+  inactiveCount: number;
+  records: CatalogInventoryLinkEntry[];
+};
+
+export function findDuplicateCatalogInventoryLinkGroups(links: CatalogInventoryLinkEntry[]): DuplicateCatalogInventoryLinkGroup[] {
+  const groups = new Map<string, DuplicateCatalogInventoryLinkGroup>();
+  for (const link of links || []) {
+    if (!link || !link.catalog_product_id || !link.inventory_variant_id || !link.branch_id) continue;
+    const locationCode = String(link.location_code || 'MAIN').trim() || 'MAIN';
+    // The database unique index is organization + product + variant + branch; location does not make a second link valid.
+    const key = [link.catalog_product_id, link.inventory_variant_id, link.branch_id].join('\u0000');
+    const group = groups.get(key) || {
+      key,
+      catalogProductId: String(link.catalog_product_id),
+      inventoryVariantId: String(link.inventory_variant_id),
+      branchId: String(link.branch_id),
+      locationCode,
+      locationCodes: [],
+      count: 0,
+      activeCount: 0,
+      inactiveCount: 0,
+      records: [],
+    };
+    if (link.id && group.records.some(record => record.id === link.id)) continue;
+    group.records.push(link);
+    group.locationCodes = [...new Set([...group.locationCodes, locationCode])];
+    group.count = group.records.length;
+    if (link.active === false) group.inactiveCount += 1;
+    else group.activeCount += 1;
+    groups.set(key, group);
+  }
+  return [...groups.values()].filter(group => group.count > 1);
+}
 
 export function matchesInventorySearch(item: InventoryEntry, query: string) {
   const terms = normalizeInventorySearch(query).split(/\s+/).filter(Boolean);
