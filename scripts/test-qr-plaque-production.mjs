@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { plaqueLayout, plaqueOutline } from '../src/public-site/tools/qrPlaqueLayout.ts';
 
-const shapes = ['rounded','arched','hexagonal','straight','cut','oval','asymmetric'];
+const shapes = ['rounded','arched','hexagonal','straight','cut','oval','asymmetric','shield','peak'];
 test('each QR remains physically square at different plaque proportions', () => {
   for (const shape of shapes) for (const count of [1,2,3,4]) for (const [w,h] of [[150,200],[250,180],[100,250]]) {
     const entries = plaqueLayout(shape, count, w, h);

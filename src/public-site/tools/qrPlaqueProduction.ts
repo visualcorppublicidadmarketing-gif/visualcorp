@@ -1,7 +1,7 @@
 import { plaqueLayout, plaqueOutline, PLAQUE_VIEW_HEIGHT, PLAQUE_VIEW_WIDTH, type PlaqueShape } from './qrPlaqueLayout';
 
 export type PlaqueVectorItem = { svg: string; label: string };
-export type PlaqueVectorOptions = { widthMm: number; heightMm: number; baseWidthMm: number; baseDepthMm: number; shape: PlaqueShape; finish: string; title: string; slotLengthMm?: number; slotWidthMm?: number; items: PlaqueVectorItem[] };
+export type PlaqueVectorOptions = { widthMm: number; heightMm: number; baseWidthMm: number; baseDepthMm: number; shape: PlaqueShape; finish: string; title: string; surfaceColor?: string; textStyle?: 'printed' | 'engraved'; slotLengthMm?: number; slotWidthMm?: number; items: PlaqueVectorItem[] };
 const NS = 'http://www.w3.org/2000/svg';
 const allowedTags = new Set(['svg', 'defs', 'linearGradient', 'stop', 'rect', 'circle', 'image']);
 const allowedAttributes = new Set(['viewBox', 'shape-rendering', 'x', 'y', 'x1', 'x2', 'y1', 'y2', 'width', 'height', 'rx', 'ry', 'cx', 'cy', 'r', 'fill', 'gradientUnits', 'offset', 'stop-color', 'preserveAspectRatio', 'id', 'href']);
@@ -62,8 +62,9 @@ export function buildPlaqueProductionSvg(options: PlaqueVectorOptions): string {
   root.setAttribute('xmlns', NS); root.setAttribute('width', `${sheetW}mm`); root.setAttribute('height', `${sheetH}mm`); root.setAttribute('viewBox', `0 0 ${sheetW} ${sheetH}`);
   const description = doc.createElementNS(NS, 'desc'); description.textContent = `Frente ${w} x ${h} mm; base ${bw} x ${bd} mm. Contornos nominales sin compensación de corte; ranura opcional según medidas introducidas. Revisar espesor, tolerancias y muestra física antes de fabricar.`; root.appendChild(description);
   const face = doc.createElementNS(NS, 'svg'); face.setAttribute('id', 'frente'); face.setAttribute('x', '0'); face.setAttribute('y', '0'); face.setAttribute('width', String(w)); face.setAttribute('height', String(h)); face.setAttribute('viewBox', `0 0 ${PLAQUE_VIEW_WIDTH} ${PLAQUE_VIEW_HEIGHT}`); face.setAttribute('preserveAspectRatio', 'none'); root.appendChild(face);
+  if (options.surfaceColor && /^#[0-9a-f]{6}$/i.test(options.surfaceColor)) { const background = doc.createElementNS(NS, 'path'); background.setAttribute('id', 'fondo-impreso'); background.setAttribute('d', plaqueOutline(shape)); background.setAttribute('fill', options.surfaceColor); face.appendChild(background); }
   const art = doc.createElementNS(NS, 'g'); art.setAttribute('id', 'arte-editable'); face.appendChild(art);
-  const textColor = finish === 'dark' || finish === 'cintra-black' ? '#ffffff' : '#17202b';
+  const textColor = options.textStyle === 'engraved' ? '#788991' : finish === 'dark' || finish === 'cintra-black' ? '#ffffff' : '#17202b';
   const measure = document.createElement('canvas').getContext('2d');
   const addText = (value: string, x: number, y: number, size: number, id: string, maxWidth: number) => { const text = doc.createElementNS(NS, 'text'); text.setAttribute('id', id); text.setAttribute('x', String(x)); text.setAttribute('y', String(y)); text.setAttribute('text-anchor', 'middle'); text.setAttribute('dominant-baseline', 'middle'); text.setAttribute('font-family', 'sans-serif'); text.setAttribute('font-size', String(size)); text.setAttribute('font-weight', 'bold'); text.setAttribute('fill', textColor); if (measure) { measure.font = `bold ${size}px sans-serif`; if (measure.measureText(value).width > maxWidth) { text.setAttribute('textLength', String(maxWidth)); text.setAttribute('lengthAdjust', 'spacingAndGlyphs'); } } text.textContent = value; art.appendChild(text); };
   addText(title || 'ESCANEA AQUÍ', 512, shape === 'oval' ? 260 : shape === 'arched' || shape === 'asymmetric' ? 210 : 120, 64, 'titulo', shape === 'oval' ? 600 : 760);

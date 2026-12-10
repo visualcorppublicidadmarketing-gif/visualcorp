@@ -3,10 +3,10 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 
 export type PlaqueItem = { id: string; svg: string; label: string };
-import { plaqueLayout, type PlaqueShape } from './qrPlaqueLayout';
+import { plaqueLayout, plaqueOutline, type PlaqueShape } from './qrPlaqueLayout';
 export type { PlaqueShape } from './qrPlaqueLayout';
-export type PlaqueFinish = 'dark' | 'light' | 'clear' | 'mdf' | 'cintra-white' | 'cintra-black';
-type Props = { items: PlaqueItem[]; title: string; finish: PlaqueFinish; base: 'black' | 'gold' | 'wood'; shape: PlaqueShape; widthMm: number; heightMm: number; baseWidthMm: number; baseDepthMm: number };
+export type PlaqueFinish = 'dark' | 'light' | 'clear' | 'mdf' | 'cintra-white' | 'cintra-black' | 'clear-blue' | 'frosted' | 'mirror';
+type Props = { items: PlaqueItem[]; title: string; finish: PlaqueFinish; base: 'black' | 'gold' | 'wood'; shape: PlaqueShape; widthMm: number; heightMm: number; baseWidthMm: number; baseDepthMm: number; surfaceColor: string; textStyle: 'printed' | 'engraved'; sceneColor: string };
 type SceneState = { plate: THREE.Mesh<THREE.ExtrudeGeometry, THREE.MeshPhysicalMaterial>; stand: THREE.Mesh<THREE.BoxGeometry, THREE.MeshStandardMaterial>; foot: THREE.Mesh<THREE.BoxGeometry, THREE.MeshStandardMaterial>; surface: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>; texture: THREE.CanvasTexture; woodTexture: THREE.CanvasTexture; canvas: HTMLCanvasElement; render: () => void; fit: (span: number) => void; rotate: (direction: number) => void; reset: () => void };
 
 /** Normalized, editable visual geometry; not a dimensioned manufacturing model. */
@@ -16,6 +16,10 @@ function makePlaqueGeometry(shapeType: PlaqueShape) {
   const shape = new THREE.Shape();
   if (shapeType === 'oval') {
     shape.absellipse(0, 0, w / 2, h / 2, 0, Math.PI * 2, false, 0); shape.closePath();
+  } else if (shapeType === 'shield') {
+    shape.moveTo(x, y + h); shape.lineTo(x + w, y + h); shape.lineTo(x + w, y + h * .2826); shape.lineTo(0, y); shape.lineTo(x, y + h * .2826); shape.closePath();
+  } else if (shapeType === 'peak') {
+    shape.moveTo(x, y); shape.lineTo(x + w, y); shape.lineTo(x + w, y + h * .7754); shape.lineTo(0, y + h); shape.lineTo(x, y + h * .7754); shape.closePath();
   } else if (shapeType === 'straight' || shapeType === 'cut') {
     const c = shapeType === 'cut' ? 0.23 : 0;
     shape.moveTo(x + c, y); shape.lineTo(x + w - c, y); shape.lineTo(x + w, y + c);
@@ -46,7 +50,7 @@ function makePlaqueGeometry(shapeType: PlaqueShape) {
   return geometry;
 }
 
-export default function QrPlaque3D({ items, title, finish, base, shape, widthMm, heightMm, baseWidthMm, baseDepthMm }: Props) {
+export default function QrPlaque3D({ items, title, finish, base, shape, widthMm, heightMm, baseWidthMm, baseDepthMm, surfaceColor, textStyle, sceneColor }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<SceneState | null>(null);
   const [failed, setFailed] = useState(false);
@@ -118,11 +122,11 @@ export default function QrPlaque3D({ items, title, finish, base, shape, widthMm,
     state.foot.scale.set(state.stand.scale.x, 1, state.stand.scale.z);
     state.fit(Math.max(3.1, widthMm * 2.9 / heightMm, baseWidthMm * 2.9 / heightMm, baseDepthMm * 2.9 / heightMm));
     const material = state.plate.material;
-    material.color.set(finish === 'dark' || finish === 'cintra-black' ? '#111722' : finish === 'mdf' ? '#ffffff' : finish === 'clear' ? '#c7e9f4' : '#f4f0e8');
+    material.color.set(finish === 'mirror' ? '#d4caa7' : finish === 'clear-blue' ? '#72c8e7' : finish === 'frosted' ? '#e8f5f3' : finish === 'dark' || finish === 'cintra-black' ? '#111722' : finish === 'mdf' ? '#ffffff' : finish === 'clear' ? '#c7e9f4' : '#f4f0e8');
     material.metalness = finish === 'dark' ? 0.1 : 0; material.roughness = finish === 'clear' ? 0.13 : finish === 'mdf' ? 0.85 : finish.startsWith('cintra') ? 0.75 : 0.3;
     material.clearcoat = finish === 'mdf' || finish.startsWith('cintra') ? 0.03 : 0.85;
     material.map = finish === 'mdf' ? state.woodTexture : null;
-    material.transparent = finish === 'clear'; material.opacity = finish === 'clear' ? 0.55 : 1; material.needsUpdate = true;
+    material.transparent = ['clear','clear-blue','frosted'].includes(finish); material.opacity = finish === 'frosted' ? 0.7 : ['clear','clear-blue'].includes(finish) ? 0.4 : 1; material.metalness = finish === 'mirror' ? 0.85 : material.metalness; material.roughness = finish === 'frosted' ? 0.65 : finish === 'mirror' ? 0.18 : material.roughness; material.needsUpdate = true;
     state.stand.material.color.set(base === 'gold' ? '#bd9a50' : base === 'wood' ? '#a8794e' : '#222127');
     state.stand.material.metalness = base === 'gold' ? 0.72 : 0.1; state.stand.material.roughness = base === 'gold' ? 0.28 : 0.5; state.render();
   }, [finish, base, shape, widthMm, heightMm, baseWidthMm, baseDepthMm]);
@@ -134,7 +138,8 @@ export default function QrPlaque3D({ items, title, finish, base, shape, widthMm,
     Promise.all(images).then(loaded => {
       if (cancelled) return;
       ctx.clearRect(0, 0, state.canvas.width, state.canvas.height);
-      ctx.fillStyle = finish === 'dark' || finish === 'cintra-black' ? '#ffffff' : '#17202b'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      if (surfaceColor) { ctx.fillStyle = surfaceColor; ctx.fill(new Path2D(plaqueOutline(shape))); }
+      ctx.fillStyle = textStyle === 'engraved' ? '#788991' : finish === 'dark' || finish === 'cintra-black' ? '#ffffff' : '#17202b'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.font = 'bold 64px sans-serif'; ctx.fillText(title || 'ESCANEA AQUÍ', 512, shape === 'oval' ? 260 : shape === 'arched' || shape === 'asymmetric' ? 210 : 120, shape === 'oval' ? 600 : 760);
       if (!items.length) { ctx.font = '42px sans-serif'; ctx.fillText('Agrega un QR a tu placa', 512, 680, 720); }
       const positions = plaqueLayout(shape, items.length, widthMm, heightMm);
@@ -146,6 +151,6 @@ export default function QrPlaque3D({ items, title, finish, base, shape, widthMm,
       state.texture.needsUpdate = true; state.render();
     });
     return () => { cancelled = true; };
-  }, [items, title, finish, shape, widthMm, heightMm]);
-  return <div className="vc-qr-3d-viewer"><div ref={host} className="vc-qr-3d-canvas" role="img" aria-label="Vista tridimensional interactiva de la placa; arrastra para girar">{failed && <p role="alert">No se pudo mostrar la vista 3D en este dispositivo. Puedes seguir usando el archivo de impresión.</p>}</div><div className="vc-qr-3d-view-buttons" aria-label="Controles de vista 3D"><button type="button" onClick={() => sceneRef.current?.rotate(-1)}>Girar a la izquierda</button><button type="button" onClick={() => sceneRef.current?.reset()}>Restablecer vista</button><button type="button" onClick={() => sceneRef.current?.rotate(1)}>Girar a la derecha</button></div></div>;
+  }, [items, title, finish, shape, widthMm, heightMm, surfaceColor, textStyle]);
+  return <div className="vc-qr-3d-viewer"><div ref={host} className="vc-qr-3d-canvas" style={{ background: sceneColor }} role="img" aria-label="Vista tridimensional interactiva de la placa; arrastra para girar">{failed && <p role="alert">No se pudo mostrar la vista 3D en este dispositivo. Puedes seguir usando el archivo de impresión.</p>}</div><div className="vc-qr-3d-view-buttons" aria-label="Controles de vista 3D"><button type="button" onClick={() => sceneRef.current?.rotate(-1)}>Girar a la izquierda</button><button type="button" onClick={() => sceneRef.current?.reset()}>Restablecer vista</button><button type="button" onClick={() => sceneRef.current?.rotate(1)}>Girar a la derecha</button></div></div>;
 }

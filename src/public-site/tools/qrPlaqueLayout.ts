@@ -1,4 +1,4 @@
-export type PlaqueShape = 'rounded' | 'arched' | 'hexagonal' | 'straight' | 'cut' | 'oval' | 'asymmetric';
+export type PlaqueShape = 'rounded' | 'arched' | 'hexagonal' | 'straight' | 'cut' | 'oval' | 'asymmetric' | 'shield' | 'peak';
 export const PLAQUE_VIEW_WIDTH = 1024;
 export const PLAQUE_VIEW_HEIGHT = 1380;
 
@@ -19,6 +19,8 @@ export function plaqueLayout(shape: PlaqueShape, count: number, widthMm: number,
 
 export function plaqueOutline(shape: PlaqueShape) {
   switch (shape) {
+    case 'shield': return 'M 0 0 H 1024 V 990 L 512 1380 L 0 990 Z';
+    case 'peak': return 'M 0 310 L 512 0 L 1024 310 V 1380 H 0 Z';
     case 'oval': return 'M 512 0 A 512 690 0 1 1 512 1380 A 512 690 0 1 1 512 0 Z';
     case 'straight': return 'M 0 0 H 1024 V 1380 H 0 Z';
     case 'cut': return 'M 110 0 H 914 L 1024 110 V 1270 L 914 1380 H 110 L 0 1270 V 110 Z';
