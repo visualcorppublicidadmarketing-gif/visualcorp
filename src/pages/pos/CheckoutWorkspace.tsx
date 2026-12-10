@@ -747,6 +747,10 @@ export function PosPage() {
   const [logoChangeCount,setLogoChangeCount]=useState('0');
   const [isExecutivePreviewOpen,setIsExecutivePreviewOpen]=useState(false);
   const [fulfillment,setFulfillment]=useState({installationRequired:false,installationAddress:'',latitude:'',longitude:'',installationAt:'',deliveryAt:''});
+  const [workOrderShortName,setWorkOrderShortName]=useState('');
+  const [selectedWorkAreas,setSelectedWorkAreas]=useState<string[]>([]);
+  const [structureSpecs,setStructureSpecs]=useState({dimensions:'',structureType:'',materials:'',notes:''});
+  const [installNotes,setInstallNotes]=useState('');
   const [showLocationPicker,setShowLocationPicker]=useState(false);
   const [mapLink,setMapLink]=useState('');
   const [clientBriefHtml,setClientBriefHtml]=useState('<p></p>');
@@ -980,10 +984,10 @@ export function PosPage() {
       const restoredMaterialRequests=sanitizePOSMaterialRequestMap(snapshot.materialRequestsByLine);
       const restoredDiscountPercent=String(Math.min(40,Math.max(0,Math.round(Number(snapshot.discountPercent)||0))));
       const restoredDiscountReason=String(snapshot.discountReason||'').slice(0,300);
-      const restoredSnapshot={form:restoredForm,cart:restoredCart,discountPercent:restoredDiscountPercent,discountReason:restoredDiscountReason,materialRequestsByLine:restoredMaterialRequests,fulfillment:snapshot.fulfillment,mapLink:snapshot.mapLink,payments:restoredPayments,chargeNow:snapshot.chargeNow,activeParkedOrderId:snapshot.activeParkedOrderId,allowBackorder:snapshot.allowBackorder,saleLines:Array.isArray(snapshot.saleLines)?sanitizePOSSaleLines(snapshot.saleLines):undefined,saleNote:String(snapshot.saleNote||''),productionByLine:restoredProductionByLine,productionJobs:Array.isArray(snapshot.productionJobs)?snapshot.productionJobs:undefined,clientBriefHtml:String(snapshot.clientBriefHtml||'<p></p>')};
+      const restoredSnapshot={form:restoredForm,cart:restoredCart,discountPercent:restoredDiscountPercent,discountReason:restoredDiscountReason,materialRequestsByLine:restoredMaterialRequests,fulfillment:snapshot.fulfillment,mapLink:snapshot.mapLink,workOrderShortName:String(snapshot.workOrderShortName||''),selectedWorkAreas:Array.isArray(snapshot.selectedWorkAreas)?snapshot.selectedWorkAreas:[],structureSpecs:snapshot.structureSpecs||{dimensions:'',structureType:'',materials:'',notes:''},installNotes:String(snapshot.installNotes||''),payments:restoredPayments,chargeNow:snapshot.chargeNow,activeParkedOrderId:snapshot.activeParkedOrderId,allowBackorder:snapshot.allowBackorder,saleLines:Array.isArray(snapshot.saleLines)?sanitizePOSSaleLines(snapshot.saleLines):undefined,saleNote:String(snapshot.saleNote||''),productionByLine:restoredProductionByLine,productionJobs:Array.isArray(snapshot.productionJobs)?snapshot.productionJobs:undefined,clientBriefHtml:String(snapshot.clientBriefHtml||'<p></p>')};
       pendingSaleSnapshotRef.current=restoredSnapshot;setPendingSaleRecoveryMode(true);
       setForm((current)=>({...current,...restoredForm}));
-      setCart(restoredCart);setSelectedQuoteVariants(restoredSnapshot.form.quoteId?Object.fromEntries((restoredSnapshot.saleLines||[]).map((line:any)=>[line.line_key,String(line.variant_id||'')])):{});setDiscountPercent(restoredDiscountPercent);setDiscountReason(restoredDiscountReason);setMaterialRequestsByLine(restoredMaterialRequests);setProductionByLine(restoredProductionByLine);setFulfillment(snapshot.fulfillment||{installationRequired:false,installationAddress:'',latitude:'',longitude:'',installationAt:'',deliveryAt:''});setMapLink(String(snapshot.mapLink||''));setClientBriefHtml(String(snapshot.clientBriefHtml||'<p></p>'));
+      setCart(restoredCart);setSelectedQuoteVariants(restoredSnapshot.form.quoteId?Object.fromEntries((restoredSnapshot.saleLines||[]).map((line:any)=>[line.line_key,String(line.variant_id||'')])):{});setDiscountPercent(restoredDiscountPercent);setDiscountReason(restoredDiscountReason);setMaterialRequestsByLine(restoredMaterialRequests);setProductionByLine(restoredProductionByLine);setFulfillment(snapshot.fulfillment||{installationRequired:false,installationAddress:'',latitude:'',longitude:'',installationAt:'',deliveryAt:''});setMapLink(String(snapshot.mapLink||''));setWorkOrderShortName(String(snapshot.workOrderShortName||''));setSelectedWorkAreas(Array.isArray(snapshot.selectedWorkAreas)?snapshot.selectedWorkAreas:[]);setStructureSpecs(snapshot.structureSpecs||{dimensions:'',structureType:'',materials:'',notes:''});setInstallNotes(String(snapshot.installNotes||''));setClientBriefHtml(String(snapshot.clientBriefHtml||'<p></p>'));
       setPayments(restoredPayments);
       setChargeNow(snapshot.chargeNow!==false);setActiveParkedOrderId(String(snapshot.activeParkedOrderId||''));setCustomerQuery(String(restoredForm.customer||''));setSelectedCustomerSnapshot(restoredForm.customerId?{id:String(restoredForm.customerId),name:String(restoredForm.customer||''),phone:String(restoredForm.customerPhone||''),email:String(restoredForm.customerEmail||''),documentReference:String(restoredForm.customerDocumentReference||'')}:null);setDraftLoadedKey(posDraftStorageKey);
       setPendingSaleRecoveryError('');
@@ -1066,7 +1070,7 @@ export function PosPage() {
     setForm((current)=>({total:'',amountPaid:'',method:'Efectivo',customer:'',customerId:'',customerPhone:'',customerEmail:'',customerDocumentReference:'',description:'',productId:'',branchCode:current.branchCode,quantity:'1',quoteId:''}));
     setCustomerQuery('');setSelectedCustomerSnapshot(null);setCart([]);setDiscountPercent('0');setDiscountReason('');setMaterialRequestsByLine({});setProductionByLine({});setActiveParkedOrderId('');setChargeNow(true);setPayments([{id:'payment-1',method:'Efectivo',amount:'',reference:'',note:''}]);
     setCartProductId('');setCartVariantId('');setSelectedQuoteVariants({});setCartItemName('');setCartQuantity('1');setCartUnitPrice('');setCartWidthCm('100');setCartHeightCm('100');setCartPriceTier('pvp');setCartOptionChoice('');setCartCustomUnitPrice('');
-    setFulfillment({installationRequired:false,installationAddress:'',latitude:'',longitude:'',installationAt:'',deliveryAt:''});setMapLink('');setClientBriefHtml('<p></p>');saleAssets.forEach(asset=>asset.previewUrl&&URL.revokeObjectURL(asset.previewUrl));setSaleAssets([]);setMobileSummaryOpen(false);setPaymentTarget(null);
+    setFulfillment({installationRequired:false,installationAddress:'',latitude:'',longitude:'',installationAt:'',deliveryAt:''});setWorkOrderShortName('');setSelectedWorkAreas([]);setStructureSpecs({dimensions:'',structureType:'',materials:'',notes:''});setInstallNotes('');setMapLink('');setClientBriefHtml('<p></p>');saleAssets.forEach(asset=>asset.previewUrl&&URL.revokeObjectURL(asset.previewUrl));setSaleAssets([]);setMobileSummaryOpen(false);setPaymentTarget(null);
     setCheckoutStep('order');
   };
   useEffect(()=>{
@@ -2199,14 +2203,49 @@ export function PosPage() {
       if(saleAssets.length)await posSaleAssetRecovery.save(posSaleAssetScopeKey,saleAssets,pendingSaleKey.current);
       else if(saleAssetsRecoveryStatus==='ready')await posSaleAssetRecovery.clear(posSaleAssetScopeKey);
       localStorage.setItem(pendingSaleStorageKey,pendingSaleKey.current);sessionStorage.setItem(pendingSaleStorageKey,pendingSaleKey.current);
+      const normalizedWorkAreas=selectedWorkAreas.length?selectedWorkAreas:(fulfillment.installationRequired?['install']:[]);
+      const workShortClean=workOrderShortName.trim();
+      const structureClean={
+        dimensions:structureSpecs.dimensions.trim(),
+        structure_type:structureSpecs.structureType.trim(),
+        materials:structureSpecs.materials.trim(),
+        notes:structureSpecs.notes.trim(),
+      };
+      const hasStructureData=normalizedWorkAreas.includes('structure')||Boolean(structureClean.dimensions||structureClean.structure_type||structureClean.materials||structureClean.notes);
+      const installSpecsClean={
+        address:fulfillment.installationAddress.trim(),
+        maps_url:normalizedMapLink,
+        notes:installNotes.trim(),
+      };
       const productionJobs=Array.isArray(pendingSaleSnapshotRef.current?.productionJobs)?pendingSaleSnapshotRef.current.productionJobs:lines.map((line,index)=>{
         const displayLine=productionLines[index]||{line_key:line.line_key,name:line.description,productId:line.catalog_product_id};
         const defaultRoute=line.catalog_product_id?recommendedWorkflowByProduct[line.catalog_product_id]||'review':'review';
         const value=getProductionDetails(displayLine,productionByLine[line.line_key],defaultRoute);
-        return {line_index:index,workflow_code:value.workflow_code,specifications:{...value.specifications,installation_required:fulfillment.installationRequired,installation_address:fulfillment.installationAddress}};
+        return {
+          line_index:index,
+          workflow_code:value.workflow_code,
+          specifications:{
+            ...value.specifications,
+            ...(workShortClean?{work_order_short_name:workShortClean}:{}),
+            ...(normalizedWorkAreas.length?{selected_areas:normalizedWorkAreas}:{}),
+            ...(hasStructureData?{structure_specs:structureClean}:{}),
+            ...((fulfillment.installationRequired||normalizedWorkAreas.includes('install'))?{installation_specs:installSpecsClean}:{}),
+            installation_required:fulfillment.installationRequired,
+            installation_address:fulfillment.installationAddress,
+          },
+        };
       });
-      const fulfillmentPayload={installation_required:fulfillment.installationRequired,installation_address:fulfillment.installationAddress,installation_maps_url:normalizedMapLink,installation_latitude:fulfillment.latitude,installation_longitude:fulfillment.longitude,installation_estimated_at:fulfillment.installationAt?new Date(fulfillment.installationAt).toISOString():null,delivery_due_at:fulfillment.deliveryAt?new Date(fulfillment.deliveryAt).toISOString():null};
-      const currentSnapshot={form,cart,discountPercent:manualDiscountPercent,discountReason:discountReason.trim(),materialRequestsByLine,productionByLine,productionJobs,fulfillment,mapLink:normalizedMapLink,payments,chargeNow,activeParkedOrderId,allowBackorder:typeof pendingSaleSnapshotRef.current?.allowBackorder==='boolean'?pendingSaleSnapshotRef.current.allowBackorder:canManageBackorders,saleLines:lines,saleNote,clientBriefHtml};
+      const fulfillmentPayload={
+        ...(workShortClean?{work_order_short_name:workShortClean}:{}),
+        installation_required:fulfillment.installationRequired,
+        installation_address:fulfillment.installationAddress,
+        installation_maps_url:normalizedMapLink,
+        installation_latitude:fulfillment.latitude,
+        installation_longitude:fulfillment.longitude,
+        installation_estimated_at:fulfillment.installationAt?new Date(fulfillment.installationAt).toISOString():null,
+        delivery_due_at:fulfillment.deliveryAt?new Date(fulfillment.deliveryAt).toISOString():null,
+      };
+      const currentSnapshot={form,cart,discountPercent:manualDiscountPercent,discountReason:discountReason.trim(),materialRequestsByLine,productionByLine,productionJobs,fulfillment,mapLink:normalizedMapLink,workOrderShortName,selectedWorkAreas,structureSpecs,installNotes,payments,chargeNow,activeParkedOrderId,allowBackorder:typeof pendingSaleSnapshotRef.current?.allowBackorder==='boolean'?pendingSaleSnapshotRef.current.allowBackorder:canManageBackorders,saleLines:lines,saleNote,clientBriefHtml};
       sessionStorage.setItem(pendingSaleSnapshotStorageKey,JSON.stringify({version:1,savedAt:Date.now(),...currentSnapshot}));
       pendingSaleSnapshotRef.current=currentSnapshot;setPendingSaleRecoveryMode(true);
       saleRequestStarted=true;
@@ -2524,6 +2563,92 @@ export function PosPage() {
           <label className="pos-payment-fields pos-branch-selector"><span>Sucursal</span><select value={form.branchCode} disabled={!checkoutBranches.length||Boolean(activeParkedOrderId)} onChange={(event)=>setForm((current)=>({...current,branchCode:event.target.value}))}>{checkoutBranches.length?checkoutBranches.map((branch)=><option key={branch.id} value={branch.code}>{branch.name||branch.code}</option>):<option value={form.branchCode}>{branchName}</option>}</select><small className="pos-field-help">{activeParkedOrderId?'La sucursal queda fija mientras editas una orden recuperada.':'Define de qué inventario se descuenta y en qué caja ingresa.'}</small></label>
         </div>
         <POSCustomerPicker customers={data.customers||[]} remoteMatches={customerLookupActive&&canSearchCustomers&&!form.customerId&&customerSearch.results!==null&&!customerSearch.error?customerSearch.results:null} searchingCustomers={customerSearch.loading} searchError={customerSearch.error} onRetrySearch={()=>setCustomerSearchRequest((request)=>request+1)} canShowMore={Boolean(customerSearch.hasMore&&customerSearchLimit<20)} onShowMore={()=>setCustomerSearchLimit(20)} selectedCustomer={selectedCustomer} duplicateCustomer={duplicateCustomer} customerName={form.customer} onNewNameChange={(value)=>setForm((current)=>({...current,customer:value}))} query={customerQuery} onQueryChange={updateCustomerQuery} onSelect={choosePOSCustomer} phone={form.customerPhone} email={form.customerEmail} documentReference={form.customerDocumentReference} onContactChange={(field,value)=>setForm((current)=>({...current,[field==='phone'?'customerPhone':field==='email'?'customerEmail':'customerDocumentReference']:value}))} canViewSales={canViewCustomerHistory} historyLoading={customerHistory.loading} historyCount={customerHistory.count} historySummary={customerHistory.summary} recentPurchases={customerHistory.rows} onOpenPurchase={(purchase)=>setDetailTarget({kind:'sale',id:purchase.id,code:purchase.code})}/>
+        <section className="pos-work-order-box" aria-label="Orden de Trabajo General y división por áreas">
+          <div className="pos-work-order-head">
+            <div>
+              <span className="eyebrow">ORDEN DE TRABAJO GENERAL</span>
+              <h3>Nombre corto y sub-órdenes por área</h3>
+              <p>El ID de venta se genera al confirmar; al dividir por áreas cada responsable recibe solo lo que le toca (y el TIFF en New Artes Finales activa Impresión automáticamente).</p>
+            </div>
+          </div>
+          <label>Nombre corto descriptivo de la orden
+            <input
+              type="text"
+              maxLength={120}
+              value={workOrderShortName}
+              onChange={(event)=>setWorkOrderShortName(event.target.value)}
+              placeholder="Ej.: Rótulo luminoso Farmacia Cruz"
+            />
+          </label>
+          <div className="pos-work-presets" role="group" aria-label="Plantillas rápidas de áreas">
+            <button type="button" className="button button-outline" onClick={()=>{setSelectedWorkAreas(['print']);setFulfillment((c)=>({...c,installationRequired:false}));}}>Solo Impresión</button>
+            <button type="button" className="button button-outline" onClick={()=>{setSelectedWorkAreas(['design','print']);setFulfillment((c)=>({...c,installationRequired:false}));}}>Diseño + Impresión</button>
+            <button type="button" className="button button-outline" onClick={()=>{setSelectedWorkAreas(['design','print','structure','install']);setFulfillment((c)=>({...c,installationRequired:true}));}}>Rótulo completo (Diseño + Impresión + Estructura + Instalación)</button>
+          </div>
+          <div className="pos-work-area-grid" role="group" aria-label="Áreas de producción">
+            {[
+              {key:'design',label:'Diseño (DIS)'},
+              {key:'print',label:'Impresión (IMP)'},
+              {key:'structure',label:'Taller · Estructura (TAL)'},
+              {key:'install',label:'Instalación (TAL)'},
+              {key:'sublimation',label:'Sublimación (SUB)'},
+              {key:'laser',label:'Corte Láser (LAS)'},
+            ].map((areaOpt)=>{
+              const checked=selectedWorkAreas.includes(areaOpt.key);
+              return (
+                <label key={areaOpt.key} className={`pos-work-area-chip${checked?' is-selected':''}`}>
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={(event)=>{
+                      const isOn=event.target.checked;
+                      setSelectedWorkAreas((cur)=>isOn?[...new Set([...cur,areaOpt.key])]:cur.filter((k)=>k!==areaOpt.key));
+                      if(areaOpt.key==='install'){
+                        setFulfillment((cur)=>({...cur,installationRequired:isOn}));
+                      }
+                    }}
+                  />
+                  <span>{areaOpt.label}</span>
+                </label>
+              );
+            })}
+          </div>
+          {selectedWorkAreas.includes('structure')&&(
+            <div className="pos-work-subcard">
+              <strong>Orden para Taller · Fabricación de estructura</strong>
+              <div className="pos-work-subcard-grid">
+                <label>Medidas de la estructura
+                  <input type="text" value={structureSpecs.dimensions} onChange={(e)=>setStructureSpecs((c)=>({...c,dimensions:e.target.value}))} placeholder="Ej.: 3.00m × 1.20m × 0.15m"/>
+                </label>
+                <label>Tipo de estructura
+                  <input type="text" value={structureSpecs.structureType} onChange={(e)=>setStructureSpecs((c)=>({...c,structureType:e.target.value}))} placeholder="Ej.: Caja luminosa LED / Tubo cuadrado 1x1"/>
+                </label>
+                <label>Materiales / perfiles
+                  <input type="text" value={structureSpecs.materials} onChange={(e)=>setStructureSpecs((c)=>({...c,materials:e.target.value}))} placeholder="Ej.: Galvanizado, ACM, acrílico opal, fuentes 12V"/>
+                </label>
+                <label>Indicaciones técnicas para taller
+                  <input type="text" value={structureSpecs.notes} onChange={(e)=>setStructureSpecs((c)=>({...c,notes:e.target.value}))} placeholder="Ej.: Anclajes laterales a pared de hormigón"/>
+                </label>
+              </div>
+            </div>
+          )}
+          {(selectedWorkAreas.includes('install')||fulfillment.installationRequired)&&(
+            <div className="pos-work-subcard">
+              <strong>Orden de Instalación en sitio</strong>
+              <div className="pos-work-subcard-grid">
+                <label>Ubicación / Dirección exacta *
+                  <input type="text" value={fulfillment.installationAddress} onChange={(e)=>setFulfillment((c)=>({...c,installationAddress:e.target.value}))} placeholder="Dirección y referencia visible"/>
+                </label>
+                <label>Enlace Google Maps (opcional)
+                  <input type="text" inputMode="url" value={mapLink} onChange={(e)=>{setMapLink(e.target.value);const pt=coordinatesFromMapLink(e.target.value);if(pt)setFulfillment((c)=>({...c,...pt}));}} placeholder="maps.app.goo.gl/…"/>
+                </label>
+              </div>
+              <label>Altura, escalera/andamio, horario o notas de instalación
+                <input type="text" value={installNotes} onChange={(e)=>setInstallNotes(e.target.value)} placeholder="Ej.: Segundo piso, llevar andamio, instalar 08:30 AM"/>
+              </label>
+            </div>
+          )}
+        </section>
         {form.quoteId?<div className="pos-quote-total"><span>Total aprobado en cotización</span><strong>{formatMoney(form.total)}</strong><small>El total se conserva igual al aprobado.</small></div>:<>
           <section className="pos-cart-builder" aria-label="Agregar artículos">
             <div className="pos-cart-builder-heading"><span className="eyebrow">CATÁLOGO Y CONCEPTOS CONECTADOS</span><span>Precios en USD · IVA {configuredTaxRate}%</span></div>

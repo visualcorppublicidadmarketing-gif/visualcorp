@@ -133,6 +133,7 @@ export interface ProductionJob extends DesignWorkflowJob {
   catalog_product_id?: string | null;
   workflow_code: string;
   sale_code: string | null;
+  short_title?: string | null;
   customer_name: string | null;
   customer_phone: string | null;
   title: string;
@@ -504,7 +505,30 @@ export const SPEC_LABELS: Record<string, string> = {
   artwork_status: 'Archivo al recibir el pedido',
   approval_required: 'Revisión de arte',
   site_visit_notes: 'Observaciones de visita',
+  work_order_short_name: 'Nombre corto de orden',
+  selected_areas: 'Áreas asignadas',
+  structure_specs: 'Especificaciones de estructura (Taller)',
+  installation_specs: 'Datos de instalación',
+  print_specs: 'Datos de impresión',
+  structure_type: 'Tipo de estructura',
+  dimensions: 'Medidas',
+  materials: 'Materiales',
+  maps_url: 'Enlace Google Maps',
+  address: 'Dirección',
+  design_notes: 'Notas para Diseño',
+  art_queue_file: 'Archivo TIFF en Cola de Artes',
+  art_linked_at: 'Enlace automático de arte',
 };
+
+export function getWorkOrderDisplayTitle(
+  job: Pick<ProductionJob, 'title' | 'short_title' | 'specifications'>
+): string {
+  const shortFromCol = String(job.short_title || '').trim();
+  if (shortFromCol) return shortFromCol;
+  const specObj = job.specifications && typeof job.specifications === 'object' ? job.specifications : null;
+  const shortFromSpec = specObj ? String(specObj.work_order_short_name || '').trim() : '';
+  return shortFromSpec || job.title;
+}
 
 export const WORKFLOW_CHOICES = [
   { code: 'none', label: 'Entrega directa' },
@@ -593,6 +617,8 @@ export const EVENT_TITLE_LABELS: Record<string, string> = {
   artwork_submitted: 'Arte entregado para revisar',
   artwork_approved: 'Arte aprobado',
   artwork_changes_requested: 'Correcciones solicitadas',
+  art_queue_tiff_linked: 'TIFF vinculado desde New Artes Finales',
+  bridge_step_status_updated: 'Actualizado desde Visual Corp Control',
   quantity_tracking_enabled: 'Control de lotes activado',
   lot_transition: 'Movimiento de lote',
   fulfillment_direct_ready: 'Entrega directa preparada',
@@ -1209,7 +1235,11 @@ export function matchesProductionRecord(item: { recordId?: string; recordType?: 
   return Boolean(id && item.recordType === type && item.recordId === id);
 }
 
-export function productionArtworkLabel(job: Pick<ProductionJob, 'artwork_review_status' | 'approval_required'>) {
+export function productionArtworkLabel(
+  job: Pick<ProductionJob, 'artwork_review_status' | 'approval_required'> & { artwork_reference?: string | null }
+) {
+  const ref = String(job.artwork_reference || '').trim();
+  if (ref && !ref.startsWith('http')) return `TIFF listo: ${ref}`;
   if (job.artwork_review_status === 'awaiting_art') return 'Archivo pendiente';
   if (job.artwork_review_status === 'changes_requested') return 'Corrección de archivo pendiente';
   if (job.artwork_review_status === 'awaiting_review') return 'Archivo pendiente de aprobación';

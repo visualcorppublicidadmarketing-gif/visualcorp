@@ -37,6 +37,7 @@ import {
   emitProductionChanged,
   fetchJobBalanceFlags,
   getProductionViewMode,
+  getWorkOrderDisplayTitle,
   isDateOverdue,
   isStepOpen,
   priorityDetails,
@@ -452,7 +453,7 @@ export function ProductionJobsPage() {
         }
         const needle = searchQuery.trim().toLocaleLowerCase('es');
         if (!needle) return true;
-        const searchTarget = `${item.job.sale_code || ''} ${item.job.customer_name || ''} ${item.job.title} ${item.step?.title || ''}`.toLocaleLowerCase('es');
+        const searchTarget = `${item.job.sale_code || ''} ${item.job.short_title || ''} ${item.job.customer_name || ''} ${item.job.title} ${item.step?.title || ''} ${item.job.artwork_reference || ''}`.toLocaleLowerCase('es');
         return searchTarget.includes(needle);
       })
       .sort((a, b) => {
@@ -570,9 +571,10 @@ export function ProductionJobsPage() {
         }
       }
 
+      const displayTitle = getWorkOrderDisplayTitle(item.job);
       return {
         id: `${item.job.id}-${item.step?.id || 'area'}`,
-        title: item.step ? `${item.step.title} · ${item.job.title}` : item.job.title,
+        title: item.step ? `${item.step.title} · ${displayTitle}` : displayTitle,
         code: item.job.sale_code || 'TRABAJO',
         customer: item.job.customer_name || 'Cliente por consultar',
         dueAt,
