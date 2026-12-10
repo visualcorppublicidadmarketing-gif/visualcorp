@@ -1,7 +1,7 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Boxes, CheckCircle2, Link2, Plus, Search, Star, TriangleAlert, X } from 'lucide-react';
 import { formatMoney } from '../../../app/workspace';
-import { rankPOSProducts, type POSSearchProduct } from '../../../lib/posProductSearch';
+import { getPOSSearchResultLabel, rankPOSProducts, shouldApplyPOSQuickFilters, type POSSearchProduct } from '../../../lib/posProductSearch';
 import { Kbd } from '../../../components/ui/OperationalKit';
 
 export type POSStockSemanticMeta = {
@@ -46,6 +46,7 @@ export function POSProductSearch<T extends POSSearchProduct>({
   const filtersMatchContext = filterContextKey === contextKey;
   const effectiveFavoritesOnly = filtersMatchContext && favoritesOnly;
   const effectiveStockFilter = filtersMatchContext ? stockFilter : 'all';
+  const applyQuickFilters = shouldApplyPOSQuickFilters(query);
 
   const stockCounts = useMemo(() => {
     let available = 0;
@@ -61,10 +62,10 @@ export function POSProductSearch<T extends POSSearchProduct>({
 
   const filtered = useMemo(() => rankPOSProducts(
     products.filter((product) => {
-      if (family !== 'Todas' && product.family !== family) return false;
-      if (effectiveFavoritesOnly && !favoriteIds.has(product.id)) return false;
-      if (showInventoryFilters && effectiveStockFilter === 'available' && stockMetaByProduct[product.id]?.tone !== 'available') return false;
-      if (showInventoryFilters && effectiveStockFilter === 'linked' && !stockMetaByProduct[product.id]?.linked) return false;
+      if (applyQuickFilters && family !== 'Todas' && product.family !== family) return false;
+      if (applyQuickFilters && effectiveFavoritesOnly && !favoriteIds.has(product.id)) return false;
+      if (applyQuickFilters && showInventoryFilters && effectiveStockFilter === 'available' && stockMetaByProduct[product.id]?.tone !== 'available') return false;
+      if (applyQuickFilters && showInventoryFilters && effectiveStockFilter === 'linked' && !stockMetaByProduct[product.id]?.linked) return false;
       return true;
     }),
     query,
@@ -73,7 +74,7 @@ export function POSProductSearch<T extends POSSearchProduct>({
     const favoriteRank = Number(favoriteIds.has(b.id)) - Number(favoriteIds.has(a.id));
     return favoriteRank || (query.trim() ? 0 : a.name.localeCompare(b.name, 'es'));
   }),
-  [products, family, query, codesByProduct, effectiveFavoritesOnly, favoriteIds, effectiveStockFilter, stockMetaByProduct, showInventoryFilters]);
+  [products, family, query, codesByProduct, effectiveFavoritesOnly, favoriteIds, effectiveStockFilter, stockMetaByProduct, showInventoryFilters, applyQuickFilters]);
 
   const visible = filtered.slice(0, 24);
   useEffect(() => {
@@ -143,11 +144,11 @@ export function POSProductSearch<T extends POSSearchProduct>({
 
     <small id={hintId} className="pos-scan-hint">Escribe para filtrar. Usa ↑ ↓ y Enter para elegir; el lector de SKU también funciona con Enter.</small>
     <div id={countId} className="pos-catalog-count" aria-live="polite">
-      <span>{filtered.length} {resultNoun}{filtered.length === 1 ? '' : 's'} encontrados{filtered.length > 24 ? ' · mostrando los primeros 24' : ''}</span>
+      <span>{query.trim() ? 'Todo el catálogo · ' : ''}{filtered.length} {resultNoun}{filtered.length === 1 ? '' : 's'} encontrados{filtered.length > 24 ? ' · mostrando los primeros 24' : ''}</span>
       {(family !== 'Todas' || effectiveFavoritesOnly || effectiveStockFilter !== 'all' || query.trim()) && <button type="button" className="pos-reset-filters-btn" onClick={() => { onFamilyChange('Todas'); setFilterContextKey(contextKey); setFavoritesOnly(false); setStockFilter('all'); onQueryChange(''); }}>Restablecer filtros</button>}
     </div>
 
-    {visible.length > 0 ? <div id={`${listId}-results`} className="pos-product-grid" role="list" aria-label={resultNoun === 'servicio' ? 'Servicios encontrados' : 'Productos encontrados'}>
+    {visible.length > 0 ? <div id={`${listId}-results`} className="pos-product-grid" role="list" aria-label={resultNoun === 'servicio' ? 'Servicios encontrados' : resultNoun === 'artículo' ? 'Productos y servicios encontrados' : 'Productos encontrados'}>
       {visible.map((product, index) => {
         const meta = stockMetaByProduct[product.id];
         const tone = meta?.tone || 'unlinked';
@@ -164,6 +165,7 @@ export function POSProductSearch<T extends POSSearchProduct>({
           <span className="pos-product-tile-copy">
             <b>{product.name}</b>
             <small className="pos-product-tile-meta">
+              <span className="pos-sku-chip">{getPOSSearchResultLabel(product)}</span>
               <span className="pos-sku-chip">{product.sku || product.id}</span>
               {product.family ? ` · ${product.family}` : ''} · {product.unit || 'unidad'}
               {meta?.locationCode ? ` · Ubic. ${meta.locationCode}` : ''}
@@ -186,7 +188,7 @@ export function POSProductSearch<T extends POSSearchProduct>({
           </button>}
           <div className="pos-product-tile-footer">
             <strong>{hasConfirmedPrice ? formatMoney(product.price) : 'Precio por confirmar'}</strong>
-            {onQuickAdd && hasConfirmedPrice && <button
+            {onQuickAdd && product.mode !== 'area' && getPOSSearchResultLabel(product) !== 'Servicio' && hasConfirmedPrice && <button
                 type="button"
                 className="pos-tile-quick-add"
                 title={`Agregar 1 ${product.unit || 'unidad'} de ${product.name} al carrito`}
