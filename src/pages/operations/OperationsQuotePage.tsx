@@ -6,7 +6,7 @@ import {
   CircleHelp, ClipboardList, Copy, ExternalLink, FileCheck2, FileText, FolderOpen,
   MapPin, MessageCircle, MessageSquare, Minus, Percent, Plus, Printer, ReceiptText,
   RefreshCw, Route, Ruler, Search, Send, ShieldCheck, ShoppingBag, ShoppingCart,
-  Sparkles, Store, Trash2, Users, Wallet, X,
+  Sparkles, Store, Tag, Trash2, Users, Wallet, X,
 } from 'lucide-react';
 import { useWorkspace, formatMoney, formatDate } from '../../app/workspace';
 import { useAuth } from '../../auth/AuthProvider';
@@ -21,7 +21,8 @@ import { calculateQuotePrice, getQuoteBasis, quoteTiers } from '../../lib/quoteP
 import { supabase } from '../../lib/supabaseClient';
 import { buildProductWorkflowRecommendations, type FamilyWorkflowRouteRule } from '../../lib/productWorkflowRoutes';
 import { CommercialDocumentDetails } from '../../components/CommercialDocumentDetails';
-import { Sheet, useConfirm } from '../../components/ui/OperationalKit';
+import { Dialog, Sheet, useConfirm } from '../../components/ui/OperationalKit';
+import { LabelStudio, type LabelOrderPayload } from '../../features/tools/label-studio/LabelStudio';
 import { ModuleSubTabs, QUOTES_SUB_TABS } from '../../components/ui/ModuleSubTabs';
 import { CommercialAssetsEditor } from '../../components/commercial/CommercialAssetsEditor';
 import { GoogleMapsPreview } from '../../components/commercial/GoogleMapsPreview';
@@ -319,6 +320,7 @@ export function OperationsQuotePage() {
   const [historyFilter, setHistoryFilter] = useState<'all' | 'quotes' | 'accepted' | 'sales'>('all');
   const [selectedQuoteForPdf, setSelectedQuoteForPdf] = useState<QuoteData | null>(null);
   const [isCurrentPdfOpen, setIsCurrentPdfOpen] = useState(false);
+  const [showLabelStudio, setShowLabelStudio] = useState(false);
   const [receiptModalTarget, setReceiptModalTarget] = useState<{ id: string; clientName: string; amount: number } | null>(null);
 
   useEffect(() => {
@@ -1823,6 +1825,14 @@ export function OperationsQuotePage() {
           >
             <Ruler size={16}/> Añadir concepto libre por medidas (m²)
           </button>
+          <button
+            className="button button-outline operations-quote-add"
+            disabled={lines.length >= MAX_QUOTE_ITEMS}
+            type="button"
+            onClick={() => setShowLabelStudio(true)}
+          >
+            <Tag size={16}/> Calculadora de etiquetas
+          </button>
         </div>
         {lines.length >= MAX_QUOTE_ITEMS && <p className="operations-quote-limit-hint" role="status">Límite de {MAX_QUOTE_ITEMS} artículos por propuesta alcanzado.</p>}
 
@@ -2417,6 +2427,76 @@ export function OperationsQuotePage() {
     >
       {selectedDocument && <CommercialDocumentDetails kind={selectedDocument.documentKind} documentId={selectedDocument.id} initialDocument={selectedDocument.documentKind === 'sale' ? null : selectedDocument}/>}
     </Sheet>
+
+    <Dialog
+      open={showLabelStudio}
+      onOpenChange={setShowLabelStudio}
+      size="xl"
+      title="Calculadora de etiquetas y trazo SignMaster"
+      description="Calcula planchas 90×90 o personalizadas y agrégalas como partidas de la cotización."
+    >
+      <LabelStudio
+        mode="internal"
+        integrationMode="quote"
+        onApplyCalculation={(payload: LabelOrderPayload) => {
+          const buildLine = (refId: string, refSku: string, qty: number, attachDesign: boolean): QuoteDraftLine => {
+            const matched = (data.catalog || []).find(
+              (item: any) => item.id === refId || String(item.sku || '').toUpperCase() === refSku.toUpperCase(),
+            );
+            const finishing = attachDesign
+              ? sanitizeCommercialFinishing({
+                  eyeletType: 'none',
+                  eyeletCount: 0,
+                  designService: 'custom',
+                  designLabel: 'Diseño de etiqueta (según complejidad)',
+                  designAmount: payload.suggestedDesignFee,
+                })
+              : { ...emptyCommercialFinishing };
+            const isCustomSheet = payload.sheetKind === 'custom' || !matched;
+            const unitRate = isCustomSheet
+              ? Number((payload.materialTotal / Math.max(1, qty)).toFixed(2))
+              : '';
+            return {
+              id: newLineId(),
+              productId: matched?.id || '',
+              quantity: String(qty),
+              widthCm: '100',
+              heightCm: '100',
+              option: '',
+              finishing,
+              concept: matched?.name || `Etiquetas ${payload.materialLabel} (${payload.labelWidthCm}×${payload.labelHeightCm} cm)`,
+              additionalDescription: payload.technicalSummary,
+              additionalDescriptionHtml: `<p>${payload.technicalSummary}</p>`,
+              custom: isCustomSheet,
+              customMode: 'quantity',
+              customUnit: 'plancha',
+              customUnitPrice: String(unitRate),
+            };
+          };
+
+          const added: QuoteDraftLine[] = [];
+          if (payload.sheetKind === 'custom') {
+            added.push(buildLine(payload.catalogProductId, payload.catalogProductSku, Math.max(1, payload.fullSheets), payload.includeDesign));
+          } else if (payload.fullSheets > 0) {
+            added.push(buildLine(payload.catalogProductId, payload.catalogProductSku, payload.fullSheets, payload.includeDesign));
+            if (payload.halfSheets > 0 && payload.halfCatalogProductId && payload.halfCatalogProductSku) {
+              added.push(buildLine(payload.halfCatalogProductId, payload.halfCatalogProductSku, payload.halfSheets, false));
+            }
+          } else if (payload.halfSheets > 0) {
+            added.push(buildLine(payload.catalogProductId, payload.catalogProductSku, payload.halfSheets, payload.includeDesign));
+          }
+
+          if (added.length) {
+            setLines((current) => {
+              const onlyEmpty = current.length === 1 && !current[0].productId && !current[0].custom && !current[0].concept.trim();
+              return onlyEmpty ? added : [...current, ...added].slice(0, MAX_QUOTE_ITEMS);
+            });
+            setShowLabelStudio(false);
+            flash(`Etiquetas agregadas a la cotización (${payload.totalLabelsProduced} uds).`);
+          }
+        }}
+      />
+    </Dialog>
 
     {chatterTarget && (
       <ChatterDrawer360

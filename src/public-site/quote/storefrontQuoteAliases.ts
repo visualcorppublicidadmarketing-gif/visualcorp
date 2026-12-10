@@ -60,6 +60,10 @@ const storefrontQuoteSourceKeyBySku: Record<string, string> = {
   SV165: 'parsed-boutique-manija-baja-densidad-boutique-manija-baja-densidad-tamano-3-0',
   SV166: 'parsed-boutique-manija-baja-densidad-boutique-manija-baja-densidad-tamano-4-0',
   SV167: 'parsed-boutique-manija-baja-densidad-boutique-manija-baja-densidad-tamano-5-0',
+  SV221: 'etiquetas_vinil_normal_plancha',
+  SV222: 'etiquetas_vinil_normal_media_plancha',
+  SV223: 'etiquetas_vinil_laminado_plancha',
+  SV224: 'etiquetas_vinil_laminado_media_plancha',
 };
 
 const totalBasisSkuSet = new Set(['PF014', 'SV159', 'SV161', 'SV162', 'SV163', 'SV164', 'SV165', 'SV166', 'SV167']);

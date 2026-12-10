@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, ArrowUpRight, CircleHelp, MapPin, Plus, Printer, RotateCcw, Ruler, Sparkles, Trash2, Wrench } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, CircleHelp, MapPin, Plus, Printer, RotateCcw, Ruler, Sparkles, Tag, Trash2, Wrench, X } from 'lucide-react';
 import { getGoogleMapsOpenUrl, isGoogleMapsUrl } from '../../lib/maps';
 import './quote-calculator.css';
 import { calculateScenario, loadQuoteProducts, type PricingMode, type QuoteProduct } from './pricing';
@@ -9,6 +9,7 @@ import { getStorefrontQuoteSourceKey } from './storefrontQuoteAliases';
 import { buildInitialQuoteItemFromUrl, type StorefrontQuoteSourceChannel } from '../storefrontCatalog';
 import { SignageScaleVisualizer } from './SignageScaleVisualizer';
 import { ArtworkPreflightDropzone } from './ArtworkPreflightDropzone';
+import { LabelStudio, type LabelOrderPayload } from '../../features/tools/label-studio/LabelStudio';
 
 export type QuoteService = { id: string; name: string };
 export type QuoteCalculationMode = 'unknown' | 'area' | 'units';
@@ -510,6 +511,7 @@ export function QuoteConfigurator({ services, initialService = '', initialProduc
   const [productLoadError, setProductLoadError] = useState(false);
   const [productLoadAttempt, setProductLoadAttempt] = useState(0);
   const [quoteDataLoadError, setQuoteDataLoadError] = useState(false);
+  const [showLabelStudio, setShowLabelStudio] = useState(false);
   const userTouchedRef = useRef(Boolean(initialSessionDraft));
 
   useEffect(() => {
@@ -611,6 +613,54 @@ export function QuoteConfigurator({ services, initialService = '', initialProduc
       persistSessionDraft(next, location);
       return next;
     });
+  };
+  const handleApplyLabelsToPublicQuote = (payload: LabelOrderPayload) => {
+    const buildLabelItem = (refId: string, refSku: string, qty: number, attachDesign: boolean): QuoteLineItemDraft => {
+      const matched = products.find(
+        (product) =>
+          product.source_key === refId ||
+          product.sku?.trim().toLocaleUpperCase('es') === refSku.toLocaleUpperCase('es') ||
+          product.source_skus?.some((sku) => sku.trim().toLocaleUpperCase('es') === refSku.toLocaleUpperCase('es')),
+      );
+      return {
+        ...makeItem(
+          initialService,
+          matched?.name || `Etiquetas ${payload.materialLabel} (${payload.labelWidthCm}×${payload.labelHeightCm} cm)`,
+          qty,
+          '',
+          matched?.sku || refSku,
+        ),
+        calculationMode: 'units',
+        productId: matched?.source_key,
+        productName: matched?.name || `Etiquetas ${payload.materialLabel}`,
+        finishing: payload.technicalSummary,
+        designSupport: attachDesign ? 'adapt' : 'ready',
+        designService: attachDesign ? 'adaptation' : 'none',
+        designDescription: attachDesign ? 'Diseño de etiqueta (desde $5 según complejidad)' : '',
+        designAmount: attachDesign ? payload.suggestedDesignFee : '',
+      };
+    };
+
+    const nextItems: QuoteLineItemDraft[] = [];
+    if (payload.fullSheets > 0) {
+      nextItems.push(buildLabelItem(payload.catalogProductId, payload.catalogProductSku, payload.fullSheets, payload.includeDesign));
+      if (payload.halfSheets > 0 && payload.halfCatalogProductId && payload.halfCatalogProductSku) {
+        nextItems.push(buildLabelItem(payload.halfCatalogProductId, payload.halfCatalogProductSku, payload.halfSheets, false));
+      }
+    } else if (payload.halfSheets > 0) {
+      nextItems.push(buildLabelItem(payload.catalogProductId, payload.catalogProductSku, payload.halfSheets, payload.includeDesign));
+    }
+
+    if (nextItems.length) {
+      userTouchedRef.current = true;
+      setItems((current) => {
+        const onlyEmpty = current.length === 1 && !current[0].productId && !current[0].project.trim();
+        const next = onlyEmpty ? nextItems : [...current, ...nextItems].slice(0, MAX_QUOTE_ITEMS);
+        persistSessionDraft(next, location);
+        return next;
+      });
+      setShowLabelStudio(false);
+    }
   };
   const updateLocation = (updater: (current: QuoteInstallationLocation) => QuoteInstallationLocation) => {
     userTouchedRef.current = true;
@@ -739,7 +789,10 @@ export function QuoteConfigurator({ services, initialService = '', initialProduc
         <div className="quote-items-list">
           {items.map((item, index) => <QuoteItemEditor key={item.id} item={item} index={index} services={services} products={products} canRemove={items.length > 1} onUpdate={updateItem} onRemove={removeItem}/>) }
         </div>
-        <button type="button" className="quote-add-item" onClick={addItem} disabled={items.length >= MAX_QUOTE_ITEMS}><Plus size={16}/>{items.length >= MAX_QUOTE_ITEMS ? `Límite de ${MAX_QUOTE_ITEMS} artículos` : 'Añadir otro artículo'}</button>
+        <div className="quote-add-actions-row">
+          <button type="button" className="quote-add-item" onClick={addItem} disabled={items.length >= MAX_QUOTE_ITEMS}><Plus size={16}/>{items.length >= MAX_QUOTE_ITEMS ? `Límite de ${MAX_QUOTE_ITEMS} artículos` : 'Añadir otro artículo'}</button>
+          <button type="button" className="quote-add-item quote-add-labels-btn" onClick={() => setShowLabelStudio(true)} disabled={items.length >= MAX_QUOTE_ITEMS}><Tag size={16}/> Calcular planchas de etiquetas</button>
+        </div>
       </section>
 
       {installItems.length > 0 && <section className="quote-step quote-location-step" aria-labelledby="quote-location-title">
@@ -818,5 +871,41 @@ export function QuoteConfigurator({ services, initialService = '', initialProduc
       {installItems.length > 0 && <div><b>Instalación</b><p>{location.locationUnknown ? 'Lugar por definir con el equipo' : location.address || 'Lugar pendiente'}{location.floor ? ` · ${location.floor}` : ''}{location.workHeight ? ` · altura ${location.workHeight} m` : ''}</p>{location.mapsUrl && isGoogleMapsUrl(location.mapsUrl) && <p>{location.mapsUrl}</p>}{location.accessNotes && <p>{location.accessNotes}</p>}</div>}
       <p className="quote-print-disclaimer">Los estimados son referenciales y no constituyen una oferta final ni confirman disponibilidad. Visual Corp confirma precio, materiales, ojales, instalación y tiempos según cada artículo y el lugar del trabajo.</p>
     </article>
+
+    {showLabelStudio && (
+      <div
+        className="quote-label-modal-backdrop"
+        role="presentation"
+        onMouseDown={(event) => {
+          if (event.target === event.currentTarget) setShowLabelStudio(false);
+        }}
+      >
+        <div
+          className="quote-label-modal-dialog"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Calculadora de etiquetas y planchas"
+        >
+          <div className="quote-label-modal-bar">
+            <span>Calculadora de etiquetas y planchas</span>
+            <button
+              type="button"
+              className="quote-label-modal-close"
+              aria-label="Cerrar calculadora de etiquetas"
+              onClick={() => setShowLabelStudio(false)}
+            >
+              <X size={18} />
+            </button>
+          </div>
+          <div className="quote-label-modal-body">
+            <LabelStudio
+              mode="public"
+              integrationMode="public-quote"
+              onApplyCalculation={handleApplyLabelsToPublicQuote}
+            />
+          </div>
+        </div>
+      </div>
+    )}
   </section>;
 }

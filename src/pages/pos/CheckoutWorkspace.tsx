@@ -1,7 +1,7 @@
 import { useCommercialStock } from '../../app/useCommercialStock';
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowDownRight, ArrowUpRight, BadgeCheck, Boxes, BriefcaseBusiness, CalendarDays, ChartNoAxesCombined, Check, CheckCircle2, ChevronDown, ChevronRight, CircleHelp, ClipboardList, Copy, Database, FileText, Globe2, History, Image, LayoutDashboard, Link2, LogOut, Megaphone, Menu, Minus, Package, Pencil, Plus, Route, Ruler, Search, Settings2, ShoppingBag, ShoppingCart, Sparkles, Store, Trash2, TriangleAlert, Truck, Users, Wallet, X } from 'lucide-react';
+import { ArrowDownRight, ArrowUpRight, BadgeCheck, Boxes, BriefcaseBusiness, CalendarDays, ChartNoAxesCombined, Check, CheckCircle2, ChevronDown, ChevronRight, CircleHelp, ClipboardList, Copy, Database, FileText, Globe2, History, Image, LayoutDashboard, Link2, LogOut, Megaphone, Menu, Minus, Package, Pencil, Plus, Route, Ruler, Search, Settings2, ShoppingBag, ShoppingCart, Sparkles, Store, Tag, Trash2, TriangleAlert, Truck, Users, Wallet, X } from 'lucide-react';
 import { AppFrame, PageHeading, StatCard } from '../../app/layout';
 import { EmptyState, StageBadge } from '../../components/feedback';
 import { formatDate, formatMoney, useWorkspace } from '../../app/workspace';
@@ -16,7 +16,8 @@ import { CommercialFinishingControls } from '../../components/CommercialFinishin
 import { calculateCommercialFinishing, emptyCommercialFinishing, sanitizeCommercialFinishing, snapshotCommercialFinishing, type CommercialFinishingValue } from '../../lib/commercialFinishing';
 import { calculatePOSPaymentBreakdown, clearPendingPOSBalancePayment, createPOSBalancePaymentKey, isDefinitivePOSBalancePaymentError, loadPendingPOSBalancePayments, savePendingPOSBalancePayment, type PendingPOSBalancePayment } from '../../lib/posPayments';
 import { CommercialDocumentDetails, type CommercialDocumentKind } from '../../components/CommercialDocumentDetails';
-import { Kbd, Sheet, useConfirm } from '../../components/ui/OperationalKit';
+import { Dialog, Kbd, Sheet, useConfirm } from '../../components/ui/OperationalKit';
+import { LabelStudio, type LabelOrderPayload } from '../../features/tools/label-studio/LabelStudio';
 import { UiBadge, UiNotice } from '../../components/ui/DesignSystemPrimitives';
 import { useTheme } from '../../app/ThemeProvider';
 import { CommercialAssetsEditor } from '../../components/commercial/CommercialAssetsEditor';
@@ -835,6 +836,7 @@ export function PosPage() {
   const [pendingSaleSnapshotMissing,setPendingSaleSnapshotMissing]=useState(false);
   const [pendingSaleSnapshotReviewed,setPendingSaleSnapshotReviewed]=useState(false);
   const [mobileSummaryOpen,setMobileSummaryOpen]=useState(false);
+  const [showLabelStudio,setShowLabelStudio]=useState(false);
   const [checkoutStep,setCheckoutStep]=useState<POSCheckoutStep>('order');
   const [showQuickCashOpen,setShowQuickCashOpen]=useState(false);
   const [quickCashAmount,setQuickCashAmount]=useState('20');
@@ -2159,6 +2161,76 @@ export function PosPage() {
     setCartItemName('');setCartQuantity('1');setCartUnitPrice('');setCartCustomUnitPrice('');setCartFinishing({...emptyCommercialFinishing});
     requestAnimationFrame(()=>document.querySelector<HTMLInputElement>('[data-pos-product-search-input="true"]')?.focus());
   };
+  const handleAddLabelsToCart=(payload:LabelOrderPayload)=>{
+    const newLines:any[]=[];
+    const buildCatalogLabelLine=(refId:string,refSku:string,qty:number,attachDesign:boolean)=>{
+      const product=(data.catalog||[]).find((item:any)=>item.id===refId||String(item.sku||'').toUpperCase()===refSku.toUpperCase());
+      const finishingDraft=attachDesign?{...emptyCommercialFinishing,designService:'custom' as const,designLabel:'Diseño de etiqueta (según complejidad)',designAmount:payload.suggestedDesignFee}:{...emptyCommercialFinishing};
+      const finishingCalc=calculateCommercialFinishing(finishingDraft,qty,data.calculatorSettings||{});
+      if(product){
+        const calc=calculatePOSLine({product,mode:'quantity',quantity:qty,tier:'pvp',optionChoice:''});
+        if(calc){
+          const lineTotal=roundMoney(calc.baseUnitPrice*calc.billedQuantity+finishingCalc.total);
+          const effectiveUnitPrice=Number((lineTotal/calc.billedQuantity).toFixed(8));
+          const variantLinks=catalogLinks.filter((link)=>link.active&&link.branch_id===selectedBranchId&&link.catalog_product_id===product.id);
+          return {
+            key:globalThis.crypto?.randomUUID?.()||`line-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+            productId:product.id,sku:product.sku||product.id,name:product.name,family:product.family||'Etiquetas y Stickers',image:product.image||'',
+            inventoryVariantId:variantLinks.length===1?variantLinks[0].inventory_variant_id:'',
+            mode:'quantity',quantity:qty,billingQuantity:calc.billedQuantity,unit:calc.unit,unitPrice:effectiveUnitPrice,baseUnitPrice:calc.baseUnitPrice,total:lineTotal,
+            finishing:snapshotCommercialFinishing(finishingDraft,qty,data.calculatorSettings||{}),
+            widthCm:null,heightCm:null,areaPerPiece:null,areaTotal:null,
+            pricingTier:'pvp',pricingTierLabel:'Normal',optionChoice:'',customUnitPriceApplied:false,
+            description:`${formatPOSLineDescription({name:product.name,mode:'quantity',quantity:qty,unit:calc.unit,unitPrice:effectiveUnitPrice,pricingTierLabel:'Normal'})} · ${payload.technicalSummary}`,
+          };
+        }
+      }
+      const fallbackTotal=roundMoney((attachDesign?payload.materialTotal+finishingCalc.total:payload.materialTotal));
+      const unitRate=Number((fallbackTotal/Math.max(1,qty)).toFixed(8));
+      return {
+        key:globalThis.crypto?.randomUUID?.()||`line-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+        productId:'',sku:refSku,name:`Etiquetas ${payload.materialLabel} (${payload.labelWidthCm}×${payload.labelHeightCm} cm)`,family:'Etiquetas y Stickers',image:'',
+        inventoryVariantId:'',
+        mode:'quantity',quantity:qty,billingQuantity:qty,unit:'plancha',unitPrice:unitRate,baseUnitPrice:unitRate,total:fallbackTotal,
+        finishing:snapshotCommercialFinishing(finishingDraft,qty,data.calculatorSettings||{}),
+        widthCm:null,heightCm:null,areaPerPiece:null,areaTotal:null,
+        pricingTier:'pvp',pricingTierLabel:'Normal',optionChoice:'',customUnitPriceApplied:true,
+        description:payload.technicalSummary,
+      };
+    };
+
+    if(payload.sheetKind==='custom'){
+      const qty=Math.max(1,payload.fullSheets);
+      const finishingDraft=payload.includeDesign?{...emptyCommercialFinishing,designService:'custom' as const,designLabel:'Diseño de etiqueta (según complejidad)',designAmount:payload.suggestedDesignFee}:{...emptyCommercialFinishing};
+      const finishingCalc=calculateCommercialFinishing(finishingDraft,qty,data.calculatorSettings||{});
+      const total=roundMoney(payload.materialTotal+finishingCalc.total);
+      const unitPrice=Number((total/qty).toFixed(8));
+      newLines.push({
+        key:globalThis.crypto?.randomUUID?.()||`line-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+        productId:'',sku:payload.catalogProductSku,
+        name:`Etiquetas ${payload.materialLabel} · Plancha ${payload.customSheetWidthCm}×${payload.customSheetHeightCm} cm`,
+        family:'Etiquetas y Stickers',image:'',inventoryVariantId:'',
+        mode:'quantity',quantity:qty,billingQuantity:qty,unit:'plancha',unitPrice,baseUnitPrice:Number((payload.materialTotal/qty).toFixed(8)),total,
+        finishing:snapshotCommercialFinishing(finishingDraft,qty,data.calculatorSettings||{}),
+        widthCm:null,heightCm:null,areaPerPiece:null,areaTotal:null,
+        pricingTier:'pvp',pricingTierLabel:'Normal',optionChoice:'',customUnitPriceApplied:true,
+        description:payload.technicalSummary,
+      });
+    } else if(payload.fullSheets>0){
+      newLines.push(buildCatalogLabelLine(payload.catalogProductId,payload.catalogProductSku,payload.fullSheets,payload.includeDesign));
+      if(payload.halfSheets>0&&payload.halfCatalogProductId&&payload.halfCatalogProductSku){
+        newLines.push(buildCatalogLabelLine(payload.halfCatalogProductId,payload.halfCatalogProductSku,payload.halfSheets,false));
+      }
+    } else if(payload.halfSheets>0){
+      newLines.push(buildCatalogLabelLine(payload.catalogProductId,payload.catalogProductSku,payload.halfSheets,payload.includeDesign));
+    }
+
+    if(newLines.length){
+      setCart(current=>[...current,...newLines]);
+      setShowLabelStudio(false);
+      flash(`Etiquetas agregadas al carrito (${payload.totalLabelsProduced} uds · ${formatMoney(payload.estimatedTotal)}).`);
+    }
+  };
   const save=async(event)=>{
     event.preventDefault();
     if(checkoutStep==='order'){advanceFromOrder();return;}
@@ -2702,6 +2774,7 @@ export function PosPage() {
               <button type="button" className={cartEntryType==='catalog'?'is-active':''} aria-pressed={cartEntryType==='catalog'} onClick={()=>{setCartEntryType('catalog');setCartProductId('');setCartUnitPrice('');setCartCustomUnitPrice('');}}><Package size={15}/> Añadir producto del catálogo</button>
               <button type="button" className={cartEntryType==='custom-quantity'?'is-active':''} aria-pressed={cartEntryType==='custom-quantity'} onClick={()=>{setCartEntryType('custom-quantity');setCartMode('quantity');setCartProductId('');setCartUnitPrice('');setCartCustomUnitPrice('');}}><Plus size={15}/> Añadir concepto libre (unidad)</button>
               <button type="button" className={cartEntryType==='custom-area'?'is-active':''} aria-pressed={cartEntryType==='custom-area'} onClick={()=>{setCartEntryType('custom-area');setCartMode('area');setCartProductId('');setCartUnitPrice('');setCartCustomUnitPrice('');}}><Ruler size={15}/> Añadir concepto libre por medidas (m²)</button>
+              <button type="button" className={showLabelStudio?'is-active':''} onClick={()=>setShowLabelStudio(true)}><Tag size={15}/> Etiquetas y planchas</button>
             </div>
             {cartEntryType!=='catalog'&&<p className="pos-entry-kind-note">Concepto manual · no descuenta inventario · precio confirmado por el asesor.</p>}
             {cartEntryType==='catalog'&&<>
@@ -2969,6 +3042,9 @@ export function PosPage() {
     <Sheet open={Boolean(detailTarget)} onOpenChange={(open)=>{if(!open)setDetailTarget(null);}} title={detailTarget ? `Ficha completa · ${detailTarget.code}` : 'Ficha completa'} description="Productos, imágenes, valores y pagos registrados en esta compra.">{detailTarget&&<CommercialDocumentDetails kind="sale" documentId={detailTarget.id} onAmended={()=>{void refreshPOSDaySales();void refreshRemote();}} onDeleted={(msg)=>{setDetailTarget(null);void refreshPOSDaySales();void refreshRemote();flash(msg);}}/>}</Sheet>
     <POSSaleEditorModal open={Boolean(editingSaleId)} saleId={editingSaleId} organizationId={organizationId} branchName={branchName} onSaved={()=>{void refreshPOSDaySales();void refreshRemote();flash('Venta modificada exitosamente.');}} onDeleted={(msg)=>{setEditingSaleId(null);void refreshPOSDaySales();void refreshRemote();flash(msg);}} onClose={()=>setEditingSaleId(null)}/>
     <AdminDeleteRecordModal open={Boolean(adminDeleteTarget)} onOpenChange={(open)=>{if(!open)setAdminDeleteTarget(null);}} target={adminDeleteTarget} onDeleted={(msg)=>{void refreshPOSDaySales();void refreshRemote();flash(msg);}}/>
+    <Dialog open={showLabelStudio} onOpenChange={setShowLabelStudio} size="xl" title="Calculadora de etiquetas y trazo SignMaster" description="Calcula planchas 90×90 o medidas personalizadas y agrega directo al carrito POS.">
+      <LabelStudio mode="internal" integrationMode="pos" onApplyCalculation={handleAddLabelsToCart}/>
+    </Dialog>
     </div>
   </AppFrame>;
 }
