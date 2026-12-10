@@ -38,6 +38,11 @@ import { calculateTieredPrice, getNextVolumeTierRecommendation } from '../../lib
 import { classifyCatalogInventoryProduct } from '../../lib/inventoryProductMetadata.mjs';
 import { CommercialFinishingControls } from '../../components/CommercialFinishingControls';
 import { calculateCommercialFinishing, emptyCommercialFinishing, sanitizeCommercialFinishing } from '../../lib/commercialFinishing';
+import {
+  consumeCommercialHandoff,
+  resolveConfiguredTaxRate,
+  resolveDepositPercent,
+} from '../../lib/commercialHandoff';
 import './operations-quote.css';
 
 const MAX_QUOTE_ITEMS = 40;
@@ -256,9 +261,11 @@ export function OperationsQuotePage() {
 
   const [searchParams] = useSearchParams();
   const fromRequest = searchParams.get('fromRequest');
+  const fromExpress = searchParams.get('fromExpress');
   const [sourceRequestId, setSourceRequestId] = useState(fromRequest || '');
   const [sourceQuoteId, setSourceQuoteId] = useState('');
   const loadedRequestRef = useRef<string>('');
+  const loadedExpressRef = useRef<string>('');
 
   const [branchCode, setBranchCode] = useState('VIS');
   const [lines, setLines] = useState<QuoteDraftLine[]>([createLine()]);
@@ -273,7 +280,7 @@ export function OperationsQuotePage() {
   const [validityDays, setValidityDays] = useState('15');
   const [depositPercent, setDepositPercent] = useState('50');
   const [applyIVA, setApplyIVA] = useState(true);
-  const [configuredTaxRate, setConfiguredTaxRate] = useState<number>(Number(data.calculatorSettings?.taxRate ?? 15));
+  const [configuredTaxRate, setConfiguredTaxRate] = useState<number>(() => resolveConfiguredTaxRate(data.calculatorSettings, 15));
   const [discountPercent, setDiscountPercent] = useState('0');
   const [discountReason, setDiscountReason] = useState('');
   const [shippingCost, setShippingCost] = useState('0');
@@ -305,6 +312,7 @@ export function OperationsQuotePage() {
   const [removingDocumentId, setRemovingDocumentId] = useState('');
   const [updatingStatusId, setUpdatingStatusId] = useState('');
   const [saving, setSaving] = useState(false);
+  const [lastSavedQuote, setLastSavedQuote] = useState<{ id: string; quote_code: string } | null>(null);
   const [quoteError, setQuoteError] = useState('');
   const quoteAssetRecoveryRef = useRef(new Map<string, QuoteAssetSaveRecovery>());
   const [historyQuery, setHistoryQuery] = useState('');
@@ -384,6 +392,38 @@ export function OperationsQuotePage() {
 
     return () => { active = false; };
   }, [fromRequest, organizationId, data.catalog, flash]);
+
+  useEffect(() => {
+    if (fromExpress !== '1' || loadedExpressRef.current === 'applied' || !(data.catalog || []).length) return;
+    loadedExpressRef.current = 'applied';
+    const handoff = consumeCommercialHandoff('quote');
+    if (handoff) {
+      const product = (data.catalog || []).find((item: any) => item.id === handoff.productId);
+      if (product) {
+        const isArea = product.mode === 'area';
+        const importedLine: QuoteDraftLine = {
+          ...createLine(false, isArea ? 'area' : 'quantity'),
+          productId: product.id,
+          widthCm: String(handoff.widthCm || 100),
+          heightCm: String(handoff.heightCm || 100),
+          quantity: String(handoff.quantity || 1),
+          option: handoff.optionChoice || '',
+          finishing: handoff.finishing ? sanitizeCommercialFinishing(handoff.finishing) : { ...emptyCommercialFinishing },
+        };
+        setLines([importedLine]);
+        setPriceTier(handoff.priceTier || 'pvp');
+        if (typeof handoff.discountPercent === 'number') {
+          setDiscountPercent(String(handoff.discountPercent));
+        }
+        if (typeof handoff.applyIva === 'boolean') {
+          setApplyIVA(handoff.applyIva);
+        }
+        setLastSavedQuote(null);
+        flash(`Cálculo de "${product.name}" importado desde Calculadora Exprés.`);
+      }
+    }
+    navigate('/operaciones/cotizador', { replace: true });
+  }, [fromExpress, data.catalog, navigate, flash]);
 
   const quoteBranches = useMemo(() => (data.branches || []).filter(
     (branch) => hasPermission('quotes', 'view', branch.id),
@@ -789,7 +829,7 @@ export function OperationsQuotePage() {
   })), [configuredLines]);
 
   const discountRate = Math.min(40, Math.max(0, Number(discountPercent) || 0));
-  const effectiveTaxRate = Number.isFinite(configuredTaxRate) && configuredTaxRate > 0 ? configuredTaxRate : 15;
+  const effectiveTaxRate = resolveConfiguredTaxRate({ taxRate: configuredTaxRate }, 15);
   const taxRate = applyIVA ? effectiveTaxRate : 0;
   const extraCost = Math.max(0, Number(shippingCost) || 0);
 
@@ -849,7 +889,7 @@ export function OperationsQuotePage() {
     [configuredLines],
   );
 
-  const depositRate = Math.min(100, Math.max(0, Number(depositPercent) || 50));
+  const depositRate = resolveDepositPercent(depositPercent, 50);
   const depositAmount = selectedTotal !== null ? roundMoney((selectedTotal * depositRate) / 100) : null;
   const remainingBalance = selectedTotal !== null && depositAmount !== null ? roundMoney(Math.max(0, selectedTotal - depositAmount)) : null;
 
@@ -1136,6 +1176,7 @@ export function OperationsQuotePage() {
       let historyRefreshed = true;
       try { await loadHistory(); } catch { historyRefreshed = false; }
       resetForm();
+      setLastSavedQuote({ id: result.id, quote_code: result.quote_code });
       flash(historyRefreshed
         ? `Cotización ${result.quote_code} guardada con ${itemPayload.length} ${itemPayload.length === 1 ? 'artículo' : 'artículos'}.`
         : `Cotización ${result.quote_code} guardada. El historial no se pudo actualizar; vuelve a cargar la página para verla.`);
@@ -2172,6 +2213,16 @@ export function OperationsQuotePage() {
             >
               <Printer size={16}/> Ver Proforma PDF Formal con QR
             </button>
+            {lastSavedQuote && (
+              <button
+                className="button button-primary"
+                type="button"
+                style={{ gridColumn: '1 / -1' }}
+                onClick={() => navigate(`/operaciones/pos?quoteId=${encodeURIComponent(lastSavedQuote.id)}`)}
+              >
+                <ShoppingCart size={15}/> Cobrar {lastSavedQuote.quote_code} en POS
+              </button>
+            )}
           </div>
         </section>
       </aside>

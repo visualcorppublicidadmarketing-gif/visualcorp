@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import {
   ArrowUpRight,
   Calculator,
@@ -8,6 +8,7 @@ import {
   FileText,
   RefreshCw,
   Ruler,
+  ShoppingCart,
 } from 'lucide-react';
 import { AppFrame, PageHeading } from '../../app/layout';
 import { formatMoney, useWorkspace } from '../../app/workspace';
@@ -23,6 +24,12 @@ import {
 } from '../../lib/commercialFinishing';
 import { CommercialFinishingControls } from '../../components/CommercialFinishingControls';
 import { ModuleSubTabs, QUOTES_SUB_TABS } from '../../components/ui/ModuleSubTabs';
+import {
+  isServiceLikeCatalogProduct,
+  resolveAutoOptionChoice,
+  resolveConfiguredTaxRate,
+  saveCommercialHandoff,
+} from '../../lib/commercialHandoff';
 import './express-calculator.css';
 
 const AREA_PRESETS = [
@@ -35,13 +42,15 @@ const AREA_PRESETS = [
 ];
 
 const QUANTITY_PRESETS = [1, 2, 5, 10, 25, 50];
+const DISCOUNT_PRESETS = [0, 5, 10, 15];
 
 const roundMoney = (value: number) => Math.round((Number(value) + Number.EPSILON) * 100) / 100;
 
 export function ExpressCalculatorPage() {
-  const { user } = useAuth();
+  const navigate = useNavigate();
+  const { organizationId, user } = useAuth();
   const { data } = useWorkspace();
-  const { favoriteIds, toggleFavorite } = useAdvisorProductFavorites();
+  const { favoriteIds, toggleFavorite } = useAdvisorProductFavorites(organizationId, user?.id);
 
   const catalog = useMemo(() => (Array.isArray(data?.catalog) ? data.catalog : []), [data?.catalog]);
   const [selectedProductId, setSelectedProductId] = useState<string>('');
@@ -50,6 +59,7 @@ export function ExpressCalculatorPage() {
   const [quantity, setQuantity] = useState<string>('1');
   const [priceTier, setPriceTier] = useState<string>('pvp');
   const [selectedOption, setSelectedOption] = useState<string>('');
+  const [discountPercent, setDiscountPercent] = useState<number>(0);
   const [applyIva, setApplyIva] = useState<boolean>(true);
   const [finishing, setFinishing] = useState(() => ({ ...emptyCommercialFinishing }));
   const [copied, setCopied] = useState<boolean>(false);
@@ -79,15 +89,14 @@ export function ExpressCalculatorPage() {
 
   const availableOptions: Array<{ label: string; price?: number }> = useMemo(() => {
     const opts = Array.isArray(selectedProduct?.optionPrices) ? selectedProduct.optionPrices : [];
-    return opts;
+    const isService = isServiceLikeCatalogProduct(selectedProduct);
+    return isService ? opts.filter((opt: any) => opt?.label !== 'Cambio adicional') : opts;
   }, [selectedProduct]);
 
-  const effectiveOption = useMemo(() => {
-    if (!availableOptions.length) return '';
-    return availableOptions.some((opt) => opt.label === selectedOption)
-      ? selectedOption
-      : '';
-  }, [availableOptions, selectedOption]);
+  const effectiveOption = useMemo(
+    () => resolveAutoOptionChoice(selectedProduct, selectedOption),
+    [selectedProduct, selectedOption],
+  );
 
   const validSize = !isAreaMode || (widthNum > 0 && heightNum > 0);
   const validQty = qtyNum > 0;
@@ -104,13 +113,15 @@ export function ExpressCalculatorPage() {
     [finishing, validQty, qtyNum, finishingPrices],
   );
 
-  const configuredTaxRate = Number(finishingPrices?.ivaPercent ?? finishingPrices?.taxRate ?? 15);
-  const effectiveTaxRate = Number.isFinite(configuredTaxRate) && configuredTaxRate > 0 ? configuredTaxRate : 15;
+  const effectiveTaxRate = resolveConfiguredTaxRate(finishingPrices, 15);
   const taxRate = applyIva ? effectiveTaxRate : 0;
+  const safeDiscountPercent = Math.min(40, Math.max(0, Number(discountPercent) || 0));
 
   const subtotal = baseSubtotal !== null ? roundMoney(baseSubtotal + finishingCalc.total) : null;
-  const taxAmount = subtotal !== null ? roundMoney((subtotal * taxRate) / 100) : null;
-  const grandTotal = subtotal !== null && taxAmount !== null ? roundMoney(subtotal + taxAmount) : null;
+  const discountAmount = subtotal !== null ? roundMoney((subtotal * safeDiscountPercent) / 100) : 0;
+  const taxableSubtotal = subtotal !== null ? roundMoney(Math.max(0, subtotal - discountAmount)) : null;
+  const taxAmount = taxableSubtotal !== null ? roundMoney((taxableSubtotal * taxRate) / 100) : null;
+  const grandTotal = taxableSubtotal !== null && taxAmount !== null ? roundMoney(taxableSubtotal + taxAmount) : null;
   const unitRate = subtotal !== null && basis > 0 ? roundMoney(subtotal / basis) : null;
 
   const tierComparisons = useMemo(() => {
@@ -121,14 +132,16 @@ export function ExpressCalculatorPage() {
       const raw = calculateQuotePrice(selectedProduct, tier.id, basis, effectiveOption);
       if (raw === null) return { ...tier, total: null as number | null };
       const lineSub = roundMoney(raw + finishingCalc.total);
-      const lineTax = roundMoney((lineSub * taxRate) / 100);
-      return { ...tier, total: roundMoney(lineSub + lineTax) };
+      const lineDisc = roundMoney((lineSub * safeDiscountPercent) / 100);
+      const lineTaxable = roundMoney(Math.max(0, lineSub - lineDisc));
+      const lineTax = roundMoney((lineTaxable * taxRate) / 100);
+      return { ...tier, total: roundMoney(lineTaxable + lineTax) };
     });
-  }, [selectedProduct, validSize, validQty, basis, effectiveOption, finishingCalc.total, taxRate]);
+  }, [selectedProduct, validSize, validQty, basis, effectiveOption, finishingCalc.total, safeDiscountPercent, taxRate]);
 
   const handleSelectProduct = (product: any | null) => {
     setSelectedProductId(product?.id || '');
-    setSelectedOption('');
+    setSelectedOption(resolveAutoOptionChoice(product, ''));
     setCopied(false);
     setCopyError('');
   };
@@ -140,9 +153,31 @@ export function ExpressCalculatorPage() {
     setQuantity('1');
     setPriceTier('pvp');
     setSelectedOption('');
+    setDiscountPercent(0);
     setFinishing({ ...emptyCommercialFinishing });
     setCopied(false);
     setCopyError('');
+  };
+
+  const handleHandoff = (target: 'quote' | 'pos') => {
+    const dest = target === 'pos' ? '/operaciones/pos' : '/operaciones/cotizador';
+    if (!selectedProduct || !validSize || !validQty) {
+      navigate(dest);
+      return;
+    }
+    const saved = saveCommercialHandoff({
+      target,
+      productId: selectedProduct.id,
+      mode: isAreaMode ? 'area' : 'quantity',
+      ...(isAreaMode ? { widthCm: widthNum, heightCm: heightNum } : {}),
+      quantity: qtyNum,
+      priceTier,
+      optionChoice: effectiveOption || undefined,
+      finishing: isAreaMode ? sanitizeCommercialFinishing(finishing) : undefined,
+      discountPercent: safeDiscountPercent,
+      applyIva,
+    });
+    navigate(saved ? `${dest}?fromExpress=1` : dest);
   };
 
   const handleCopyWhatsApp = async () => {
@@ -176,8 +211,8 @@ export function ExpressCalculatorPage() {
           },
         ],
         subtotal,
-        discountAmount: 0,
-        discountPercent: 0,
+        discountAmount,
+        discountPercent: safeDiscountPercent,
         taxRate,
         taxAmount,
         otherCharges: 0,
@@ -315,7 +350,9 @@ export function ExpressCalculatorPage() {
                         value={effectiveOption}
                         onChange={(e) => setSelectedOption(e.target.value)}
                       >
-                        <option value="">Tarifa base estándar</option>
+                        {!selectedProduct?.customOptions?.quantity_pricing && !isServiceLikeCatalogProduct(selectedProduct) && (
+                          <option value="">Tarifa base estándar</option>
+                        )}
                         {availableOptions.map((opt) => (
                           <option key={opt.label} value={opt.label}>
                             {opt.label}
@@ -350,6 +387,22 @@ export function ExpressCalculatorPage() {
                       >
                         <strong>{tier.label}</strong>
                         <small>{tier.description}</small>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="express-calc-block">
+                  <span className="express-calc-label">Descuento rápido</span>
+                  <div className="express-calc-discount-pills" role="group" aria-label="Descuento rápido">
+                    {DISCOUNT_PRESETS.map((pct) => (
+                      <button
+                        key={pct}
+                        type="button"
+                        className={`express-calc-chip${safeDiscountPercent === pct ? ' is-active' : ''}`}
+                        onClick={() => setDiscountPercent(pct)}
+                      >
+                        {pct === 0 ? 'Sin desc.' : `${pct}%`}
                       </button>
                     ))}
                   </div>
@@ -417,6 +470,12 @@ export function ExpressCalculatorPage() {
                     <dt>Subtotal</dt>
                     <dd>{formatMoney(subtotal || 0)}</dd>
                   </div>
+                  {discountAmount > 0 && (
+                    <div>
+                      <dt>Descuento ({safeDiscountPercent}%)</dt>
+                      <dd>−{formatMoney(discountAmount)}</dd>
+                    </div>
+                  )}
                   <div>
                     <dt>IVA ({taxRate}%)</dt>
                     <dd>{formatMoney(taxAmount || 0)}</dd>
@@ -449,11 +508,24 @@ export function ExpressCalculatorPage() {
                 {copied ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
                 <span>{copied ? 'Copiado para WhatsApp' : 'Copiar para WhatsApp'}</span>
               </button>
-              <Link className="button button-outline" to="/operaciones/cotizador">
+              <button
+                type="button"
+                className="button button-outline"
+                onClick={() => handleHandoff('quote')}
+              >
                 <FileText size={15} aria-hidden="true" />
-                <span>Abrir en Cotizador completo</span>
+                <span>{selectedProduct ? 'Pasar al Cotizador' : 'Abrir Cotizador completo'}</span>
                 <ArrowUpRight size={14} aria-hidden="true" />
-              </Link>
+              </button>
+              <button
+                type="button"
+                className="button button-outline"
+                onClick={() => handleHandoff('pos')}
+              >
+                <ShoppingCart size={15} aria-hidden="true" />
+                <span>{selectedProduct ? 'Enviar al POS' : 'Abrir Punto de Venta'}</span>
+                <ArrowUpRight size={14} aria-hidden="true" />
+              </button>
             </div>
           </aside>
         </div>

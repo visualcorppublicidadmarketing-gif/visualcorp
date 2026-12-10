@@ -298,7 +298,15 @@
   color: #dc2626;
 }
 
-@media (max-width: 980px) {
+.express-calc-discount-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+@media (max-width: 1200px) {
   .express-calc-grid {
     grid-template-columns: minmax(0, 1fr);
   }

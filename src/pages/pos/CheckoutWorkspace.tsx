@@ -40,6 +40,7 @@ import { getProductionDetails, isProductionWorkflowCode, POSProductionDetails, t
 import { POSSaleEditorModal } from './components/POSSaleEditorModal';
 import { canAdminDeleteSales } from '../../lib/adminCashSalesControl';
 import { AdminDeleteRecordModal, type AdminDeleteTarget } from '../../components/AdminDeleteRecordModal';
+import { consumeCommercialHandoff, resolveAutoOptionChoice } from '../../lib/commercialHandoff';
 import './pos-fulfillment.css';
 import './checkout-workspace.css';
 import './pos-material-usage.css';
@@ -736,6 +737,11 @@ export function PosPage() {
   const confirmDialog=useConfirm();
   const { data, add, update, flash, refreshRemote }=useWorkspace();
   const { organizationId, user, roles, hasPermission }=useAuth();
+  const [entryParams] = useSearchParams();
+  const navigate = useNavigate();
+  const appliedEntryQuote = useRef('');
+  const appliedExpressRef = useRef('');
+  const fetchedMissingQuotesRef = useRef(new Set<string>());
   const canViewCatalog = hasPermission('catalog_admin', 'view');
   const { favoriteIds, toggleFavorite, status: favoriteStorageStatus }=useAdvisorProductFavorites(organizationId, user?.id);
   const productSearchInputRef = useRef<HTMLInputElement>(null);
@@ -1101,8 +1107,11 @@ export function PosPage() {
     return()=>{active=false;};
   },[organizationId,form.quoteId]);
   useEffect(()=>{
-    if(!supabase||!organizationId||!form.quoteId)return;
-    if(centralQuotes.some((q: any)=>q.id===form.quoteId))return;
+    const targetQuoteId = form.quoteId || entryParams.get('quoteId') || '';
+    if(!supabase||!organizationId||!targetQuoteId)return;
+    if(centralQuotes.some((q: any)=>q.id===targetQuoteId))return;
+    if(fetchedMissingQuotesRef.current.has(targetQuoteId))return;
+    fetchedMissingQuotesRef.current.add(targetQuoteId);
     let active=true;
     void (async()=>{
       try{
@@ -1110,15 +1119,17 @@ export function PosPage() {
           .from('central_quotes')
           .select('*')
           .eq('organization_id', organizationId)
-          .eq('id', form.quoteId)
+          .eq('id', targetQuoteId)
           .maybeSingle();
         if(!error && specificQuote && active){
           setCentralQuotes((prev: any)=>prev.some((q: any)=>q.id===specificQuote.id)?prev:[specificQuote,...prev]);
+        } else if (active && !specificQuote && targetQuoteId === entryParams.get('quoteId')) {
+          flash('No se encontró la cotización solicitada para esta organización.');
         }
       }catch{ /* noop */ }
     })();
     return()=>{active=false;};
-  },[organizationId,form.quoteId,centralQuotes]);
+  },[organizationId,form.quoteId,entryParams,centralQuotes]);
   useEffect(()=>{
     const raw=quoteSearchQuery.trim();
     if(!supabase||!organizationId||raw.length<2){setQuoteSearchLoading(false);setQuoteSearchError('');return;}
@@ -1789,7 +1800,7 @@ export function PosPage() {
     setCatalogKind(isPOSServiceProduct(product)?'service':'product');
     setCartVariantId(links.length===1?links[0].inventory_variant_id:'');setCartMode(product.mode==='area'?'area':'quantity');setCartFamily(product.family||'Todas');setCartProductId(product.id);setCartItemName('');setCartUnitPrice('');setCartCustomUnitPrice('');setCartPriceTier('pvp');setCartFinishing({...emptyCommercialFinishing});setCartSearch('');
     const quantityPricing = product.customOptions?.quantity_pricing;
-    setCartOptionChoice(quantityPricing ? product.optionPrices?.[0]?.label || '' : '');
+    setCartOptionChoice(resolveAutoOptionChoice(product, ''));
     if (quantityPricing) {
       const minimum = Math.min(...(product.tiers || []).map((tier) => tier.min_qty));
       setCartQuantity(Number.isSafeInteger(minimum) ? String(minimum) : '1');
@@ -2031,14 +2042,49 @@ export function PosPage() {
     if(nextQuoteId){setDiscountPercent('0');setDiscountReason('');}
     setSelectedQuoteVariants({});setCustomerQuery(knownCustomer?.name||quote?.customer_name||'');setClientBriefHtml(quote?.client_brief_html||'<p></p>');if(nextQuoteId)setCart([]);
   };
-  const [entryParams] = useSearchParams();
-  const appliedEntryQuote = useRef('');
   useEffect(() => {
     const quoteId = entryParams.get('quoteId');
     if (!quoteId || appliedEntryQuote.current === quoteId || !centralQuotes.some(quote => quote.id === quoteId) || pendingSaleRecoveryMode || saleAssetsRecoveryStatus !== 'ready') return;
     appliedEntryQuote.current = quoteId;
     void handleQuoteSelection(quoteId);
   }, [entryParams, centralQuotes, pendingSaleRecoveryMode, saleAssetsRecoveryStatus]);
+  useEffect(() => {
+    const fromExpress = entryParams.get('fromExpress');
+    if (fromExpress !== '1' || appliedExpressRef.current === '1' || pendingSaleRecoveryMode || saleAssetsRecoveryStatus !== 'ready' || !(data.catalog || []).length) return;
+    appliedExpressRef.current = '1';
+    const handoff = consumeCommercialHandoff('pos');
+    if (handoff) {
+      const product = (data.catalog || []).find((item: any) => item.id === handoff.productId);
+      if (product) {
+        const links = catalogLinks.filter((link) => link.active && link.branch_id === selectedBranchId && link.catalog_product_id === product.id);
+        setForm((current) => (current.quoteId ? { ...current, quoteId: '' } : current));
+        setCatalogKind(isPOSServiceProduct(product) ? 'service' : 'product');
+        setCartVariantId(links.length === 1 ? links[0].inventory_variant_id : '');
+        setCartMode(product.mode === 'area' ? 'area' : 'quantity');
+        setCartFamily(product.family || 'Todas');
+        setCartProductId(product.id);
+        setCartItemName('');
+        setCartUnitPrice('');
+        setCartCustomUnitPrice('');
+        setCartSearch('');
+        if (product.mode === 'area') {
+          setCartWidthCm(String(handoff.widthCm || 100));
+          setCartHeightCm(String(handoff.heightCm || 100));
+        }
+        const nextTier = handoff.priceTier === 'instalacion' || handoff.priceTier === 'corporativo' ? handoff.priceTier : 'pvp';
+        setCartQuantity(String(handoff.quantity || 1));
+        setCartPriceTier(nextTier);
+        setCartOptionChoice(resolveAutoOptionChoice(product, handoff.optionChoice || ''));
+        setCartFinishing(handoff.finishing ? sanitizeCommercialFinishing(handoff.finishing) : { ...emptyCommercialFinishing });
+        if (typeof handoff.discountPercent === 'number' && handoff.discountPercent > 0) {
+          setDiscountPercent(String(handoff.discountPercent));
+          setDiscountControlsVisible(true);
+        }
+        flash(`Producto "${product.name}" cargado desde Calculadora Exprés. Revisa y agrégalo al carrito.`);
+      }
+    }
+    navigate('/operaciones/pos', { replace: true });
+  }, [entryParams, data.catalog, catalogLinks, selectedBranchId, pendingSaleRecoveryMode, saleAssetsRecoveryStatus, navigate]);
   const addCartLine=()=>{
     const quantity=cartQuantityNumber;
     if(!Number.isSafeInteger(quantity)||quantity<1){flash('La cantidad debe ser un número entero mayor que cero.');return;}
