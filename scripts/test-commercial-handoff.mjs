@@ -9,6 +9,8 @@ import {
   resolveDepositPercent,
   saveCommercialHandoff,
 } from '../src/lib/commercialHandoff.ts';
+import { calculatePOSLine } from '../src/lib/posPricing.ts';
+import { calculateQuotePrice, getQuoteBasis } from '../src/lib/quotePricing.ts';
 
 function createMemoryStorage() {
   const store = new Map();
@@ -113,4 +115,31 @@ test('Exprés, Cotizador y POS tienen conectado el handoff, favoritos con orgId 
   assert.match(quote, /Cobrar .* en POS/);
   assert.match(pos, /const targetQuoteId = form\.quoteId \|\| entryParams\.get\('quoteId'\) \|\| ''/);
   assert.match(pos, /fromExpress/);
+});
+
+test('calculatePOSLine usa área exacta antes de redondear total igual que Cotizador y Exprés', () => {
+  const product = { id: 'lona-13oz', mode: 'area', price: 45, unit: 'm²' };
+  const posLine = calculatePOSLine({
+    product,
+    mode: 'area',
+    quantity: 10,
+    widthCm: 33.33,
+    heightCm: 33.33,
+    tier: 'pvp',
+  });
+  const quoteBasis = getQuoteBasis(product, { quantity: 10, area: (33.33 * 33.33) / 10000 });
+  const quoteRaw = calculateQuotePrice(product, 'pvp', quoteBasis, '');
+  const quoteRounded = Math.round((Number(quoteRaw) + Number.EPSILON) * 100) / 100;
+
+  assert.ok(posLine);
+  assert.equal(quoteRounded, 49.99);
+  assert.equal(posLine.total, quoteRounded);
+});
+
+test('ExpressCalculatorPage reinicia acabados al cambiar producto, limita acabados a isAreaMode y exige cantidad entera', async () => {
+  const express = await readFile(new URL('../src/pages/operations/ExpressCalculatorPage.tsx', import.meta.url), 'utf8');
+  assert.match(express, /handleSelectProduct[\s\S]*?setFinishing\(\{\s*\.\.\.emptyCommercialFinishing\s*\}\)/);
+  assert.match(express, /isAreaMode\s*\?\s*finishing\s*:\s*emptyCommercialFinishing/);
+  assert.match(express, /Number\.isSafeInteger\(parsedQty\)/);
+  assert.doesNotMatch(express, /Math\.floor\(Number\(quantity\)/);
 });

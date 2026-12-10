@@ -77,7 +77,12 @@ export function ExpressCalculatorPage() {
   const isAreaMode = selectedProduct?.mode === 'area';
   const widthNum = Math.max(0, Number(widthCm) || 0);
   const heightNum = Math.max(0, Number(heightCm) || 0);
-  const qtyNum = Math.max(0, Math.floor(Number(quantity) || 0));
+  const parsedQty = Number(quantity);
+  const validQty = quantity.trim() !== '' && Number.isSafeInteger(parsedQty) && parsedQty >= 1;
+  const qtyNum = validQty ? parsedQty : 0;
+  const invalidQtyNotice = quantity.trim() !== '' && !validQty
+    ? 'Ingresa una cantidad entera positiva (ej. 1, 5, 10).'
+    : '';
 
   const areaPerPiece = isAreaMode && widthNum > 0 && heightNum > 0
     ? (widthNum * heightNum) / 10000
@@ -103,7 +108,6 @@ export function ExpressCalculatorPage() {
   );
 
   const validSize = !isAreaMode || (widthNum > 0 && heightNum > 0);
-  const validQty = qtyNum > 0;
 
   const baseSubtotal = useMemo(() => {
     if (!selectedProduct || !validSize || !validQty || basis <= 0) return null;
@@ -113,8 +117,12 @@ export function ExpressCalculatorPage() {
 
   const finishingPrices = (data?.calculatorSettings || {}) as Record<string, any>;
   const finishingCalc = useMemo(
-    () => calculateCommercialFinishing(finishing, validQty ? qtyNum : 0, finishingPrices),
-    [finishing, validQty, qtyNum, finishingPrices],
+    () => calculateCommercialFinishing(
+      isAreaMode ? finishing : emptyCommercialFinishing,
+      isAreaMode && validQty ? qtyNum : 0,
+      finishingPrices,
+    ),
+    [isAreaMode, finishing, validQty, qtyNum, finishingPrices],
   );
 
   const effectiveTaxRate = resolveConfiguredTaxRate(finishingPrices, 15);
@@ -146,6 +154,7 @@ export function ExpressCalculatorPage() {
   const handleSelectProduct = (product: any | null) => {
     setSelectedProductId(product?.id || '');
     setSelectedOption(resolveAutoOptionChoice(product, ''));
+    setFinishing({ ...emptyCommercialFinishing });
     setCopied(false);
     setCopyError('');
   };
@@ -365,9 +374,13 @@ export function ExpressCalculatorPage() {
                       min={1}
                       step={1}
                       value={quantity}
+                      aria-invalid={Boolean(invalidQtyNotice) || undefined}
                       onChange={(e) => setQuantity(e.target.value)}
                     />
                   </label>
+                  {invalidQtyNotice && (
+                    <p className="express-calc-error" role="alert">{invalidQtyNotice}</p>
+                  )}
                   <div className="express-calc-chips" role="group" aria-label="Cantidades rápidas">
                     {QUANTITY_PRESETS.map((presetQty) => (
                       <button
