@@ -12,9 +12,11 @@ import { QuotePriceComparison } from '../../components/QuotePriceComparison';
 import { calculateQuotePrice, getApplicableTier, getQuoteBasis } from '../../lib/quotePricing';
 import { QuantityPriceTable } from '../../components/ui/QuantityPriceTable';
 import { calculatePOSLine, formatPOSLineDescription } from '../../lib/posPricing';
+import { resolvePOSProductContext, selectPOSSearchProducts } from '../../lib/posProductSearch';
 import { CommercialFinishingControls } from '../../components/CommercialFinishingControls';
 import { calculateCommercialFinishing, emptyCommercialFinishing, sanitizeCommercialFinishing, snapshotCommercialFinishing, type CommercialFinishingValue } from '../../lib/commercialFinishing';
 import { calculatePOSPaymentBreakdown, clearPendingPOSBalancePayment, createPOSBalancePaymentKey, isDefinitivePOSBalancePaymentError, loadPendingPOSBalancePayments, savePendingPOSBalancePayment, type PendingPOSBalancePayment } from '../../lib/posPayments';
+import { prefillPrimaryPaymentAmount, selectPOSQuickAccessItems } from '../../lib/posQuickSale';
 import { CommercialDocumentDetails, type CommercialDocumentKind } from '../../components/CommercialDocumentDetails';
 import { Dialog, Kbd, Sheet, useConfirm } from '../../components/ui/OperationalKit';
 import { LabelStudio, type LabelOrderPayload } from '../../features/tools/label-studio/LabelStudio';
@@ -751,6 +753,7 @@ export function PosPage() {
   const [quoteSearchLoading,setQuoteSearchLoading]=useState(false);
   const [quoteSearchError,setQuoteSearchError]=useState('');
   const [catalogKind,setCatalogKind]=useState<'product'|'service'>('product');
+  const [catalogSearchAll,setCatalogSearchAll]=useState(true);
   const [logoChangeCount,setLogoChangeCount]=useState('0');
   const [isExecutivePreviewOpen,setIsExecutivePreviewOpen]=useState(false);
   const [fulfillment,setFulfillment]=useState({installationRequired:false,installationAddress:'',latitude:'',longitude:'',installationAt:'',deliveryAt:''});
@@ -1509,11 +1512,14 @@ export function PosPage() {
   const paymentBreakdown=calculatePOSPaymentBreakdown(activeTotal,payments);
   const paymentPreview=paymentBreakdown.applied;
   const selectedCartProduct=data.catalog.find((product)=>product.id===cartProductId);
+  const quickAccessProducts=useMemo(()=>selectPOSQuickAccessItems(data.catalog,favoriteIds,isPOSServiceProduct),[data.catalog,favoriteIds]);
   const catalogKindProducts=useMemo(()=>data.catalog.filter(product=>catalogKind==='service'?isPOSServiceProduct(product):!isPOSServiceProduct(product)),[data.catalog,catalogKind]);
   const catalogContextCounts=useMemo(()=>catalogContexts.map(({kind,mode})=>data.catalog.filter(product=>
     isPOSServiceProduct(product)===(kind==='service')&&(product.mode==='area'?'area':'quantity')===mode).length),[data.catalog]);
   const modeCatalog=useMemo(()=>catalogKindProducts.filter(product=>(product.mode==='area'?'area':'quantity')===cartMode),[catalogKindProducts,cartMode]);
-  const cartFamilies=useMemo(()=>[...new Set<string>(modeCatalog.map(product=>String(product.family||'')).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'es')),[modeCatalog]);
+  const productSearchContextCatalog=useMemo(()=>catalogSearchAll?data.catalog:modeCatalog,[catalogSearchAll,data.catalog,modeCatalog]);
+  const searchCatalog=useMemo(()=>selectPOSSearchProducts<any>(data.catalog,productSearchContextCatalog,cartSearch),[data.catalog,productSearchContextCatalog,cartSearch]);
+  const cartFamilies=useMemo(()=>[...new Set<string>(searchCatalog.map(product=>String(product.family||'')).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'es')),[searchCatalog]);
   const canViewPOSSales=hasPermission('sales','view');
   const canManageBackorders=hasPermission('purchases','edit');
   const hasPendingBackorderAuthorization=Boolean(pendingSaleRecoveryMode&&pendingSaleSnapshotRef.current?.allowBackorder===true);
@@ -1635,7 +1641,7 @@ export function PosPage() {
     const codes=links.flatMap(link=>(inventoryByVariant.get(link.inventory_variant_id)||[]).filter(stock=>stock.location===(link.location_code||'MAIN')).flatMap(stock=>[stock.sku,stock.variantSku].filter(Boolean)));
     return [product.id,[...new Set([...codes,...(product.customOptions?.quantity_pricing?.legacy_skus||[])])]];
   })),[data.catalog,linksByProduct,inventoryByVariant]);
-  const stockByProduct=useMemo(()=>Object.fromEntries(modeCatalog.map(product=>{
+  const stockByProduct=useMemo(()=>Object.fromEntries(searchCatalog.map(product=>{
     const links=linksByProduct.get(product.id)||[];
     if(!links.length)return [product.id,'Sin vínculo de inventario'];
     const stocks=links.map((link)=>getPOSLinkedVariantStock(link,commercialInventory));
@@ -1645,7 +1651,7 @@ export function PosPage() {
     if(!counted.length)return [product.id,links.length>1?`${links.length} variantes · conteo pendiente`:'Disponibilidad por confirmar'];
     if(links.length>1&&counted.length<links.length)return [product.id,`Total parcial ${available} ${unit} · ${links.length-counted.length} variante(s) sin conteo`];
     return [product.id,links.length>1?`Total por ${links.length} variantes: ${available} ${unit}`:`Disponible: ${available} ${unit}`];
-  })),[modeCatalog,linksByProduct,commercialInventory]);
+  })),[searchCatalog,linksByProduct,commercialInventory]);
   const stockMetaByProduct=useMemo<Record<string,POSStockSemanticMeta>>(()=>Object.fromEntries(data.catalog.map(product=>{
     const links=linksByProduct.get(product.id)||[];
     if(!links.length){
@@ -1799,8 +1805,9 @@ export function PosPage() {
   };
   const chooseCartProduct=(product)=>{
     const links=catalogLinks.filter((link)=>link.active&&link.branch_id===selectedBranchId&&link.catalog_product_id===product.id);
-    setCatalogKind(isPOSServiceProduct(product)?'service':'product');
-    setCartVariantId(links.length===1?links[0].inventory_variant_id:'');setCartMode(product.mode==='area'?'area':'quantity');setCartFamily(product.family||'Todas');setCartProductId(product.id);setCartItemName('');setCartUnitPrice('');setCartCustomUnitPrice('');setCartPriceTier('pvp');setCartFinishing({...emptyCommercialFinishing});setCartSearch('');
+    const context=resolvePOSProductContext(product);
+    setCatalogKind(context.catalogKind);
+    setCartVariantId(links.length===1?links[0].inventory_variant_id:'');setCartMode(context.cartMode);setCartFamily(catalogSearchAll?'Todas':product.family||'Todas');setCartProductId(product.id);setCartItemName('');setCartUnitPrice('');setCartCustomUnitPrice('');setCartPriceTier('pvp');setCartFinishing({...emptyCommercialFinishing});setCartSearch('');
     const quantityPricing = product.customOptions?.quantity_pricing;
     setCartOptionChoice(resolveAutoOptionChoice(product, ''));
     if (quantityPricing) {
@@ -1809,8 +1816,10 @@ export function PosPage() {
     }
     requestAnimationFrame(()=>document.getElementById(product.mode==='area'?'pos-cart-width':'pos-cart-quantity')?.focus());
   };
-  const changeCatalogContext=(nextKind:'product'|'service',nextMode:'quantity'|'area')=>{
-    setCatalogKind(nextKind);setCartMode(nextMode);setCartProductId('');setCartVariantId('');setCartFamily('Todas');setCartSearch('');setCartPriceTier('pvp');setCartOptionChoice('');setCartUnitPrice('');setCartCustomUnitPrice('');setCartFinishing({...emptyCommercialFinishing});
+  const changeCatalogContext=(nextKind:'product'|'service'|'all',nextMode?:'quantity'|'area')=>{
+    if(nextKind==='all')setCatalogSearchAll(true);
+    else{setCatalogSearchAll(false);setCatalogKind(nextKind);setCartMode(nextMode||'quantity');}
+    setCartProductId('');setCartVariantId('');setCartFamily('Todas');setCartSearch('');setCartPriceTier('pvp');setCartOptionChoice('');setCartUnitPrice('');setCartCustomUnitPrice('');setCartFinishing({...emptyCommercialFinishing});
   };
   const handleCartScan=(query:string,highlightedProduct?:any)=>{
     const scannedCode=query.trim().toLocaleUpperCase('es');
@@ -2779,17 +2788,34 @@ export function PosPage() {
             {cartEntryType!=='catalog'&&<p className="pos-entry-kind-note">Concepto manual · no descuenta inventario · precio confirmado por el asesor.</p>}
             {cartEntryType==='catalog'&&<>
             <div className="pos-mode-switch pos-catalog-contexts" role="group" aria-label="Tipo de artículo y forma de cálculo">
+              <button type="button" className={catalogSearchAll?'active':''} aria-pressed={catalogSearchAll}
+                onClick={()=>changeCatalogContext('all')}>Todo ({data.catalog.length})</button>
               {catalogContexts.map(({kind,mode,label},index)=>{
-                const selected=catalogKind===kind&&cartMode===mode;
+                const selected=!catalogSearchAll&&catalogKind===kind&&cartMode===mode;
                 return <button key={`${kind}:${mode}`} type="button" className={selected?'active':''}
                   aria-pressed={selected} disabled={!catalogContextCounts[index]&&!selected}
                   onClick={()=>changeCatalogContext(kind,mode)}>{label} ({catalogContextCounts[index]})</button>;
               })}
             </div>
+            {quickAccessProducts.length>0&&<section className="pos-quick-access" aria-labelledby="pos-quick-access-title">
+              <div className="pos-quick-access-heading">
+                <strong id="pos-quick-access-title">Acceso rápido</strong>
+                <small>{quickAccessProducts.some((product)=>favoriteIds.has(product.id))?'Tus favoritos':'Productos confirmados'}</small>
+              </div>
+              <div className="pos-quick-access-list" role="group" aria-label="Productos y servicios de acceso rápido">
+                {quickAccessProducts.map((product)=>{
+                  const quickAccessType=isPOSServiceProduct(product)?'Servicio':product.mode==='area'?'Producto · m²':'Producto · und';
+                  return <button key={product.id} type="button" className="pos-quick-access-item" onClick={()=>chooseCartProduct(product)} title={`Seleccionar ${product.name}`}>
+                    <span className="pos-quick-access-type">{quickAccessType}</span>
+                    <span className="pos-quick-access-name">{product.name}</span>
+                  </button>;
+                })}
+              </div>
+            </section>}
             <POSProductSearch
-              contextKey={`${catalogKind}:${cartMode}`}
+              contextKey={catalogSearchAll ? 'all' : catalogKind + ':' + cartMode}
               inputRef={productSearchInputRef}
-              products={modeCatalog} query={cartSearch} onQueryChange={setCartSearch}
+              products={searchCatalog} query={cartSearch} onQueryChange={setCartSearch}
               onChoose={chooseCartProduct} onEnter={handleCartScan} selectedId={cartProductId}
               disabled={!selectedBranchId} family={cartFamily} onFamilyChange={setCartFamily}
               families={cartFamilies} codesByProduct={skuCodesByProduct}
@@ -2798,10 +2824,10 @@ export function PosPage() {
               renderImage={(product)=><POSProductVisual src={product.image} className="pos-product-image"/>}
               favoriteIds={favoriteIds} onToggleFavorite={toggleFavorite}
               onQuickAdd={catalogKind==='product'&&cartMode==='quantity'?quickAddProductToCart:undefined}
-              emptyStateTitle={catalogKind==='service'?'Aún no hay servicios disponibles para vender':'No hay artículos en esta modalidad'}
-              emptyStateDescription={catalogKind==='service'?'Publica un servicio con al menos un paquete y una tarifa confirmada para habilitarlo aquí.':'Pide a administración que complete el catálogo.'}
+              emptyStateTitle={catalogSearchAll?'Aún no hay artículos o servicios disponibles':catalogKind==='service'?'Aún no hay servicios disponibles para vender':'No hay artículos en esta modalidad'}
+              emptyStateDescription={catalogSearchAll?'Pide a administración que complete el catálogo.':catalogKind==='service'?'Publica un servicio con al menos un paquete y una tarifa confirmada para habilitarlo aquí.':'Pide a administración que complete el catálogo.'}
               emptyStateAction={catalogKind==='service'&&canViewCatalog?<Link className="button button-outline pos-service-catalog-link" to="/operaciones/servicios">Abrir catálogo de servicios <ArrowUpRight size={14}/></Link>:undefined}
-              resultNoun={catalogKind==='service'?'servicio':'producto'} showInventoryFilters={catalogKind==='product'}
+              resultNoun={catalogSearchAll||cartSearch.trim()?'artículo':catalogKind==='service'?'servicio':'producto'} showInventoryFilters={catalogSearchAll||Boolean(cartSearch.trim())||catalogKind==='product'}
             />
             {favoriteStorageStatus==='local'&&<small className="pos-favorite-storage-note">No se pudieron sincronizar con tu cuenta; tus favoritos siguen guardados en este navegador.</small>}
             </>}
@@ -2958,6 +2984,7 @@ export function PosPage() {
               </section>}
           {!form.quoteId&&cart.length>0&&<section className="pos-discount-editor" aria-labelledby="pos-discount-title"><div className="pos-discount-heading"><div><span className="eyebrow">AJUSTE COMERCIAL</span><h3 id="pos-discount-title">Descuento de la venta</h3></div><div className="pos-discount-heading-actions"><strong>{manualDiscountPercent}%</strong><button className="pos-discount-visibility-toggle" type="button" aria-expanded={discountControlsVisible} aria-controls="pos-discount-controls" aria-label={`${discountControlsVisible?'Ocultar':'Mostrar'} controles de descuento`} onClick={()=>setDiscountControlsVisible(visible=>!visible)}>{discountControlsVisible?'Ocultar':'Mostrar'}<ChevronDown size={13} aria-hidden="true"/></button></div></div><div id="pos-discount-controls" className="pos-discount-controls" hidden={!discountControlsVisible}><div className="pos-discount-slider-row"><label htmlFor="pos-discount-percent">Porcentaje de descuento <span>Hasta 40%</span></label><input id="pos-discount-percent" type="range" min="0" max="40" step="1" value={manualDiscountPercent} onChange={(event)=>setDiscountPercent(event.target.value)} aria-describedby="pos-discount-hint"/><div className="pos-discount-milestones">{[0,5,10,15,20,40].map((value)=><button key={value} type="button" className={manualDiscountPercent===value?'is-active':''} onClick={()=>setDiscountPercent(String(value))}>{value}%</button>)}</div></div>{manualDiscountAmount>0&&<label className="pos-discount-reason" htmlFor="pos-discount-reason">Motivo del descuento <span>Obligatorio · {discountReason.trim().length}/300</span><input id="pos-discount-reason" type="text" maxLength={300} value={discountReason} onChange={(event)=>setDiscountReason(event.target.value)} aria-invalid={!discountReasonValid} placeholder="Ej.: cliente frecuente, volumen acordado"/></label>}<p id="pos-discount-hint" className="pos-discount-hint">El descuento se registra en la venta y requiere un motivo. Las cotizaciones aprobadas conservan su desglose.</p></div></section>}
           {(form.quoteId||cart.length>0)&&<POSFinancialBreakdown subtotal={activeSubtotal} lineDiscount={activeLineDiscount} discount={activeDiscount} discountLabel={form.quoteId?'Descuento':'Descuento de la venta'} taxRate={activeTaxRate} taxAmount={activeTaxAmount} total={activeTotal} shipping={activeShipping} taxApplied={activeTaxApplied} taxLabel={activeTaxLabel} className="pos-sidebar-financial"/>}
+          {cart.length>0&&!fulfillment.installationRequired&&<button type="button" className="button button-outline pos-direct-payment-button" disabled={pendingSaleRecoveryMode} title={pendingSaleRecoveryMode?'Resuelve la recuperación pendiente antes de editar el cobro':undefined} onClick={()=>{setPayments((current)=>prefillPrimaryPaymentAmount(current,activeTotal));continueToPayment();}}>Ir directo a cobrar <ChevronRight size={15} aria-hidden="true"/></button>}
         <section className="pos-payment-section" hidden={checkoutStep!=='payment'}>
           <div className="pos-payment-title"><div><span className="eyebrow">COBRO Y RECAUDACIÓN</span><h3>Forma de pago</h3></div><label className="pos-charge-toggle"><input type="checkbox" checked={chargeNow} onChange={(event)=>setChargeNow(event.target.checked)}/> Cobrar ahora</label></div>
           {chargeNow?<>
