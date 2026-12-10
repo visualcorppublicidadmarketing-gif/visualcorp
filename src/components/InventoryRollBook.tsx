@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -25,9 +25,9 @@ import {
   inferRollFamily,
   isRollRpcMissingError,
   LOW_ROLL_PERCENT,
+  normalizeRollTag,
   resolveRollFamilyMeta,
-  resolveRollHealthLabel,
-  resolveRollHealthTier,
+  resolveRollOperationalStatus,
   type RollFamily,
 } from '../lib/inventoryRollHelpers.mjs';
 import { BorderBeam } from './ui/MagicComponents';
@@ -92,6 +92,17 @@ export function InventoryRollBook({
   const [rolls, setRolls] = useState<RollRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
+  const operationLockRef = useRef(false);
+  const beginBusy = (key: string) => {
+    if (operationLockRef.current) return false;
+    operationLockRef.current = true;
+    setBusy(key);
+    return true;
+  };
+  const endBusy = () => {
+    operationLockRef.current = false;
+    setBusy(null);
+  };
   const { hasPermission } = useAuth();
   const canEditBranch = (id: string) => Boolean(id && canEdit && hasPermission('inventory', 'edit', id));
   const editableBranches = branches.filter(branch => canEditBranch(branch.id));
@@ -226,6 +237,21 @@ export function InventoryRollBook({
     },
     [generateAutoTag]
   );
+
+  const findActiveTagConflict = async (tag: string, targetBranchId: string, excludeRollId?: string) => {
+    if (!supabase || !normalizeRollTag(tag)) return null;
+    let query = supabase
+      .from('inventory_active_rolls')
+      .select('id,roll_tag,material_name')
+      .eq('organization_id', organizationId)
+      .eq('branch_id', targetBranchId)
+      .neq('status', 'agotado');
+    if (excludeRollId) query = query.neq('id', excludeRollId);
+    const { data, error } = await query;
+    if (error) throw error;
+    const normalizedTag = normalizeRollTag(tag);
+    return (data || []).find((candidate) => normalizeRollTag(candidate.roll_tag) === normalizedTag) || null;
+  };
 
   const loadRolls = useCallback(async () => {
     if (!supabase || !organizationId) {
@@ -450,7 +476,7 @@ export function InventoryRollBook({
   const estimatedCount = scopedRolls.filter((roll) => roll.remaining_is_estimate).length;
   const warehouseMeters = scopedRolls
     .filter((roll) => roll.roll_state === 'bodega')
-    .reduce((sum, roll) => sum + Number(roll.remaining_m || 0), 0);
+    .reduce((sum, roll) => sum + computeRollMetrics(roll).remainingM, 0);
   const machines = [...new Set(scopedRolls.map((roll) => roll.machine_name).filter(Boolean))].sort((a, b) =>
     a.localeCompare(b, 'es')
   );
@@ -556,7 +582,7 @@ export function InventoryRollBook({
 
   const submitReceive = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!canEdit || !supabase || busy) return;
+    if (!canEdit || !supabase || operationLockRef.current) return;
 
     const selected = rollItems.find((item) => item.variantId === form.variantId);
     const targetBranch = targetFormBranch;
@@ -578,17 +604,32 @@ export function InventoryRollBook({
     if (!Number.isInteger(batchCount) || batchCount < 1 || batchCount > 20) {
       return onNotice?.('Indica una cantidad de 1 a 20 rollos.');
     }
+    if (!beginBusy('receive')) return;
     let receivedCount = 0;
-    setBusy('receive');
 
     try {
       const baseTag = form.tag.trim() || generateTagForMaterial(selected.name || '');
+      const itemTags = Array.from({ length: batchCount }, (_, i) =>
+        batchCount > 1 ? `${baseTag}-${String(i + 1).padStart(2, '0')}` : baseTag
+      );
+      const uniqueTags = new Set(itemTags.map(normalizeRollTag));
+      if (uniqueTags.size !== itemTags.length) {
+        onNotice?.('Los códigos de lote generados se repiten. Cambia el lote e intenta de nuevo.');
+        return;
+      }
+      for (const itemTag of itemTags) {
+        const conflict = await findActiveTagConflict(itemTag, targetBranch);
+        if (conflict) {
+          onNotice?.(`El lote “${conflict.roll_tag}” ya está activo en esta sucursal (${conflict.material_name}). Usa otro código o abre el rollo existente.`);
+          return;
+        }
+      }
       const locationCode = form.location.trim() || 'MAIN';
       const operator = form.operator.trim() || operatorDefaultName || 'Taller';
       const reason = form.reason.trim() || 'Ingreso de rollo nuevo en bodega';
 
       for (let i = 0; i < batchCount; i++) {
-        const itemTag = batchCount > 1 ? `${baseTag}-${String(i + 1).padStart(2, '0')}` : baseTag;
+        const itemTag = itemTags[i];
         const { error } = await supabase.rpc('receive_inventory_roll', {
           p_variant_id: selected.variantId,
           p_branch_id: targetBranch,
@@ -629,18 +670,18 @@ export function InventoryRollBook({
         onNotice?.('No se pudo recibir el rollo: ' + errorMessage(error));
       }
     } finally {
-      setBusy(null);
+      endBusy();
     }
   };
 
   const applyQuickPercent = async (roll: RollRecord, targetPercent: number) => {
-    if (!canEditBranch(roll.branch_id) || !supabase || busy) return false;
+    if (!canEditBranch(roll.branch_id) || !supabase || operationLockRef.current) return false;
     if (roll.standard_length_m === null || Number(roll.standard_length_m) <= 0) {
       onNotice?.('Este rollo no tiene largo nominal; registra su medida exacta en metros.');
       return false;
     }
     const clamped = Math.max(0, Math.min(100, Math.round(targetPercent)));
-    setBusy(roll.id);
+    if (!beginBusy(roll.id)) return false;
     try {
       const { error } = await supabase.rpc('update_inventory_roll_remaining', {
         p_roll_id: roll.id,
@@ -663,13 +704,12 @@ export function InventoryRollBook({
       onNotice?.(`No se pudo ajustar el rollo: ${errorMessage(error)}`);
       return false;
     } finally {
-      setBusy(null);
+      endBusy();
     }
   };
 
   const applyQuickMeterStep = async (roll: RollRecord, nextMeters: number, label: string) => {
-    if (!canEditBranch(roll.branch_id) || !supabase || busy) return false;
-    setBusy(roll.id);
+    if (!canEditBranch(roll.branch_id) || !supabase || !beginBusy(roll.id)) return false;
     try {
       const { error } = await supabase.rpc('update_inventory_roll_remaining', {
         p_roll_id: roll.id,
@@ -689,7 +729,7 @@ export function InventoryRollBook({
       onNotice?.(`No se pudo actualizar el metraje: ${errorMessage(error)}`);
       return false;
     } finally {
-      setBusy(null);
+      endBusy();
     }
   };
 
@@ -697,8 +737,7 @@ export function InventoryRollBook({
     roll: RollRecord,
     payload: { meters: number; reason: string; workReference: string }
   ) => {
-    if (!canEditBranch(roll.branch_id) || !supabase || busy) return false;
-    setBusy(roll.id);
+    if (!canEditBranch(roll.branch_id) || !supabase || !beginBusy(roll.id)) return false;
     try {
       const { error } = await supabase.rpc('update_inventory_roll_remaining', {
         p_roll_id: roll.id,
@@ -718,7 +757,7 @@ export function InventoryRollBook({
       onNotice?.(`No se pudo guardar la medición: ${errorMessage(error)}`);
       return false;
     } finally {
-      setBusy(null);
+      endBusy();
     }
   };
 
@@ -727,7 +766,7 @@ export function InventoryRollBook({
     destination: 'bodega' | 'machine',
     targetMachine?: string
   ) => {
-    if (!canEditBranch(roll.branch_id) || !supabase || busy) return false;
+    if (!canEditBranch(roll.branch_id) || !supabase || !beginBusy(roll.id)) return false;
     const machine = targetMachine || availableMachineNames[0] || 'Plotter';
     const reason =
       destination === 'machine'
@@ -735,7 +774,6 @@ export function InventoryRollBook({
         : 'Retorno de rollo a bodega tras producción';
     const operator = operatorDefaultName || roll.operator_name || 'Taller';
 
-    setBusy(roll.id);
     try {
       const { error } = await supabase.rpc('move_inventory_roll', {
         p_roll_id: roll.id,
@@ -758,7 +796,7 @@ export function InventoryRollBook({
       onNotice?.(`No se pudo mover el rollo: ${errorMessage(error)}`);
       return false;
     } finally {
-      setBusy(null);
+      endBusy();
     }
   };
 
@@ -774,9 +812,15 @@ export function InventoryRollBook({
       reason: string;
     }
   ) => {
-    if (!canEditBranch(roll.branch_id) || !supabase || busy) return false;
-    setBusy(roll.id);
+    if (!canEditBranch(roll.branch_id) || !supabase || !beginBusy(roll.id)) return false;
     try {
+      if (normalizeRollTag(payload.rollTag) !== normalizeRollTag(roll.roll_tag)) {
+        const conflict = await findActiveTagConflict(payload.rollTag, roll.branch_id, roll.id);
+        if (conflict) {
+          onNotice?.(`El lote “${conflict.roll_tag}” ya está activo en esta sucursal (${conflict.material_name}). Elige otro código.`);
+          return false;
+        }
+      }
       const { data, error } = await supabase.rpc('update_inventory_roll_config', {
         p_roll_id: roll.id,
         p_roll_tag: payload.rollTag,
@@ -811,13 +855,12 @@ export function InventoryRollBook({
       }
       return false;
     } finally {
-      setBusy(null);
+      endBusy();
     }
   };
 
   const replaceRoll = async (roll: RollRecord) => {
-    if (!canEditBranch(roll.branch_id) || !supabase || busy) return false;
-    setBusy(roll.id);
+    if (!canEditBranch(roll.branch_id) || !supabase || !beginBusy(roll.id)) return false;
     try {
       const { data, error } = await supabase.rpc('replace_active_roll', {
         p_roll_id: roll.id,
@@ -841,7 +884,7 @@ export function InventoryRollBook({
       onNotice?.(`No se pudo intercambiar: ${errorMessage(error)}`);
       return false;
     } finally {
-      setBusy(null);
+      endBusy();
     }
   };
 
@@ -1247,12 +1290,11 @@ export function InventoryRollBook({
                   const displayMeters = baseMetrics.remainingM;
                   const displayAreaM2 = baseMetrics.areaM2;
 
-                  const tier = resolveRollHealthTier({
+                  const { tier, label: healthLabel } = resolveRollOperationalStatus({
                     status: roll.status,
                     remainingM: displayMeters,
                     percent: displayPercent,
                   });
-                  const healthLabel = resolveRollHealthLabel(tier, roll.roll_state);
                   const familyMeta = resolveRollFamilyMeta(roll.material_family, roll.material_name);
                   const replacements = getWarehouseReplacements(roll);
                   const isInspected = inspectedRollId === roll.id;

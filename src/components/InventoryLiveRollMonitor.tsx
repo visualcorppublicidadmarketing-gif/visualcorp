@@ -1,21 +1,22 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
-  ArrowRight,
   Boxes,
-  Check,
   Disc,
-  Layers,
   LoaderCircle,
   Plus,
   RefreshCw,
   Search,
-  Sparkles,
-  Trash2,
-  X,
+  Warehouse,
   Zap,
 } from 'lucide-react';
 import { supabase } from '../lib/supabaseClient';
+import {
+  computeMetersForPercent,
+  computeRollMetrics,
+  normalizeRollTag,
+  resolveRollOperationalStatus,
+} from '../lib/inventoryRollHelpers.mjs';
 import './inventory-live-roll-monitor.css';
 
 export type ActiveRoll = {
@@ -28,9 +29,13 @@ export type ActiveRoll = {
   material_name: string;
   material_family: 'lona' | 'vinil' | 'papel' | 'otro';
   roll_tag: string;
-  standard_length_m: number;
-  remaining_percent: number;
-  status: 'en_uso' | 'en_espera' | 'agotado';
+  standard_length_m: number | null;
+  nominal_width_cm?: number | null;
+  remaining_m?: number | null;
+  remaining_percent: number | null;
+  remaining_is_estimate?: boolean;
+  roll_state: 'bodega' | 'machine';
+  status: 'en_uso' | 'en_espera' | 'agotado' | 'en_bodega';
   operator_name: string;
   notes: string;
   last_measured_at: string;
@@ -81,24 +86,27 @@ export function InventoryLiveRollMonitor({
   const [familyFilter, setFamilyFilter] = useState<string>('todos');
   const [search, setSearch] = useState('');
   const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const operationLockRef = useRef(false);
   const [replaceTarget, setReplaceTarget] = useState<ActiveRoll | null>(null);
-  const [consumeStockOnReplace, setConsumeStockOnReplace] = useState(true);
   const [showAddModal, setShowAddModal] = useState(false);
-  const [selectedWarehouseOption, setSelectedWarehouseOption] = useState<string>('');
-  const [consumeStockOnAdd, setConsumeStockOnAdd] = useState(true);
+  const [selectedWarehouseRollId, setSelectedWarehouseRollId] = useState('');
 
   const [newRollForm, setNewRollForm] = useState({
-    materialName: '',
     machineName: availableMachines[0] || 'Plotter Gran Formato 3.20m',
     customMachineName: '',
-    materialFamily: 'lona' as ActiveRoll['material_family'],
-    rollTag: '',
-    standardLengthM: '50',
-    initialPercent: '100',
     operatorName: operatorDefaultName || '',
-    notes: '',
-    variantId: '',
   });
+
+  const beginOperation = (id: string) => {
+    if (operationLockRef.current) return false;
+    operationLockRef.current = true;
+    setUpdatingId(id);
+    return true;
+  };
+  const endOperation = () => {
+    operationLockRef.current = false;
+    setUpdatingId(null);
+  };
 
   // Opciones de materiales tipo rollo desde el inventario real de bodega
   const rollInventoryOptions = useMemo<WarehouseRollOption[]>(() => {
@@ -177,30 +185,30 @@ export function InventoryLiveRollMonitor({
     loadRolls();
   }, [organizationId]);
 
+  const machineRolls = useMemo(() => rolls.filter((roll) => roll.roll_state === 'machine'), [rolls]);
+  const warehouseRolls = useMemo(
+    () =>
+      rolls
+        .filter((roll) => roll.roll_state === 'bodega' && roll.status === 'en_bodega' && computeRollMetrics(roll).remainingM > 0)
+        .sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')) || a.id.localeCompare(b.id)),
+    [rolls]
+  );
+
   const updatePercent = async (roll: ActiveRoll, newPercent: number) => {
-    if (!canEdit || !supabase) return;
-    setUpdatingId(roll.id);
+    if (!canEdit || !supabase || !beginOperation(roll.id)) return;
     const clamped = Math.max(0, Math.min(100, Math.round(newPercent)));
     try {
-      const { error } = await supabase.rpc('record_roll_daily_percent', {
+      const { error } = await supabase.rpc('update_inventory_roll_remaining', {
         p_roll_id: roll.id,
-        p_percent: clamped,
+        p_remaining_m: null,
+        p_remaining_percent: clamped,
+        p_reason: `Ajuste rápido en vivo: ${clamped}%`,
         p_operator: operatorDefaultName || roll.operator_name || 'Operario de taller',
-        p_notes: `Ajuste diario en vivo: ${clamped}%`,
+        p_work_reference: '',
       });
-
-      if (error) {
-        // Fallback direct update
-        await supabase
-          .from('inventory_active_rolls')
-          .update({
-            remaining_percent: clamped,
-            status: clamped === 0 ? 'agotado' : 'en_uso',
-            last_measured_at: new Date().toISOString(),
-            operator_name: operatorDefaultName || roll.operator_name || 'Operario de taller',
-          })
-          .eq('id', roll.id);
-      }
+      if (error) throw error;
+      const remainingM = computeMetersForPercent(roll.standard_length_m, clamped);
+      await Promise.resolve(onRefreshInventory?.()).catch(() => undefined);
 
       setRolls((prev) =>
         prev.map((r) =>
@@ -208,6 +216,8 @@ export function InventoryLiveRollMonitor({
             ? {
                 ...r,
                 remaining_percent: clamped,
+                remaining_m: remainingM,
+                remaining_is_estimate: true,
                 status: clamped === 0 ? 'agotado' : 'en_uso',
                 last_measured_at: new Date().toISOString(),
               }
@@ -218,63 +228,49 @@ export function InventoryLiveRollMonitor({
     } catch (err: any) {
       onNotice?.(`Fallo al guardar: ${err.message}`);
     } finally {
-      setUpdatingId(null);
+      endOperation();
     }
   };
 
   const handleReplaceRoll = async () => {
-    if (!replaceTarget || !supabase) return;
-    setUpdatingId(replaceTarget.id);
+    if (!replaceTarget || !supabase || !beginOperation(replaceTarget.id)) return;
     try {
+      const incomingRoll = warehouseRolls.find(
+        (roll) => roll.branch_id === replaceTarget.branch_id && roll.variant_id === replaceTarget.variant_id
+      );
+      if (!incomingRoll) {
+        onNotice?.('No hay un rollo recibido de la misma variante en bodega para reemplazar.');
+        return;
+      }
+      const incomingTag = normalizeRollTag(incomingRoll.roll_tag);
+      const duplicateTag = incomingTag
+        ? rolls.find(
+            (roll) =>
+              roll.id !== incomingRoll.id &&
+              roll.status !== 'agotado' &&
+              roll.branch_id === incomingRoll.branch_id &&
+              normalizeRollTag(roll.roll_tag) === incomingTag
+          )
+        : null;
+      if (duplicateTag) {
+        onNotice?.(`No se puede reemplazar: el lote “${incomingRoll.roll_tag}” también aparece activo en “${duplicateTag.material_name}”.`);
+        return;
+      }
       const { error } = await supabase.rpc('replace_active_roll', {
         p_roll_id: replaceTarget.id,
-        p_consume_warehouse_roll: consumeStockOnReplace,
-        p_new_tag: `Lote-${new Date().toLocaleDateString('es-EC', { day: '2-digit', month: '2-digit' })}`,
+        p_consume_warehouse_roll: false,
+        p_new_tag: '',
         p_operator: operatorDefaultName || 'Operario de taller',
-        p_notes: 'Nuevo rollo montado al 100%',
+        p_notes: 'Intercambio físico de rollos registrado en el libro',
       });
-
-      if (error) {
-        await supabase
-          .from('inventory_active_rolls')
-          .update({
-            remaining_percent: 100,
-            status: 'en_uso',
-            last_measured_at: new Date().toISOString(),
-            operator_name: operatorDefaultName || 'Operario de taller',
-          })
-          .eq('id', replaceTarget.id);
-      }
-
-      if (consumeStockOnReplace && onRefreshInventory) {
-        void onRefreshInventory();
-      }
-
-      setRolls((prev) =>
-        prev.map((r) =>
-          r.id === replaceTarget.id
-            ? {
-                ...r,
-                remaining_percent: 100,
-                status: 'en_uso',
-                last_measured_at: new Date().toISOString(),
-              }
-            : r
-        )
-      );
-
-      const linked = getLinkedWarehouseRoll(replaceTarget.variant_id, replaceTarget.material_name);
-      const msg =
-        consumeStockOnReplace && linked
-          ? `¡Nuevo rollo montado al 100%! Se descontó 1 rollo de “${linked.name}” de bodega.`
-          : `¡Rollo “${replaceTarget.material_name}” reiniciado al 100% en máquina!`;
-
-      onNotice?.(msg);
+      if (error) throw error;
+      await loadRolls();
+      onNotice?.(`Intercambio registrado: ${replaceTarget.material_name} volvió a bodega y el rollo recibido quedó montado en la misma máquina.`);
       setReplaceTarget(null);
     } catch (err: any) {
       onNotice?.(`Error: ${err.message}`);
     } finally {
-      setUpdatingId(null);
+      endOperation();
     }
   };
 
@@ -286,65 +282,34 @@ export function InventoryLiveRollMonitor({
       )
     )
       return;
-    setUpdatingId(roll.id);
+    if (!beginOperation(roll.id)) return;
     try {
-      const { error } = await supabase
-        .from('inventory_active_rolls')
-        .update({
-          status: 'en_espera',
-          notes: `Desmontado de máquina por ${operatorDefaultName || 'Taller'} a las ${new Date().toLocaleTimeString(
-            'es-EC'
-          )}`,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', roll.id);
-
-      if (error) {
-        onNotice?.(`Error al desmontar: ${error.message}`);
-      } else {
-        setRolls((prev) =>
-          prev.map((r) => (r.id === roll.id ? { ...r, status: 'en_espera' } : r))
-        );
-        onNotice?.(`Rollo “${roll.material_name}” desmontado de ${roll.machine_name}.`);
-      }
+      const { error } = await supabase.rpc('move_inventory_roll', {
+        p_roll_id: roll.id,
+        p_destination: 'bodega',
+        p_machine_name: '',
+        p_reason: `Desmontado de ${roll.machine_name || 'máquina'} desde el monitor en vivo`,
+        p_operator: operatorDefaultName || roll.operator_name || 'Taller',
+        p_work_reference: '',
+      });
+      if (error) throw error;
+      await loadRolls();
+      onNotice?.(`Rollo “${roll.material_name}” devuelto a bodega con trazabilidad.`);
     } catch (err: any) {
       onNotice?.(`Error: ${err.message}`);
     } finally {
-      setUpdatingId(null);
+      endOperation();
     }
   };
 
-  const handleWarehouseOptionChange = (variantId: string) => {
-    setSelectedWarehouseOption(variantId);
-    if (!variantId) return;
-
-    const opt = rollInventoryOptions.find((o) => o.variantId === variantId);
-    if (!opt) return;
-
-    const nameLower = opt.name.toLowerCase();
-    let family: ActiveRoll['material_family'] = 'otro';
-    if (nameLower.includes('lona') || nameLower.includes('banner')) family = 'lona';
-    else if (nameLower.includes('vinil') || nameLower.includes('adhesivo')) family = 'vinil';
-    else if (nameLower.includes('papel') || nameLower.includes('sublimaci')) family = 'papel';
-
-    let length = '50';
-    if (nameLower.includes('100m') || nameLower.includes('100 m')) length = '100';
-    else if (nameLower.includes('30m') || nameLower.includes('30 m')) length = '30';
-    else if (nameLower.includes('25m') || nameLower.includes('25 m')) length = '25';
-
-    setNewRollForm((prev) => ({
-      ...prev,
-      materialName: opt.name,
-      materialFamily: family,
-      standardLengthM: length,
-      variantId: opt.variantId,
-      rollTag: opt.sku || `Lote-${new Date().getMonth() + 1}`,
-    }));
-  };
-
-  const handleCreateRoll = async (e: React.FormEvent) => {
+  const handleMountRoll = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!supabase || !newRollForm.materialName.trim()) return;
+    if (!canEdit || !supabase || operationLockRef.current) return;
+    const warehouseRoll = warehouseRolls.find((roll) => roll.id === selectedWarehouseRollId);
+    if (!warehouseRoll) {
+      onNotice?.('Selecciona un rollo recibido y disponible en bodega.');
+      return;
+    }
 
     const targetMachine =
       newRollForm.machineName === '__custom__'
@@ -356,52 +321,48 @@ export function InventoryLiveRollMonitor({
       return;
     }
 
-    const branchId = branches[0]?.id || 'f499caf7-6286-4c6e-abd7-d79fa58c27d0';
-    const variantId =
-      newRollForm.variantId || '68fc1410-6261-4ed6-85f8-1ce561ed1c16';
+    const selectedTag = normalizeRollTag(warehouseRoll.roll_tag);
+    const duplicateTag = selectedTag
+      ? rolls.find(
+          (roll) =>
+            roll.id !== warehouseRoll.id &&
+            roll.status !== 'agotado' &&
+            roll.branch_id === warehouseRoll.branch_id &&
+            normalizeRollTag(roll.roll_tag) === selectedTag
+        )
+      : null;
+    if (duplicateTag) {
+      onNotice?.(`No se puede montar: el lote “${warehouseRoll.roll_tag}” también aparece activo en “${duplicateTag.material_name}”.`);
+      return;
+    }
+    if (!beginOperation(warehouseRoll.id)) return;
 
     try {
-      const { data, error } = await supabase
-        .from('inventory_active_rolls')
-        .insert({
-          organization_id: organizationId,
-          branch_id: branchId,
-          variant_id: variantId,
-          location_code: 'MAIN',
-          machine_name: targetMachine,
-          material_name: newRollForm.materialName.trim(),
-          material_family: newRollForm.materialFamily,
-          roll_tag: newRollForm.rollTag.trim() || 'Rollo #1',
-          standard_length_m: Number(newRollForm.standardLengthM) || 50,
-          remaining_percent: Number(newRollForm.initialPercent) || 100,
-          operator_name: newRollForm.operatorName.trim() || 'Taller',
-          notes: newRollForm.notes.trim(),
-          status: 'en_uso',
-        })
-        .select()
-        .single();
-
-      if (error) {
-        onNotice?.(`Error al crear rollo: ${error.message}`);
-      } else if (data) {
-        setRolls((prev) => [data as ActiveRoll, ...prev]);
-        setShowAddModal(false);
-
-        // Descontar de bodega si está habilitado
-        if (consumeStockOnAdd && onRefreshInventory) {
-          void onRefreshInventory();
-        }
-
-        onNotice?.(`Rollo “${newRollForm.materialName}” montado en “${targetMachine}” con éxito.`);
-      }
+      const { error } = await supabase.rpc('move_inventory_roll', {
+        p_roll_id: warehouseRoll.id,
+        p_destination: 'machine',
+        p_machine_name: targetMachine,
+        p_reason: `Carga en ${targetMachine} desde el monitor en vivo`,
+        p_operator: newRollForm.operatorName.trim() || operatorDefaultName || 'Taller',
+        p_work_reference: '',
+      });
+      if (error) throw error;
+      await loadRolls();
+      setShowAddModal(false);
+      setSelectedWarehouseRollId('');
+      onNotice?.(`Rollo “${warehouseRoll.material_name}” (${warehouseRoll.roll_tag || 'sin lote'}) montado en “${targetMachine}” con trazabilidad.`);
     } catch (err: any) {
       onNotice?.(`Error: ${err.message}`);
+    } finally {
+      endOperation();
     }
   };
 
   const filteredRolls = useMemo(() => {
-    return rolls.filter((r) => {
-      if (familyFilter === 'peligro' && r.remaining_percent > 25) return false;
+    return machineRolls.filter((r) => {
+      const metrics = computeRollMetrics(r);
+      const health = resolveRollOperationalStatus({ status: r.status, remainingM: metrics.remainingM, percent: metrics.percent });
+      if (familyFilter === 'peligro' && health.tier !== 'critical' && health.tier !== 'exhausted') return false;
       if (familyFilter !== 'todos' && familyFilter !== 'peligro' && r.material_family !== familyFilter)
         return false;
       if (search.trim()) {
@@ -413,24 +374,17 @@ export function InventoryLiveRollMonitor({
       }
       return true;
     });
-  }, [rolls, familyFilter, search]);
+  }, [machineRolls, familyFilter, search]);
 
   const criticalCount = useMemo(
-    () => rolls.filter((r) => r.remaining_percent <= 25).length,
-    [rolls]
+    () =>
+      machineRolls.filter((roll) => {
+        const metrics = computeRollMetrics(roll);
+        const tier = resolveRollOperationalStatus({ status: roll.status, remainingM: metrics.remainingM, percent: metrics.percent }).tier;
+        return tier === 'critical' || tier === 'exhausted';
+      }).length,
+    [machineRolls]
   );
-
-  const getMeterEstimate = (roll: ActiveRoll) => {
-    const meters = (roll.standard_length_m * roll.remaining_percent) / 100;
-    return meters.toFixed(1);
-  };
-
-  const getPercentColorClass = (pct: number) => {
-    if (pct <= 15) return 'is-critical';
-    if (pct <= 35) return 'is-warning';
-    if (pct <= 65) return 'is-medium';
-    return 'is-healthy';
-  };
 
   return (
     <div className="vc-live-rolls-container">
@@ -452,7 +406,7 @@ export function InventoryLiveRollMonitor({
             <div className="vc-live-alert-pill" role="alert">
               <AlertTriangle size={15} />
               <span>
-                <b>{criticalCount}</b> {criticalCount === 1 ? 'rollo por agotarse' : 'rollos por agotarse'}
+                <b>{criticalCount}</b> {criticalCount === 1 ? 'rollo crítico o terminado' : 'rollos críticos o terminados'}
               </span>
             </div>
           )}
@@ -470,23 +424,18 @@ export function InventoryLiveRollMonitor({
               type="button"
               className="button button-dark"
               onClick={() => {
-                setSelectedWarehouseOption('');
+                setSelectedWarehouseRollId('');
                 setNewRollForm({
-                  materialName: '',
                   machineName: availableMachines[0] || 'Plotter Gran Formato 3.20m',
                   customMachineName: '',
-                  materialFamily: 'lona',
-                  rollTag: '',
-                  standardLengthM: '50',
-                  initialPercent: '100',
                   operatorName: operatorDefaultName || '',
-                  notes: '',
-                  variantId: '',
                 });
                 setShowAddModal(true);
               }}
+              disabled={loading || warehouseRolls.length === 0}
+              title={warehouseRolls.length ? 'Montar un rollo ya recibido en bodega' : 'Primero recibe un rollo en el Libro de Rollos'}
             >
-              <Plus size={15} /> Añadir rollo a máquina
+              <Plus size={15} /> Montar rollo recibido
             </button>
           )}
         </div>
@@ -500,7 +449,7 @@ export function InventoryLiveRollMonitor({
             className={familyFilter === 'todos' ? 'is-active' : ''}
             onClick={() => setFamilyFilter('todos')}
           >
-            Todos ({rolls.length})
+            Todos ({machineRolls.length})
           </button>
           <button
             type="button"
@@ -529,7 +478,7 @@ export function InventoryLiveRollMonitor({
               className={`chip-danger ${familyFilter === 'peligro' ? 'is-active' : ''}`}
               onClick={() => setFamilyFilter('peligro')}
             >
-              ⚠️ Por agotarse ({criticalCount})
+              ⚠️ Crítico / terminado ({criticalCount})
             </button>
           )}
         </div>
@@ -555,21 +504,27 @@ export function InventoryLiveRollMonitor({
         <div className="vc-live-empty">
           <Disc size={36} />
           <h3>No se encontraron rollos con este filtro</h3>
-          <p>Cambia el criterio de búsqueda o añade un nuevo rollo a la máquina.</p>
+          <p>Cambia el filtro o recibe primero el rollo en el Libro de Rollos para poder montarlo aquí.</p>
         </div>
       ) : (
         <div className="vc-live-rolls-grid">
           {filteredRolls.map((roll) => {
             const isBusy = updatingId === roll.id;
-            const pctClass = getPercentColorClass(roll.remaining_percent);
-            const estMeters = getMeterEstimate(roll);
+            const metrics = computeRollMetrics(roll);
+            const { tier, label: healthLabel } = resolveRollOperationalStatus({
+              status: roll.status,
+              remainingM: metrics.remainingM,
+              percent: metrics.percent,
+            });
+            const percent = metrics.percent;
+            const pctClass = tier === 'exhausted' ? 'is-exhausted' : `is-${tier}`;
             const linkedWarehouse = getLinkedWarehouseRoll(roll.variant_id, roll.material_name);
 
             return (
               <article key={roll.id} className={`vc-roll-card ${pctClass}`}>
                 {/* Cabecera de la Tarjeta */}
                 <div className="vc-roll-card-head">
-                  <div>
+                  <div className="vc-roll-card-heading">
                     <span className="vc-roll-machine-badge">{roll.machine_name || 'Plotter de Taller'}</span>
                     <h3 title={roll.material_name}>{roll.material_name}</h3>
                     <div className="vc-roll-meta-line">
@@ -581,30 +536,35 @@ export function InventoryLiveRollMonitor({
                     </div>
                   </div>
                   <div className="vc-roll-status-icon">
-                    <Disc size={20} className={roll.remaining_percent > 0 ? 'is-spinning' : ''} />
+                    <Disc size={20} className={metrics.remainingM > 0 ? 'is-spinning' : ''} />
                   </div>
                 </div>
 
                 {/* Visualizador 3D de Bobina / Cilindro */}
                 <div className="vc-roll-visual-block">
-                  <div className="vc-roll-cylinder" title={`Nivel restante: ${roll.remaining_percent}%`}>
+                  <div className="vc-roll-cylinder" title={percent === null ? 'Porcentaje sin largo nominal' : `Nivel restante: ${percent}%`}>
                     <div
                       className="vc-roll-cylinder-fill"
-                      style={{ height: `${Math.max(8, roll.remaining_percent)}%` }}
+                      style={{ height: `${percent ?? 0}%` }}
                     />
                     <div className="vc-roll-cylinder-core" />
                   </div>
 
                   <div className="vc-roll-metrics">
+                    <span className={`vc-roll-health-badge is-${tier}`}>{healthLabel}</span>
                     <div className="vc-roll-pct-display">
-                      <span className="vc-roll-pct-num">{Math.round(roll.remaining_percent)}</span>
-                      <span className="vc-roll-pct-unit">%</span>
+                      <span className="vc-roll-pct-num">{percent === null ? '—' : Math.round(percent)}</span>
+                      {percent !== null && <span className="vc-roll-pct-unit">%</span>}
                     </div>
                     <div className="vc-roll-meters-sub">
-                      ~{estMeters} m <span>de {roll.standard_length_m} m</span>
+                      {roll.remaining_is_estimate ? '~' : ''}{metrics.remainingM.toLocaleString('es-EC', { maximumFractionDigits: 3 })} m
+                      <span>{metrics.nominalM !== null ? `de ${metrics.nominalM} m` : 'sin largo nominal'}</span>
                     </div>
-                    {roll.remaining_percent <= 20 && (
-                      <span className="vc-roll-warning-badge">¡CRÍTICO! Pedir nuevo rollo</span>
+                    {metrics.areaM2 !== null && (
+                      <div className="vc-roll-area-sub">Área restante: {metrics.areaM2.toLocaleString('es-EC', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} m²</div>
+                    )}
+                    {tier === 'critical' && (
+                      <span className="vc-roll-warning-badge">Pedir nuevo rollo</span>
                     )}
                   </div>
                 </div>
@@ -623,10 +583,10 @@ export function InventoryLiveRollMonitor({
                           Bodega: <b>{linkedWarehouse.quantity}</b> {linkedWarehouse.unit || 'rollos'} en stock
                         </span>
                       </div>
-                      {roll.remaining_percent <= 20 && linkedWarehouse.quantity <= 0 && (
+                      {(tier === 'critical' || tier === 'exhausted') && linkedWarehouse.quantity <= 0 && (
                         <small className="vc-roll-stock-alert danger">🚨 Sin bobinas de repuesto en bodega</small>
                       )}
-                      {roll.remaining_percent <= 20 && linkedWarehouse.quantity > 0 && (
+                      {(tier === 'critical' || tier === 'exhausted') && linkedWarehouse.quantity > 0 && (
                         <small className="vc-roll-stock-alert ok">
                           Hay {linkedWarehouse.quantity} rollos para reposición
                         </small>
@@ -648,7 +608,7 @@ export function InventoryLiveRollMonitor({
                         <button
                           key={val}
                           type="button"
-                          className={Math.round(roll.remaining_percent) === val ? 'is-selected' : ''}
+                          className={Math.round(percent ?? -1) === val ? 'is-selected' : ''}
                           onClick={() => updatePercent(roll, val)}
                           disabled={isBusy}
                         >
@@ -664,7 +624,7 @@ export function InventoryLiveRollMonitor({
                         min="0"
                         max="100"
                         step="5"
-                        value={roll.remaining_percent}
+                        value={percent ?? 0}
                         disabled={isBusy}
                         onChange={(e) => updatePercent(roll, Number(e.target.value))}
                         aria-label={`Porcentaje restante de ${roll.material_name}`}
@@ -735,34 +695,8 @@ export function InventoryLiveRollMonitor({
 
             <div className="vc-live-modal-body">
               <p>
-                Al confirmar, el porcentaje del rollo en máquina se reiniciará al <b>100%</b> (lleno).
+                El rollo actual vuelve a bodega y se monta el más antiguo recibido de la misma variante. Se conservan los metros y el lote originales.
               </p>
-
-              {(() => {
-                const wh = getLinkedWarehouseRoll(replaceTarget.variant_id, replaceTarget.material_name);
-                return wh ? (
-                  <div className="vc-replace-wh-summary">
-                    <Boxes size={14} />
-                    <span>
-                      Material en Bodega: <b>{wh.name}</b> (Stock: {wh.quantity} {wh.unit})
-                    </span>
-                  </div>
-                ) : null;
-              })()}
-
-              <label className="vc-live-checkbox-card">
-                <input
-                  type="checkbox"
-                  checked={consumeStockOnReplace}
-                  onChange={(e) => setConsumeStockOnReplace(e.target.checked)}
-                />
-                <div>
-                  <b>Descontar 1 rollo cerrado del inventario de bodega</b>
-                  <small>
-                    Registra automáticamente una salida de bodega por consumo y actualiza las existencias.
-                  </small>
-                </div>
-              </label>
             </div>
 
             <footer>
@@ -780,70 +714,65 @@ export function InventoryLiveRollMonitor({
                 onClick={handleReplaceRoll}
                 disabled={Boolean(updatingId)}
               >
-                {updatingId ? 'Procesando…' : 'Confirmar nuevo rollo al 100%'}
+                {updatingId ? 'Procesando…' : 'Confirmar intercambio'}
               </button>
             </footer>
           </div>
         </div>
       )}
 
-      {/* Modal para Añadir Nuevo Rollo a Máquina */}
+      {/* Montar una recepción física existente sin volver a crear el registro */}
       {showAddModal && (
         <div
           className="vc-live-modal-backdrop"
           role="presentation"
           onMouseDown={(event) => {
-            if (event.target === event.currentTarget) setShowAddModal(false);
+            if (event.target === event.currentTarget && !updatingId) setShowAddModal(false);
           }}
         >
-          <form className="vc-live-modal" onSubmit={handleCreateRoll}>
+          <form className="vc-live-modal" onSubmit={handleMountRoll}>
             <header>
-              <Plus size={22} />
+              <Warehouse size={22} />
               <div>
-                <h3>Asignar Rollo a Máquina</h3>
-                <p>Selecciona un rollo de bodega o escribe uno nuevo para monitorear su porcentaje de uso.</p>
+                <h3>Montar rollo recibido</h3>
+                <p>Elige un registro recibido en el Libro de Rollos. Se moverá con su saldo, lote e historial originales.</p>
               </div>
             </header>
 
             <div className="vc-live-modal-body vc-form-grid">
-              {rollInventoryOptions.length > 0 && (
-                <label className="vc-full-width">
-                  Seleccionar material desde Bodega (recomendado):
-                  <select
-                    value={selectedWarehouseOption}
-                    onChange={(e) => handleWarehouseOptionChange(e.target.value)}
-                  >
-                    <option value="">-- Escribir material manual --</option>
-                    {rollInventoryOptions.map((opt) => (
-                      <option key={opt.variantId} value={opt.variantId}>
-                        {opt.name} ({opt.sku}) · Stock: {opt.quantity} {opt.unit}
+              <label className="vc-full-width">
+                Rollo disponible en bodega
+                <select
+                  required
+                  value={selectedWarehouseRollId}
+                  onChange={(event) => setSelectedWarehouseRollId(event.target.value)}
+                  disabled={Boolean(updatingId)}
+                >
+                  <option value="">Seleccionar lote recibido</option>
+                  {warehouseRolls.map((roll) => {
+                    const metrics = computeRollMetrics(roll);
+                    return (
+                      <option key={roll.id} value={roll.id}>
+                        {roll.material_name} · {roll.roll_tag || 'Sin lote'} · {metrics.remainingM.toLocaleString('es-EC', { maximumFractionDigits: 3 })} m · {branches.find((branch) => branch.id === roll.branch_id)?.name || 'Sucursal'}
                       </option>
-                    ))}
-                  </select>
-                </label>
+                    );
+                  })}
+                </select>
+              </label>
+
+              {warehouseRolls.length === 0 && (
+                <p className="vc-live-empty-note vc-full-width">No hay rollos disponibles en bodega. Registra la recepción en el Libro de Rollos.</p>
               )}
 
               <label>
-                Nombre del material *
-                <input
-                  required
-                  type="text"
-                  placeholder="Ej. Lona Blackout 3.20m, Vinil Mate 1.27m"
-                  value={newRollForm.materialName}
-                  onChange={(e) => setNewRollForm({ ...newRollForm, materialName: e.target.value })}
-                />
-              </label>
-
-              <label>
-                Máquina o puesto de taller *
+                Máquina o puesto de taller
                 <select
                   value={newRollForm.machineName}
-                  onChange={(e) => setNewRollForm({ ...newRollForm, machineName: e.target.value })}
+                  onChange={(event) => setNewRollForm({ ...newRollForm, machineName: event.target.value })}
+                  disabled={Boolean(updatingId)}
                 >
-                  {availableMachines.map((m) => (
-                    <option key={m} value={m}>
-                      {m}
-                    </option>
+                  {availableMachines.map((machine) => (
+                    <option key={machine} value={machine}>{machine}</option>
                   ))}
                   <option value="__custom__">+ Otra máquina / puesto…</option>
                 </select>
@@ -851,77 +780,25 @@ export function InventoryLiveRollMonitor({
 
               {newRollForm.machineName === '__custom__' && (
                 <label>
-                  Escribe el nombre de la máquina:
+                  Nombre de la máquina
                   <input
                     required
                     type="text"
-                    placeholder="Ej. Plotter Mimaki 1.80m"
                     value={newRollForm.customMachineName}
-                    onChange={(e) => setNewRollForm({ ...newRollForm, customMachineName: e.target.value })}
+                    onChange={(event) => setNewRollForm({ ...newRollForm, customMachineName: event.target.value })}
+                    disabled={Boolean(updatingId)}
                   />
                 </label>
               )}
 
               <label>
-                Familia
-                <select
-                  value={newRollForm.materialFamily}
-                  onChange={(e) =>
-                    setNewRollForm({ ...newRollForm, materialFamily: e.target.value as any })
-                  }
-                >
-                  <option value="lona">Lona</option>
-                  <option value="vinil">Vinil</option>
-                  <option value="papel">Papel Sublimación</option>
-                  <option value="otro">Otro</option>
-                </select>
-              </label>
-
-              <label>
-                Lote o etiqueta
+                Operario
                 <input
-                  type="text"
-                  placeholder="Ej. Lote B-2026"
-                  value={newRollForm.rollTag}
-                  onChange={(e) => setNewRollForm({ ...newRollForm, rollTag: e.target.value })}
+                  value={newRollForm.operatorName}
+                  onChange={(event) => setNewRollForm({ ...newRollForm, operatorName: event.target.value })}
+                  disabled={Boolean(updatingId)}
                 />
               </label>
-
-              <label>
-                Largo estándar (metros)
-                <input
-                  type="number"
-                  min="1"
-                  step="1"
-                  value={newRollForm.standardLengthM}
-                  onChange={(e) => setNewRollForm({ ...newRollForm, standardLengthM: e.target.value })}
-                />
-              </label>
-
-              <label>
-                Porcentaje inicial en uso (%)
-                <input
-                  type="number"
-                  min="0"
-                  max="100"
-                  value={newRollForm.initialPercent}
-                  onChange={(e) => setNewRollForm({ ...newRollForm, initialPercent: e.target.value })}
-                />
-              </label>
-
-              {selectedWarehouseOption && (
-                <label className="vc-live-checkbox-card vc-full-width">
-                  <input
-                    type="checkbox"
-                    checked={consumeStockOnAdd}
-                    onChange={(e) => setConsumeStockOnAdd(e.target.checked)}
-                  />
-                  <div>
-                    <b>Descontar 1 rollo de bodega inmediatamente</b>
-                    <small>Se restará del inventario físico al montar en máquina.</small>
-                  </div>
-                </label>
-              )}
             </div>
 
             <footer>
@@ -929,11 +806,12 @@ export function InventoryLiveRollMonitor({
                 type="button"
                 className="button button-outline"
                 onClick={() => setShowAddModal(false)}
+                disabled={Boolean(updatingId)}
               >
                 Cancelar
               </button>
-              <button type="submit" className="button button-dark">
-                Guardar y poner en vivo
+              <button type="submit" className="button button-dark" disabled={!selectedWarehouseRollId || Boolean(updatingId)}>
+                {updatingId ? 'Montando…' : 'Montar en máquina'}
               </button>
             </footer>
           </form>

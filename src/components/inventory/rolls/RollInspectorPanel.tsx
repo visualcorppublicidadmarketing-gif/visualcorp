@@ -28,7 +28,7 @@ import {
   computeRollMetrics,
   inferRollFamily,
   resolveRollFamilyMeta,
-  resolveRollHealthLabel,
+  resolveRollOperationalStatus,
   resolveRollHealthTier,
   roundMetric,
   type RollFamily,
@@ -276,19 +276,25 @@ export function RollInspectorPanel({
       : activeTab === 'calibrate' && calibrationMode === 'exact' && exactMeters.trim() !== '' && Number.isFinite(Number(exactMeters)) && Number(exactMeters) >= 0
         ? roundMetric(Number(exactMeters), 3)
         : metrics.remainingM;
-  const previewAreaM2 =
-    metrics.widthCm !== null ? roundMetric((metrics.widthCm / 100) * previewMeters, 2) : null;
-  const previewPctComputed =
-    metrics.nominalM !== null
-      ? Math.max(0, Math.min(100, roundMetric((previewMeters / metrics.nominalM) * 100, 1)))
-      : previewPercent;
+  const previewMetrics = computeRollMetrics({
+    remaining_m: previewMeters,
+    remaining_percent: previewPercent,
+    standard_length_m: metrics.nominalM,
+    nominal_width_cm: metrics.widthCm,
+  });
+  const previewAreaM2 = previewMetrics.areaM2;
+  const previewPctComputed = previewMetrics.percent ?? previewPercent;
 
   const tier = resolveRollHealthTier({
     status: roll.status,
     remainingM: previewMeters,
     percent: previewPctComputed,
   });
-  const healthLabel = resolveRollHealthLabel(tier, roll.roll_state);
+  const healthLabel = resolveRollOperationalStatus({
+    status: roll.status,
+    remainingM: previewMeters,
+    percent: previewPctComputed,
+  }).label;
 
   const parsedNominal = configNominal.trim() ? Number(configNominal) : null;
   const nominalInvalid =
