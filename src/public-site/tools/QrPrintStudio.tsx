@@ -1,4 +1,6 @@
-import { useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
+import { lazy, Suspense, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
+import type { PlaqueItem, PlaqueShape, PlaqueFinish } from './QrPlaque3D';
+const QrPlaque3D = lazy(() => import('./QrPlaque3D'));
 import { Link } from 'react-router-dom';
 import { ArrowUpRight, AtSign, CheckCircle2, Download, Globe2, ImagePlus, Mail, MessageCircle, QrCode, ShieldCheck, Wifi, X } from 'lucide-react';
 import { buildStyledQrSvg, contrastRatio, type QrDotStyle } from './qrEncoder';
@@ -44,6 +46,8 @@ function serialize(kind: Kind, fields: Fields) {
 
 export function QrPrintStudio() {
   const logoRef = useRef<HTMLInputElement>(null);
+  const plaqueFileRef = useRef<HTMLInputElement>(null);
+  const [plaqueFileError, setPlaqueFileError] = useState('');
   const [kind, setKind] = useState<Kind>('url');
   const [fields, setFields] = useState<Fields>(initialFields);
   const [style, setStyle] = useState<QrDotStyle>('square');
@@ -56,8 +60,13 @@ export function QrPrintStudio() {
   const [printUnit, setPrintUnit] = useState<PrintUnit>('mm');
   const [dpi, setDpi] = useState('300');
   const [advanced, setAdvanced] = useState(false);
-  const [preview, setPreview] = useState<'print' | 'plaque'>('print');
+  const [preview, setPreview] = useState<'print' | 'plaque' | '3d'>('print');
   const [plaqueTitle, setPlaqueTitle] = useState('ESCANEA AQUÍ');
+  const [plaqueItems, setPlaqueItems] = useState<PlaqueItem[]>([]);
+  const [plaqueFinish, setPlaqueFinish] = useState<PlaqueFinish>('dark');
+  const [plaqueBase, setPlaqueBase] = useState<'black' | 'gold' | 'wood'>('gold');
+  const [plaqueLabel, setPlaqueLabel] = useState('');
+  const [plaqueShape, setPlaqueShape] = useState<PlaqueShape>('rounded');
   const [showPassword, setShowPassword] = useState(false);
   const [verification, setVerification] = useState<'idle' | 'checking' | 'verified' | 'failed'>('idle');
   const [verifiedSvg, setVerifiedSvg] = useState('');
@@ -144,6 +153,28 @@ export function QrPrintStudio() {
   const readLogo = (event: ChangeEvent<HTMLInputElement>) => { const file = event.target.files?.[0]; event.target.value = ''; if (!file) return; if (file.size > 5 * 1024 * 1024) { setVerification('failed'); return; } const reader = new FileReader(); reader.onload = () => { const image = new Image(); image.onload = () => { const canvas = document.createElement('canvas'); const factor = Math.min(1, 512 / Math.max(image.width, image.height)); canvas.width = Math.max(1, Math.round(image.width * factor)); canvas.height = Math.max(1, Math.round(image.height * factor)); const context = canvas.getContext('2d'); if (!context) return; context.drawImage(image, 0, 0, canvas.width, canvas.height); setLogo(canvas.toDataURL('image/png')); }; image.src = String(reader.result); }; reader.readAsDataURL(file); };
   const setColor = (index: number, value: string) => setColors(current => current.map((color, i) => i === index ? value : color));
   const moveColor = (index: number, direction: -1 | 1) => setColors(current => { const destination = index + direction; if (destination < 0 || destination >= current.length) return current; const updated = [...current]; [updated[index], updated[destination]] = [updated[destination], updated[index]]; return updated; });
+  const savePlaque = () => {
+    const content = JSON.stringify({ version: 1, title: plaqueTitle, finish: plaqueFinish, base: plaqueBase, shape: plaqueShape, items: plaqueItems });
+    const anchor = document.createElement('a'); anchor.href = URL.createObjectURL(new Blob([content], { type: 'application/json' })); anchor.download = 'placa-qr.visualcorp.json'; anchor.click(); window.setTimeout(() => URL.revokeObjectURL(anchor.href), 1000);
+  };
+  const openPlaque = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]; event.target.value = ''; if (!file) return;
+    try {
+      if (file.size > 3 * 1024 * 1024) throw new Error();
+      const data: unknown = JSON.parse(await file.text());
+      if (!data || typeof data !== 'object') throw new Error();
+      const value = data as Record<string, unknown>;
+      if (value.shape !== undefined && !['rounded','arched','hexagonal','straight','cut','oval','asymmetric'].includes(String(value.shape))) throw new Error();
+      if (value.version !== 1 || typeof value.title !== 'string' || value.title.length > 24 || !['dark','light','clear','mdf','cintra-white','cintra-black'].includes(String(value.finish)) || !['black','gold','wood'].includes(String(value.base)) || !Array.isArray(value.items) || value.items.length > 4) throw new Error();
+      const items: PlaqueItem[] = value.items.map((item: unknown) => {
+        if (!item || typeof item !== 'object') throw new Error();
+        const entry = item as Record<string, unknown>;
+        if (typeof entry.svg !== 'string' || !entry.svg.startsWith('data:image/svg+xml;charset=utf-8,') || entry.svg.length > 700000 || typeof entry.label !== 'string' || entry.label.length > 24) throw new Error();
+        return { id: crypto.randomUUID(), svg: entry.svg, label: entry.label };
+      });
+      setPlaqueShape((value.shape ?? 'rounded') as PlaqueShape); setPlaqueTitle(value.title); setPlaqueFinish(value.finish as typeof plaqueFinish); setPlaqueBase(value.base as typeof plaqueBase); setPlaqueItems(items); setPlaqueFileError('');
+    } catch { setPlaqueFileError('No se pudo abrir el proyecto. Selecciona un archivo de placa QR válido.'); }
+  };
   const resetStyle = () => { setStyle('square'); setColors(['#11121a']); setBackground('#ffffff'); setAngle(135); setLogo(null); setLogoPercent(14); };
 
   return <section id="generador-qr" className="vc-tool-card vc-qr-studio" aria-labelledby="vc-qr-title">
@@ -170,8 +201,9 @@ export function QrPrintStudio() {
         <button className="vc-qr-reset" type="button" onClick={resetStyle}>Restaurar estilo de imprenta</button>
       </div>}
     </div>
-    <aside className="vc-qr-result"><div className="vc-qr-preview-tabs"><button type="button" className={preview==='print'?'is-active':''} aria-pressed={preview==='print'} onClick={()=>setPreview('print')}>Archivo de impresión</button><button type="button" className={preview==='plaque'?'is-active':''} aria-pressed={preview==='plaque'} onClick={()=>setPreview('plaque')}>Vista en placa</button></div>
-      <div className={`vc-qr-preview ${preview==='plaque'?'is-plaque':''}`}>{preview==='plaque'?<div className="vc-qr-plaque-frame"><img className="vc-qr-plaque-base" src="/images/catalog-products/placa_qr_base.webp" alt=""/><div className="vc-qr-plaque-overlay">{qr&&<img src={svgUri} alt="Vista previa del QR en placa"/>}<span>{plaqueTitle}</span></div></div>:qr&&<img className="vc-qr-image" src={svgUri} alt="Vista previa del código QR"/>}{qr&&<span>Versión {qr.matrix.version} · Corrección {qr.matrix.ecc} · {qr.matrix.size}×{qr.matrix.size} módulos</span>}</div>
+    <aside className="vc-qr-result"><div className="vc-qr-preview-tabs"><button type="button" className={preview==='print'?'is-active':''} aria-pressed={preview==='print'} onClick={()=>setPreview('print')}>Archivo de impresión</button><button type="button" className={preview==='plaque'?'is-active':''} aria-pressed={preview==='plaque'} onClick={()=>setPreview('plaque')}>Vista en placa</button><button type="button" className={preview==='3d'?'is-active':''} aria-pressed={preview==='3d'} onClick={()=>setPreview('3d')}>Placa 3D editable</button></div>
+      {preview!=='3d' && <div className={`vc-qr-preview ${preview==='plaque'?'is-plaque':''}`}>{preview==='plaque'?<div className="vc-qr-plaque-frame"><img className="vc-qr-plaque-base" src="/images/catalog-products/placa_qr_base.webp" alt=""/><div className="vc-qr-plaque-overlay">{qr&&<img src={svgUri} alt="Vista previa del QR en placa"/>}<span>{plaqueTitle}</span></div></div>:qr&&<img className="vc-qr-image" src={svgUri} alt="Vista previa del código QR"/>}{qr&&<span>Versión {qr.matrix.version} · Corrección {qr.matrix.ecc} · {qr.matrix.size}×{qr.matrix.size} módulos</span>}</div>}
+      {preview==='3d' && <div className="vc-qr-3d-editor"><Suspense fallback={<p>Cargando vista 3D…</p>}><QrPlaque3D items={plaqueItems} title={plaqueTitle} finish={plaqueFinish} base={plaqueBase} shape={plaqueShape}/></Suspense><p className="vc-qr-hint">Arrastra para girar. Vista referencial; colores, disponibilidad, medidas y acabados se confirman al cotizar.</p><label>Texto de la placa<input value={plaqueTitle} onChange={event=>setPlaqueTitle(event.target.value)} maxLength={24}/></label><label>Forma de la placa<select value={plaqueShape} onChange={event=>setPlaqueShape(event.target.value as PlaqueShape)}><option value="rounded">Rectangular redondeada</option><option value="arched">Arco</option><option value="hexagonal">Hexagonal</option><option value="straight">Rectangular recta</option><option value="cut">Esquinas cortadas</option><option value="oval">Óvalo</option><option value="asymmetric">Superior inclinada</option></select></label><div className="vc-qr-3d-options"><label>Material y acabado<select value={plaqueFinish} onChange={event=>setPlaqueFinish(event.target.value as typeof plaqueFinish)}><option value="dark">Acrílico negro</option><option value="light">Acrílico blanco</option><option value="clear">Acrílico transparente</option><option value="mdf">MDF natural</option><option value="cintra-white">Cintra blanca</option><option value="cintra-black">Cintra negra</option></select></label><label>Base<select value={plaqueBase} onChange={event=>setPlaqueBase(event.target.value as typeof plaqueBase)}><option value="gold">Dorada</option><option value="black">Negra</option><option value="wood">Madera</option></select></label></div><label>Etiqueta del QR actual<input value={plaqueLabel} onChange={event=>setPlaqueLabel(event.target.value)} placeholder={TYPES.find(item=>item.id===kind)?.label} maxLength={24}/></label><button type="button" className="vc-qr-advanced-toggle" disabled={!verified || plaqueItems.length>=4} onClick={()=>{if(!qr || !verified) return; setPlaqueItems(current=>[...current,{id:crypto.randomUUID(),svg:svgUri,label:plaqueLabel.trim() || TYPES.find(item=>item.id===kind)?.label || 'QR'}]); setPlaqueLabel('');}}>Añadir QR comprobado a la placa ({plaqueItems.length}/4)</button><p className="vc-qr-hint">Comprueba cada QR antes de añadirlo. Puedes generar otro y repetir; la descarga inferior corresponde al QR actual. Guarda el proyecto para continuar después. Puede contener los datos de tus QR, incluidas claves Wi-Fi.</p><div className="vc-qr-logo-row"><input ref={plaqueFileRef} type="file" accept=".json,application/json" className="sr-only" onChange={openPlaque}/><button type="button" onClick={savePlaque}>Guardar proyecto de placa</button><button type="button" onClick={()=>plaqueFileRef.current?.click()}>Abrir proyecto de placa</button></div>{plaqueFileError&&<p role="alert" className="vc-qr-error">{plaqueFileError}</p>}{plaqueItems.length>0 && <ul className="vc-qr-plaque-items">{plaqueItems.map((item,index)=><li key={item.id}><label>Etiqueta {index+1}<input value={item.label} maxLength={24} onChange={event=>setPlaqueItems(current=>current.map(entry=>entry.id===item.id?{...entry,label:event.target.value}:entry))}/></label><button type="button" aria-label={`Mover QR ${index+1} antes`} disabled={index===0} onClick={()=>setPlaqueItems(current=>{const next=[...current]; [next[index-1],next[index]]=[next[index],next[index-1]]; return next;})}>↑</button><button type="button" aria-label={`Mover QR ${index+1} después`} disabled={index===plaqueItems.length-1} onClick={()=>setPlaqueItems(current=>{const next=[...current]; [next[index],next[index+1]]=[next[index+1],next[index]]; return next;})}>↓</button><button type="button" onClick={()=>setPlaqueItems(current=>current.filter(entry=>entry.id!==item.id))}>Quitar</button></li>)}</ul>}</div>}
       {preview==='plaque'&&<p className="vc-qr-hint">Vista referencial: la placa y su texto no se incluyen en la descarga del QR.</p>}
       {preview==='plaque'&&<label>Texto de la placa<input value={plaqueTitle} onChange={event=>setPlaqueTitle(event.target.value)} maxLength={24}/></label>}
       <div className="vc-qr-print-size"><label>Ancho impreso ({printUnit})<span className="vc-qr-print-width-control"><input type="number" inputMode="decimal" min={printUnit === 'cm' ? '0.1' : '1'} max={printUnit === 'cm' ? '500' : '5000'} step={printUnit === 'cm' ? '0.01' : '0.1'} value={widthInput} onChange={event=>setWidthInput(event.target.value)}/><select value={printUnit} onChange={event=>changePrintUnit(event.target.value as PrintUnit)} aria-label="Unidad del ancho impreso"><option value="mm">mm</option><option value="cm">cm</option></select></span></label><label>Resolución (DPI)<input type="number" min="1" max="9600" value={dpi} onChange={event=>setDpi(event.target.value)}/></label><p>{moduleMm?`Módulo ${moduleMm.toFixed(2)} mm · ${ppm.toFixed(1)} puntos por módulo`: 'Ingresa un ancho para calcular el tamaño del módulo.'}{ppm>0&&ppm<4?' · Considera aumentar el tamaño impreso.':''} El DPI sirve para orientar la impresión; el PNG se descarga a 1200 × 1200 px.</p></div>
