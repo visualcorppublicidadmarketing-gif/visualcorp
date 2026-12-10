@@ -2057,3 +2057,19 @@
 .pos-quote-approved-breakdown .is-discount dd{color:var(--pos-danger,var(--vc-state-danger))}
 @media(max-width:640px){.pos-cart-line-wrap .pos-cart-line{grid-template-columns:36px minmax(0,1fr) auto;gap:7px}.pos-cart-line-wrap .pos-cart-line>.pos-cart-image,.pos-cart-line-wrap .pos-cart-line>.pos-line-placeholder{width:36px;height:36px}.pos-line-total-value>strong{font-size:13px}.pos-line-quick-controls{gap:2px}.pos-line-quick-controls>.icon-button{width:27px;height:27px}}
 .pos-service-catalog-link{display:inline-flex;align-items:center;justify-content:center;gap:7px;max-width:100%;margin-top:5px;white-space:normal}
+
+/* Unified POS + Cotizador + Auto-Caja responsive controls */
+.pos-commercial-mode-switch{display:flex;flex-wrap:wrap;gap:6px;min-width:0;max-width:100%}
+.pos-commercial-mode-switch button{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.pos-builder-action-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;min-width:0;max-width:100%}
+.pos-builder-action-row .pos-add-item{flex:1 1 190px;min-width:0}
+.pos-quote-options-card{display:grid;gap:10px;padding:12px;border:1px solid var(--pos-line,var(--vc-line));border-radius:12px;background:var(--pos-surface-soft,var(--vc-surface-soft));min-width:0;max-width:100%}
+.pos-quote-options-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+.pos-quote-iva-toggle{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;cursor:pointer}
+.pos-quote-options-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.pos-quote-options-grid label,.pos-quote-notes-field{display:grid;gap:5px;min-width:0}
+.pos-quote-options-grid span,.pos-quote-notes-field span{font-size:11.5px;font-weight:600;color:var(--pos-muted,var(--vc-muted))}
+.pos-quote-deposit-summary{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;padding:7px 9px;border-radius:8px;background:var(--pos-surface,var(--vc-surface));border:1px solid var(--pos-line,var(--vc-line));font-size:12px}
+.work-app .pos-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"sale sale" "parked recent" "quotes quotes"}
+.work-app .pos-grid>.pos-quotes-panel{grid-area:quotes;min-width:0;max-width:100%}
+@media(max-width:980px){.work-app .pos-grid{grid-template-columns:minmax(0,1fr);grid-template-areas:"sale" "parked" "recent" "quotes"}}
