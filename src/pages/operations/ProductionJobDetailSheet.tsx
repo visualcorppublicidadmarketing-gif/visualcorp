@@ -59,6 +59,7 @@ import {
   currentStage,
   emitProductionChanged,
   fetchJobBalanceFlags,
+  getWorkOrderDisplayTitle,
   isStepOpen,
   localDateTime,
   resolveProductionPermissions,
@@ -1307,11 +1308,80 @@ export function ProductionJobDetailSheet({
                     </span>
                   )}
                 </div>
-                <h3>{job.title}</h3>
+                <h3>{getWorkOrderDisplayTitle(job)}</h3>
+                {getWorkOrderDisplayTitle(job) !== job.title && (
+                  <p>
+                    <b>Concepto de venta:</b> {job.title}
+                  </p>
+                )}
                 {job.catalog_product?.name && (
                   <p>
                     <b>Producto:</b> {job.catalog_product.name}
                   </p>
+                )}
+                {job.artwork_reference && (
+                  <p style={{ marginTop: 6 }}>
+                    <span className="pj-card-code" title="Archivo en NEW ARTES FINALES">
+                      TIFF en cola: {job.artwork_reference}
+                    </span>
+                  </p>
+                )}
+                {((job.specifications?.structure_specs && typeof job.specifications.structure_specs === 'object') ||
+                  (job.specifications?.installation_specs && typeof job.specifications.installation_specs === 'object') ||
+                  job.specifications?.installation_required) && (
+                  <div
+                    style={{
+                      marginTop: 10,
+                      padding: '10px 12px',
+                      borderRadius: 10,
+                      border: '1px solid var(--line)',
+                      background: 'var(--bg-soft, rgba(15,23,42,0.04))',
+                      display: 'grid',
+                      gap: 6,
+                      fontSize: '0.84rem',
+                    }}
+                  >
+                    {job.specifications?.structure_specs && typeof job.specifications.structure_specs === 'object' && (
+                      <div>
+                        <b>Taller / Estructura:</b>{' '}
+                        {[
+                          (job.specifications.structure_specs as Record<string, unknown>).structure_type,
+                          (job.specifications.structure_specs as Record<string, unknown>).dimensions,
+                          (job.specifications.structure_specs as Record<string, unknown>).materials,
+                          (job.specifications.structure_specs as Record<string, unknown>).notes,
+                        ]
+                          .filter(Boolean)
+                          .map(String)
+                          .join(' · ') || 'Por definir'}
+                      </div>
+                    )}
+                    {(Boolean(job.specifications?.installation_required) ||
+                      (job.specifications?.installation_specs && typeof job.specifications.installation_specs === 'object')) && (
+                      <div>
+                        <b>Instalación:</b>{' '}
+                        {String(
+                          (job.specifications?.installation_specs as Record<string, unknown> | undefined)?.address ||
+                            job.specifications?.installation_address ||
+                            'Dirección pendiente'
+                        )}
+                        {Boolean((job.specifications?.installation_specs as Record<string, unknown> | undefined)?.notes) &&
+                          ` · ${String((job.specifications?.installation_specs as Record<string, unknown>).notes)}`}
+                        {Boolean((job.specifications?.installation_specs as Record<string, unknown> | undefined)?.maps_url) && (
+                          <>
+                            {' '}
+                            <a
+                              href={String((job.specifications?.installation_specs as Record<string, unknown>).maps_url)}
+                              target="_blank"
+                              rel="noreferrer"
+                              style={{ fontWeight: 600, textDecoration: 'underline' }}
+                            >
+                              Abrir Maps
+                            </a>
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 )}
                 <p>
                   Las indicaciones se comparten entre asesoría y producción. Cada cambio queda registrado
