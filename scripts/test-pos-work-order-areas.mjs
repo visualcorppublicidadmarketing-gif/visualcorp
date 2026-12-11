@@ -44,3 +44,10 @@ test('area selector CSS wraps safely, shows focus and uses a one-column mobile l
   assert.match(fulfillmentCss, /\.pos-work-area-disclosure>summary:focus-visible\s*\{/);
   assert.match(fulfillmentCss, /@media\s*\(max-width:\s*560px\)[\s\S]*?\.pos-work-area-grid\s*\{[^}]*grid-template-columns:\s*1fr/s);
 });
+
+test('area summary uses singular grammar and keeps installation toggle synchronized with production area', () => {
+  assert.ok(/selectedWorkAreaLabels\.length===1\?' seleccionada/.test(posSource), 'a single selected area should use singular grammar');
+  const fulfillmentToggle = posSource.match(/<input type="checkbox" checked=\{fulfillment\.installationRequired\} onChange=\{\(event\)=>\{[\s\S]*?\}\}\/>/);
+  assert.ok(fulfillmentToggle, 'the installation details checkbox must also update the production-area selection');
+  assert.ok(/setSelectedWorkAreas/.test(fulfillmentToggle[0]), 'installation toggle changes must stay synchronized with the area list');
+});

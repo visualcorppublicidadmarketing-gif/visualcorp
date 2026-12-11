@@ -65,14 +65,14 @@ begin
       'description',coalesce((select string_agg(line.value->>'description',', ') from jsonb_array_elements(sale_lines) as line(value)),''),
       'quantity',coalesce((select sum((line.value->>'quantity')::numeric) from jsonb_array_elements(sale_lines) as line(value)),0),
       'urgent',urgent_backorder,'status',status,'note',note
-    ) order by created_at desc,id desc) from paged where row_number<=v_limit),'[]'::jsonb),
+    ) order by created_at desc,id desc) from paged where row_number<=v_offset+v_limit),'[]'::jsonb),
     'has_more',(select count(*)>v_limit from paged),
     'total_count',(select count(*) from filtered),
     'total_amount',(select coalesce(sum(adjusted_total),0) from filtered),
     'total_balance',(select coalesce(sum(balance),0) from filtered),
     'common_method',(select method from (
       select f.id,case when count(distinct sp.method)>1 then 'Pago dividido'
-        else coalesce(min(case sp.method when 'cash' then 'Efectivo' when 'transfer' then 'Transferencia' when 'card' then 'Tarjeta' else 'Otro' end),
+        else coalesce(min(case when sp.method is null then null when sp.method='cash' then 'Efectivo' when sp.method='transfer' then 'Transferencia' when sp.method='card' then 'Tarjeta' else 'Otro' end),
           case f.payment_method when 'cash' then 'Efectivo' when 'transfer' then 'Transferencia' when 'card' then 'Tarjeta' else 'Otro' end) end as method
       from filtered f left join public.sale_payments sp on sp.sale_id=f.id and sp.organization_id=p_organization_id
       group by f.id,f.payment_method
