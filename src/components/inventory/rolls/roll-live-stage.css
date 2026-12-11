@@ -1521,3 +1521,66 @@
     -webkit-backdrop-filter: none !important;
   }
 }
+
+/* Use the roll-book's available width, not just the outer viewport (sidebar open). */
+@container (max-width: 1080px) {
+  .roll-book__stage.has-inspector {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .roll-book__stage.has-inspector .roll-book__grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container (max-width: 720px) {
+  .roll-book__header,
+  .roll-book__filters,
+  .roll-book__section-heading {
+    flex-wrap: wrap;
+  }
+
+  .roll-book__header-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .roll-book__stage,
+  .roll-book__stage.has-inspector {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .roll-book__grid,
+  .roll-book__stage.has-inspector .roll-book__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .roll-book__card-top,
+  .roll-book__status-group,
+  .roll-book__card-actions {
+    flex-wrap: wrap;
+  }
+
+  .roll-book__status-group {
+    max-width: 100%;
+  }
+}
+
+.roll-book__stage,
+.roll-book__grid,
+.roll-book__card,
+.roll-inspector--desktop,
+.roll-inspector-drawer,
+.roll-reception__form {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.roll-book__card,
+.roll-book__card h3,
+.roll-book__variant,
+.roll-book__location,
+.roll-book__status {
+  overflow-wrap: anywhere;
+}

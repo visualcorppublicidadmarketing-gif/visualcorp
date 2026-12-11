@@ -202,6 +202,101 @@ export function getStorefrontProductNameKey(name: string) {
   return normalizeStorefrontSearch(name).replace(/[^a-z0-9]+/g, ' ').trim();
 }
 
+export type CatalogIdentityRecord = {
+  id?: string | null;
+  sku?: string | null;
+  name?: string | null;
+  slug?: string | null;
+};
+
+export type CatalogIdentityCollision<T extends CatalogIdentityRecord = CatalogIdentityRecord> = {
+  record: T;
+  skuCollision: boolean;
+  nameCollision: boolean;
+};
+
+function normalizedCatalogSku(value: unknown) {
+  return normalizeStorefrontSearch(String(value ?? '')).replace(/\s+/g, '').trim();
+}
+
+/** Finds same-catalog collisions across display names, slugs and staff-facing SKUs. */
+export function findCatalogIdentityCollisions<T extends CatalogIdentityRecord>(
+  candidate: CatalogIdentityRecord,
+  records: readonly T[],
+): CatalogIdentityCollision<T>[] {
+  const candidateSku = normalizedCatalogSku(candidate.sku);
+  const candidateKeys = new Set(
+    [candidate.name, candidate.slug]
+      .map((value) => getStorefrontProductNameKey(String(value ?? '')))
+      .filter(Boolean),
+  );
+
+  if (!candidateSku && !candidateKeys.size) return [];
+
+  return records.flatMap((record) => {
+    if (candidate.id && record.id === candidate.id) return [];
+    const skuCollision = Boolean(candidateSku && candidateSku === normalizedCatalogSku(record.sku));
+    const recordKeys = [record.name, record.slug]
+      .map((value) => getStorefrontProductNameKey(String(value ?? '')))
+      .filter(Boolean);
+    const nameCollision = [...candidateKeys].some((key) => recordKeys.includes(key));
+    return skuCollision || nameCollision ? [{ record, skuCollision, nameCollision }] : [];
+  });
+}
+
+export type CatalogCommercialHealthIssue = 'missing-price' | 'missing-options' | 'missing-inventory-link';
+
+function positiveCatalogAmount(value: unknown) {
+  if (value === null || value === undefined || (typeof value === 'string' && !value.trim())) return false;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed > 0;
+}
+
+/** Mirrors the minimum pricing/option/link data consumed by POS, quote and express sales. */
+export function getCatalogCommercialHealthIssues(
+  product: any,
+  inventoryLinks: readonly any[] | null = null,
+  branchId: string | null = null,
+): CatalogCommercialHealthIssue[] {
+  const issues: CatalogCommercialHealthIssue[] = [];
+  const kind = String(product?.productKind ?? product?.product_kind ?? product?.kind ?? '').trim().toLowerCase();
+  const type = String(product?.productType ?? product?.product_type ?? product?.type ?? '').trim().toLowerCase();
+  const isService = kind === 'service' || type === 'service';
+  const quantityPricing = Boolean(product?.customOptions?.quantity_pricing ?? product?.custom_options?.quantity_pricing);
+  const scales = Array.isArray(product?.priceScales) ? product.priceScales
+    : Array.isArray(product?.price_scales) ? product.price_scales
+      : Array.isArray(product?.tiers) ? product.tiers : [];
+  const hasValidBase = positiveCatalogAmount(product?.price);
+  const hasValidTier = scales.some((scale: any) => {
+    if (!scale || scale.option != null) return false;
+    const minimum = scale.qty ?? scale.min_qty;
+    return positiveCatalogAmount(minimum) && positiveCatalogAmount(scale.pvp ?? scale.price ?? scale.unit_price);
+  });
+  const optionPrices = Array.isArray(product?.optionPrices)
+    ? product.optionPrices
+    : scales.filter((scale: any) => scale?.option != null && scale?.price != null)
+      .map((scale: any) => ({ label: scale.option, price: scale.price }));
+  const hasValidOptionPrice = optionPrices.some((option: any) => {
+    const label = String(option?.label ?? option?.option ?? '').trim();
+    return Boolean(label && getStorefrontProductNameKey(label) !== 'cambio adicional'
+      && positiveCatalogAmount(option?.price));
+  });
+
+  if (!hasValidBase && !hasValidTier && !((isService || quantityPricing) && hasValidOptionPrice)) {
+    issues.push('missing-price');
+  }
+  if ((isService || quantityPricing) && !hasValidOptionPrice) issues.push('missing-options');
+
+  if (type === 'physical' && inventoryLinks) {
+    const hasBranchLink = inventoryLinks.some((link) => link?.catalog_product_id === product?.id
+      && link?.active !== false
+      && (!branchId || link?.branch_id === branchId));
+    if (!hasBranchLink) issues.push('missing-inventory-link');
+  }
+
+  return issues;
+}
+
 function numericProductVariantLabel(product: StorefrontCatalogItem) {
   const categoryText = normalizeStorefrontSearch(product.category || '');
   if (categoryText === 'radiografia alta densidad') return `Radiografía Alta Densidad · Pliego ${product.name.trim()}`;

@@ -1,5 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { CMYK_COLOR_CONFIG, getColorConfig } from '../lib/cmykInkConfig';
+import {
+  CMYK_COLOR_CONFIG,
+  CMYK_INK_STOCK_THRESHOLDS,
+  getColorConfig,
+  getCmykInkStatusClass,
+  getCmykInkStockLabel,
+  getCmykInkStockLevel,
+  getCmykInkStockPercent,
+  type CmykInkStockLevel,
+} from '../lib/cmykInkConfig';
 import {
   AlertTriangle,
   ArrowRight,
@@ -89,7 +98,7 @@ type InventoryLiveInkMonitorProps = {
   areas?: Array<{ id: string; name: string; code?: string }>;
 };
 
-export type { ColorConfig } from '../lib/cmykInkConfig';
+export type { ColorConfig, CmykInkStockLevel } from '../lib/cmykInkConfig';
 export { CMYK_COLOR_CONFIG, getColorConfig };
 
 export type ChannelDraft = {
@@ -349,10 +358,39 @@ const INITIAL_DEMO_INKS: ActiveInk[] = [
 ];
 
 function getInkLevelStatus(percent: number): ActiveInk['status'] {
-  if (percent === 0) return 'agotado';
-  if (percent <= 15) return 'critico';
-  if (percent <= 30) return 'bajo';
+  const level = getCmykInkStockLevel(percent);
+  if (level === 'empty') return 'agotado';
+  if (level === 'critical') return 'critico';
+  if (level === 'low') return 'bajo';
   return 'en_uso';
+}
+
+function dedupeActiveInkChannels(entries: ActiveInk[]) {
+  const visibleByChannel = new Map<string, ActiveInk>();
+  let duplicateCount = 0;
+
+  for (const ink of entries) {
+    const machineKey = String(ink.machine_name || '')
+      .trim()
+      .toLocaleLowerCase('es')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+    const channelKey = ink.variant_id ? `variant:${ink.variant_id}` : `unlinked:${ink.id}`;
+    const key = `${ink.branch_id}:${machineKey}:${channelKey}`;
+    const existing = visibleByChannel.get(key);
+
+    if (!existing) {
+      visibleByChannel.set(key, ink);
+      continue;
+    }
+
+    duplicateCount += 1;
+    if (Date.parse(ink.updated_at || '') > Date.parse(existing.updated_at || '')) {
+      visibleByChannel.set(key, ink);
+    }
+  }
+
+  return { items: Array.from(visibleByChannel.values()), duplicateCount };
 }
 
 function InkQuickLevels({ ink, busy, onSelect }: {
@@ -407,6 +445,7 @@ export function InventoryLiveInkMonitor({
   const [quickEntryInk, setQuickEntryInk] = useState<{ ink: ActiveInk; variant: InventoryVariantOption } | null>(null);
   const [quickEntryQty, setQuickEntryQty] = useState<number>(1);
   const [quickEntryBusy, setQuickEntryBusy] = useState<boolean>(false);
+  const inkOperationLockRef = useRef(false);
   const [loading, setLoading] = useState(true);
   const [selectedMachine, setSelectedMachine] = useState<string>('todas');
   const [colorFilter, setColorFilter] = useState<string>('todos');
@@ -458,12 +497,16 @@ export function InventoryLiveInkMonitor({
   const activeBranch = visibleBranches.find((branch) => branch.id === branchSelection) || visibleBranches[0];
   const currentBranchId = activeBranch?.id || '';
   const demo = !supabase || !organizationId;
-  const inks = useMemo(() => {
-    if (demo) return allInks;
-    return loadedOrganization === organizationId
+  const inkView = useMemo(() => {
+    const branchInks = demo
+      ? allInks
+      : loadedOrganization === organizationId
       ? allInks.filter((ink) => ink.branch_id === currentBranchId)
       : [];
+    return dedupeActiveInkChannels(branchInks);
   }, [allInks, currentBranchId, demo, loadedOrganization, organizationId]);
+  const inks = inkView.items;
+  const duplicateChannelCount = inkView.duplicateCount;
   const canEdit = Boolean(!demo && loadedOrganization === organizationId && currentBranchId && user?.id && canManageInventory && editableBranches.some((branch) => branch.id === currentBranchId) && !loadError && !loading);
 
   // Extraer las opciones de tintas disponibles en el inventario físico de bodega
@@ -676,7 +719,12 @@ export function InventoryLiveInkMonitor({
   };
 
   const updatePercent = async (ink: ActiveInk, newPercent: number) => {
-    if (!canEdit || !supabase || updatingId || ink.remaining_percent === newPercent) return;
+    if (!Number.isFinite(newPercent) || newPercent < 0 || newPercent > 100) {
+      onNotice?.(`Canal ${ink.color_code} · ${ink.color_name}: ingresa un nivel entre 0% y 100%.`);
+      return;
+    }
+    if (!canEdit || !supabase || updatingId || inkOperationLockRef.current || ink.remaining_percent === newPercent) return;
+    inkOperationLockRef.current = true;
     setUpdatingId(ink.id);
     try {
       const { error } = await supabase.rpc('record_ink_daily_percent', {
@@ -688,16 +736,22 @@ export function InventoryLiveInkMonitor({
       if (error) throw error;
 
       applyLevels({ [ink.id]: newPercent });
-      onNotice?.(`${ink.machine_name} · ${ink.color_name} al ${newPercent}%.`);
+      onNotice?.(`${ink.machine_name} · canal ${ink.color_code} (${ink.color_name}) actualizado a ${newPercent}%.`);
     } catch (error: any) {
-      onNotice?.(`Error al guardar el nivel: ${error.message}`);
+      onNotice?.(`Error en canal ${ink.color_code} · ${ink.color_name} de ${ink.machine_name}: ${error.message}`);
     } finally {
+      inkOperationLockRef.current = false;
       setUpdatingId(null);
     }
   };
 
   const refillInk = async (ink: ActiveInk, consumeWarehouse: boolean) => {
-    if (!canEdit || !supabase || updatingId || (consumeWarehouse && !ink.variant_id)) return;
+    if (consumeWarehouse && !ink.variant_id) {
+      onNotice?.(`Canal ${ink.color_code} · ${ink.color_name}: vincúlalo a una variante de bodega antes de descontar stock.`);
+      return;
+    }
+    if (!canEdit || !supabase || updatingId || inkOperationLockRef.current) return;
+    inkOperationLockRef.current = true;
     setUpdatingId(ink.id);
 
     try {
@@ -713,19 +767,60 @@ export function InventoryLiveInkMonitor({
       applyLevels({ [ink.id]: 100 });
       setRefillTarget(null);
       onNotice?.(deducted
-        ? `${ink.color_name} al 100%. Salida de 1 unidad registrada en bodega.`
-        : `${ink.color_name} al 100%. Recarga registrada.`);
+        ? `Canal ${ink.color_code} · ${ink.color_name} de ${ink.machine_name}: recargado al 100%; salida de 1 unidad registrada en bodega.`
+        : `Canal ${ink.color_code} · ${ink.color_name} de ${ink.machine_name}: recarga registrada al 100%.`);
       if (deducted) {
         try {
           await onRefreshInventory?.();
         } catch {
-          onNotice?.('Recarga y salida registradas. Actualiza el inventario para consultar el saldo.');
+          onNotice?.(`Canal ${ink.color_code} recargado y salida registrada; actualiza el inventario para consultar el saldo de bodega.`);
         }
       }
     } catch (error: any) {
-      onNotice?.(`Error al recargar: ${error.message}`);
+      onNotice?.(`Error al recargar canal ${ink.color_code} · ${ink.color_name} de ${ink.machine_name}: ${error.message}`);
     } finally {
+      inkOperationLockRef.current = false;
       setUpdatingId(null);
+    }
+  };
+
+  const handleQuickEntrySubmit = async () => {
+    if (!quickEntryInk) return;
+    const { ink, variant } = quickEntryInk;
+    if (!Number.isFinite(quickEntryQty) || !Number.isInteger(quickEntryQty) || quickEntryQty <= 0) {
+      onNotice?.(`Canal ${ink.color_code} · ${ink.color_name}: ingresa una cantidad entera de botellas mayor que 0.`);
+      return;
+    }
+    if (!canEdit || !supabase || quickEntryBusy || inkOperationLockRef.current) return;
+
+    inkOperationLockRef.current = true;
+    setQuickEntryBusy(true);
+    const requestId = quickEntryRequestId || globalThis.crypto.randomUUID();
+    if (!quickEntryRequestId) setQuickEntryRequestId(requestId);
+
+    try {
+      const { data, error } = await supabase.rpc('record_inventory_express_movement', {
+        p_request_id: requestId,
+        p_variant_id: variant.variantId,
+        p_branch_id: ink.branch_id,
+        p_movement_type: 'receipt',
+        p_quantity: quickEntryQty,
+        p_location_code: ink.location_code || 'MAIN',
+        p_reason: `Recepción de tinta para ${ink.machine_name}`,
+      });
+      if (error) throw error;
+      setQuickEntryInk(null);
+      onNotice?.(`Canal ${ink.color_code} · ${ink.color_name} de ${ink.machine_name}: ingreso de ${quickEntryQty} ${variant.unit} registrado. Saldo: ${data.quantity_after} ${variant.unit}.`);
+      try {
+        await onRefreshInventory?.();
+      } catch {
+        onNotice?.(`Canal ${ink.color_code}: entrada registrada; actualiza el inventario para consultar el saldo.`);
+      }
+    } catch (error: any) {
+      onNotice?.(`Error en ingreso del canal ${ink.color_code} · ${ink.color_name}: ${error.message}`);
+    } finally {
+      inkOperationLockRef.current = false;
+      setQuickEntryBusy(false);
     }
   };
 
@@ -741,7 +836,7 @@ export function InventoryLiveInkMonitor({
   };
 
   const handleSaveBatchMachine = async () => {
-    if (!canEdit || !supabase || !batchMachine || batchSaving || updatingId) return;
+    if (!canEdit || !supabase || !batchMachine || batchSaving || updatingId || inkOperationLockRef.current) return;
     const changed = Object.entries(batchDraft).filter(([id, percent]) => {
       const ink = inks.find((item) => item.id === id);
       return ink && percent !== Number(ink.remaining_percent);
@@ -751,6 +846,14 @@ export function InventoryLiveInkMonitor({
       return;
     }
 
+    const invalid = changed.filter(([, percent]) => !Number.isFinite(percent) || percent < 0 || percent > 100);
+    if (invalid.length) {
+      const codes = invalid.map(([id]) => inks.find((ink) => ink.id === id)?.color_code).filter(Boolean).join(', ');
+      onNotice?.(`Niveles inválidos en ${codes || 'la máquina'}: usa porcentajes entre 0% y 100%.`);
+      return;
+    }
+
+    inkOperationLockRef.current = true;
     setBatchSaving(true);
     try {
       const { error } = await supabase.rpc('batch_record_machine_inks', {
@@ -761,11 +864,14 @@ export function InventoryLiveInkMonitor({
       if (error) throw error;
 
       applyLevels(Object.fromEntries(changed));
-      onNotice?.(`Niveles de ${batchMachine} guardados.`);
+      const changedChannels = changed.map(([id]) => inks.find((ink) => ink.id === id)).filter(Boolean);
+      onNotice?.(`Niveles guardados en ${batchMachine}: ${changedChannels.map((ink) => `${ink!.color_code} · ${ink!.color_name}`).join(', ')}.`);
       setBatchMachine(null);
     } catch (error: any) {
-      onNotice?.(`Error al guardar niveles: ${error.message}`);
+      const channelCodes = changed.map(([id]) => inks.find((ink) => ink.id === id)?.color_code).filter(Boolean).join(', ');
+      onNotice?.(`Error en canales ${channelCodes || 'de ' + batchMachine}: ${error.message}`);
     } finally {
+      inkOperationLockRef.current = false;
       setBatchSaving(false);
     }
   };
@@ -973,7 +1079,8 @@ export function InventoryLiveInkMonitor({
 
   // --- VINCULACIÓN RÁPIDA DE VARIANTE DESDE LA TARJETA ---
   const handleSaveQuickLink = async (variantId: string) => {
-    if (!canEdit || !supabase || !quickLinkInk || updatingId) return;
+    if (!canEdit || !supabase || !quickLinkInk || updatingId || inkOperationLockRef.current) return;
+    inkOperationLockRef.current = true;
     setUpdatingId(quickLinkInk.id);
 
     try {
@@ -994,13 +1101,14 @@ export function InventoryLiveInkMonitor({
       const linked = getLinkedVariantInfo(nextVariantId);
       onNotice?.(
         linked
-          ? `Canal ${quickLinkInk.color_name} vinculado a “${linked.name} (${linked.sku})”.`
-          : `Canal ${quickLinkInk.color_name} desvinculado de bodega.`
+          ? `Canal ${quickLinkInk.color_code} · ${quickLinkInk.color_name} vinculado a “${linked.name} (${linked.sku})”.`
+          : `Canal ${quickLinkInk.color_code} · ${quickLinkInk.color_name} desvinculado de bodega.`
       );
       setQuickLinkInk(null);
     } catch (err: any) {
-      onNotice?.(`Error al vincular: ${err.message}`);
+      onNotice?.(`Error al vincular canal ${quickLinkInk.color_code} · ${quickLinkInk.color_name}: ${err.message}`);
     } finally {
+      inkOperationLockRef.current = false;
       setUpdatingId(null);
     }
   };
@@ -1014,7 +1122,7 @@ export function InventoryLiveInkMonitor({
   const filteredInks = useMemo(() => {
     return inks.filter((i) => {
       if (selectedMachine !== 'todas' && i.machine_name !== selectedMachine) return false;
-      if (colorFilter === 'peligro' && i.remaining_percent > 30) return false;
+      if (colorFilter === 'peligro' && !['empty', 'critical', 'low'].includes(getCmykInkStockLevel(i.remaining_percent))) return false;
       if (colorFilter !== 'todos' && colorFilter !== 'peligro' && i.color_code !== colorFilter)
         return false;
       if (search.trim()) {
@@ -1062,33 +1170,53 @@ export function InventoryLiveInkMonitor({
 
     return Array.from(map.entries()).map(([name, channels]) => {
       const inkType = channels[0]?.ink_type || 'ecosolvente';
-      const lowestPercent = Math.min(...channels.map((c) => c.remaining_percent));
-      const criticalCount = channels.filter((c) => c.remaining_percent <= 20).length;
+      const levels = channels.map((channel) => getCmykInkStockLevel(channel.remaining_percent));
+      const percentages = channels
+        .map((channel) => getCmykInkStockPercent(channel.remaining_percent))
+        .filter((percent): percent is number => percent !== null);
+      const lowestPercent = percentages.length ? Math.min(...percentages) : null;
+      const emptyCount = levels.filter((level) => level === 'empty').length;
+      const criticalCount = levels.filter((level) => level === 'critical').length;
+      const lowCount = levels.filter((level) => level === 'low').length;
+      const unknownCount = levels.filter((level) => level === 'unknown').length;
+      const stockLevel: CmykInkStockLevel = emptyCount
+        ? 'empty'
+        : criticalCount
+        ? 'critical'
+        : lowCount
+        ? 'low'
+        : unknownCount
+        ? 'unknown'
+        : 'optimal';
       return {
         name,
         inkType,
         channels,
         lowestPercent,
+        emptyCount,
         criticalCount,
+        lowCount,
+        stockLevel,
       };
     });
   }, [inks]);
 
-  // Conteo de tintas críticas (<= 20%)
-  const criticalCount = useMemo(
-    () => inks.filter((i) => i.remaining_percent <= 20).length,
+  // Conteo de canales que requieren atención según el umbral CMYK compartido.
+  const attentionCount = useMemo(
+    () => inks.filter((ink) => ['empty', 'critical', 'low'].includes(getCmykInkStockLevel(ink.remaining_percent))).length,
     [inks]
   );
 
   const getMlEstimate = (ink: ActiveInk) => {
-    const ml = (ink.tank_capacity_ml * ink.remaining_percent) / 100;
+    const percent = getCmykInkStockPercent(ink.remaining_percent);
+    const capacity = Number(ink.tank_capacity_ml);
+    if (percent === null || !Number.isFinite(capacity)) return 0;
+    const ml = (capacity * percent) / 100;
     return Math.round(ml);
   };
 
   const getInkStatusClass = (pct: number) => {
-    if (pct <= 15) return 'is-critical';
-    if (pct <= 30) return 'is-warning';
-    return 'is-healthy';
+    return getCmykInkStatusClass(getCmykInkStockLevel(pct));
   };
 
   return (
@@ -1203,13 +1331,13 @@ export function InventoryLiveInkMonitor({
             <span className="cmyk-dot dot-k" /> Negro (K)
           </button>
 
-          {criticalCount > 0 && (
+          {attentionCount > 0 && (
             <button
               type="button"
               className={`chip-danger ${colorFilter === 'peligro' ? 'is-active' : ''}`}
               onClick={() => setColorFilter(colorFilter === 'peligro' ? 'todos' : 'peligro')}
             >
-              ⚠️ Por agotarse ({criticalCount})
+              ⚠️ Bajo, crítico o terminado ({attentionCount})
             </button>
           )}
         </div>
@@ -1224,6 +1352,18 @@ export function InventoryLiveInkMonitor({
           />
         </div>
       </div>
+
+      <div className="vc-live-stock-legend" role="note" aria-label="Niveles de alerta de tinta">
+        <span className="is-optimal">Óptimo: más de {CMYK_INK_STOCK_THRESHOLDS.lowMaxPercent}%</span>
+        <span className="is-low">Bajo: {CMYK_INK_STOCK_THRESHOLDS.criticalMaxPercent + 1}–{CMYK_INK_STOCK_THRESHOLDS.lowMaxPercent}%</span>
+        <span className="is-critical">Crítico: 1–{CMYK_INK_STOCK_THRESHOLDS.criticalMaxPercent}%</span>
+        <span className="is-empty">Terminado: 0%</span>
+      </div>
+      {duplicateChannelCount > 0 && (
+        <p className="vc-live-duplicate-note" role="status">
+          Se agruparon {duplicateChannelCount} canal{duplicateChannelCount === 1 ? '' : 'es'} duplicado{duplicateChannelCount === 1 ? '' : 's'} por impresora y vínculo de bodega. No se modificaron registros.
+        </p>
+      )}
 
       {/* Contenido Principal: Estaciones o Cuadrícula */}
       {loadError ? null : loading && inks.length === 0 ? (
@@ -1251,8 +1391,8 @@ export function InventoryLiveInkMonitor({
         /* VISTA DE ESTACIONES POR MÁQUINA */
         <div className="vc-machine-stations-grid">
           {groupedByMachine.map(([machineName, machineInks]) => {
-            const hasCritical = machineInks.some((i) => i.remaining_percent <= 15);
-            const hasWarning = machineInks.some((i) => i.remaining_percent <= 30);
+            const hasCritical = machineInks.some((i) => ['empty', 'critical'].includes(getCmykInkStockLevel(i.remaining_percent)));
+            const hasWarning = machineInks.some((i) => getCmykInkStockLevel(i.remaining_percent) === 'low');
             const machineType = machineInks[0]?.ink_type || 'ecosolvente';
             const sessionKey = `${currentBranchId}:${machineName}`;
             const machineStatus = machineStatusMap[sessionKey];
@@ -1357,12 +1497,14 @@ export function InventoryLiveInkMonitor({
                 <div className="vc-station-cmyk-bay">
                   {machineInks.map((ink) => {
                     const isBusy = updatingId === ink.id;
+                    const stockPercent = getCmykInkStockPercent(ink.remaining_percent);
+                    const stockLevel = getCmykInkStockLevel(ink.remaining_percent);
                     const statusClass = getInkStatusClass(ink.remaining_percent);
                     const estMl = getMlEstimate(ink);
                     const colorCfg = getColorConfig(ink.color_code, ink.color_name, ink.color_hex);
                     const linkedVariant = getLinkedVariantInfo(ink.variant_id);
                     const warehouseStock = linkedVariant ? linkedVariant.quantity : null;
-                    const isMachineLow = ink.remaining_percent <= 20;
+                    const isMachineLow = ['empty', 'critical', 'low'].includes(stockLevel);
 
                     return (
                       <div
@@ -1399,7 +1541,7 @@ export function InventoryLiveInkMonitor({
                             <div
                               className="vc-tank-fluid"
                               style={{
-                                height: `${Math.max(6, ink.remaining_percent)}%`,
+                                height: `${stockPercent ?? 0}%`,
                                 background: colorCfg.bgGradient,
                               }}
                             >
@@ -1413,15 +1555,13 @@ export function InventoryLiveInkMonitor({
                           {/* Métrica de Nivel */}
                           <div className="vc-tank-metrics">
                             <div className="vc-tank-pct">
-                              <b>{Math.round(ink.remaining_percent)}</b>
-                              <span>%</span>
+                              <b>{stockPercent === null ? '—' : Math.round(stockPercent)}</b>
+                              {stockPercent !== null && <span>%</span>}
                             </div>
                             <div className="vc-tank-ml">
-                              ~{estMl} ml <span>/ {ink.tank_capacity_ml} ml</span>
+                              ~{stockPercent === null ? '—' : estMl} ml <span>/ {ink.tank_capacity_ml} ml</span>
                             </div>
-                            {ink.remaining_percent <= 15 && (
-                              <span className="vc-tank-critical-pill">¡CRÍTICO!</span>
-                            )}
+                            <span className={`vc-ink-level-label is-${stockLevel}`}>{getCmykInkStockLabel(stockLevel)}</span>
                           </div>
                         </div>
 
@@ -1536,6 +1676,8 @@ export function InventoryLiveInkMonitor({
         <div className="vc-live-inks-grid">
           {filteredInks.map((ink) => {
             const isBusy = updatingId === ink.id;
+            const stockPercent = getCmykInkStockPercent(ink.remaining_percent);
+            const stockLevel = getCmykInkStockLevel(ink.remaining_percent);
             const statusClass = getInkStatusClass(ink.remaining_percent);
             const estMl = getMlEstimate(ink);
             const colorCfg = getColorConfig(ink.color_code, ink.color_name, ink.color_hex);
@@ -1575,7 +1717,7 @@ export function InventoryLiveInkMonitor({
                     <div
                       className="vc-tank-fluid"
                       style={{
-                        height: `${Math.max(6, ink.remaining_percent)}%`,
+                        height: `${stockPercent ?? 0}%`,
                         background: colorCfg.bgGradient,
                       }}
                     />
@@ -1584,15 +1726,13 @@ export function InventoryLiveInkMonitor({
 
                   <div className="vc-tank-metrics">
                     <div className="vc-tank-pct">
-                      <b>{Math.round(ink.remaining_percent)}</b>
-                      <span>%</span>
+                      <b>{stockPercent === null ? '—' : Math.round(stockPercent)}</b>
+                      {stockPercent !== null && <span>%</span>}
                     </div>
                     <div className="vc-tank-ml">
-                      ~{estMl} ml <span>/ {ink.tank_capacity_ml} ml</span>
+                      ~{stockPercent === null ? '—' : estMl} ml <span>/ {ink.tank_capacity_ml} ml</span>
                     </div>
-                    {ink.remaining_percent <= 15 && (
-                      <span className="vc-tank-critical-pill">¡CRÍTICO! Rellenar</span>
-                    )}
+                    <span className={`vc-ink-level-label is-${stockLevel}`}>{getCmykInkStockLabel(stockLevel)}</span>
                   </div>
                 </div>
 
@@ -2240,7 +2380,7 @@ export function InventoryLiveInkMonitor({
               <Printer size={22} className="vc-modal-icon-printer" />
               <div>
                 <h3>Flota de Impresoras y Plotters ({fleetSummary.length})</h3>
-                <p>Vista general de máquinas en taller, tecnologías y estado de sus tanques.</p>
+                <p>Sucursal: {activeBranch?.name || 'Sin sucursal'} · estado de canales por impresora.</p>
               </div>
               <button
                 type="button"
@@ -2262,26 +2402,27 @@ export function InventoryLiveInkMonitor({
                         <div className="vc-station-tags">
                           <span className="vc-ink-type-tag">{m.inkType.toUpperCase()}</span>
                           <span className="vc-station-channel-count">
-                            {m.channels.length} canales
+                            {m.channels.length} canales · {m.emptyCount} terminados · {m.criticalCount} críticos · {m.lowCount} bajos
                           </span>
                         </div>
                       </div>
-                      <span
-                        className={`vc-fleet-health-badge ${
-                          m.criticalCount > 0 ? 'critical' : m.lowestPercent <= 30 ? 'warning' : 'healthy'
-                        }`}
-                      >
-                        {m.criticalCount > 0
-                          ? 'Alerta crítica'
-                          : m.lowestPercent <= 30
-                          ? 'Nivel bajo'
-                          : 'Operativo'}
+                      <span className={`vc-fleet-health-badge ${
+                        m.stockLevel === 'empty' || m.stockLevel === 'critical'
+                          ? 'critical'
+                          : m.stockLevel === 'low'
+                          ? 'warning'
+                          : m.stockLevel === 'unknown'
+                          ? 'unknown'
+                          : 'healthy'
+                      }`}>
+                        {getCmykInkStockLabel(m.stockLevel)}
                       </span>
                     </div>
 
                     <div className="vc-fleet-channels-preview">
                       {m.channels.map((ch) => {
                         const cfg = getColorConfig(ch.color_code);
+                        const channelPercent = getCmykInkStockPercent(ch.remaining_percent);
                         return (
                           <div key={ch.id} className="vc-fleet-channel-mini">
                             <span
@@ -2294,12 +2435,12 @@ export function InventoryLiveInkMonitor({
                               <div
                                 className="vc-fleet-mini-fill"
                                 style={{
-                                  width: `${ch.remaining_percent}%`,
+                                  width: `${channelPercent ?? 0}%`,
                                   background: cfg.bgGradient,
                                 }}
                               />
                             </div>
-                            <small>{Math.round(ch.remaining_percent)}%</small>
+                            <small>{channelPercent === null ? '—' : `${Math.round(channelPercent)}%`}</small>
                           </div>
                         );
                       })}
@@ -2500,6 +2641,9 @@ export function InventoryLiveInkMonitor({
                   .map((ink) => {
                     const currentVal = batchDraft[ink.id] ?? Math.round(ink.remaining_percent);
                     const colorCfg = getColorConfig(ink.color_code, ink.color_name, ink.color_hex);
+                    const estimatedMl = Number.isFinite(currentVal) && Number.isFinite(Number(ink.tank_capacity_ml))
+                      ? Math.round((Number(ink.tank_capacity_ml) * currentVal) / 100)
+                      : null;
 
                     return (
                       <div key={ink.id} className="vc-batch-channel-row">
@@ -2517,7 +2661,7 @@ export function InventoryLiveInkMonitor({
                           <div>
                             <b>{colorCfg.name}</b>
                             <small>
-                              ~{Math.round((ink.tank_capacity_ml * currentVal) / 100)} ml
+                              ~{estimatedMl === null ? '—' : estimatedMl} ml
                             </small>
                           </div>
                         </div>
@@ -2531,10 +2675,10 @@ export function InventoryLiveInkMonitor({
                               min="0"
                               max="100"
                               step="0.01"
-                              value={currentVal}
+                              value={Number.isFinite(currentVal) ? currentVal : ''}
                               onChange={(event) => {
-                                const percent = Number(event.target.value);
-                                setBatchDraft((previous) => ({ ...previous, [ink.id]: Math.min(100, Math.max(0, percent)) }));
+                                const value = event.target.value === '' ? Number.NaN : Number(event.target.value);
+                                setBatchDraft((previous) => ({ ...previous, [ink.id]: value }));
                               }}
                             />
                             <span>%</span>
@@ -2726,7 +2870,7 @@ export function InventoryLiveInkMonitor({
                     type="number"
                     min="1"
                     step="1"
-                    value={quickEntryQty}
+                    value={Number.isFinite(quickEntryQty) ? quickEntryQty : ''}
                     onChange={(event) => {
                       setQuickEntryQty(Number(event.target.value));
                       setQuickEntryRequestId(globalThis.crypto.randomUUID());
@@ -2748,35 +2892,8 @@ export function InventoryLiveInkMonitor({
               <button
                 type="button"
                 className="button button-dark"
-                disabled={quickEntryBusy || !Number.isInteger(quickEntryQty) || quickEntryQty < 1}
-                onClick={async () => {
-                  if (!canEdit || !supabase || quickEntryBusy || !Number.isInteger(quickEntryQty) || quickEntryQty < 1) return;
-                  setQuickEntryBusy(true);
-                  try {
-                    const { ink, variant } = quickEntryInk;
-                    const { data, error } = await supabase.rpc('record_inventory_express_movement', {
-                      p_request_id: quickEntryRequestId,
-                      p_variant_id: variant.variantId,
-                      p_branch_id: ink.branch_id,
-                      p_movement_type: 'receipt',
-                      p_quantity: quickEntryQty,
-                      p_location_code: ink.location_code || 'MAIN',
-                      p_reason: `Recepción de tinta para ${ink.machine_name}`,
-                    });
-                    if (error) throw error;
-                    setQuickEntryInk(null);
-                    onNotice?.(`Entrada registrada. Saldo en esta ubicación: ${data.quantity_after} ${variant.unit}.`);
-                    try {
-                      await onRefreshInventory?.();
-                    } catch {
-                      onNotice?.('Entrada registrada. Actualiza el inventario para consultar el saldo.');
-                    }
-                  } catch (error: any) {
-                    onNotice?.(`Error al registrar entrada: ${error.message}`);
-                  } finally {
-                    setQuickEntryBusy(false);
-                  }
-                }}
+                disabled={quickEntryBusy || inkOperationLockRef.current || !Number.isFinite(quickEntryQty) || !Number.isInteger(quickEntryQty) || quickEntryQty <= 0}
+                onClick={() => void handleQuickEntrySubmit()}
               >
                 {quickEntryBusy ? 'Guardando…' : 'Registrar entrada'}
               </button>

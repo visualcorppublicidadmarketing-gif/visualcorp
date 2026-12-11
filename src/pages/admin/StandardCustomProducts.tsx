@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, ClipboardPaste, Copy, EyeOff, FileText, Globe, ImagePlus, PackagePlus, Pencil, Plus, Save, Trash2, Upload, Workflow, X } from 'lucide-react';
+import { AlertTriangle, ArrowDown, ArrowUp, ClipboardPaste, Copy, EyeOff, FileText, Globe, ImagePlus, PackagePlus, Pencil, Plus, Save, Trash2, Upload, Workflow, X } from 'lucide-react';
 import { useAuth } from '../../auth/AuthProvider';
 import { useWorkspace } from '../../app/workspace';
 import { supabase } from '../../lib/supabaseClient';
+import { findCatalogIdentityCollisions } from '../../public-site/storefrontCatalog';
 import { CatalogProductBarcodePreview, CatalogProductCode, CatalogProductDetailDialog } from './CatalogProductDetailDialog';
 import './standard-custom-products.css';
 
@@ -22,6 +23,7 @@ const slugify = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036
 const splitList = (value: string) => value.split(/[\n,;]+/).map((item) => item.trim()).filter(Boolean);
 const formatPrice = (value: number) => new Intl.NumberFormat('es-EC', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 }).format(value || 0);
 const normalizeSearchText = (value: unknown) => String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('es');
+type CommercialHealthFilter = 'all' | 'attention' | 'healthy';
 
 function draftSignature(draft: ProductDraft) {
   return JSON.stringify({
@@ -87,7 +89,7 @@ function readPricing(product: any): Pick<ProductDraft, 'price' | 'priceModel' | 
   };
 }
 
-export function StandardCustomProducts({ editable, editablePrices }: { editable: boolean; editablePrices: boolean }) {
+export function StandardCustomProducts({ editable, editablePrices, commercialHealthById = {}, healthFilter = 'all' }: { editable: boolean; editablePrices: boolean; commercialHealthById?: Record<string, string[]>; healthFilter?: CommercialHealthFilter }) {
   const { organizationId, hasPermission } = useAuth();
   const { refreshRemote } = useWorkspace();
   const pendingImageUrls = useRef(new Set<string>());
@@ -97,6 +99,7 @@ export function StandardCustomProducts({ editable, editablePrices }: { editable:
   const draftDirtyRef = useRef(false);
   const busyRef = useRef(false);
   const [products, setProducts] = useState<any[]>([]); const [templates, setTemplates] = useState<any[]>([]); const [routes, setRoutes] = useState<Record<string, string>>({});
+  const [catalogIdentityRows, setCatalogIdentityRows] = useState<any[]>([]); const [catalogIdentityError, setCatalogIdentityError] = useState('');
   const [detailProduct, setDetailProduct] = useState<any | null>(null);
   const [draft, setDraft] = useState<ProductDraft | null>(null); const [busy, setBusy] = useState(false); const [loadingProducts, setLoadingProducts] = useState(true); const [productsLoadError, setProductsLoadError] = useState(''); const [draggingImages, setDraggingImages] = useState(false); const [error, setError] = useState(''); const [notice, setNotice] = useState(''); const [query, setQuery] = useState(''); const [imageMessage, setImageMessage] = useState('');
   const [templateName, setTemplateName] = useState(''); const [steps, setSteps] = useState<Array<{ area: string; title: string }>>([{ area: 'DIS', title: 'Preparar el arte' }, { area: 'IMP', title: 'Imprimir la imagen' }, { area: 'LAS', title: 'Grabar nombres y cortar el diseño' }, { area: 'TAL', title: 'Revisar y entregar' }]);
@@ -129,14 +132,17 @@ export function StandardCustomProducts({ editable, editablePrices }: { editable:
     setLoadingProducts(true);
     setProductsLoadError('');
     try {
-      const [p, t, r] = await Promise.all([
+      const [p, t, r, identities] = await Promise.all([
         supabase.from('catalog_products').select('id,sku,name,slug,description,category_id,subcategory,calc_type,price,price_scales,is_published,image_url,images,custom_options,features,product_kind,updated_at').eq('organization_id', organizationId).eq('product_kind', 'standard_custom').order('name'),
         supabase.from('production_workflow_templates').select('code,name,required_fields,steps').eq('organization_id', organizationId).eq('active', true).order('name'),
         supabase.from('catalog_product_workflow_routes').select('catalog_product_id,workflow_code').eq('organization_id', organizationId).eq('active', true),
+        supabase.from('catalog_products').select('id,sku,name,slug,description,category_id,subcategory,product_kind,product_type,calc_type,price,price_inst,price_corp,price_scales,custom_options,features,is_published,image_url,images,updated_at').eq('organization_id', organizationId).order('id').limit(5000),
       ]);
       if (p.error) { setProductsLoadError(p.error.message); return; }
       if (t.error) { setProductsLoadError(t.error.message); return; }
       if (r.error) { setProductsLoadError(r.error.message); return; }
+      if (identities.error) setCatalogIdentityError('No se pudo comprobar si el SKU o el nombre ya están registrados. Vuelve a cargar antes de guardar.');
+      else { setCatalogIdentityRows(identities.data || []); setCatalogIdentityError(''); }
       setProducts(p.data || []); setTemplates(t.data || []); setRoutes(Object.fromEntries((r.data || []).map((row) => [row.catalog_product_id, row.workflow_code])));
     } catch (loadError: any) {
       setProductsLoadError(loadError.message || 'No se pudieron cargar los modelos estándar.');
@@ -158,9 +164,19 @@ export function StandardCustomProducts({ editable, editablePrices }: { editable:
   const visible = useMemo(() => products.filter((p) => {
     const cat = p.subcategory || p.category_id || '';
     if (selectedCategory !== 'Todas' && cat !== selectedCategory) return false;
+    if (healthFilter !== 'all') {
+      if (!p.is_published) return false;
+      const hasHealthIssues = (commercialHealthById[p.id] || []).length > 0;
+      if (healthFilter === 'attention' ? !hasHealthIssues : hasHealthIssues) return false;
+    }
     const productText = [p.name, p.sku, p.id, p.description, cat].join(' ');
     return normalizeSearchText(productText).includes(normalizeSearchText(query.trim()));
-  }), [products, query, selectedCategory]);
+  }), [products, query, selectedCategory, healthFilter, commercialHealthById]);
+
+  const identityCollisions = useMemo(() => draft?.name.trim()
+    ? findCatalogIdentityCollisions({ id: draft.id || null, sku: draft.sku, name: draft.name, slug: slugify(draft.name) }, catalogIdentityRows)
+    : [], [draft?.id, draft?.name, draft?.sku, catalogIdentityRows]);
+  const identityCollision = identityCollisions[0] || null;
 
   const publishedCount = useMemo(() => products.filter((product) => product.is_published).length, [products]);
   const draftCount = products.length - publishedCount;
@@ -256,6 +272,8 @@ export function StandardCustomProducts({ editable, editablePrices }: { editable:
     const publishing = isPublished && !original?.is_published;
     if (!canEdit && !pricesChanged && !calcTypeChanged) { closeDraft(true); return; }
     if (canEdit && !draft.name.trim()) { setError('Escribe el nombre del producto.'); return; }
+    if (catalogIdentityError) { setError(catalogIdentityError); return; }
+    if (identityCollision) { setError('No se guardó el producto porque su SKU o identidad ya existe en este catálogo.'); return; }
     const tierRows = draft.priceModel === 'quantity' ? draft.priceTiers : [];
     if (pricesChanged && !isPublished && tierRows.some((tier) => Boolean(tier.qty.trim()) !== Boolean(tier.price.trim()))) { setError('Completa ambas celdas de cada escala de precio o elimina la fila vacía.'); return; }
     const tiers = tierRows.filter((tier) => tier.qty.trim() && tier.price.trim()).map((tier) => ({ qty: Number(tier.qty), pvp: Number(tier.price) }));
@@ -273,6 +291,19 @@ export function StandardCustomProducts({ editable, editablePrices }: { editable:
     let uploadedPaths: string[] = [];
     let productPersisted = false;
     try {
+      const { data: latestIdentities, error: identityReadError } = await supabase.from('catalog_products')
+        .select('id,sku,name,slug,description,category_id,subcategory,product_kind,product_type,calc_type,price,price_inst,price_corp,price_scales,custom_options,features,is_published,image_url,images,updated_at').eq('organization_id', organizationId).order('id').limit(5000);
+      if (identityReadError) { setCatalogIdentityError('No se pudo verificar el catálogo completo. Vuelve a cargar antes de guardar.'); throw new Error('No se guardó el producto porque no se pudo comprobar su SKU y nombre.'); }
+      setCatalogIdentityError('');
+      setCatalogIdentityRows(latestIdentities || []);
+      const latestCollision = findCatalogIdentityCollisions(
+        { id: draft.id || null, sku: draft.sku, name: draft.name, slug: slugify(draft.name) },
+        latestIdentities || [],
+      )[0];
+      if (latestCollision) {
+        setError(`No se guardó: “${latestCollision.record.name || 'El artículo existente'}” ya usa el mismo SKU o nombre normalizado.`);
+        return;
+      }
       const images = canEdit ? await uploadImages(draft.images, (path) => uploadedPaths.push(path)) : draft.images.map((image) => image.src);
       const nameCode = slugify(draft.name).replace(/-/g, '').slice(0, 14).toUpperCase() || 'PRODUCTO';
       const id = draft.id || `VC-STD-${nameCode}-${crypto.randomUUID().replace(/-/g, '').slice(0, 8).toUpperCase()}`;
@@ -422,6 +453,8 @@ export function StandardCustomProducts({ editable, editablePrices }: { editable:
     </div>
     <div className="standard-products-list" aria-busy={loadingProducts}>{loadingProducts ? <p className="standard-products-empty" role="status">Cargando modelos estándar…</p> : productsLoadError ? <div className="standard-products-load-error" role="alert"><b>No se pudo cargar el catálogo estándar</b><span>{productsLoadError}</span><button className="button button-outline" type="button" onClick={() => void refresh()}>Reintentar</button></div> : visible.map((product) => {
       const details = product.custom_options?.standard_details || {};
+      const commercialIssues = product.is_published ? commercialHealthById[product.id] || [] : [];
+      const commercialIssueSummary = commercialIssues.map((issue) => issue === 'missing-price' ? 'Sin precio base o escala válida' : issue === 'missing-inventory-link' ? 'Sin vínculo en sucursal' : 'Sin precio para las opciones requeridas').join('; ');
       const scales = (Array.isArray(product.price_scales) ? product.price_scales : []).filter((scale: any) => scale && scale.qty != null && (scale.pvp != null || scale.price != null));
       const fromPrice = scales.find((scale: any) => Number(scale.qty) === 1)?.pvp ?? scales.find((scale: any) => Number(scale.qty) === 1)?.price ?? product.price;
       const productUnit = product.calc_type === 'm2' ? ' / m²' : ' / u.';
@@ -448,6 +481,7 @@ export function StandardCustomProducts({ editable, editablePrices }: { editable:
               <span className="standard-tag category">{product.subcategory || product.category_id}</span>
               {workflowRoute && <span className="standard-tag route"><Workflow size={11}/> {workflowRoute}</span>}
               <span className="standard-tag calc">{product.calc_type === 'm2' ? 'm²' : 'unidad'}</span>
+              {commercialIssues.length > 0 && <span className="standard-tag commercial-health" title={commercialIssueSummary}><AlertTriangle size={11}/> Requiere revisión comercial</span>}
             </div>
             <small className="standard-product-price-summary">{priceSummary}{specSummary ? ' · ' + specSummary : ''}</small>
             <CatalogProductCode value={product.sku || product.id} showBarcode barcodeValue={product.sku || ''}/>
@@ -463,7 +497,7 @@ export function StandardCustomProducts({ editable, editablePrices }: { editable:
     })}{!loadingProducts && !visible.length && <div className="standard-products-empty-state"><PackagePlus size={21}/><b>{products.length ? 'No encontramos coincidencias' : 'Aún no hay modelos estándar'}</b><span>{products.length ? 'Prueba otra búsqueda o cambia la categoría seleccionada.' : 'Crea un borrador con los datos confirmados del modelo; podrás completar la galería antes de publicarlo.'}</span>{products.length > 0 && <button className="button button-outline" type="button" onClick={() => { setQuery(''); setSelectedCategory('Todas'); }}>Limpiar filtros</button>}</div>}</div>
     {canManageRoutes && <details className="standard-workflow-builder"><summary><Plus size={15}/> Crear ruta de producción por áreas</summary><p>Estas etapas se copian al trabajo que se genere desde cada venta; las tareas ya creadas conservan su secuencia.</p><form onSubmit={saveTemplate}><label>Nombre de la ruta<input required minLength={3} maxLength={100} value={templateName} onChange={(event) => setTemplateName(event.target.value)} placeholder="Recuerdo de acrílico personalizado"/></label><div className="standard-workflow-steps">{steps.map((step, index) => <div key={index}><select aria-label={'Área de etapa ' + (index + 1)} value={step.area} onChange={(event) => setSteps((old) => old.map((row, rowIndex) => rowIndex === index ? { ...row, area: event.target.value } : row))}>{AREAS.map((area) => <option key={area.code} value={area.code}>{area.name}</option>)}</select><input aria-label={'Nombre de etapa ' + (index + 1)} value={step.title} maxLength={140} onChange={(event) => setSteps((old) => old.map((row, rowIndex) => rowIndex === index ? { ...row, title: event.target.value } : row))}/><button type="button" aria-label={'Eliminar etapa ' + (index + 1)} disabled={steps.length === 1} onClick={() => setSteps((old) => old.filter((_, rowIndex) => rowIndex !== index))}><Trash2 size={14}/></button></div>)}</div><div className="standard-workflow-actions"><button className="button button-outline" type="button" disabled={steps.length >= 16} onClick={() => setSteps((old) => [...old, { area: 'TAL', title: '' }])}><Plus size={14}/> Añadir etapa</button><button className="button button-dark" type="submit" disabled={busy}><Save size={14}/> Guardar ruta</button></div></form></details>}
 
-    <CatalogProductDetailDialog product={detailProduct} onClose={() => setDetailProduct(null)} onEdit={canEdit || canEditPrices ? () => { const product = detailProduct; setDetailProduct(null); if (product) openEdit(product); } : undefined} onDuplicate={canEdit ? () => { const product = detailProduct; setDetailProduct(null); if (product) duplicateProduct(product); } : undefined}/>
+    <CatalogProductDetailDialog product={detailProduct} onClose={() => setDetailProduct(null)} onEdit={detailProduct?.product_kind === 'standard_custom' && (canEdit || canEditPrices) ? () => { const product = detailProduct; setDetailProduct(null); if (product) openEdit(product); } : undefined} onDuplicate={detailProduct?.product_kind === 'standard_custom' && canEdit ? () => { const product = detailProduct; setDetailProduct(null); if (product) duplicateProduct(product); } : undefined}/>
     {draft && (canEdit || (draft.id && canEditPrices)) && <div className="standard-product-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) closeDraft(); }}><form ref={editorRef} className="standard-product-editor" role="dialog" aria-modal="true" onSubmit={save} onPaste={paste} aria-labelledby="standard-product-editor-title" aria-describedby="standard-product-editor-description">
       <header><div><span className="eyebrow">PRODUCTO REUTILIZABLE · SIN STOCK FÍSICO</span><h3 id="standard-product-editor-title">{draft.id ? (canEdit ? 'Editar producto estándar' : 'Editar tarifas del producto') : 'Nuevo producto estándar'}</h3><p id="standard-product-editor-description">Define el modelo base y los datos que podrán cambiar en cada pedido.</p></div><button type="button" aria-label="Cerrar editor de producto" disabled={busy} onClick={() => closeDraft()}><X size={18}/></button></header>
       {canEdit && <nav className="standard-editor-nav" aria-label="Secciones de la ficha">
@@ -476,7 +510,10 @@ export function StandardCustomProducts({ editable, editablePrices }: { editable:
       {canEdit && <>
       <section className="standard-editor-section" id="standard-identity-fields" aria-labelledby="standard-identity-title"><header><span>01</span><div><h4 id="standard-identity-title" tabIndex={-1}>Identidad del producto</h4><p>Nombre, clasificación y código que usarán el catálogo, POS y cotizador.</p></div></header><div className="standard-product-fields">
         <label>SKU / código de identificación<input readOnly value={draft.sku} placeholder="Se asignará al guardar"/><small>El código queda fijo y sirve como ID en el catálogo, el sitio web, el cotizador y las operaciones.</small>{draft.sku ? <CatalogProductBarcodePreview sku={draft.sku}/> : <small>Al guardar, el catálogo asignará el SKU y generará su código de barras automáticamente.</small>}</label>
-        <label>Nombre del modelo <span className="standard-required-label">Requerido</span><input required maxLength={140} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} placeholder="Lámpara personalizada de acrílico"/></label>
+      <label>Nombre del modelo <span className="standard-required-label">Requerido</span><input required maxLength={140} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} placeholder="Lámpara personalizada de acrílico"/></label>
+      {loadingProducts && <p className="standard-products-notice" role="status">Comprobando SKU y nombre en el catálogo…</p>}
+      {catalogIdentityError && <p className="standard-products-error" role="alert">{catalogIdentityError}</p>}
+      {identityCollision && <div className="standard-products-error standard-identity-collision" role="alert" style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, minWidth: 0, overflowWrap: 'anywhere' }}><span style={{ minWidth: 0, flex: '1 1 220px' }}>Ya existe “{identityCollision.record.name}” con el mismo SKU o nombre normalizado. Cambia el nombre antes de guardar.</span><button type="button" className="button button-outline" onClick={() => { setDraft(null); setDetailProduct(identityCollision.record); }}>Abrir ficha existente</button></div>}
         <label>Categoría<input maxLength={90} value={draft.category} onChange={(event) => setDraft({ ...draft, category: event.target.value })}/></label>
       </div></section>
       <section className="standard-editor-section" id="standard-spec-fields" aria-labelledby="standard-specs-title"><header><span>02</span><div><h4 id="standard-specs-title" tabIndex={-1}>Descripción y especificaciones</h4><p>Detalla únicamente opciones y características confirmadas del producto.</p></div></header><div className="standard-product-fields">
@@ -502,7 +539,7 @@ export function StandardCustomProducts({ editable, editablePrices }: { editable:
       <div className="standard-image-grid">{draft.images.map((image, index) => <figure key={image.id} className={index === 0 ? 'is-cover' : ''}><img src={image.src} alt={'Imagen ' + (index + 1)}/><figcaption><span>{index === 0 ? 'Portada' : `Imagen ${index + 1}`}</span><div><button type="button" disabled={busy || index === 0} aria-label={'Mover imagen ' + (index + 1) + ' antes'} title="Mover antes" onClick={() => setDraft((current) => { if (!current || index === 0) return current; const images = [...current.images]; [images[index - 1], images[index]] = [images[index], images[index - 1]]; return { ...current, images }; })}><ArrowUp size={13}/></button><button type="button" disabled={busy || index === draft.images.length - 1} aria-label={'Mover imagen ' + (index + 1) + ' después'} title="Mover después" onClick={() => setDraft((current) => { if (!current || index >= current.images.length - 1) return current; const images = [...current.images]; [images[index], images[index + 1]] = [images[index + 1], images[index]]; return { ...current, images }; })}><ArrowDown size={13}/></button><button type="button" disabled={busy} className={index === 0 ? 'cover' : ''} onClick={() => setDraft((current) => current ? { ...current, images: [image, ...current.images.filter((row) => row.id !== image.id)] } : current)}>{index === 0 ? 'Portada' : 'Elegir portada'}</button><button type="button" disabled={busy} aria-label={'Quitar imagen ' + (index + 1)} onClick={() => removeImage(image.id)}><Trash2 size={13}/></button></div></figcaption></figure>)}</div>
       </>}
       {error && <p className="standard-products-error" role="alert">{error}</p>}
-      <footer><span className="standard-editor-footer-note" aria-live="polite"><Upload size={13}/><span>{draft.images.length}/10 imágenes · Se comprimen y guardan en la biblioteca del catálogo.</span></span><button className="button button-dark" type="submit" disabled={busy}><Save size={15}/>{busy ? 'Guardando…' : !canEdit ? 'Guardar tarifas' : draft.published ? 'Guardar y publicar' : 'Guardar borrador'}</button></footer>
+      <footer><span className="standard-editor-footer-note" aria-live="polite"><Upload size={13}/><span>{draft.images.length}/10 imágenes · Se comprimen y guardan en la biblioteca del catálogo.</span></span><button className="button button-dark" type="submit" disabled={busy || loadingProducts || Boolean(identityCollision) || Boolean(catalogIdentityError)}><Save size={15}/>{busy ? 'Guardando…' : !canEdit ? 'Guardar tarifas' : draft.published ? 'Guardar y publicar' : 'Guardar borrador'}</button></footer>
     </form></div>}
   </section>;
 }

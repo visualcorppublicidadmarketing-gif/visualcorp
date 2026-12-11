@@ -53,6 +53,15 @@ export function roundMetric(value, digits = 3) {
   return Math.round((Number(value) + Number.EPSILON) * factor) / factor;
 }
 
+export function normalizeRollTag(value) {
+  return String(value ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toLocaleLowerCase('es');
+}
+
 /**
  * Computes consistent remaining meters, fill percentage, usable area (m²),
  * and width proportion relative to a 320 cm grand-format plotter.
@@ -66,7 +75,13 @@ export function computeRollMetrics({
   const nominalM = toPositiveNumber(standard_length_m);
   const widthCm = toPositiveNumber(nominal_width_cm);
 
-  let remainingM = toNonNegativeNumber(remaining_m);
+  const hasExplicitMeters = remaining_m !== null && remaining_m !== undefined && remaining_m !== '';
+  const parsedRemainingM = hasExplicitMeters ? Number(remaining_m) : null;
+  let remainingM = hasExplicitMeters
+    ? Number.isFinite(parsedRemainingM)
+      ? Math.max(0, nominalM === null ? parsedRemainingM : Math.min(parsedRemainingM, nominalM))
+      : 0
+    : null;
   const rawPercent = toNonNegativeNumber(remaining_percent);
 
   if (remainingM === null) {
@@ -100,6 +115,57 @@ export function computeRollMetrics({
     areaM2,
     nominalAreaM2,
     widthRatioToMaxPlotter,
+  };
+}
+
+export function resolveRollOperationalStatus({ status, remainingM, percent }) {
+  const tier = resolveRollHealthTier({ status, remainingM, percent });
+  const label =
+    tier === 'exhausted'
+      ? 'Terminado'
+      : tier === 'critical'
+        ? 'Crítico'
+        : tier === 'warning'
+          ? 'Bajo'
+          : 'Disponible';
+  return { tier, label };
+}
+
+export function validateRollCutMeters(availableMeters, requestedMeters) {
+  const available = toNonNegativeNumber(availableMeters);
+  const requested = toPositiveNumber(requestedMeters);
+
+  if (available === null) {
+    return { valid: false, meters: null, remainingM: null, message: 'No se pudo confirmar el saldo disponible en esta sucursal y ubicación.' };
+  }
+  if (requested === null) {
+    return { valid: false, meters: null, remainingM: roundMetric(available, 3), message: 'Indica metros a cortar mayores que cero.' };
+  }
+
+  const availableRounded = roundMetric(available, 3);
+  const requestedRounded = roundMetric(requested, 3);
+  if (requestedRounded <= 0) {
+    return {
+      valid: false,
+      meters: null,
+      remainingM: availableRounded,
+      message: 'Indica metros a cortar de al menos 0.001 m.',
+    };
+  }
+  if (requestedRounded > availableRounded) {
+    return {
+      valid: false,
+      meters: null,
+      remainingM: availableRounded,
+      message: `El corte supera los ${availableRounded.toFixed(3)} m disponibles en esta ubicación.`,
+    };
+  }
+
+  return {
+    valid: true,
+    meters: requestedRounded,
+    remainingM: roundMetric(Math.max(0, availableRounded - requestedRounded), 3),
+    message: '',
   };
 }
 

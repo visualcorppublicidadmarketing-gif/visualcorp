@@ -1,11 +1,13 @@
 const MAXIMUM_INVENTORY_QUANTITY = 99_999_999_999.999;
 
-const normalizeOptionKey = (value) => String(value ?? '')
+export const normalizeInventoryIdentityKey = (value) => String(value ?? '')
   .normalize('NFD')
   .replace(/[\u0300-\u036f]/g, '')
   .trim()
   .replace(/\s+/g, ' ')
   .toLocaleLowerCase('es');
+
+const normalizeOptionKey = normalizeInventoryIdentityKey;
 
 export const INVENTORY_TYPE_SUGGESTIONS = [
   'Material',
@@ -120,12 +122,7 @@ export function inventoryVariantSpecificationValues(variantAttributes = {}, cust
 }
 
 export function normalizeInventoryCategoryName(value) {
-  return String(value ?? '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .trim()
-    .replace(/\s+/g, ' ')
-    .toLocaleLowerCase('es');
+  return normalizeInventoryIdentityKey(value);
 }
 
 export function inventoryCategoryCode(value) {
