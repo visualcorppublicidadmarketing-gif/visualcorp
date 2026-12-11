@@ -2189,7 +2189,6 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
         const { data: req, error } = await supabase
           .from('public_requests')
           .select('*')
-          .eq('organization_id', organizationId)
           .eq('id', fromRequest)
           .maybeSingle();
         if (!active || error || !req) return;
