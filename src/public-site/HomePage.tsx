@@ -572,9 +572,12 @@ export function PublicHomePage() {
                 <h2 id="home-project-title">¿Qué quieres crear?</h2>
                 <p>Elige qué necesita tu marca y descubre qué preparar para cotizar.</p>
               </div>
-              <button type="button" className="home-text-link home-text-button" onClick={() => setOrientatorOpen(true)}>
-                Abrir el orientador <Compass size={17} aria-hidden="true" />
-              </button>
+              <div className="home-heading-actions">
+                <button type="button" className="home-text-link home-text-button" onClick={() => setOrientatorOpen(true)}>
+                  Abrir el orientador <Compass size={17} aria-hidden="true" />
+                </button>
+                <Link className="home-text-link" to="/tienda">Explorar la tienda <ArrowUpRight size={17} aria-hidden="true" /></Link>
+              </div>
             </div>
             <div className="home-project-grid">
               {projectOrientatorGoals.slice(0, 4).map((goal) => {
@@ -1006,12 +1009,13 @@ export function PublicHomePage() {
                 >
                   <strong>{goal.label}</strong>
                   <small>{goal.subtitle}</small>
+                  {isSelected && <span className="home-orientator-selected" aria-hidden="true">Seleccionado</span>}
                 </button>
               );
             })}
           </div>
 
-          <div className="home-orientator-result">
+          <div className="home-orientator-result" aria-live="polite" aria-atomic="true">
             <div className="home-orientator-result-header">
               <div>
                 <span className="home-orientator-kicker">ESPECIALIDAD RECOMENDADA</span>

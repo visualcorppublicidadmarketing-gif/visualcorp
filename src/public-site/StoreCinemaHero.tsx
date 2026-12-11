@@ -112,8 +112,8 @@ export function StoreCinemaHero({
   const [videoFailed, setVideoFailed] = useState(false);
   const [activeAct, setActiveAct] = useState<0 | 1>(0);
 
-  const shouldLoadVideo = motionAllowed && !prefersReducedMotion && !videoFailed;
-  const isScrubTrack = shouldLoadVideo && isDesktopCinema && videoReady;
+  const shouldLoadVideo = isDesktopCinema && motionAllowed && !prefersReducedMotion && !videoFailed;
+  const isScrubTrack = shouldLoadVideo && videoReady;
 
   useEffect(() => {
     const desktopQuery = window.matchMedia(DESKTOP_CINEMA_QUERY);
@@ -151,7 +151,7 @@ export function StoreCinemaHero({
     }
   }, [shouldLoadVideo]);
 
-  // Ambient slow-motion playback when on mobile / non-scrub mode OR at scroll top
+  // Ambient playback while the desktop video is preparing for scroll scrubbing
   useEffect(() => {
     const player = videoRef.current;
     if (!player || !shouldLoadVideo || isScrubTrack) return;
@@ -444,7 +444,7 @@ export function StoreCinemaHero({
                         type="search"
                         value={search}
                         onChange={(event) => onSearchChange(event.target.value)}
-                        placeholder="Busca camisetas, tazas, tarjetas, letreros…"
+                        placeholder="Busca camisetas, tazas o rótulos"
                         autoComplete="off"
                       />
                       <kbd>Ctrl K</kbd>

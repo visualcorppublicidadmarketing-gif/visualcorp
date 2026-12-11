@@ -1272,3 +1272,18 @@ html[data-public-theme="light"] .home-project-card:hover {
     background: rgba(13, 15, 25, 0.96);
   }
 }
+
+/* Editorial light, held behind the film and its controls. */
+.home-film-stage::after {
+  content: ""; position: absolute; z-index: 2; inset: 0; pointer-events: none;
+  background: linear-gradient(118deg, transparent 35%, rgba(84,202,255,.08) 48%, rgba(229,0,126,.09) 50%, transparent 62%);
+  opacity: .7; animation: home-film-light 1.2s ease-out both;
+}
+@keyframes home-film-light { from { opacity: 0; } to { opacity: .7; } }
+.home-film-headline .home-film-line + .home-film-line { position: relative; }
+.home-film-beat-links { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 4px; }
+.home-film-beat-links a { display: inline-flex; align-items: center; gap: 5px; min-height: 44px; color: #fff; font-size: .78rem; font-weight: 700; text-decoration: none; }
+.home-film-beat-links a:hover { color: #ffbde4; }
+.home-film-beat-links a:focus-visible { outline: 2px solid #80dcff; outline-offset: 3px; border-radius: 3px; }
+@media (max-width: 430px) { .home-film-beat-links { gap: 2px 14px; } .home-film-beat-links a { font-size: .74rem; } }
+@media (forced-colors: active) { .home-film-stage::after { display: none; } .home-film-beat-links a { color: LinkText; } }
