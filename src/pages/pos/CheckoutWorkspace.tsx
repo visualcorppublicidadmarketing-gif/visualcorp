@@ -63,6 +63,14 @@ const catalogContexts = [
   { kind: 'service', mode: 'quantity', label: 'Servicios por cantidad' },
   { kind: 'service', mode: 'area', label: 'Servicios por m²' },
 ] as const;
+const POS_WORK_AREA_OPTIONS = [
+  { key: 'design', label: 'Diseño', code: 'DIS' },
+  { key: 'print', label: 'Impresión', code: 'IMP' },
+  { key: 'structure', label: 'Taller · Estructura', code: 'TAL' },
+  { key: 'install', label: 'Instalación', code: 'TAL' },
+  { key: 'sublimation', label: 'Sublimación', code: 'SUB' },
+  { key: 'laser', label: 'Corte Láser', code: 'LAS' },
+] as const;
 const normalizeCustomerPhone = (value) => { const digits=String(value||'').replace(/\D/g,'');return digits.startsWith('593')&&digits.length===12?`0${digits.slice(3)}`:digits; };
 type POSMaterialRequestDraft = { recipeId: string; quantity: string };
 const sanitizePOSMaterialRequests = (value: unknown): POSMaterialRequestDraft[] => {
@@ -763,6 +771,9 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
   const [fulfillment,setFulfillment]=useState({installationRequired:false,installationAddress:'',latitude:'',longitude:'',installationAt:'',deliveryAt:''});
   const [workOrderShortName,setWorkOrderShortName]=useState('');
   const [selectedWorkAreas,setSelectedWorkAreas]=useState<string[]>([]);
+  const selectedWorkAreaLabels=POS_WORK_AREA_OPTIONS.filter((area)=>selectedWorkAreas.includes(area.key)).map((area)=>area.label);
+  const selectedWorkAreaSummary=selectedWorkAreaLabels.length?selectedWorkAreaLabels.join(' · '):'Sin áreas seleccionadas';
+  const selectedWorkAreaSummaryText=selectedWorkAreaLabels.length?selectedWorkAreaLabels.length+' seleccionadas · '+selectedWorkAreaSummary:selectedWorkAreaSummary;
   const [structureSpecs,setStructureSpecs]=useState({dimensions:'',structureType:'',materials:'',notes:''});
   const [installNotes,setInstallNotes]=useState('');
   const [showLocationPicker,setShowLocationPicker]=useState(false);
@@ -3140,34 +3151,36 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
             <button type="button" className="button button-outline" onClick={()=>{setSelectedWorkAreas(['design','print']);setFulfillment((c)=>({...c,installationRequired:false}));}}>Diseño + Impresión</button>
             <button type="button" className="button button-outline" onClick={()=>{setSelectedWorkAreas(['design','print','structure','install']);setFulfillment((c)=>({...c,installationRequired:true}));}}>Rótulo completo (Diseño + Impresión + Estructura + Instalación)</button>
           </div>
-          <div className="pos-work-area-grid" role="group" aria-label="Áreas de producción">
-            {[
-              {key:'design',label:'Diseño (DIS)'},
-              {key:'print',label:'Impresión (IMP)'},
-              {key:'structure',label:'Taller · Estructura (TAL)'},
-              {key:'install',label:'Instalación (TAL)'},
-              {key:'sublimation',label:'Sublimación (SUB)'},
-              {key:'laser',label:'Corte Láser (LAS)'},
-            ].map((areaOpt)=>{
-              const checked=selectedWorkAreas.includes(areaOpt.key);
-              return (
-                <label key={areaOpt.key} className={`pos-work-area-chip${checked?' is-selected':''}`}>
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    onChange={(event)=>{
-                      const isOn=event.target.checked;
-                      setSelectedWorkAreas((cur)=>isOn?[...new Set([...cur,areaOpt.key])]:cur.filter((k)=>k!==areaOpt.key));
-                      if(areaOpt.key==='install'){
-                        setFulfillment((cur)=>({...cur,installationRequired:isOn}));
-                      }
-                    }}
-                  />
-                  <span>{areaOpt.label}</span>
-                </label>
-              );
-            })}
-          </div>
+          <details className="pos-work-area-disclosure">
+            <summary>
+              <span className="pos-work-area-summary-copy">
+                <strong>Áreas de producción</strong>
+                <small>{selectedWorkAreaSummaryText}</small>
+              </span>
+              <ChevronDown className="pos-work-area-chevron" size={16} aria-hidden="true"/>
+            </summary>
+            <div className="pos-work-area-grid" role="group" aria-label="Áreas de producción">
+              {POS_WORK_AREA_OPTIONS.map((areaOpt)=>{
+                const checked=selectedWorkAreas.includes(areaOpt.key);
+                return (
+                  <label key={areaOpt.key} className={'pos-work-area-chip'+(checked?' is-selected':'')}>
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={(event)=>{
+                        const isOn=event.target.checked;
+                        setSelectedWorkAreas((cur)=>isOn?[...new Set([...cur,areaOpt.key])]:cur.filter((k)=>k!==areaOpt.key));
+                        if(areaOpt.key==='install'){
+                          setFulfillment((cur)=>({...cur,installationRequired:isOn}));
+                        }
+                      }}
+                    />
+                    <span>{areaOpt.label} ({areaOpt.code})</span>
+                  </label>
+                );
+              })}
+            </div>
+          </details>
           {selectedWorkAreas.includes('structure')&&(
             <div className="pos-work-subcard">
               <strong>Orden para Taller · Fabricación de estructura</strong>
