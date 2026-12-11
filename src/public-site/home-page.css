@@ -730,3 +730,11 @@ html[data-public-theme="light"] .home-pillar-visual-footer small{color:#6f5870}
   .vc-home .home-pillar-visual.vc-magic-card{background:Canvas;color:CanvasText;border:1px solid CanvasText}
   .home-pillar-concept-label,.home-pillar-visual-footer{background:Canvas;color:CanvasText;border-color:CanvasText;backdrop-filter:none}
 }
+
+/* The selected project goal stays clear without relying on color alone. */
+.home-orientator-goal { position: relative; min-width: 0; max-width: 100%; }
+.home-orientator-goal:focus-visible { outline: 2px solid #54caff; outline-offset: 3px; }
+.home-orientator-selected { align-self: flex-start; margin-top: 5px; font-size: 10px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; }
+.home-orientator-result { min-width: 0; max-width: 100%; overflow-wrap: anywhere; border-left: 3px solid #f076bc; }
+html[data-public-theme="light"] .home-orientator-result { border-left-color: #a23e83; }
+@media (forced-colors: active) { .home-orientator-goal.is-selected { outline: 2px solid Highlight; } }

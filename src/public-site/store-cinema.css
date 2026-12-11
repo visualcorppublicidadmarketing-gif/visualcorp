@@ -1051,3 +1051,25 @@ html[data-public-theme="light"] .public-site .store-cinema-search kbd {
     will-change: auto;
   }
 }
+
+/* Editorial finish: a narrow beam frames the opening without obscuring the catalog. */
+.store-cinema-media::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(116deg, transparent 48%, rgba(229, 0, 126, .11) 48.2%, rgba(68, 193, 255, .06) 49%, transparent 51%);
+}
+.public-site .store-cinema-title { letter-spacing: -.045em; text-wrap: balance; }
+.public-site .store-cinema-title em { letter-spacing: -.055em; }
+.store-cinema-copy, .store-cinema-content, .store-cinema-showcase { min-width: 0; max-width: 100%; }
+.store-cinema-search:focus-within { border-color: #ee82c6; box-shadow: 0 0 0 3px rgba(229, 0, 126, .2); }
+.store-cinema-btn:focus-visible, .store-cinema-card:focus-visible, .store-cinema-family-pill:focus-visible {
+  outline: 3px solid #f7a5db;
+  outline-offset: 3px;
+}
+@media (max-width: 899px) {
+  .store-cinema-media::after { background: linear-gradient(125deg, transparent 52%, rgba(229, 0, 126, .1) 52.2%, transparent 55%); }
+  .store-cinema-badge { max-width: 100%; white-space: normal; }
+  .store-cinema-stats { flex-wrap: wrap; }
+}

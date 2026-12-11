@@ -69,8 +69,8 @@ function KineticLine({
     <span className="home-film-line">
       <motion.span
         className="home-film-line-inner"
-        initial={reduce ? false : { y: '108%', opacity: 0, rotateX: 12 }}
-        animate={{ y: '0%', opacity: 1, rotateX: 0 }}
+        initial={reduce ? false : { y: '108%', opacity: 0, rotateX: 12, filter: 'blur(6px)' }}
+        animate={{ y: '0%', opacity: 1, rotateX: 0, filter: 'blur(0px)' }}
         exit={reduce ? undefined : { y: '-48%', opacity: 0, transition: { duration: 0.2, ease: EASE_EXIT } }}
         transition={{ duration: reduce ? 0 : 0.62, delay: reduce ? 0 : delay, ease: EASE_CINEMA }}
       >
@@ -558,6 +558,10 @@ export function HomeFilm({
                   >
                     Convertimos tu idea en identidad visual, campañas y piezas diseñadas para que tu negocio destaque al instante.
                   </motion.p>
+                  <div className="home-film-beat-links" aria-label="Explorar Visual Corp">
+                    <a href="#servicios">Ver servicios <ArrowUpRight size={15} aria-hidden="true" /></a>
+                    <Link to="/tienda">Ir a la tienda <ArrowUpRight size={15} aria-hidden="true" /></Link>
+                  </div>
                 </GlassCard>
               </motion.div>
             )}
@@ -628,6 +632,10 @@ export function HomeFilm({
                   >
                     Impresión, gran formato, rótulos, corte láser, textil y eventos coordinados de principio a fin por un solo equipo.
                   </motion.p>
+                  <div className="home-film-beat-links" aria-label="Explorar Visual Corp">
+                    <a href="#servicios">Ver servicios <ArrowUpRight size={15} aria-hidden="true" /></a>
+                    <Link to="/tienda">Ir a la tienda <ArrowUpRight size={15} aria-hidden="true" /></Link>
+                  </div>
                 </GlassCard>
               </motion.div>
             )}

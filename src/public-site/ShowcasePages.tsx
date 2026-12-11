@@ -545,9 +545,13 @@ export function StorefrontPage() {
   const featuredProducts = products.filter((product) => product.featured).slice(0, 4);
   const featuredPreview = [...products].sort((a,b) => Number(b.featured)-Number(a.featured) || a.sort_order-b.sort_order).slice(0, 3);
   const categoryModules = categories.slice(0, 6).map(([name,count]) => ({name,count,product:products.find((product)=>groupFor(product)===name)}));
-  const scrollToCatalog = () => document.getElementById('catalogo-productos')?.scrollIntoView({
-    behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
-  });
+  const scrollToCatalog = () => {
+    const heading = document.getElementById('catalogo-productos');
+    heading?.focus({ preventScroll: true });
+    heading?.scrollIntoView({
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+    });
+  };
   const openSouvenirs = () => {
     const next = new URLSearchParams(searchParams);
     next.delete(STOREFRONT_FAMILY_PARAM);
@@ -599,7 +603,7 @@ export function StorefrontPage() {
       {selectionRecoveryCount > 0 && <aside className="store-selection-recovery" role="status" aria-live="polite"><span aria-hidden="true"><ShoppingBag size={17}/></span><p>{selectionRecoveryMessage}</p><button type="button" onClick={() => setSelectionRecoveryCount(0)} aria-label="Cerrar aviso de productos retirados"><X size={17}/></button></aside>}
       {!loading&&<StoreCategoryDiscovery categoriesCount={categories.length} modules={categoryModules} activeCategory={category} railRef={categoryRail} onOpenSouvenirs={openSouvenirs} onSelectCategory={(name)=>{selectCategory(name);scrollToCatalog();}} onScroll={scrollCategories}/>}
       {!loading&&!error&&featuredProducts.length>0&&<section className="store-featured-module" aria-labelledby="store-featured-title"><div className="store-module-heading"><div><span className="site-eyebrow"><i/>SELECCIÓN VISUAL CORP</span><h3 id="store-featured-title">Productos destacados</h3></div><button type="button" onClick={()=>{selectCategory('Todos');scrollToCatalog();}}>Ver catálogo completo <ArrowRight size={15}/></button></div><div className="store-featured-grid">{featuredProducts.map(renderProductCard)}</div></section>}
-      <div id="catalogo-productos" className="store-product-browser-heading"><div><span className="site-eyebrow"><i/>CATÁLOGO COMPLETO</span><h3>Encuentra tu producto</h3><p>Filtra por familia o busca por nombre, material y uso.</p></div></div>
+      <div id="catalogo-productos" className="store-product-browser-heading" tabIndex={-1} role="group" aria-labelledby="store-product-browser-title"><div><span className="site-eyebrow"><i/>CATÁLOGO COMPLETO</span><h3 id="store-product-browser-title">Encuentra tu producto</h3><p>Filtra por familia o busca por nombre, material y uso.</p></div></div>
       <div className="store-catalog-controls" role="region" aria-label="Búsqueda y filtros del catálogo">
         <div className="store-category-rail" role="group" aria-label="Filtrar por familia"><button className={category==='Todos'?'active':''} type="button" aria-pressed={category==='Todos'} onClick={()=>selectCategory('Todos')}>Todo el catálogo <span>{products.length}</span></button>{categories.map(([name,count])=><button key={name} className={category===name?'active':''} type="button" aria-pressed={category===name} onClick={()=>selectCategory(name)}>{name}<span>{count}</span></button>)}</div>
         <div className="store-results-toolbar">
