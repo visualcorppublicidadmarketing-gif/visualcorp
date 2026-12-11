@@ -17,6 +17,7 @@ import { CommercialFinishingControls } from '../../components/CommercialFinishin
 import { calculateCommercialFinishing, emptyCommercialFinishing, sanitizeCommercialFinishing, snapshotCommercialFinishing, type CommercialFinishingValue } from '../../lib/commercialFinishing';
 import { calculatePOSPaymentBreakdown, clearPendingPOSBalancePayment, createPOSBalancePaymentKey, isDefinitivePOSBalancePaymentError, loadPendingPOSBalancePayments, savePendingPOSBalancePayment, type PendingPOSBalancePayment } from '../../lib/posPayments';
 import { prefillPrimaryPaymentAmount, selectPOSQuickAccessItems } from '../../lib/posQuickSale';
+import { preparePOSPublicRequestLines } from '../../lib/posPublicRequest';
 import { CommercialDocumentDetails, type CommercialDocumentKind } from '../../components/CommercialDocumentDetails';
 import { Dialog, Kbd, Sheet, useConfirm } from '../../components/ui/OperationalKit';
 import { LabelStudio, type LabelOrderPayload } from '../../features/tools/label-studio/LabelStudio';
@@ -62,6 +63,14 @@ const catalogContexts = [
   { kind: 'product', mode: 'area', label: 'Productos por m²' },
   { kind: 'service', mode: 'quantity', label: 'Servicios por cantidad' },
   { kind: 'service', mode: 'area', label: 'Servicios por m²' },
+] as const;
+const POS_WORK_AREA_OPTIONS = [
+  { key: 'design', label: 'Diseño', code: 'DIS' },
+  { key: 'print', label: 'Impresión', code: 'IMP' },
+  { key: 'structure', label: 'Taller · Estructura', code: 'TAL' },
+  { key: 'install', label: 'Instalación', code: 'TAL' },
+  { key: 'sublimation', label: 'Sublimación', code: 'SUB' },
+  { key: 'laser', label: 'Corte Láser', code: 'LAS' },
 ] as const;
 const normalizeCustomerPhone = (value) => { const digits=String(value||'').replace(/\D/g,'');return digits.startsWith('593')&&digits.length===12?`0${digits.slice(3)}`:digits; };
 type POSMaterialRequestDraft = { recipeId: string; quantity: string };
@@ -747,6 +756,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
   const appliedEntryQuote = useRef('');
   const appliedExpressRef = useRef('');
   const appliedRequestRef = useRef('');
+  const loadingRequestRef = useRef('');
   const fetchedMissingQuotesRef = useRef(new Set<string>());
   const canViewCatalog = hasPermission('catalog_admin', 'view');
   const canEditQuotes = hasPermission('quotes', 'edit');
@@ -763,6 +773,9 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
   const [fulfillment,setFulfillment]=useState({installationRequired:false,installationAddress:'',latitude:'',longitude:'',installationAt:'',deliveryAt:''});
   const [workOrderShortName,setWorkOrderShortName]=useState('');
   const [selectedWorkAreas,setSelectedWorkAreas]=useState<string[]>([]);
+  const selectedWorkAreaLabels=POS_WORK_AREA_OPTIONS.filter((area)=>selectedWorkAreas.includes(area.key)).map((area)=>area.label);
+  const selectedWorkAreaSummary=selectedWorkAreaLabels.length?selectedWorkAreaLabels.join(' · '):'Sin áreas seleccionadas';
+  const selectedWorkAreaSummaryText=selectedWorkAreaLabels.length?selectedWorkAreaLabels.length+(selectedWorkAreaLabels.length===1?' seleccionada · ':' seleccionadas · ')+selectedWorkAreaSummary:selectedWorkAreaSummary;
   const [structureSpecs,setStructureSpecs]=useState({dimensions:'',structureType:'',materials:'',notes:''});
   const [installNotes,setInstallNotes]=useState('');
   const [showLocationPicker,setShowLocationPicker]=useState(false);
@@ -810,6 +823,8 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
   const [configuredTaxRate,setConfiguredTaxRate]=useState(15);
   const [taxConfigurationStatus,setTaxConfigurationStatus]=useState<'loading'|'ready'|'error'>('loading');
   const [sourceRequestId, setSourceRequestId] = useState('');
+  const [requestHandoffError, setRequestHandoffError] = useState('');
+  const [requestHandoffRetry, setRequestHandoffRetry] = useState(0);
   const [quoteValidityDays, setQuoteValidityDays] = useState('15');
   const [quoteDepositPercent, setQuoteDepositPercent] = useState('50');
   const [quoteApplyIva, setQuoteApplyIva] = useState(true);
@@ -1686,7 +1701,11 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
       if(error)throw error;
       const rows=Array.isArray(data?.items)?data.items:[];
       const mapped=rows.map((row:any)=>({...row,total:Number(row.total)||0,adjustedTotal:Number(row.adjusted_total)||0,returnedValue:Number(row.returned_value)||0,paid:Number(row.paid)||0,settledRefund:Number(row.settled_refund)||0,balance:Number(row.balance)||0,customerCredit:Number(row.customer_credit)||0,quantity:Number(row.quantity)||0,pendingBalancePayment:Boolean(balancePaymentRecovery.pending[row.id])}));
-      setPosDaySales(mapped);setPosSalesHasMore(Boolean(data?.has_more));
+      setPosDaySales((current) => {
+        if (posSalesPage === 0) return mapped;
+        const existingIds = new Set(current.map((sale: any) => sale.id));
+        return [...current, ...mapped.filter((sale: any) => !existingIds.has(sale.id))];
+      });setPosSalesHasMore(Boolean(data?.has_more));
       setPosSalesSummary({totalCount:Number(data?.total_count)||0,totalAmount:Number(data?.total_amount)||0,totalBalance:Number(data?.total_balance)||0,commonMethod:String(data?.common_method||'—')});
       setPosSalesStatus('ready');
     }catch{setPosDaySales([]);setPosSalesHasMore(false);setPosSalesSummary({totalCount:0,totalAmount:0,totalBalance:0,commonMethod:'—'});setPosSalesStatus('error');}
@@ -2170,93 +2189,87 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
   }, [entryParams, data.catalog, catalogLinks, selectedBranchId, pendingSaleRecoveryMode, saleAssetsRecoveryStatus, navigate]);
   useEffect(() => {
     const fromRequest = entryParams.get('fromRequest');
-    if (!fromRequest || appliedRequestRef.current === fromRequest || !supabase || !organizationId || !(data.catalog || []).length) return;
-    appliedRequestRef.current = fromRequest;
+    if (!fromRequest || appliedRequestRef.current === fromRequest || loadingRequestRef.current === fromRequest || !supabase || !organizationId || !(data.catalog || []).length) return;
+    if (pendingSaleRecoveryMode || pendingSaleRecoveryError || pendingSaleSnapshotMissing || saleAssetsRecoveryStatus !== 'ready' || activeParkedOrderId) {
+      setRequestHandoffError('Resuelve la recuperación pendiente o la orden en espera antes de importar la solicitud web.');
+      return;
+    }
+    loadingRequestRef.current = fromRequest;
     let active = true;
     void (async () => {
       try {
         const { data: req, error } = await supabase
           .from('public_requests')
           .select('*')
-          .eq('organization_id', organizationId)
           .eq('id', fromRequest)
           .maybeSingle();
-        if (!active || error || !req) return;
+        if (!active) return;
+        if (error) {
+          setRequestHandoffError('No se pudo consultar la solicitud web. Verifica tu permiso CRM y vuelve a intentarlo.');
+          return;
+        }
+        if (!req) {
+          setRequestHandoffError('No encontramos la solicitud web o tu perfil no tiene permiso CRM para leerla.');
+          return;
+        }
+
+        const prepared = preparePOSPublicRequestLines(req, data.catalog || [], data.calculatorSettings || {});
+        if (prepared.unimportedCount > 0) {
+          setRequestHandoffError(`No se importaron los artículos: ${prepared.unimportedCount} de ${prepared.rawItems.length} no coincidieron con el catálogo. El pedido actual se conserva.`);
+          return;
+        }
+
+        const linkedCustomer = (data.customers || []).find((customer: any) => customer.id === req.customer_id);
+        const requestCustomer = linkedCustomer || (req.customer_id ? {
+          id: req.customer_id,
+          name: String(req.name || ''),
+          phone: String(req.phone || ''),
+          email: String(req.email || ''),
+          documentReference: '',
+        } : null);
+        const installationRequired = Boolean((req.quote_data?.request || req.quote_data)?.installation);
+
         setCommercialMode('quote');
         setSourceRequestId(req.id);
+        setSelectedCustomerSnapshot(requestCustomer);
         setForm((current) => ({
           ...current,
           quoteId: '',
-          customerId: req.customer_id || current.customerId,
-          customer: req.name || current.customer,
-          customerPhone: req.phone || current.customerPhone,
-          customerEmail: req.email || current.customerEmail,
-          description: req.message || current.description,
+          total: '',
+          amountPaid: '',
+          customerId: requestCustomer?.id || '',
+          customer: String(req.name || ''),
+          customerPhone: String(req.phone || ''),
+          customerEmail: String(req.email || ''),
+          customerDocumentReference: requestCustomer?.documentReference || '',
+          description: String(req.message || ''),
         }));
-        if (req.name) setCustomerQuery(req.name);
-        if (req.message) setQuoteNotes(String(req.message).slice(0, 1000));
-        const quoteReq = req.quote_data?.request || req.quote_data || null;
-        const rawItems = Array.isArray(quoteReq?.items) && quoteReq.items.length > 0
-          ? quoteReq.items
-          : quoteReq && (quoteReq.productName || quoteReq.productId || quoteReq.width || quoteReq.height)
-            ? [quoteReq]
-            : [];
-        if (rawItems.length > 0) {
-          const importedCartLines = rawItems.map((item: any) => {
-            const matched = (data.catalog || []).find((p: any) =>
-              (item.productId && (p.source_key === item.productId || p.id === item.productId))
-              || (item.productName && String(p.name || '').toLowerCase().trim() === String(item.productName || '').toLowerCase().trim()),
-            );
-            const qty = Math.max(1, Math.floor(Number(item.quantity || item.piece_quantity) || 1));
-            const widthCm = Math.max(1, Number(item.widthCm || item.width) || 100);
-            const heightCm = Math.max(1, Number(item.heightCm || item.height) || 100);
-            const isArea = matched ? matched.mode === 'area' : Boolean(item.widthCm || item.heightCm || item.width || item.height);
-            const calc = matched ? calculatePOSLine({
-              product: matched,
-              mode: isArea ? 'area' : 'quantity',
-              quantity: qty,
-              widthCm: isArea ? widthCm : undefined,
-              heightCm: isArea ? heightCm : undefined,
-              tier: 'pvp',
-              optionChoice: resolveAutoOptionChoice(matched, String(item.option || '')),
-            }) : null;
-            const unitPrice = calc ? calc.unitPrice : Math.max(0, Number(item.unitPrice || item.customUnitPrice) || 0);
-            const billed = calc ? calc.billedQuantity : (isArea ? Math.round(((widthCm * heightCm) / 10000) * qty * 10000) / 10000 : qty);
-            const lineTotal = calc ? calc.total : roundMoney(billed * unitPrice);
-            return {
-              key: globalThis.crypto?.randomUUID?.() || `req-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-              productId: matched?.id || '',
-              sku: matched?.sku || 'SOLICITUD',
-              name: matched?.name || String(item.productName || item.name || req.service || 'Artículo solicitado'),
-              family: matched?.family || 'Solicitud web',
-              image: matched?.image || '',
-              inventoryVariantId: '',
-              mode: isArea ? 'area' : 'quantity',
-              quantity: qty,
-              billingQuantity: billed,
-              unit: isArea ? 'm²' : matched?.unit || 'unidad',
-              unitPrice,
-              baseUnitPrice: calc ? calc.baseUnitPrice : unitPrice,
-              total: lineTotal,
-              finishing: snapshotCommercialFinishing(item.finishing, qty, data.calculatorSettings || {}),
-              widthCm: isArea ? widthCm : null,
-              heightCm: isArea ? heightCm : null,
-              areaPerPiece: calc ? calc.areaPerPiece : null,
-              areaTotal: calc ? calc.areaTotal : null,
-              pricingTier: 'pvp',
-              pricingTierLabel: 'Normal',
-              optionChoice: String(item.option || ''),
-              customUnitPriceApplied: !calc,
-              description: String(item.description || item.productName || req.service || 'Solicitud web'),
-            };
-          }).filter((line: any) => line.total > 0 || line.productId);
-          if (importedCartLines.length) setCart(importedCartLines);
-        }
-        flash('Solicitud web cargada en modo Cotización.');
-      } catch { /* ignore request lookup issue */ }
+        setCustomerQuery(String(req.name || ''));
+        setQuoteNotes(String(req.message || '').slice(0, 1000));
+        setCart(prepared.cartLines);
+        setSelectedQuoteVariants({});
+        setDiscountPercent('0');
+        setDiscountReason('');
+        setMaterialRequestsByLine({});
+        setProductionByLine({});
+        setFulfillment({ installationRequired, installationAddress: '', latitude: '', longitude: '', installationAt: '', deliveryAt: '' });
+        setSelectedWorkAreas(installationRequired ? ['install'] : []);
+        setPayments([{ id: 'payment-1', method: 'Efectivo', amount: '', reference: '', note: '' }]);
+        setClientBriefHtml('<p></p>');
+        setCheckoutStep('order');
+        appliedRequestRef.current = fromRequest;
+        setRequestHandoffError('');
+      } catch {
+        if (active) setRequestHandoffError('No se pudo preparar la solicitud web. Revisa los datos y vuelve a intentarlo.');
+      } finally {
+        if (loadingRequestRef.current === fromRequest) loadingRequestRef.current = '';
+      }
     })();
-    return () => { active = false; };
-  }, [entryParams, organizationId, data.catalog, data.calculatorSettings]);
+    return () => {
+      active = false;
+      if (loadingRequestRef.current === fromRequest) loadingRequestRef.current = '';
+    };
+  }, [entryParams, organizationId, data.catalog, data.calculatorSettings, pendingSaleRecoveryMode, pendingSaleRecoveryError, pendingSaleSnapshotMissing, saleAssetsRecoveryStatus, activeParkedOrderId, requestHandoffRetry]);
   const copyQuickProductWhatsApp = async () => {
     if (!selectedCartProduct || !cartCalculation) return;
     const tierLabel = { pvp: 'Normal', instalacion: 'Con instalación', corporativo: 'Corporativo' }[cartPriceTier] || 'Normal';
@@ -2909,6 +2922,14 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
           </UiBadge>
         </div>}
       />
+      {requestHandoffError && <UiNotice tone="warning" title="Solicitud web no cargada">
+        <p>{requestHandoffError}</p>
+        <button type="button" className="button button-outline" onClick={() => {
+          appliedRequestRef.current = '';
+          setRequestHandoffError('');
+          setRequestHandoffRetry((attempt) => attempt + 1);
+        }}>Reintentar importación</button>
+      </UiNotice>}
       {lastSavedQuote && (
         <section className="pos-sale-success" role="status" aria-live="polite">
           <span className="pos-sale-success-icon"><FileText size={19}/></span>
@@ -2940,7 +2961,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
               className={`pos-branch-pill${form.branchCode===branch.code?' is-active':''}`}
               aria-pressed={form.branchCode===branch.code}
               disabled={Boolean(activeParkedOrderId)&&form.branchCode!==branch.code}
-              onClick={()=>setForm((current)=>({...current,branchCode:branch.code}))}
+              onClick={()=>{setPosSalesPage(0);setPosDaySales([]);setForm((current)=>({...current,branchCode:branch.code}));}}
             >{branch.name||branch.code}</button>)}
           </div>
           <UiBadge tone={catalogLinkStatus==='ready'?'success':catalogLinkStatus==='error'?'danger':'neutral'} className="pos-counter-link-badge">
@@ -3115,7 +3136,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
             </select>
             <small className="pos-field-help">Puedes armar una venta nueva o cargar una cotización aprobada con su precio confirmado.</small>
           </label>
-          <label className="pos-payment-fields pos-branch-selector"><span>Sucursal</span><select value={form.branchCode} disabled={!checkoutBranches.length||Boolean(activeParkedOrderId)} onChange={(event)=>setForm((current)=>({...current,branchCode:event.target.value}))}>{checkoutBranches.length?checkoutBranches.map((branch)=><option key={branch.id} value={branch.code}>{branch.name||branch.code}</option>):<option value={form.branchCode}>{branchName}</option>}</select><small className="pos-field-help">{activeParkedOrderId?'La sucursal queda fija mientras editas una orden recuperada.':'Define de qué inventario se descuenta y en qué caja ingresa.'}</small></label>
+          <label className="pos-payment-fields pos-branch-selector"><span>Sucursal</span><select value={form.branchCode} disabled={!checkoutBranches.length||Boolean(activeParkedOrderId)} onChange={(event)=>{setPosSalesPage(0);setPosDaySales([]);setForm((current)=>({...current,branchCode:event.target.value}));}}>{checkoutBranches.length?checkoutBranches.map((branch)=><option key={branch.id} value={branch.code}>{branch.name||branch.code}</option>):<option value={form.branchCode}>{branchName}</option>}</select><small className="pos-field-help">{activeParkedOrderId?'La sucursal queda fija mientras editas una orden recuperada.':'Define de qué inventario se descuenta y en qué caja ingresa.'}</small></label>
         </div>
         <POSCustomerPicker customers={data.customers||[]} remoteMatches={customerLookupActive&&canSearchCustomers&&!form.customerId&&customerSearch.results!==null&&!customerSearch.error?customerSearch.results:null} searchingCustomers={customerSearch.loading} searchError={customerSearch.error} onRetrySearch={()=>setCustomerSearchRequest((request)=>request+1)} canShowMore={Boolean(customerSearch.hasMore&&customerSearchLimit<20)} onShowMore={()=>setCustomerSearchLimit(20)} selectedCustomer={selectedCustomer} duplicateCustomer={duplicateCustomer} customerName={form.customer} onNewNameChange={(value)=>setForm((current)=>({...current,customer:value}))} query={customerQuery} onQueryChange={updateCustomerQuery} onSelect={choosePOSCustomer} phone={form.customerPhone} email={form.customerEmail} documentReference={form.customerDocumentReference} onContactChange={(field,value)=>setForm((current)=>({...current,[field==='phone'?'customerPhone':field==='email'?'customerEmail':'customerDocumentReference']:value}))} canViewSales={canViewCustomerHistory} historyLoading={customerHistory.loading} historyCount={customerHistory.count} historySummary={customerHistory.summary} recentPurchases={customerHistory.rows} onOpenPurchase={(purchase)=>setDetailTarget({kind:'sale',id:purchase.id,code:purchase.code})}/>
         <section className="pos-work-order-box" aria-label="Orden de Trabajo General y división por áreas">
@@ -3140,34 +3161,36 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
             <button type="button" className="button button-outline" onClick={()=>{setSelectedWorkAreas(['design','print']);setFulfillment((c)=>({...c,installationRequired:false}));}}>Diseño + Impresión</button>
             <button type="button" className="button button-outline" onClick={()=>{setSelectedWorkAreas(['design','print','structure','install']);setFulfillment((c)=>({...c,installationRequired:true}));}}>Rótulo completo (Diseño + Impresión + Estructura + Instalación)</button>
           </div>
-          <div className="pos-work-area-grid" role="group" aria-label="Áreas de producción">
-            {[
-              {key:'design',label:'Diseño (DIS)'},
-              {key:'print',label:'Impresión (IMP)'},
-              {key:'structure',label:'Taller · Estructura (TAL)'},
-              {key:'install',label:'Instalación (TAL)'},
-              {key:'sublimation',label:'Sublimación (SUB)'},
-              {key:'laser',label:'Corte Láser (LAS)'},
-            ].map((areaOpt)=>{
-              const checked=selectedWorkAreas.includes(areaOpt.key);
-              return (
-                <label key={areaOpt.key} className={`pos-work-area-chip${checked?' is-selected':''}`}>
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    onChange={(event)=>{
-                      const isOn=event.target.checked;
-                      setSelectedWorkAreas((cur)=>isOn?[...new Set([...cur,areaOpt.key])]:cur.filter((k)=>k!==areaOpt.key));
-                      if(areaOpt.key==='install'){
-                        setFulfillment((cur)=>({...cur,installationRequired:isOn}));
-                      }
-                    }}
-                  />
-                  <span>{areaOpt.label}</span>
-                </label>
-              );
-            })}
-          </div>
+          <details className="pos-work-area-disclosure">
+            <summary>
+              <span className="pos-work-area-summary-copy">
+                <strong>Áreas de producción</strong>
+                <small>{selectedWorkAreaSummaryText}</small>
+              </span>
+              <ChevronDown className="pos-work-area-chevron" size={16} aria-hidden="true"/>
+            </summary>
+            <div className="pos-work-area-grid" role="group" aria-label="Áreas de producción">
+              {POS_WORK_AREA_OPTIONS.map((areaOpt)=>{
+                const checked=selectedWorkAreas.includes(areaOpt.key);
+                return (
+                  <label key={areaOpt.key} className={'pos-work-area-chip'+(checked?' is-selected':'')}>
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={(event)=>{
+                        const isOn=event.target.checked;
+                        setSelectedWorkAreas((cur)=>isOn?[...new Set([...cur,areaOpt.key])]:cur.filter((k)=>k!==areaOpt.key));
+                        if(areaOpt.key==='install'){
+                          setFulfillment((cur)=>({...cur,installationRequired:isOn}));
+                        }
+                      }}
+                    />
+                    <span>{areaOpt.label} ({areaOpt.code})</span>
+                  </label>
+                );
+              })}
+            </div>
+          </details>
           {selectedWorkAreas.includes('structure')&&(
             <div className="pos-work-subcard">
               <strong>Orden para Taller · Fabricación de estructura</strong>
@@ -3336,7 +3359,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
           <div className="pos-stage-heading"><span className="eyebrow">ETAPA 2 DE 3</span><h3>Detalles del trabajo</h3><p>Completa producción, entrega y referencias cuando el pedido las necesite.</p></div>
           <POSMaterialUsage lines={saleMaterialLines} recipes={materialRecipes} inventory={commercialInventory} branchId={selectedBranchId} values={materialRequestsByLine} status={materialRecipesStatus} onChange={updateMaterialRequest} onRetry={()=>setMaterialRecipesReload((value)=>value+1)}/>
         <POSProductionDetails lines={productionLines} values={productionByLine} routeByProduct={recommendedWorkflowByProduct} routeSourceByProduct={workflowSourceByProduct} templates={workflowTemplates} routeStatus={workflowRouteStatus} onChange={(lineKey,value)=>setProductionByLine((current)=>({...current,[lineKey]:value}))}/>
-        <section className="pos-fulfillment-fields" aria-labelledby="pos-fulfillment-title"><div><span className="eyebrow">ENTREGA Y PRODUCCIÓN</span><h3 id="pos-fulfillment-title">Fechas y ubicación del pedido</h3><p>Se guardan con la venta para que Finanzas y Producción consulten la misma información.</p></div><label className="pos-install-toggle"><input type="checkbox" checked={fulfillment.installationRequired} onChange={(event)=>setFulfillment({...fulfillment,installationRequired:event.target.checked})}/> Requiere instalación</label>{fulfillment.installationRequired&&<><label>Ubicación de instalación<input value={fulfillment.installationAddress} onChange={(event)=>setFulfillment({...fulfillment,installationAddress:event.target.value})} placeholder="Dirección o referencia"/></label><div className="pos-location-tools"><button type="button" className="button button-outline" onClick={()=>setShowLocationPicker(true)}>Ubicar en Google Maps</button>{fulfillment.latitude&&fulfillment.longitude&&<span>Pin guardado · {fulfillment.latitude}, {fulfillment.longitude}</span>}</div><GoogleMapsPreview url={mapLink} address={fulfillment.installationAddress} coordinates={fulfillment.latitude&&fulfillment.longitude?`${fulfillment.latitude},${fulfillment.longitude}`:""}/><div className="pos-cart-inputs"><label>Latitud (opcional)<input inputMode="decimal" value={fulfillment.latitude} onChange={(event)=>setFulfillment({...fulfillment,latitude:event.target.value})} placeholder="-2.1234567"/></label><label>Longitud (opcional)<input inputMode="decimal" value={fulfillment.longitude} onChange={(event)=>setFulfillment({...fulfillment,longitude:event.target.value})} placeholder="-79.1234567"/></label></div><label>Instalación estimada<input type="datetime-local" value={fulfillment.installationAt} onChange={(event)=>setFulfillment({...fulfillment,installationAt:event.target.value})}/></label></>}<label>Fecha de entrega<input type="datetime-local" value={fulfillment.deliveryAt} onChange={(event)=>setFulfillment({...fulfillment,deliveryAt:event.target.value})}/></label></section>{showLocationPicker&&<div className="pos-map-backdrop" role="presentation" onMouseDown={(event)=>{if(event.target===event.currentTarget)setShowLocationPicker(false);}}><section className="pos-map-dialog" role="dialog" aria-modal="true" aria-labelledby="pos-map-title"><div className="panel-heading"><div><span className="eyebrow">UBICACIÓN DEL PEDIDO</span><h2 id="pos-map-title">Selecciona el lugar</h2></div><button className="icon-button" type="button" aria-label="Cerrar mapa" onClick={()=>setShowLocationPicker(false)}><X size={17}/></button></div><p>Abre Google Maps para buscar el sitio o colocar un pin. Puedes pegar el enlace compartido tal como lo copiaste, sin escribir https://.</p><label>Dirección o referencia<input value={fulfillment.installationAddress} onChange={(event)=>setFulfillment({...fulfillment,installationAddress:event.target.value})} placeholder="Busca la dirección o el sitio"/></label><label>Enlace compartido de Google Maps<input type="text" inputMode="url" autoCapitalize="off" autoCorrect="off" value={mapLink} onChange={(event)=>{setMapLink(event.target.value);const point=coordinatesFromMapLink(event.target.value);if(point)setFulfillment(current=>({...current,...point}));}} placeholder="maps.app.goo.gl/… o google.com/maps/…"/></label><GoogleMapsPreview url={mapLink} address={fulfillment.installationAddress} coordinates={fulfillment.latitude&&fulfillment.longitude?`${fulfillment.latitude},${fulfillment.longitude}`:""}/><div className="pos-map-coordinates"><label>Latitud<input inputMode="decimal" value={fulfillment.latitude} onChange={(event)=>setFulfillment({...fulfillment,latitude:event.target.value})}/></label><label>Longitud<input inputMode="decimal" value={fulfillment.longitude} onChange={(event)=>setFulfillment({...fulfillment,longitude:event.target.value})}/></label></div><div className="pos-submit-actions"><a className="button button-outline" href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(fulfillment.latitude&&fulfillment.longitude?`${fulfillment.latitude},${fulfillment.longitude}`:fulfillment.installationAddress||'Milagro, Ecuador')}`} target="_blank" rel="noreferrer">Abrir Google Maps</a><button className="button button-dark" type="button" onClick={()=>setShowLocationPicker(false)}>Guardar ubicación</button></div></section></div>}
+        <section className="pos-fulfillment-fields" aria-labelledby="pos-fulfillment-title"><div><span className="eyebrow">ENTREGA Y PRODUCCIÓN</span><h3 id="pos-fulfillment-title">Fechas y ubicación del pedido</h3><p>Se guardan con la venta para que Finanzas y Producción consulten la misma información.</p></div><label className="pos-install-toggle"><input type="checkbox" checked={fulfillment.installationRequired} onChange={(event)=>{const required=event.target.checked;setFulfillment((current)=>({...current,installationRequired:required}));setSelectedWorkAreas((current)=>required?[...new Set([...current,'install'])]:current.filter((area)=>area!=='install'));}}/> Requiere instalación</label>{fulfillment.installationRequired&&<><label>Ubicación de instalación<input value={fulfillment.installationAddress} onChange={(event)=>setFulfillment({...fulfillment,installationAddress:event.target.value})} placeholder="Dirección o referencia"/></label><div className="pos-location-tools"><button type="button" className="button button-outline" onClick={()=>setShowLocationPicker(true)}>Ubicar en Google Maps</button>{fulfillment.latitude&&fulfillment.longitude&&<span>Pin guardado · {fulfillment.latitude}, {fulfillment.longitude}</span>}</div><GoogleMapsPreview url={mapLink} address={fulfillment.installationAddress} coordinates={fulfillment.latitude&&fulfillment.longitude?`${fulfillment.latitude},${fulfillment.longitude}`:""}/><div className="pos-cart-inputs"><label>Latitud (opcional)<input inputMode="decimal" value={fulfillment.latitude} onChange={(event)=>setFulfillment({...fulfillment,latitude:event.target.value})} placeholder="-2.1234567"/></label><label>Longitud (opcional)<input inputMode="decimal" value={fulfillment.longitude} onChange={(event)=>setFulfillment({...fulfillment,longitude:event.target.value})} placeholder="-79.1234567"/></label></div><label>Instalación estimada<input type="datetime-local" value={fulfillment.installationAt} onChange={(event)=>setFulfillment({...fulfillment,installationAt:event.target.value})}/></label></>}<label>Fecha de entrega<input type="datetime-local" value={fulfillment.deliveryAt} onChange={(event)=>setFulfillment({...fulfillment,deliveryAt:event.target.value})}/></label></section>{showLocationPicker&&<div className="pos-map-backdrop" role="presentation" onMouseDown={(event)=>{if(event.target===event.currentTarget)setShowLocationPicker(false);}}><section className="pos-map-dialog" role="dialog" aria-modal="true" aria-labelledby="pos-map-title"><div className="panel-heading"><div><span className="eyebrow">UBICACIÓN DEL PEDIDO</span><h2 id="pos-map-title">Selecciona el lugar</h2></div><button className="icon-button" type="button" aria-label="Cerrar mapa" onClick={()=>setShowLocationPicker(false)}><X size={17}/></button></div><p>Abre Google Maps para buscar el sitio o colocar un pin. Puedes pegar el enlace compartido tal como lo copiaste, sin escribir https://.</p><label>Dirección o referencia<input value={fulfillment.installationAddress} onChange={(event)=>setFulfillment({...fulfillment,installationAddress:event.target.value})} placeholder="Busca la dirección o el sitio"/></label><label>Enlace compartido de Google Maps<input type="text" inputMode="url" autoCapitalize="off" autoCorrect="off" value={mapLink} onChange={(event)=>{setMapLink(event.target.value);const point=coordinatesFromMapLink(event.target.value);if(point)setFulfillment(current=>({...current,...point}));}} placeholder="maps.app.goo.gl/… o google.com/maps/…"/></label><GoogleMapsPreview url={mapLink} address={fulfillment.installationAddress} coordinates={fulfillment.latitude&&fulfillment.longitude?`${fulfillment.latitude},${fulfillment.longitude}`:""}/><div className="pos-map-coordinates"><label>Latitud<input inputMode="decimal" value={fulfillment.latitude} onChange={(event)=>setFulfillment({...fulfillment,latitude:event.target.value})}/></label><label>Longitud<input inputMode="decimal" value={fulfillment.longitude} onChange={(event)=>setFulfillment({...fulfillment,longitude:event.target.value})}/></label></div><div className="pos-submit-actions"><a className="button button-outline" href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(fulfillment.latitude&&fulfillment.longitude?`${fulfillment.latitude},${fulfillment.longitude}`:fulfillment.installationAddress||'Milagro, Ecuador')}`} target="_blank" rel="noreferrer">Abrir Google Maps</a><button className="button button-dark" type="button" onClick={()=>setShowLocationPicker(false)}>Guardar ubicación</button></div></section></div>}
         <label>Notas internas<textarea rows={2} value={form.description} onChange={(event)=>setForm({...form,description:event.target.value})} placeholder="Detalles acordados para esta orden"/></label><section className="panel"><div className="panel-heading"><div><span className="eyebrow">BRIEF DEL TRABAJO</span><h3>Descripción e indicaciones</h3></div></div><Suspense fallback={<div className="muted" role="status">Cargando editor…</div>}><RichTextEditor label="Descripción enriquecida" value={clientBriefHtml} onChange={setClientBriefHtml} minHeight={150} placeholder="Describe el diseño, materiales, ubicación, acabados o solicitudes del cliente…"/></Suspense></section>{form.quoteId&&<CommercialAssetsGallery kind="quote" documentId={form.quoteId}/>}{saleAssetsRecoveryNotice&&<UiNotice tone={saleAssetsRecoveryStatus==='error'?'warning':'info'} title={saleAssetsRecoveryStatus==='error'?'Adjuntos conservados localmente':'Adjuntos recuperados'}><p>{saleAssetsRecoveryNotice}</p></UiNotice>}{saleAssetsRecoveryStatus==='loading'?<UiNotice tone="info" title="Recuperando adjuntos"><p>Estoy comprobando los archivos guardados antes de habilitar otra venta.</p></UiNotice>:<CommercialAssetsEditor value={saleAssets} onChange={handleSaleAssetsChange} label="Fotos del sitio, referencias y diseños"/>}
           <div className="pos-step-actions"><button className="button button-outline" type="button" onClick={()=>setCheckoutStep('order')}>Volver al pedido</button><button className="button button-dark" type="button" onClick={continueToPayment}>Revisar y cobrar <ChevronRight size={15}/></button></div>
         </section>}
