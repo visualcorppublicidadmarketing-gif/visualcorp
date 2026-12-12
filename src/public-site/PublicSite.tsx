@@ -21,6 +21,7 @@ import { FloatInput, FloatTextarea, FeedbackAlert } from '../components/ui/FormC
 import { SelectDropdown } from '../components/ui/SelectDropdown';
 import { AnimatedThemeToggler } from '../components/ui/AnimatedThemeToggler';
 import { PublicSiteContextMenu } from './PublicSiteContextMenu';
+import { PublicPointer } from './PublicPointer';
 import { FooterParticles } from './FooterParticles';
 import { MobileBottomNavigation } from './MobileBottomNavigation';
 import { AmbientVideoLayer, type AmbientVideoClip } from './AmbientVideoLayer';
@@ -41,6 +42,7 @@ import './mobile-bottom-navigation.css';
 import './navigation-refinement.css';
 import './ui-libraries.css';
 import './glass-refresh.css';
+import './public-motion.css';
 
 const wordmark = '/brand/visualcorp-wordmark.png';
 const familyInfo = (id) => publicServiceFamilies.find((family) => family.id === id);
@@ -343,7 +345,11 @@ function SiteFooter({ theme }: { theme: 'light' | 'dark' }) {
 
 export function PublicSiteLayout() {
   const location = useLocation();
-  const reduceMotion = useReducedMotion();
+  const initialPath = useRef(location.pathname);
+  const hasNavigated = useRef(false);
+  useEffect(() => {
+    if (location.pathname !== initialPath.current) hasNavigated.current = true;
+  }, [location.pathname]);
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     try { return localStorage.getItem('visualcorp-public-theme-v1') === 'light' ? 'light' : 'dark'; } catch { return 'dark'; }
   });
@@ -356,7 +362,21 @@ export function PublicSiteLayout() {
   useEffect(() => {
     if (!location.hash) window.scrollTo(0, 0);
   }, [location.pathname]);
-  return <div className="public-site"><a className="site-skip-link" href="#main-content">Saltar al contenido principal</a><ScrollProgress/><PublicSiteContextMenu/><SiteHeader theme={theme} onThemeChange={changeTheme}/><main id="main-content" className="site-main" tabIndex={-1}><motion.div key={location.pathname} className="vc-route-frame" initial={reduceMotion ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: reduceMotion ? 0 : 0.28 }}><Outlet/></motion.div></main><SiteFooter theme={theme}/></div>;
+  return (
+    <div className="public-site">
+      <a className="site-skip-link" href="#main-content">Saltar al contenido principal</a>
+      <ScrollProgress />
+      <PublicSiteContextMenu />
+      <PublicPointer pathname={location.pathname} />
+      <SiteHeader theme={theme} onThemeChange={changeTheme} />
+      <main id="main-content" className="site-main" tabIndex={-1}>
+        <div key={location.pathname} className="vc-route-frame" data-route-enter={hasNavigated.current || location.pathname !== initialPath.current || undefined}>
+          <Outlet />
+        </div>
+      </main>
+      <SiteFooter theme={theme} />
+    </div>
+  );
 }
 
 function Eyebrow({ children, light = false }) { return <span className={`site-eyebrow${light ? ' light' : ''}`}><i/>{children}</span>; }

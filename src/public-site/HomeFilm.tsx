@@ -364,6 +364,7 @@ export function HomeFilm({
         {/* Calibrated cinema vignettes & grain */}
         <div className="home-film-scrim" aria-hidden="true" />
         <div className="home-film-grain" aria-hidden="true" />
+        <div className="home-film-print-light" aria-hidden="true" />
 
         {/* Chromatic print-light orbit: a restrained animated frame for Visualito */}
         <div className="home-film-spectrum" aria-hidden="true">

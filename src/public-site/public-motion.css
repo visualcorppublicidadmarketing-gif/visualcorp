@@ -1,0 +1,82 @@
+.home-film-print-light,
+.home-solutions-print-light {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+}
+
+.home-film-print-light {
+  z-index: 3;
+  background: linear-gradient(108deg,
+    transparent 37%, #12c8ff18 43%, #41eaff70 47%,
+    #faf1ff8c 49%, #fa51b25c 51%, #fcac3929 55%, transparent 65%);
+  mix-blend-mode: screen;
+}
+
+.home-solutions-print-light {
+  background: linear-gradient(110deg,
+    transparent 31%, #47dbff32 45%, #fff9 50%, #ff62bc40 55%, transparent 69%);
+  mix-blend-mode: screen;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .home-film[data-scene="0"] .home-film-print-light {
+    animation: vc-print-exposure 1.65s cubic-bezier(0.2, 0.7, 0.25, 1) 180ms both;
+  }
+
+  .vc-route-frame[data-route-enter] {
+    animation: vc-route-exposure 320ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .site-mega-panel .site-mega-intro,
+  .site-mega-panel :is(.site-mega-services, .site-explore-links, .site-company-links) > a,
+  .mobile-bottom-sheet-grid > a {
+    animation: vc-menu-item-in 350ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .site-mega-panel :is(.site-mega-services, .site-explore-links, .site-company-links) > a,
+  .mobile-bottom-sheet-grid > a {
+    animation-delay: 40ms;
+  }
+
+  .site-mega-panel :is(.site-mega-services, .site-explore-links, .site-company-links) > a:nth-child(n+3),
+  .mobile-bottom-sheet-grid > a:nth-child(n+3) {
+    animation-delay: 80ms;
+  }
+
+  .site-mega-panel :is(.site-mega-services, .site-explore-links, .site-company-links) > a:nth-child(n+5),
+  .mobile-bottom-sheet-grid > a:nth-child(n+5) {
+    animation-delay: 120ms;
+  }
+
+  .home-solutions-bento-link svg {
+    transition: translate 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .home-solutions-bento-card:focus-visible .home-solutions-bento-link svg {
+    translate: 4px -4px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) {
+  .home-solutions-bento-card:hover .home-solutions-bento-link svg {
+    translate: 4px -4px;
+  }
+}
+
+@keyframes vc-print-exposure {
+  0% { transform: translateX(-100%); opacity: 0; }
+  35% { opacity: 0.85; }
+  100% { transform: translateX(100%); opacity: 0; }
+}
+
+@keyframes vc-route-exposure {
+  from { opacity: 0.48; }
+  to { opacity: 1; }
+}
+
+@keyframes vc-menu-item-in {
+  from { opacity: 0.4; translate: 0 8px; }
+  to { opacity: 1; translate: 0 0; }
+}

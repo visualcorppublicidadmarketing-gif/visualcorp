@@ -480,6 +480,7 @@ function ProcessSection({ onOpenOrientator }: { onOpenOrientator: () => void }) 
 }
 
 export function PublicHomePage() {
+  const reduceMotion = useReducedMotion();
   const { data } = useWorkspace();
   const navigate = useNavigate();
   const services = data.services.filter((service: { enabled: boolean }) => service.enabled);
@@ -741,10 +742,33 @@ export function PublicHomePage() {
               spotlight
               className="home-solutions-bento-card"
             >
-              <div className="home-solutions-bento-media">
+              <motion.div
+                className="home-solutions-bento-media"
+                initial={reduceMotion ? false : 'ready'}
+                whileInView={reduceMotion ? undefined : 'exposed'}
+                viewport={{ once: true, amount: 0.35 }}
+              >
                 <img src={env.primaryImage} alt={`${env.title} — referencia conceptual`} loading="lazy" decoding="async" />
+                {!reduceMotion && (
+                  <motion.span
+                    className="home-solutions-print-light"
+                    aria-hidden="true"
+                    variants={{
+                      ready: { x: '-125%', opacity: 0 },
+                      exposed: {
+                        x: ['-125%', '0%', '125%'],
+                        opacity: [0, 0.75, 0],
+                        transition: {
+                          duration: 0.86,
+                          delay: (index % 3) * 0.09,
+                          ease: [0.22, 1, 0.36, 1],
+                        },
+                      },
+                    }}
+                  />
+                )}
                 <span className="home-solutions-bento-index">0{index + 1}</span>
-              </div>
+              </motion.div>
               <div className="home-solutions-bento-copy">
                 <h3>{env.title}</h3>
                 <p>{env.subtitle}</p>
