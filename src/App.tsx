@@ -130,31 +130,35 @@ function RouteNotFound() {
   </main>;
 }
 
+const publicRoutes = [
+  { path: '/', element: <PublicHomePage/> },
+  { path: '/servicios', element: <ServicesIndexPage/> },
+  { path: '/soluciones', element: <SolutionsIndexPage/> },
+  { path: '/servicios/:slug', element: <ServiceDetailPage/> },
+  { path: '/nosotros', element: <AboutPage/> },
+  { path: '/como-trabajamos', element: <ProcessPage/> },
+  { path: '/contacto', element: <ContactPage/> },
+  { path: '/pagos', element: <PaymentsPage/> },
+  { path: '/cotizador', element: <MultiPageQuotePage/> },
+  { path: '/tienda', element: <StorefrontPage/> },
+  { path: '/tienda/promociones', element: <StorePromotionsPage/> },
+  { path: '/herramientas', element: <CreativeToolsPage/> },
+  { path: '/portafolio', element: <PortfolioIndexPage/> },
+  { path: '/portafolio/:slug', element: <PortfolioDetailPage/> },
+  { path: '/blog', element: <BlogIndexPage/> },
+  { path: '/blog/:slug', element: <ArticleDetailPage/> },
+  { path: '/publicaciones', element: <PublicationIndexPage/> },
+  { path: '/publicaciones/:slug', element: <PublicationDetailPage/> },
+  { path: '/seguimiento', element: <ClientOrderPortalPage/> },
+  { path: '/seguimiento/:code', element: <ClientOrderPortalPage/> },
+];
+
 function AppRouter() {
   const location=useLocation();
   if(location.pathname==='/publico') return <Navigate to="/" replace/>;
   return <AppErrorBoundary resetKey={`${location.pathname}${location.search}`}><Suspense fallback={<RouteLoadingFallback />}><Routes>
-    <Route element={<PublicSiteLayout/>}>
-      <Route path="/" element={<PublicHomePage/>}/>
-      <Route path="/servicios" element={<ServicesIndexPage/>}/>
-      <Route path="/soluciones" element={<SolutionsIndexPage/>}/>
-      <Route path="/servicios/:slug" element={<ServiceDetailPage/>}/>
-      <Route path="/nosotros" element={<AboutPage/>}/>
-      <Route path="/como-trabajamos" element={<ProcessPage/>}/>
-      <Route path="/contacto" element={<ContactPage/>}/>
-      <Route path="/pagos" element={<PaymentsPage/>}/>
-      <Route path="/cotizador" element={<MultiPageQuotePage/>}/>
-      <Route path="/tienda" element={<StorefrontPage/>}/>
-      <Route path="/tienda/promociones" element={<StorePromotionsPage/>}/>
-      <Route path="/herramientas" element={<CreativeToolsPage/>}/>
-      <Route path="/portafolio" element={<PortfolioIndexPage/>}/>
-      <Route path="/portafolio/:slug" element={<PortfolioDetailPage/>}/>
-      <Route path="/blog" element={<BlogIndexPage/>}/>
-      <Route path="/blog/:slug" element={<ArticleDetailPage/>}/>
-      <Route path="/publicaciones" element={<PublicationIndexPage/>}/>
-      <Route path="/publicaciones/:slug" element={<PublicationDetailPage/>}/>
-      <Route path="/seguimiento" element={<ClientOrderPortalPage/>}/>
-      <Route path="/seguimiento/:code" element={<ClientOrderPortalPage/>}/>
+    <Route element={<PublicSiteLayout publicRoutes={publicRoutes.map(({ path }) => path)}/>}>
+      {publicRoutes.map(({ path, element }) => <Route key={path} path={path} element={element}/>)}
     </Route>
     <Route path="/control-impresora" element={<PrinterRemotePublicPage/>}/>
     <Route path="/control-impresora/:code" element={<PrinterRemotePublicPage/>}/>
