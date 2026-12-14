@@ -48,6 +48,7 @@ import {
   type PublicServiceId,
 } from './content';
 import { ServiceKeycap, getServiceKeycapColor } from './ServiceKeycap';
+import { HomePreloader } from './HomePreloader';
 import './home-page.css';
 import { HomeFilm } from './HomeFilm';
 import { AmbientVideoLayer } from './AmbientVideoLayer';
@@ -554,6 +555,7 @@ export function PublicHomePage() {
 
   return (
     <div className="vc-home">
+      <HomePreloader />
       <PageMeta
         title="Inicio"
         description="Visual Corp en Milagro, Ecuador: diseño gráfico, impresión, rótulos, gran formato, corte láser, textil y soluciones visuales para tu marca."
@@ -657,7 +659,7 @@ export function PublicHomePage() {
                       </span>
                     </div>
                     <div className="home-service-art is-originkit-keyboard" style={{ color: keycapColor }} aria-hidden="true">
-                      <ServiceKeycap serviceId={serviceId} className="home-service-keycap-stage" interactive />
+                      <ServiceKeycap serviceId={serviceId} className="home-service-keycap-stage" interactive warmupOrder={index} />
                     </div>
                     <div className="home-service-copy">
                       <h3>{service.name}</h3>

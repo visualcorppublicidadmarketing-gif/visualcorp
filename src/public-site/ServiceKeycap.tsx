@@ -4,7 +4,8 @@ import { useInView } from 'motion/react';
 import type { PublicServiceId } from './content';
 import './service-keycap.css';
 
-const OriginkitSingleGlassKeyboard = lazy(() => import('@/components/originkit/ui/single-glass-keyboard'));
+export const preloadServiceKeycap = () => import('@/components/originkit/ui/single-glass-keyboard');
+const OriginkitSingleGlassKeyboard = lazy(preloadServiceKeycap);
 
 const serviceKeycapVisuals: Record<PublicServiceId, { Icon: typeof Printer; mark: string; color: string }> = {
   impresion: { Icon: Printer, mark: '/public-site/originkit/printer-mark.svg', color: '#FFFFFF' },
@@ -15,6 +16,19 @@ const serviceKeycapVisuals: Record<PublicServiceId, { Icon: typeof Printer; mark
   eventos: { Icon: ScanLine, mark: '/public-site/originkit/events-mark.svg', color: '#82DDF3' },
 };
 
+export async function prepareServiceKeycaps() {
+  await Promise.all([
+    preloadServiceKeycap(),
+    ...Object.values(serviceKeycapVisuals).map(({ mark }) => new Promise<void>((resolve) => {
+      const image = new Image();
+      image.onload = () => resolve();
+      image.onerror = () => resolve();
+      image.src = mark;
+      if (image.complete) resolve();
+    })),
+  ]);
+}
+
 export function getServiceKeycapColor(serviceId: PublicServiceId) {
   return serviceKeycapVisuals[serviceId].color;
 }
@@ -24,16 +38,25 @@ export function ServiceKeycap({
   className = '',
   interactive = false,
   followPointerOutside = false,
+  warmupOrder = 0,
 }: {
   serviceId: PublicServiceId;
   className?: string;
   interactive?: boolean;
   followPointerOutside?: boolean;
+  warmupOrder?: number;
 }) {
   const { Icon, mark, color } = serviceKeycapVisuals[serviceId];
   const stageRef = useRef<HTMLDivElement>(null);
-  const nearViewport = useInView(stageRef, { margin: '100px' });
+  const nearViewport = useInView(stageRef, { margin: '1000px', once: true });
+  const [readyToMount, setReadyToMount] = useState(false);
   const [stageBounds, setStageBounds] = useState({ width: 0, height: 0 });
+
+  useEffect(() => {
+    if (!nearViewport) return;
+    const timer = window.setTimeout(() => setReadyToMount(true), warmupOrder * 140);
+    return () => window.clearTimeout(timer);
+  }, [nearViewport, warmupOrder]);
 
   useEffect(() => {
     const stage = stageRef.current;
@@ -56,7 +79,7 @@ export function ServiceKeycap({
 
   return (
     <div ref={stageRef} className={`service-keycap-stage ${className}`.trim()}>
-      {nearViewport ? (
+      {readyToMount ? (
         <Suspense fallback={<Icon className="service-keycap-fallback" size={keySize} strokeWidth={1.1} aria-hidden="true" style={{ color, width: keySize, height: keySize }} />}>
           <OriginkitSingleGlassKeyboard
             background="transparent"

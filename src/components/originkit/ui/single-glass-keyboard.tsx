@@ -978,7 +978,7 @@ function __OriginkitBase_BerylCap(props: BerylCapProps) {
         let quality = 1
         let scale = 1
         const applySize = () => {
-            dpr = Math.min(window.devicePixelRatio || 1, 2)
+            dpr = Math.min(window.devicePixelRatio || 1, 1.25)
             const budget = Math.min(1, Math.sqrt(PIXEL_BUDGET / Math.max(1, cssW * cssH * dpr * dpr)))
             scale = dpr * budget * quality
             const w = Math.max(1, Math.round(cssW * scale))
