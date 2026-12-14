@@ -175,7 +175,7 @@ function BrandLink({ onClick = undefined, footer = false, theme = 'dark' }) {
   return <Link className={`site-brand${footer ? ' site-brand-footer' : ''}${isHome ? ' home-brand' : ''}`} to="/" onClick={onClick} aria-label="Visual Corp, inicio"><img src={logoSrc} alt="Visual Corp — Agencia Creativa" /></Link>;
 }
 
-function SiteHeader({ theme, onThemeChange }) {
+function SiteHeader({ theme, onThemeChange, publicRoutes }: { theme: 'light' | 'dark'; onThemeChange: (theme: 'light' | 'dark') => void; publicRoutes: string[] }) {
   const { data } = useWorkspace();
   const { user } = useAuth();
   const location = useLocation();
@@ -290,7 +290,7 @@ function SiteHeader({ theme, onThemeChange }) {
       {openMenu === 'company' && <div className="site-mega-panel site-company-panel" id="site-company-panel" role="region" aria-label="La empresa"><div className="site-panel-toolbar"><span>La empresa</span><button type="button" onClick={closeAndRestoreFocus} aria-label="Cerrar la empresa">Cerrar <span aria-hidden="true">×</span></button></div><div className="site-mega-intro"><span className="site-mega-kicker">VISUAL CORP <i/></span><h2>Conoce<br/>nuestro mundo<span>.</span></h2><p>Una mirada a quiénes somos y cómo damos forma a cada proyecto.</p><Link to="/contacto" onClick={closeNavigation}>Conversemos <ArrowUpRight size={16} aria-hidden="true" /></Link></div><div className="site-company-links"><Link to="/nosotros" onClick={closeNavigation}><span className="site-company-number">01</span><strong>Quiénes somos</strong><small>La marca, el equipo y lo que nos mueve.</small><ArrowUpRight size={20} aria-hidden="true" /></Link><Link to="/como-trabajamos" onClick={closeNavigation}><span className="site-company-number">02</span><strong>Cómo trabajamos</strong><small>Del primer contacto a la producción.</small><ArrowUpRight size={20} aria-hidden="true" /></Link><Link to="/contacto" onClick={closeNavigation}><span className="site-company-number">03</span><strong>Contacto</strong><small>Hablemos de tu próximo proyecto.</small><ArrowUpRight size={20} aria-hidden="true" /></Link></div></div>}
     </div>
   </header>
-  <MobileBottomNavigation services={services}/>
+  <MobileBottomNavigation services={services} publicRoutes={publicRoutes}/>
   </>;
 }
 
@@ -342,7 +342,7 @@ function SiteFooter({ theme }: { theme: 'light' | 'dark' }) {
   </footer>;
 }
 
-export function PublicSiteLayout() {
+export function PublicSiteLayout({ publicRoutes }: { publicRoutes: string[] }) {
   const location = useLocation();
   const initialPath = useRef(location.pathname);
   const hasNavigated = useRef(false);
@@ -366,7 +366,7 @@ export function PublicSiteLayout() {
       <a className="site-skip-link" href="#main-content">Saltar al contenido principal</a>
       <ScrollProgress />
       <PublicSiteContextMenu />
-      <SiteHeader theme={theme} onThemeChange={changeTheme} />
+      <SiteHeader theme={theme} onThemeChange={changeTheme} publicRoutes={publicRoutes} />
       <main id="main-content" className="site-main" tabIndex={-1}>
         <div key={location.pathname} className="vc-route-frame" data-route-enter={hasNavigated.current || location.pathname !== initialPath.current || undefined}>
           <Outlet />

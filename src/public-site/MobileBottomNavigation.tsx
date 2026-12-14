@@ -1,20 +1,43 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowUpRight, BriefcaseBusiness, Compass, Home, Layers3, X } from 'lucide-react';
+import { ArrowUpRight, BriefcaseBusiness, Compass, CreditCard, FileText, Home, Layers3, MapPin, PackageSearch, ShoppingBag, Sparkles, Tags, Wrench, X } from 'lucide-react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { Drawer } from 'vaul';
 
 type ServiceLink = { id: string; name: string };
 type NavigationGroup = 'services' | 'company' | 'explore';
 
-const exploreLinks = [
-  { to: '/soluciones', label: 'Soluciones' },
-  { to: '/portafolio', label: 'Portafolio' },
-  { to: '/publicaciones', label: 'Publicaciones' },
-  { to: '/blog', label: 'Blog' },
-  { to: '/tienda', label: 'Tienda' },
-  { to: '/tienda/promociones', label: 'Promociones y sorteos' },
-  { to: '/pagos', label: 'Medios de pago' },
-];
+const routeLabels: Record<string, string> = {
+  '/soluciones': 'Soluciones',
+  '/herramientas': 'Herramientas gratis',
+  '/portafolio': 'Portafolio',
+  '/publicaciones': 'Publicaciones',
+  '/blog': 'Blog',
+  '/tienda': 'Tienda',
+  '/tienda/promociones': 'Promociones y sorteos',
+  '/pagos': 'Medios de pago',
+  '/seguimiento': 'Seguimiento de pedido',
+};
+
+const dedicatedRoutes = new Set(['/', '/servicios', '/nosotros', '/como-trabajamos', '/contacto', '/cotizador']);
+
+const routeIcons: Record<string, typeof Compass> = {
+  '/soluciones': MapPin,
+  '/herramientas': Wrench,
+  '/portafolio': BriefcaseBusiness,
+  '/publicaciones': FileText,
+  '/blog': FileText,
+  '/tienda': ShoppingBag,
+  '/tienda/promociones': Tags,
+  '/pagos': CreditCard,
+  '/seguimiento': PackageSearch,
+};
+
+function labelForRoute(path: string) {
+  const slug = path.split('/').filter(Boolean).at(-1) || '';
+  const words = slug.replace(/[-_]+/g, ' ');
+  return routeLabels[path] || words.charAt(0).toLocaleUpperCase('es') + words.slice(1);
+}
+
 
 const groupMeta: Record<NavigationGroup, { title: string; description: string }> = {
   services: {
@@ -27,11 +50,15 @@ const groupMeta: Record<NavigationGroup, { title: string; description: string }>
   },
   explore: {
     title: 'Más secciones',
-    description: 'Accede a soluciones, portafolio, publicaciones, tienda y medios de pago.',
+    description: 'Encuentra herramientas, soluciones y todas las secciones disponibles.',
   },
 };
 
-export function MobileBottomNavigation({ services }: { services: ServiceLink[] }) {
+export function MobileBottomNavigation({ services, publicRoutes }: { services: ServiceLink[]; publicRoutes: string[] }) {
+  const exploreLinks = publicRoutes
+    .filter((path) => !path.includes(':') && !path.includes('*') && !dedicatedRoutes.has(path))
+    .map((to) => ({ to, label: labelForRoute(to) }))
+    .sort((a, b) => Number(b.to === '/herramientas') - Number(a.to === '/herramientas'));
   const location = useLocation();
   const [openGroup, setOpenGroup] = useState<NavigationGroup | null>(null);
   const lastGroupRef = useRef<NavigationGroup>('services');
@@ -187,19 +214,21 @@ export function MobileBottomNavigation({ services }: { services: ServiceLink[] }
 
               {openGroup === 'explore' && (
                 <nav className="mobile-bottom-sheet-grid" aria-label="Otras secciones">
-                  {exploreLinks.map(({ to, label }) => (
-                    <NavLink
+                  {exploreLinks.map(({ to, label }) => {
+                    const Icon = routeIcons[to] || Sparkles;
+                    return <NavLink
                       className={({ isActive }) =>
-                        `mobile-bottom-sheet-link${isActive ? ' is-active' : ''}`
+                        `mobile-bottom-sheet-link${to === '/herramientas' ? ' mobile-bottom-sheet-feature' : ''}${isActive ? ' is-active' : ''}`
                       }
                       key={to}
                       to={to}
                       onClick={close}
                     >
+                      <span className="mobile-bottom-sheet-icon"><Icon size={18} aria-hidden="true" /></span>
                       <span>{label}</span>
                       <ArrowUpRight size={15} aria-hidden="true" />
-                    </NavLink>
-                  ))}
+                    </NavLink>;
+                  })}
                 </nav>
               )}
             </div>
@@ -207,7 +236,7 @@ export function MobileBottomNavigation({ services }: { services: ServiceLink[] }
         </Drawer.Portal>
       </Drawer.Root>
 
-      <nav className="mobile-bottom-navigation" aria-label="Navegación móvil">
+      <nav className="mobile-bottom-navigation" data-panel-open={openGroup !== null || undefined} aria-label="Navegación móvil">
         <NavLink
           to="/"
           end
