@@ -1,5 +1,6 @@
 import { lazy, Suspense, useState } from 'react';
 import { BrowserRouter, Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { GlobalCursor } from './app/GlobalCursor';
 import { ArrowDownRight, ArrowUpRight, BadgeCheck, Boxes, BriefcaseBusiness, CalendarDays, ChartNoAxesCombined, Check, ChevronRight, CircleHelp, ClipboardList, Database, FileText, Globe2, History, Image, LayoutDashboard, LogOut, Megaphone, Menu, Package, Palette, Plus, Search, Settings2, ShoppingBag, ShoppingCart, Truck, Users, Wallet, X } from 'lucide-react';
 import { WorkspaceProvider, formatDate, localDateKey, useWorkspace } from './app/workspace';
 import { AuthProvider, useAuth } from './auth/AuthProvider';
@@ -197,5 +198,5 @@ function AppRouter() {
 }
 
 export default function App() {
-  return <BrowserRouter><ThemeProvider><AuthProvider><WorkspaceProvider><DialogProvider><OfflineStatusBanner/><GlobalCommandPalette/><AppRouter/></DialogProvider></WorkspaceProvider></AuthProvider></ThemeProvider></BrowserRouter>;
+  return <BrowserRouter><ThemeProvider><AuthProvider><WorkspaceProvider><DialogProvider><GlobalCursor/><OfflineStatusBanner/><GlobalCommandPalette/><AppRouter/></DialogProvider></WorkspaceProvider></AuthProvider></ThemeProvider></BrowserRouter>;
 }

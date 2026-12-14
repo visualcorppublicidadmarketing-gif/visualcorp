@@ -368,6 +368,7 @@ export function StoreCinemaHero({
       <div
         ref={stageRef}
         className="store-cinema-stage"
+        data-cursor-media={videoReady ? 'video' : 'image'}
         style={{ '--store-progress': 0, '--orb-mx': 0, '--orb-my': 0 } as CSSProperties}
         onPointerMove={handleStagePointerMove}
         onPointerLeave={handleStagePointerLeave}
