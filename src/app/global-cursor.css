@@ -41,6 +41,10 @@
     border-radius: 50%;
   }
 
+  .vc-global-cursor__shape {
+    will-change: transform;
+  }
+
   .vc-global-cursor__ring {
     display: block;
     position: relative;
@@ -48,10 +52,11 @@
     rotate: var(--cursor-arc);
     outline: 1px solid rgb(12 8 28 / 70%);
     box-shadow: 0 0 8px color-mix(in srgb, var(--cursor-b) 68%, transparent);
-    transition: scale 210ms cubic-bezier(.2, .85, .3, 1.25), rotate 320ms ease, border-radius 240ms ease;
+    transition: scale 240ms cubic-bezier(.22, .72, .25, 1), rotate 310ms ease, border-radius 240ms ease, box-shadow 240ms ease;
   }
 
-  .vc-global-cursor__ring::before {
+  .vc-global-cursor__ring::before,
+  .vc-global-cursor__ring::after {
     content: "";
     position: absolute;
     inset: 0;
@@ -60,6 +65,12 @@
     background: conic-gradient(var(--cursor-a), var(--cursor-b) 42%, var(--cursor-c) 67%, var(--cursor-a));
     mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
     mask-composite: exclude;
+    transition: opacity 180ms ease;
+  }
+
+  .vc-global-cursor__ring::after {
+    background: conic-gradient(var(--cursor-a) 0 28%, transparent 28% 33%, var(--cursor-b) 33% 60%, transparent 60% 66%, var(--cursor-c) 66% 94%, transparent 94%);
+    opacity: 0;
   }
 
   .vc-global-cursor__dot {
@@ -113,12 +124,16 @@
   .vc-global-cursor[data-mode="video"] {
     --cursor-a: #57ffe8;
     --cursor-b: #737aff;
-    --cursor-size: 1.45;
+    --cursor-size: 1.38;
     --cursor-arc: 215deg;
   }
 
   .vc-global-cursor[data-mode="video"] .vc-global-cursor__ring::before {
-    background: conic-gradient(var(--cursor-a) 0 28%, transparent 28% 33%, var(--cursor-b) 33% 60%, transparent 60% 66%, var(--cursor-c) 66% 94%, transparent 94%);
+    opacity: 0;
+  }
+
+  .vc-global-cursor[data-mode="video"] .vc-global-cursor__ring::after {
+    opacity: 1;
   }
 
   .vc-global-cursor[data-press="primary"] .vc-global-cursor__ring {

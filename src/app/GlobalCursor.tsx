@@ -38,6 +38,7 @@ export function GlobalCursor() {
     const controller = new AbortController();
     const listeners = { capture: true, passive: true, signal: controller.signal };
     let target: Element | null = null;
+    let pendingMove: PointerEvent | null = null;
     let position: { x: number; y: number; time: number } | null = null;
     let pressed: { x: number; y: number } | null = null;
     let dragging = false;
@@ -68,6 +69,7 @@ export function GlobalCursor() {
       cancelAnimationFrame(frame);
       feedback?.cancel();
       frame = 0;
+      pendingMove = null;
       position = pressed = null;
       dragging = retest = false;
       delete cursor.dataset.press;
@@ -76,16 +78,24 @@ export function GlobalCursor() {
 
     const updateTarget = (element: Element | null) => {
       if (element === target && element?.isConnected) return;
-      releaseTarget();
+      target?.removeAttribute('data-vc-cursor-target');
       const mode = element && classify(element);
-      if (!mode || !element) return;
+      if (!mode || !element) {
+        releaseTarget();
+        return;
+      }
       target = element;
-      cursor.dataset.mode = mode;
+      if (cursor.dataset.mode !== mode) cursor.dataset.mode = mode;
       element.setAttribute('data-vc-cursor-target', '');
     };
 
     const tick = (time: number) => {
       frame = 0;
+      if (pendingMove) {
+        const event = pendingMove;
+        pendingMove = null;
+        updatePosition(event);
+      }
       if (!position) return;
       if (retest) {
         retest = false;
@@ -98,7 +108,7 @@ export function GlobalCursor() {
 
       const elapsed = lastFrame ? Math.min(48, time - lastFrame) : 16;
       lastFrame = time;
-      const response = 1 - Math.exp(-elapsed / 34);
+      const response = 1 - Math.exp(-elapsed / 45);
       stretchX += (impulseX - stretchX) * response;
       stretchY += (impulseY - stretchY) * response;
       const decay = Math.exp(-elapsed / 76);
@@ -110,10 +120,16 @@ export function GlobalCursor() {
         return;
       }
 
-      // The dot stays on the hit point while the ring stretches and trails behind.
-      const angle = Math.atan2(stretchY, stretchX);
-      const trail = strength * 4;
-      shape.style.transform = `translate3d(${-Math.cos(angle) * trail}px, ${-Math.sin(angle) * trail}px, 0) rotate(${angle}rad) scale(${1 + strength * 0.72}, ${1 - strength * 0.31})`;
+      const length = Math.hypot(stretchX, stretchY);
+      if (length > 0) {
+        // Stretch along the movement axis without rotating the ring artwork on direction reversals.
+        const axisX = stretchX / length;
+        const axisY = stretchY / length;
+        const squash = 1 - strength * 0.19;
+        const deformation = strength * 0.67;
+        const shear = deformation * axisX * axisY;
+        shape.style.transform = `translate3d(${-axisX * strength * 3}px, ${-axisY * strength * 3}px, 0) matrix(${squash + deformation * axisX ** 2}, ${shear}, ${shear}, ${squash + deformation * axisY ** 2}, 0, 0)`;
+      }
       frame = requestAnimationFrame(tick);
     };
 
@@ -121,7 +137,7 @@ export function GlobalCursor() {
       if (!frame) frame = requestAnimationFrame(tick);
     };
 
-    const move = (event: PointerEvent) => {
+    const updatePosition = (event: PointerEvent) => {
       const element = event.target;
       if (!media.matches || event.pointerType !== 'mouse' || !(element instanceof Element)) {
         hide();
@@ -152,13 +168,23 @@ export function GlobalCursor() {
       const strength = Math.min(1, distance / Math.max(8, time - previous.time) / 1.15);
       impulseX = dx / distance * strength;
       impulseY = dy / distance * strength;
+    };
+
+    const move = (event: PointerEvent) => {
+      if (!media.matches || event.pointerType !== 'mouse') {
+        hide();
+        return;
+      }
+      pendingMove = event;
       schedule();
     };
 
     const press = (event: PointerEvent) => {
       if (event.button !== 0 && event.button !== 2) return;
-      move(event);
+      pendingMove = null;
+      updatePosition(event);
       if (!target) return;
+      schedule();
       pressed = { x: event.clientX, y: event.clientY };
       const secondary = event.button === 2;
       cursor.dataset.press = secondary ? 'secondary' : 'primary';
