@@ -21,7 +21,6 @@ import { FloatInput, FloatTextarea, FeedbackAlert } from '../components/ui/FormC
 import { SelectDropdown } from '../components/ui/SelectDropdown';
 import { AnimatedThemeToggler } from '../components/ui/AnimatedThemeToggler';
 import { PublicSiteContextMenu } from './PublicSiteContextMenu';
-import { PublicPointer } from './PublicPointer';
 import { FooterParticles } from './FooterParticles';
 import { MobileBottomNavigation } from './MobileBottomNavigation';
 import { AmbientVideoLayer, type AmbientVideoClip } from './AmbientVideoLayer';
@@ -367,7 +366,6 @@ export function PublicSiteLayout() {
       <a className="site-skip-link" href="#main-content">Saltar al contenido principal</a>
       <ScrollProgress />
       <PublicSiteContextMenu />
-      <PublicPointer pathname={location.pathname} />
       <SiteHeader theme={theme} onThemeChange={changeTheme} />
       <main id="main-content" className="site-main" tabIndex={-1}>
         <div key={location.pathname} className="vc-route-frame" data-route-enter={hasNavigated.current || location.pathname !== initialPath.current || undefined}>

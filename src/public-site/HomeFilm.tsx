@@ -326,6 +326,7 @@ export function HomeFilm({
     >
       <div
         className="home-film-stage"
+        data-cursor-media={isCinematic ? 'video' : 'image'}
         ref={stageRef}
         style={{ '--film-progress': '0', '--scene-local': '0' } as CSSProperties}
       >
