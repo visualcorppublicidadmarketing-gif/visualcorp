@@ -56,7 +56,9 @@ export function parseNavigation(source) {
 }
 
 function parseRoutes(source) {
+  const publicRoutes = sectionBetween(source, "const publicRoutes = [", "];" );
   const routes = [...source.matchAll(/<Route\b[^>]*\bpath="([^"]+)"/g)].map((match) => match[1]);
+  routes.push(...[...publicRoutes.matchAll(/\bpath:\s*['"]([^'"]+)['"]/g)].map((match) => match[1]));
   const protectedRouteEntries = [
     ...source.matchAll(/<Route\b[^>]*\bpath="([^"]+)"\s+element=\{\s*<ProtectedPage\b[^>]*\barea="([^"]+)"/gs),
   ].map((match) => ({ path: match[1], area: match[2] }));
