@@ -1847,7 +1847,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
   };
   const quickAddProductToCart=(product:any)=>{
     if(!product||product.mode==='area')return;
-    if(product.optionPrices?.length||product.customOptions?.quantity_pricing){chooseCartProduct(product);return;}
+    if(product.optionPrices?.length||product.customOptions?.quantity_pricing||Number(product.installPrice)>0||Number(product.corporatePrice)>0||(product.tiers||[]).some((tier:any)=>Number(tier.install_unit_price)>0||Number(tier.corporate_unit_price)>0)){chooseCartProduct(product);return;}
     const variantLinks=catalogLinks.filter((link)=>link.active&&link.branch_id===selectedBranchId&&link.catalog_product_id===product.id);
     if(variantLinks.length>1){chooseCartProduct(product);flash(`Selecciona la talla, el color o la variante de ${product.name} antes de agregarla.`);return;}
     const inventoryVariantId=variantLinks.length===1?variantLinks[0].inventory_variant_id:'';
@@ -2001,6 +2001,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
   }, [mobileSummaryOpen, checkoutStep, cartEntryType, handleCartScan]);
   const focusCheckoutField=(selector:string)=>requestAnimationFrame(()=>document.querySelector<HTMLInputElement>(selector)?.focus());
   const validateWorkDetails=()=>{
+    if(cart.some((line:any)=>line.pricingTier==='instalacion')&&!fulfillment.installationRequired){setCheckoutStep('details');flash('Activa la instalación para los artículos con esta tarifa.');return false;}
     if(fulfillment.installationRequired&&!fulfillment.installationAddress.trim()){
       setCheckoutStep('details');focusCheckoutField('.pos-fulfillment-fields input[placeholder="Dirección o referencia"]');flash('Indica la dirección de instalación antes de cobrar.');return false;
     }
@@ -2341,6 +2342,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
     if (!supabase || !organizationId || !user?.id || savingQuote) return;
     if (!canEditQuotes) { flash('No tienes permiso para guardar cotizaciones.'); return; }
     if (!cart.length) { flash('Agrega al menos un artículo antes de guardar la cotización.'); return; }
+    if (cart.some((line:any)=>line.pricingTier==='instalacion') && !fulfillment.installationRequired) { flash('Activa la instalación para los artículos con esta tarifa.'); setCheckoutStep('details'); return; }
     if (!discountReasonValid) { focusCheckoutField('#pos-discount-reason'); flash('Escribe el motivo del descuento antes de guardar.'); return; }
     if (mapLink && !isGoogleMapsUrl(mapLink) && !normalizeGoogleMapsUrl(mapLink)) { focusCheckoutField('.pos-map-dialog input[inputmode="url"]'); flash('Revisa el enlace de Google Maps antes de guardar.'); return; }
     setSavingQuote(true);
@@ -2531,6 +2533,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
       const extraChangeCalculation=isPOSServiceProduct(selectedCartProduct)&&changeCount>0&&changeOption?calculatePOSLine({product:selectedCartProduct,mode:'quantity',quantity:changeCount,tier:'pvp',optionChoice:changeOption.label}):null;
       const extraChangeLine=extraChangeCalculation?{key:globalThis.crypto?.randomUUID?.()||`line-${Date.now()}-${Math.random().toString(36).slice(2)}`,productId:selectedCartProduct.id,inventoryVariantId:'',sku:selectedCartProduct.sku||selectedCartProduct.id,name:`${selectedCartProduct.name} · Cambio adicional`,family:selectedCartProduct.family||'Diseño de identidad',image:selectedCartProduct.image||'',mode:'quantity',quantity:changeCount,billingQuantity:changeCount,unit:'unidad',unitPrice:extraChangeCalculation.unitPrice,baseUnitPrice:extraChangeCalculation.unitPrice,total:extraChangeCalculation.total,finishing:{...emptyCommercialFinishing},widthCm:null,heightCm:null,areaPerPiece:null,areaTotal:null,pricingTier:'pvp',pricingTierLabel:'Precio acordado',optionChoice:changeOption.label,description:`${selectedCartProduct.name} · ${changeCount} ${changeCount===1?'cambio adicional':'cambios adicionales'} · ${formatMoney(changeOption.price)} c/u`}:null;
       setCart(current=>[...current,line,...(extraChangeLine?[extraChangeLine]:[])]);
+      if(cartPriceTier==='instalacion'){setFulfillment(current=>({...current,installationRequired:true}));setSelectedWorkAreas(current=>[...new Set([...current,'install'])]);}
       setCartProductId('');setCartVariantId('');setCartQuantity('1');setCartWidthCm('100');setCartHeightCm('100');setCartPriceTier('pvp');setCartOptionChoice('');setCartUnitPrice('');setCartCustomUnitPrice('');setCartFinishing({...emptyCommercialFinishing});setLogoChangeCount('0');
       requestAnimationFrame(()=>document.querySelector<HTMLInputElement>('[data-pos-product-search-input="true"]')?.focus());
       return;
@@ -2653,6 +2656,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
     const quote=centralQuotes.find(q=>q.id===form.quoteId);
     const total=activeTotal;
     if(!total||total<=0||!user||!organizationId)return;
+    if(cart.some((line:any)=>line.pricingTier==='instalacion')&&!fulfillment.installationRequired){setCheckoutStep('details');flash('Activa la instalación para los artículos con esta tarifa.');return false;}
     if(fulfillment.installationRequired&&!fulfillment.installationAddress.trim()){flash('Agrega la dirección de instalación antes de confirmar.');return;}
     if(Boolean(fulfillment.latitude)!==Boolean(fulfillment.longitude)){flash('Completa ambas coordenadas del pin o deja los dos campos vacíos.');return;}
     if(fulfillment.latitude&&(!Number.isFinite(Number(fulfillment.latitude))||Math.abs(Number(fulfillment.latitude))>90)||fulfillment.longitude&&(!Number.isFinite(Number(fulfillment.longitude))||Math.abs(Number(fulfillment.longitude))>180)){flash('Revisa las coordenadas del pin; latitud y longitud están fuera de rango.');return;}
@@ -3334,7 +3338,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
               <label><span>Precio acordado ($) · <small>Opcional: sobrescribe PVP unitario/m²</small></span><div className="money-input"><span>$</span><input type="number" min="0.01" step="0.01" value={cartCustomUnitPrice} onChange={(event)=>setCartCustomUnitPrice(event.target.value)} placeholder={cartCalculation?cartCalculation.unitPrice.toFixed(2):'0.00'}/></div></label>
               {hasCustomAgreedPrice&&<button type="button" className="button button-outline pos-reset-agreed-btn" onClick={()=>setCartCustomUnitPrice('')}>Usar catálogo</button>}
             </div>}
-            {selectedCartProduct&&<>{selectedCartProduct.optionPrices?.length>0&&<label>{volumePricing?'Talla u opción de producción':catalogKind==='service'?'Paquete de servicio':'Material / acabado'}<select value={cartOptionChoice} onChange={(event)=>setCartOptionChoice(event.target.value)}><option value="">{volumePricing?'Selecciona una opción':catalogKind==='service'?'Selecciona un paquete':'Tarifa base'}</option>{selectedCartProduct.optionPrices.filter((option)=>catalogKind!=='service'||option.label!=='Cambio adicional').map(option=><option key={option.label} value={option.label}>{option.label}{!volumePricing&&` · ${formatMoney(option.price)}${catalogKind==='service'?' / unidad':''}`}</option>)}</select></label>}{catalogKind!=='service'&&<QuotePriceComparison product={selectedCartProduct} basis={cartPricingBasis} selectedTier={cartPriceTier} onSelect={setCartPriceTier} optionChoice={cartOptionChoice}/ >}{cartMode==='area'&&invalidMeasurementStockLink&&<p className="pos-calculation-warning">Este artículo descuenta inventario medido en “{measurementStockUnit}”. Asigna una existencia en m² antes de venderlo para evitar un descuento incorrecto.</p>}</>}
+            {selectedCartProduct&&<>{selectedCartProduct.optionPrices?.length>0&&<label>{volumePricing?'Talla u opción de producción':catalogKind==='service'?'Paquete de servicio':'Material / acabado'}<select value={cartOptionChoice} onChange={(event)=>setCartOptionChoice(event.target.value)}><option value="">{volumePricing?'Selecciona una opción':catalogKind==='service'?'Selecciona un paquete':'Tarifa base'}</option>{selectedCartProduct.optionPrices.filter((option)=>catalogKind!=='service'||option.label!=='Cambio adicional').map(option=><option key={option.label} value={option.label}>{option.label}{!volumePricing&&` · ${formatMoney(option.price)}${catalogKind==='service'?' / unidad':''}`}</option>)}</select></label>}<QuotePriceComparison product={selectedCartProduct} basis={cartPricingBasis} selectedTier={cartPriceTier} onSelect={setCartPriceTier} optionChoice={cartOptionChoice}/ >{cartMode==='area'&&invalidMeasurementStockLink&&<p className="pos-calculation-warning">Este artículo descuenta inventario medido en “{measurementStockUnit}”. Asigna una existencia en m² antes de venderlo para evitar un descuento incorrecto.</p>}</>}
             {volumePricing&&<>
               <QuantityPriceTable product={selectedCartProduct} quantity={cartQuantityNumber}/>
               {Number.isSafeInteger(cartQuantityNumber)&&cartQuantityNumber>0&&!activeVolumeTier&&!hasCustomAgreedPrice&&
@@ -3425,7 +3429,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
                       finishingPrices={data.calculatorSettings||{}}
                       onDuplicate={()=>duplicateCartLine(line)}
                       onRemove={()=>{setCart(current=>current.filter(item=>item.key!==line.key));setMaterialRequestsByLine(current=>{const next={...current};delete next[line.key];return next;});}}
-                      onSave={(nextLine)=>setCart(current=>current.map(item=>item.key===line.key?{...nextLine,inventoryVariantId:line.inventoryVariantId}:item))}
+                      onSave={(nextLine)=>{setCart(current=>current.map(item=>item.key===line.key?{...nextLine,inventoryVariantId:line.inventoryVariantId}:item));if(nextLine.pricingTier==='instalacion'){setFulfillment(current=>({...current,installationRequired:true}));setSelectedWorkAreas(current=>[...new Set([...current,'install'])]);}}}
                     />
                     {lineVariantLinks.length>1&&<label className="pos-inventory-variant-select" style={{display:'grid',gap:'.35rem',minWidth:0,maxWidth:'100%'}}>Variante de inventario
                       <select style={{width:'100%',minWidth:0,maxWidth:'100%'}} value={lineVariantLinks.some((link)=>link.inventory_variant_id===line.inventoryVariantId)?line.inventoryVariantId:''} onChange={(event)=>setCart(current=>current.map(item=>item.key===line.key?{...item,inventoryVariantId:event.target.value}:item))}>

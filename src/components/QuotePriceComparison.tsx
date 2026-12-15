@@ -34,8 +34,8 @@ export function QuotePriceComparison({ product, basis, selectedTier, onSelect, o
           className={`quote-live-price${active ? ' active' : ''}${total === null ? ' unavailable' : ''}`}
         >
           <span className="quote-live-price-top"><b>{tier.label}</b>{active && <i><Check size={13}/> Para cotizar</i>}</span>
-          <strong>{total === null ? 'No disponible' : formatMoney(total)}</strong>
-          <small>{total === null ? 'Esta tarifa no está registrada para el producto' : `${formatMoney(total / (product.priceBasis === 'total' ? 1 : Math.max(1, Number(basis))))} ${rateUnit}`}</small>
+          <strong>{total === null ? 'Pendiente de configurar' : formatMoney(total)}</strong>
+          <small>{total === null ? 'Revisa la cantidad, opción seleccionada y tarifa del catálogo' : `${formatMoney(total / (product.priceBasis === 'total' ? 1 : Math.max(1, Number(basis))))} ${rateUnit}`}</small>
       {!product.confirmed && product.published !== true && total !== null && <em>Referencia pendiente de validar</em>}
         </button>;
       })}
