@@ -19,7 +19,7 @@ import { calculatePOSPaymentBreakdown, clearPendingPOSBalancePayment, createPOSB
 import { prefillPrimaryPaymentAmount, selectPOSQuickAccessItems } from '../../lib/posQuickSale';
 import { preparePOSPublicRequestLines } from '../../lib/posPublicRequest';
 import { CommercialDocumentDetails, type CommercialDocumentKind } from '../../components/CommercialDocumentDetails';
-import { Dialog, Kbd, Sheet, useConfirm } from '../../components/ui/OperationalKit';
+import { Dialog, Kbd, Sheet, useConfirm, usePrompt } from '../../components/ui/OperationalKit';
 import { LabelStudio, type LabelOrderPayload } from '../../features/tools/label-studio/LabelStudio';
 import { UiBadge, UiNotice } from '../../components/ui/DesignSystemPrimitives';
 import { useTheme } from '../../app/ThemeProvider';
@@ -747,6 +747,8 @@ function POSMaterialUsage({ lines, recipes, inventory, branchId, values, status,
 export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialMode?: 'sale' | 'quote' } = {}) {
   const { theme } = useTheme();
   const confirmDialog=useConfirm();
+  const promptDialog=usePrompt();
+  const [deletingQuoteId,setDeletingQuoteId]=useState('');
   const { data, add, update, flash, refreshRemote }=useWorkspace();
   const { organizationId, user, roles, hasPermission }=useAuth();
   const [commercialMode, setCommercialMode] = useState<'sale' | 'quote'>(initialCommercialMode);
@@ -2338,6 +2340,16 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
       setAcceptingQuoteId('');
     }
   };
+  const deleteQuote = async (quote:any) => {
+    if(!supabase || deletingQuoteId || !hasPermission('quotes','delete_records')) return;
+    if(form.quoteId===quote.id){flash('Cierra la cotización abierta antes de eliminarla.');return;}
+    const reason=await promptDialog({eyebrow:'COTIZACIONES',title:`Eliminar ${quote.quote_code || 'cotización'}`,description:'Esta acción elimina permanentemente la cotización. Las cotizaciones relacionadas con ventas, versiones o archivos requieren conservarse.',label:'Motivo de eliminación',required:true,minLength:3,confirmLabel:'Eliminar cotización',cancelLabel:'Conservar',tone:'danger'});
+    if(!reason?.trim() || reason.trim().length<3)return;
+    setDeletingQuoteId(quote.id);
+    try {const {error}=await supabase.rpc('delete_commercial_quote',{p_quote_id:quote.id,p_reason:reason.trim()});if(error)throw error;setCentralQuotes(rows=>rows.filter((row:any)=>row.id!==quote.id));flash('Cotización eliminada.');}
+    catch(error:any){flash(error?.message||'No se pudo eliminar la cotización.');}
+    finally{setDeletingQuoteId('');}
+  };
   const saveCartAsQuote = async () => {
     if (!supabase || !organizationId || !user?.id || savingQuote) return;
     if (!canEditQuotes) { flash('No tienes permiso para guardar cotizaciones.'); return; }
@@ -3572,6 +3584,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
               <button className="button button-outline" type="button" onClick={()=>setDetailTarget({kind:'quote',id:quote.id,code:quote.quote_code||'COT'})}>
                 Ver ficha
               </button>
+              {hasPermission('quotes','delete_records')&&<button className="button button-outline" type="button" disabled={Boolean(deletingQuoteId)} onClick={()=>void deleteQuote(quote)}><Trash2 size={13}/>{deletingQuoteId===quote.id?'Eliminando…':'Eliminar'}</button>}
             </div>
           </article>;
         })}</div>}
@@ -3587,7 +3600,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
          />
        </Suspense>
      )}
-    <Sheet open={Boolean(detailTarget)} onOpenChange={(open)=>{if(!open)setDetailTarget(null);}} title={detailTarget ? `Ficha completa · ${detailTarget.code}` : 'Ficha completa'} description="Productos, imágenes, valores y pagos registrados en esta compra.">{detailTarget&&<CommercialDocumentDetails kind="sale" documentId={detailTarget.id} onAmended={()=>{void refreshPOSDaySales();void refreshRemote();}} onDeleted={(msg)=>{setDetailTarget(null);void refreshPOSDaySales();void refreshRemote();flash(msg);}}/>}</Sheet>
+    <Sheet open={Boolean(detailTarget)} onOpenChange={(open)=>{if(!open)setDetailTarget(null);}} title={detailTarget ? `Ficha completa · ${detailTarget.code}` : 'Ficha completa'} description="Productos, imágenes, valores y pagos registrados en esta compra.">{detailTarget&&<CommercialDocumentDetails kind={detailTarget.kind} documentId={detailTarget.id} onAmended={()=>{void refreshPOSDaySales();void refreshRemote();}} onDeleted={(msg)=>{setDetailTarget(null);void refreshPOSDaySales();void refreshRemote();flash(msg);}}/>}</Sheet>
     <POSSaleEditorModal open={Boolean(editingSaleId)} saleId={editingSaleId} organizationId={organizationId} branchName={branchName} onSaved={()=>{void refreshPOSDaySales();void refreshRemote();flash('Venta modificada exitosamente.');}} onDeleted={(msg)=>{setEditingSaleId(null);void refreshPOSDaySales();void refreshRemote();flash(msg);}} onClose={()=>setEditingSaleId(null)}/>
     <AdminDeleteRecordModal open={Boolean(adminDeleteTarget)} onOpenChange={(open)=>{if(!open)setAdminDeleteTarget(null);}} target={adminDeleteTarget} onDeleted={(msg)=>{void refreshPOSDaySales();void refreshRemote();flash(msg);}}/>
     <Dialog open={showLabelStudio} onOpenChange={setShowLabelStudio} size="xl" title="Calculadora de etiquetas y trazo SignMaster" description="Calcula planchas 90×90 o medidas personalizadas y agrega directo al carrito POS.">
