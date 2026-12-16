@@ -918,6 +918,8 @@
   .work-app .main-shell,
   .main-shell {
     margin-left: 0 !important;
+    /* Do not carry the desktop sidebar offset into the mobile layout. */
+    transition: none !important;
   }
 
   .work-app.sidebar-collapsed .sidebar-brand-wrapper {
