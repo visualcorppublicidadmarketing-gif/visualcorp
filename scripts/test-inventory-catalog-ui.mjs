@@ -16,7 +16,13 @@ const product = { id: 'product-test', sku: 'POS-TEST', name: 'Producto de prueba
 const link = { catalog_product_id: product.id, inventory_variant_id: 'variant-test', branch_id: branches[0].id, location_code: 'MAIN', active: true };
 const privateRelations = /\/(inventory_(?:items|variants|stock|locations|groups|movements|categories|item_costs|stock_metrics)|catalog_(?:products|inventory_links|material_recipes))$/;
 const requests = [];
+const importReads = [];
+const samples = Array.from({length:247}, (_, i) => ({
+  id:'item-' + i, name:'Vinil ' + String(i).padStart(3,'0'), sku:'SKU-' + i,
+  base_unit:'unidad', active:true, tags:['taller'], custom_fields:{},
+}));
 let internalAccessEnabled = false;
+let globalInventory = false;
 
 function reply(body, status = 200) {
   return {
@@ -55,6 +61,12 @@ try {
     if (request.method() === 'OPTIONS') return route.fulfill(reply(null, 204));
     const url = new URL(request.url());
     requests.push(url.pathname);
+    if (url.pathname.endsWith('/inventory_import_rows')) importReads.push(request.method());
+    if (internalAccessEnabled && url.pathname.endsWith('/inventory_items')) return route.fulfill(reply(samples));
+    if (internalAccessEnabled && url.pathname.endsWith('/inventory_variants')) return route.fulfill(reply(samples.map(item => ({
+      id:'v-' + item.id, sku:item.sku + '-01', item_id:item.id, active:true,
+      attributes:{initial_branch_id: branches[0].id, stock_count_required:true},
+    }))));
     if (url.pathname.endsWith('/auth/v1/user')) return route.fulfill(reply(user));
     if (url.pathname.endsWith('/rpc/get_my_visualcorp_access')) {
       const permissions = internalAccessEnabled ? {
@@ -68,7 +80,7 @@ try {
       return route.fulfill(reply({
         organization_id: organizationId,
         roles: [{ key: internalAccessEnabled ? 'inventario' : 'asesoras', name: internalAccessEnabled ? 'Inventario y Catálogo' : 'Asesoría', role: internalAccessEnabled ? 'warehouse' : 'advisor' }],
-        branch_scopes: [{ branch_id: branches[0].id, role: internalAccessEnabled ? 'warehouse' : 'advisor', permissions }],
+        branch_scopes: [{ branch_id: globalInventory ? null : branches[0].id, role: internalAccessEnabled ? 'warehouse' : 'advisor', permissions }],
         permissions,
         work_access_open: true,
       }));
@@ -148,6 +160,7 @@ try {
 
   internalAccessEnabled = true;
   for (const theme of ['light', 'dark']) {
+    globalInventory = theme === 'dark';
     await page.evaluate((nextTheme) => localStorage.setItem('vc-suite-theme', nextTheme), theme);
     for (const [route, heading] of [
       ['inventario', /^Inventario$/],
@@ -162,10 +175,52 @@ try {
         throw error;
       });
       if (route === 'inventario') {
+        const pager = page.getByRole('navigation',{name:'Paginación de inventario',exact:true});
+        await pager.waitFor({timeout:8000});
+        const cards = page.locator('.inventory-product-card');
+        assert.equal(await cards.count(),12);
+        assert.ok(importReads.length > 0 && importReads.every(method => method === 'HEAD'));
+        const pageSelection = page.getByRole('checkbox', {name:/Esta página/});
+        if (globalInventory) {
+          await pageSelection.check({timeout:4000});
+          assert.match(await page.locator('.inventory-bulk-count').innerText(), /12 seleccionados/);
+        } else assert.equal(await pageSelection.count(), 0);
+        await pager.getByRole('button',{name:'Página siguiente'}).click();
+        if (globalInventory) {
+          assert.equal(await pageSelection.isChecked(), false);
+          assert.match(await page.locator('.inventory-bulk-count').innerText(), /12 seleccionados/);
+          await page.locator('.inventory-bulk-clear').click();
+        }
+        assert.match(await pager.innerText(), /13–24 de 247/);
+        await page.getByRole('button',{name:'Tabla',exact:true}).click();
+        assert.equal(await page.locator('.inventory-insights-row').count(),12);
+        await pager.getByRole('combobox').selectOption('24');
+        assert.equal(await page.locator('.inventory-insights-row').count(),24);
+        await pager.getByRole('button',{name:/Última página/}).click();
+        assert.equal(await page.locator('.inventory-insights-row').count(),7);
+        await page.getByRole('button',{name:'Tarjetas',exact:true}).click();
+        assert.equal(await cards.count(),7);
         const quick = page.getByRole('searchbox', { name: /Buscar artículo en todas/ });
         await quick.fill('vinil MAIN');
         await quick.press('Enter');
         await page.waitForFunction(() => document.querySelector('#inventory-catalog .inventory-insights-search input')?.value === 'vinil MAIN', null, {timeout:5000});
+        assert.match(await pager.innerText(),/1–24 de 247/);
+        await page.locator('#inventory-catalog .inventory-insights-search input').fill('SKU-246');
+        assert.equal(await cards.count(),1);
+        assert.match(await cards.innerText(),/Vinil 246/);
+        await page.locator('#inventory-catalog .inventory-insights-search input').clear();
+        await pager.getByRole('combobox').selectOption('12');
+        await page.getByRole('tab',{name:'Existencias',exact:true}).click();
+        await pager.waitFor({timeout:5000});
+        assert.equal(await cards.count(),0);
+        assert.equal(await page.locator('.inventory-table-wrap tbody > tr').count(),12);
+        await page.getByRole('tab',{name:'Artículos físicos'}).click();
+        await pager.waitFor({timeout:5000});
+        await page.getByRole('button',{name:'Métricas',exact:true}).click();
+        assert.equal(await cards.count(),0);
+        assert.equal(await pager.count(),0);
+        await page.getByRole('button',{name:'Tarjetas',exact:true}).click();
+        assert.equal(await cards.count(),12);
         const locationStylesLoaded = await page.evaluate(() => {
           const hasRule = (rules) => Array.from(rules).some((rule) => {
             if (rule.selectorText?.includes('.inventory-location-card')) return true;
