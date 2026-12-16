@@ -1,0 +1,109 @@
+.vc-rate-filter {
+  grid-column: 1 / -1;
+  container-type: inline-size;
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+  color: var(--ink);
+}
+
+.vc-rate-options {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  padding: 4px;
+  gap: 4px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+}
+.vc-rate-filter button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 42px;
+  padding: 7px 9px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.25;
+  cursor: pointer;
+}
+.vc-rate-filter button span { min-width: 0; overflow-wrap: anywhere; }
+.vc-rate-filter button svg { flex: none; }
+.vc-rate-filter button b {
+  font-size: 11px;
+  padding: 3px 6px;
+  border-radius: 8px;
+  background: color-mix(in srgb, currentColor 9%, transparent);
+  font-variant-numeric: tabular-nums;
+}
+.vc-rate-filter button:hover { border-color: #9977c9; }
+.vc-rate-filter button:focus-visible { outline: 3px solid #9977e9; outline-offset: 1px; }
+.vc-rate-filter button[aria-pressed=true] {
+  color: white;
+  background: linear-gradient(115deg, #362651, #694091);
+  box-shadow: 0 3px 8px #28124c24;
+}
+.vc-rate-filter button[data-rate=corporativo][aria-pressed=true] { background: linear-gradient(115deg, #163366, #225eaa); }
+.vc-rate-filter button[data-rate=instalacion][aria-pressed=true] { background: linear-gradient(115deg, #104844, #076d65); }
+.vc-rate-filter button.vc-rate-exclusive { border-color: var(--line); margin-top: 6px; min-height: 36px; }
+@container (max-width: 680px) {
+  .vc-rate-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .vc-rate-options button { justify-content: flex-start; }
+  .vc-rate-options button b { margin-left: auto; }
+}
+@container (max-width: 360px) {
+  .vc-rate-options button { padding-inline: 5px; font-size: 11px; gap: 4px; }
+  .vc-rate-options button svg { display: none; }
+}
+@container (max-width: 235px) {
+  .vc-rate-options { grid-template-columns: minmax(0, 1fr); }
+}
+.pos-product-browser .pos-product-tile .pos-product-tile-copy b {
+  overflow-wrap: anywhere;
+  white-space: normal;
+  line-height: 1.35;
+  font-size: 12px;
+}
+.pos-product-browser .pos-product-grid { max-height: clamp(305px, 48vh, 560px); }
+.pos-product-browser .pos-product-tile-footer strong { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+
+.vc-more-products { grid-column: 1/-1; text-align: center; padding-block: 6px; }
+.vc-special-rates { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; max-width: 100%; }
+.vc-special-rates > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 6px;
+  font-size: 10px;
+  font-weight: 650;
+  color: color-mix(in srgb, #3280e1 50%, var(--ink));
+  background: color-mix(in srgb, #3280e1 11%, transparent);
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+}
+.vc-special-rates > span:last-child:has(.lucide-wrench) {
+  color: color-mix(in srgb, #00a887 50%, var(--ink));
+  background: color-mix(in srgb, #00a887 11%, transparent);
+}
+.catalog-products[data-rate=corporativo] [data-kind=Corporativo] .catalog-rate-input,
+.catalog-products[data-rate=normal] [data-kind=Normal] .catalog-rate-input,
+.catalog-products:is([data-rate=instalacion],[data-rate=installationOnly]) [data-kind=Con] .catalog-rate-input {
+  border-color: #9172c9;
+  box-shadow: 0 0 0 2px #9172c91c;
+}
+.catalog-categories-grid .catalog-category-name-row b { white-space: normal; overflow-wrap: anywhere; }
+.catalog-categories-grid .catalog-category-info { gap: 7px; }
+.catalog-products .catalog-product-title-block > b { font-size: 13px; line-height: 1.35; overflow-wrap: anywhere; }
+.catalog-products .catalog-product-title-block > small { line-height: 1.5; font-size: 11px; }
+.pos-product-browser .pos-product-tile:hover { box-shadow: 0 4px 14px #42166612; }
+@media (prefers-reduced-motion: reduce) {
+  .pos-product-browser .pos-product-tile, .catalog-categories-grid .catalog-category-card { transition: none; transform: none; }
+}

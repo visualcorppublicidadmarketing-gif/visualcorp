@@ -1,3 +1,4 @@
+import { matchesRate, rateTier, type RateFilter } from '../../lib/rateFilter';
 import { useCommercialStock } from '../../app/useCommercialStock';
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
@@ -769,6 +770,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
   const [quoteSearchLoading,setQuoteSearchLoading]=useState(false);
   const [quoteSearchError,setQuoteSearchError]=useState('');
   const [catalogKind,setCatalogKind]=useState<'product'|'service'>('product');
+  const [rateFilter,setRateFilter]=useState<RateFilter>("all");
   const [catalogSearchAll,setCatalogSearchAll]=useState(true);
   const [logoChangeCount,setLogoChangeCount]=useState('0');
   const [isExecutivePreviewOpen,setIsExecutivePreviewOpen]=useState(false);
@@ -1595,7 +1597,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
   const paymentBreakdown=calculatePOSPaymentBreakdown(activeTotal,payments);
   const paymentPreview=paymentBreakdown.applied;
   const selectedCartProduct=data.catalog.find((product)=>product.id===cartProductId);
-  const quickAccessProducts=useMemo(()=>selectPOSQuickAccessItems(data.catalog,favoriteIds,isPOSServiceProduct),[data.catalog,favoriteIds]);
+  const quickAccessProducts=useMemo(()=>selectPOSQuickAccessItems(data.catalog.filter(item=>matchesRate(item,rateFilter)),favoriteIds,isPOSServiceProduct),[data.catalog,favoriteIds,rateFilter]);
   const catalogKindProducts=useMemo(()=>data.catalog.filter(product=>catalogKind==='service'?isPOSServiceProduct(product):!isPOSServiceProduct(product)),[data.catalog,catalogKind]);
   const catalogContextCounts=useMemo(()=>catalogContexts.map(({kind,mode})=>data.catalog.filter(product=>
     isPOSServiceProduct(product)===(kind==='service')&&(product.mode==='area'?'area':'quantity')===mode).length),[data.catalog]);
@@ -1901,7 +1903,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
     const links=catalogLinks.filter((link)=>link.active&&link.branch_id===selectedBranchId&&link.catalog_product_id===product.id);
     const context=resolvePOSProductContext(product);
     setCatalogKind(context.catalogKind);
-    setCartVariantId(links.length===1?links[0].inventory_variant_id:'');setCartMode(context.cartMode);setCartFamily(catalogSearchAll?'Todas':product.family||'Todas');setCartProductId(product.id);setCartNeckline('');setCartItemName('');setCartUnitPrice('');setCartCustomUnitPrice('');setCartPriceTier('pvp');setCartFinishing({...emptyCommercialFinishing});setCartSearch('');
+    setCartVariantId(links.length===1?links[0].inventory_variant_id:'');setCartMode(context.cartMode);setCartFamily(catalogSearchAll?'Todas':product.family||'Todas');setCartProductId(product.id);setCartNeckline('');setCartItemName('');setCartUnitPrice('');setCartCustomUnitPrice('');setCartPriceTier(rateTier(rateFilter));setCartFinishing({...emptyCommercialFinishing});setCartSearch('');
     const quantityPricing = product.customOptions?.quantity_pricing;
     setCartOptionChoice(resolveAutoOptionChoice(product, ''));
     if (quantityPricing) {
@@ -1920,12 +1922,14 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
     if(!scannedCode)return;
     const catalogProduct=data.catalog.find(product=>[product.sku,...(product.customOptions?.quantity_pricing?.legacy_skus||[])]
       .some(sku=>String(sku||'').trim().toLocaleUpperCase('es')===scannedCode));
+    if(catalogProduct&&!matchesRate(catalogProduct,rateFilter)){flash("El código no coincide con la tarifa filtrada. Selecciona Todos para verlo.");return;}
     if(catalogProduct){chooseCartProduct(catalogProduct);flash(`Código ${scannedCode} reconocido: ${catalogProduct.name}. Revisa cantidad, medidas y tarifa.`);return;}
     const stock=commercialInventory.find(row=>row.branchId===selectedBranchId&&!row.archived&&[row.sku,row.variantSku].some(code=>String(code||'').trim().toLocaleUpperCase('es')===scannedCode));
     if(!stock){if(highlightedProduct){chooseCartProduct(highlightedProduct);return;}flash(`No encontramos el código ${scannedCode} en el catálogo ni en el inventario de ${branchName}.`);return;}
     const link=catalogLinks.find(item=>item.active&&item.branch_id===stock.branchId&&item.inventory_variant_id===stock.variantId);
     const product=link&&data.catalog.find(item=>item.id===link.catalog_product_id);
     if(!product){flash(`El SKU ${scannedCode} existe, pero todavía no está vinculado a un producto vendible.`);return;}
+    if(!matchesRate(product,rateFilter)){flash("La tarifa filtrada no está disponible para este SKU.");return;}
     chooseCartProduct(product);
     setCartVariantId(stock.variantId);
     flash(`Artículo reconocido: ${product.name}. Revisa cantidad, medidas y tarifa del catálogo.`);
@@ -3283,6 +3287,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
               </div>
             </section>}
             <POSProductSearch
+              rateFilter={rateFilter} onRateChange={setRateFilter}
               contextKey={catalogSearchAll ? 'all' : catalogKind + ':' + cartMode}
               inputRef={productSearchInputRef}
               products={searchCatalog} query={cartSearch} onQueryChange={setCartSearch}
