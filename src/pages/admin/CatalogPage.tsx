@@ -170,7 +170,10 @@ export function CatalogPage() {
   const currentCatalog = internalCatalog?.organizationId === organizationId ? internalCatalog : null;
   const catalog = currentCatalog?.items ?? data.catalog;
   // These two groups already have their own lists and editors below or on the services route.
-  const productCatalog = useMemo(() => catalog.filter((item) => item.productKind !== 'service' && item.productKind !== 'standard_custom'), [catalog]);
+  const productCatalog = useMemo(() => {
+    const superseded = new Set(catalog.filter((item) => item.published !== false).flatMap((item) => (item.customOptions?.quantity_pricing?.legacy_ids || []).filter((id: string) => id !== item.id)));
+    return catalog.filter((item) => item.productKind !== 'service' && item.productKind !== 'standard_custom' && !(item.published === false && superseded.has(item.id)));
+  }, [catalog]);
   const commercialCatalog = useMemo(() => catalog.filter((item) => item.published !== false), [catalog]);
   const healthBranches = useMemo(() => (data.branches || []).filter((branch: any) => hasPermission('catalog_admin', 'view', branch.id)), [data.branches, hasPermission]);
   const selectedHealthBranch = healthBranches.find((branch: any) => branch.id === inventoryHealthBranchId);
@@ -303,7 +306,7 @@ export function CatalogPage() {
       if (healthFilter === 'attention' && healthIssues.length === 0) return false;
       if (healthFilter === 'healthy' && (healthIssues.length > 0 || physicalHealthUnknown)) return false;
       if (!query) return true;
-      return normalizeCatalogSearchText(`${item.name} ${item.family} ${item.description || ''} ${item.unit || ''} ${item.sku || item.id || ''}`).includes(query);
+      return normalizeCatalogSearchText(`${item.name} ${item.family} ${item.description || ''} ${Array.isArray(item.customOptions?.search_tags) ? item.customOptions.search_tags.join(' ') : ''} ${item.unit || ''} ${item.sku || item.id || ''}`).includes(query);
     });
 
     return matches.sort((a, b) => {
