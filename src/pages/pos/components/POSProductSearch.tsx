@@ -1,3 +1,5 @@
+import { RateSelector, SpecialRates } from '../../../components/RateSelector';
+import { matchesRate, previewRate, rateTier, type RateFilter } from '../../../lib/rateFilter';
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Boxes, CheckCircle2, Link2, Plus, Search, Star, TriangleAlert, X } from 'lucide-react';
 import { formatMoney } from '../../../app/workspace';
@@ -18,7 +20,7 @@ export function POSProductSearch<T extends POSSearchProduct>({
   products, query, onQueryChange, onChoose, onEnter, selectedId, disabled, family, onFamilyChange, families,
   codesByProduct, stockByProduct, stockMetaByProduct = {}, renderImage, favoriteIds = new Set<string>(), onToggleFavorite, onQuickAdd,
   emptyStateTitle, emptyStateDescription, emptyStateAction, resultNoun = 'producto', showInventoryFilters = true,
-  inputRef, contextKey,
+  inputRef, contextKey, rateFilter, onRateChange,
 }: {
   products: T[]; query: string; onQueryChange: (value: string) => void; onChoose: (product: T) => void;
   onEnter: (query: string, highlighted?: T) => void; selectedId: string; disabled: boolean;
@@ -30,7 +32,7 @@ export function POSProductSearch<T extends POSSearchProduct>({
   onQuickAdd?: (product: T) => void;
   emptyStateTitle?: string; emptyStateDescription?: string; emptyStateAction?: React.ReactNode;
   resultNoun?: string; showInventoryFilters?: boolean;
-  contextKey: string;
+  contextKey: string; rateFilter: RateFilter; onRateChange: (value: RateFilter) => void;
   inputRef?: React.RefObject<HTMLInputElement | null>;
 }) {
   const listId = useId();
@@ -60,7 +62,7 @@ export function POSProductSearch<T extends POSSearchProduct>({
   }, [products, stockMetaByProduct]);
   const favoriteCount = useMemo(() => products.reduce((count, product) => count + Number(favoriteIds.has(product.id)), 0), [products, favoriteIds]);
 
-  const filtered = useMemo(() => rankPOSProducts(
+  const candidates = useMemo(() => rankPOSProducts(
     products.filter((product) => {
       if (applyQuickFilters && family !== 'Todas' && product.family !== family) return false;
       if (applyQuickFilters && effectiveFavoritesOnly && !favoriteIds.has(product.id)) return false;
@@ -76,14 +78,22 @@ export function POSProductSearch<T extends POSSearchProduct>({
   }),
   [products, family, query, codesByProduct, effectiveFavoritesOnly, favoriteIds, effectiveStockFilter, stockMetaByProduct, showInventoryFilters, applyQuickFilters]);
 
-  const visible = filtered.slice(0, 24);
+  const filtered = useMemo(() => candidates.filter(item => matchesRate(item, rateFilter)), [candidates, rateFilter]);
+  const [limit, setLimit] = useState(24);
+  const visible = filtered.slice(0, limit);
+  const resultsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    setLimit(24);
+    setActiveIndex(-1);
+    if (resultsRef.current) resultsRef.current.scrollTop = 0;
+  }, [rateFilter, contextKey, query, family, effectiveStockFilter, effectiveFavoritesOnly]);
   useEffect(() => {
     setFilterContextKey(contextKey);
     setFavoritesOnly(false);
     setStockFilter('all');
     setActiveIndex(-1);
   }, [contextKey]);
-  useEffect(() => setActiveIndex(-1), [query, family, effectiveStockFilter, effectiveFavoritesOnly]);
+
   useEffect(() => {
     if (activeIndex >= 0) document.getElementById(`${listId}-option-${activeIndex}`)?.scrollIntoView({ block: 'nearest' });
   }, [activeIndex, listId]);
@@ -142,18 +152,21 @@ export function POSProductSearch<T extends POSSearchProduct>({
       {families.slice(0, 7).map((item) => <button key={item} type="button" className={`pos-family-chip${family === item ? ' is-active' : ''}`} onClick={() => onFamilyChange(family === item ? 'Todas' : item)}>{item}</button>)}
     </div>}
 
-    <small id={hintId} className="pos-scan-hint">Escribe para filtrar. Usa ↑ ↓ y Enter para elegir; el lector de SKU también funciona con Enter.</small>
+    <RateSelector items={candidates} value={rateFilter} onChange={onRateChange}/>
+    <small id={hintId} className="pos-scan-hint">{rateTier(rateFilter) === 'pvp' ? 'Escribe para filtrar.' : 'Al elegir un artículo se preselecciona esta tarifa. Revisa la cantidad y el precio.'} Usa ↑ ↓ y Enter para elegir; el lector de SKU también funciona con Enter.</small>
     <div id={countId} className="pos-catalog-count" aria-live="polite">
-      <span>{query.trim() ? 'Todo el catálogo · ' : ''}{filtered.length} {resultNoun}{filtered.length === 1 ? '' : 's'} encontrados{filtered.length > 24 ? ' · mostrando los primeros 24' : ''}</span>
-      {(family !== 'Todas' || effectiveFavoritesOnly || effectiveStockFilter !== 'all' || query.trim()) && <button type="button" className="pos-reset-filters-btn" onClick={() => { onFamilyChange('Todas'); setFilterContextKey(contextKey); setFavoritesOnly(false); setStockFilter('all'); onQueryChange(''); }}>Restablecer filtros</button>}
+      <span>{query.trim() ? 'Todo el catálogo · ' : ''}{filtered.length} {resultNoun}{filtered.length === 1 ? '' : 's'} encontrados{filtered.length > visible.length ? ' · visibles: ' + visible.length : ''}</span>
+      {(rateFilter !== 'all' || family !== 'Todas' || effectiveFavoritesOnly || effectiveStockFilter !== 'all' || query.trim()) && <button type="button" className="pos-reset-filters-btn" onClick={() => { onRateChange('all'); onFamilyChange('Todas'); setFilterContextKey(contextKey); setFavoritesOnly(false); setStockFilter('all'); onQueryChange(''); }}>Restablecer filtros</button>}
     </div>
 
-    {visible.length > 0 ? <div id={`${listId}-results`} className="pos-product-grid" role="list" aria-label={resultNoun === 'servicio' ? 'Servicios encontrados' : resultNoun === 'artículo' ? 'Productos y servicios encontrados' : 'Productos encontrados'}>
+    {visible.length > 0 ? <div ref={resultsRef} id={`${listId}-results`} className="pos-product-grid" role="list" aria-label={resultNoun === 'servicio' ? 'Servicios encontrados' : resultNoun === 'artículo' ? 'Productos y servicios encontrados' : 'Productos encontrados'}>
       {visible.map((product, index) => {
         const meta = stockMetaByProduct[product.id];
         const tone = meta?.tone || 'unlinked';
         const stockLabel = meta?.label || stockByProduct[product.id] || 'Existencia sin confirmar';
         const hasConfirmedPrice = Boolean(product.confirmed || product.published);
+        const rate = previewRate(product, rateFilter);
+        const label = rateFilter === 'corporativo' ? 'Corporativo' : rateTier(rateFilter) === 'instalacion' ? 'Con instalación' : 'Normal';
         const isStarred = favoriteIds.has(product.id);
         return <article key={product.id} id={`${listId}-option-${index}`} role="listitem"
           className={`pos-product-tile${selectedId === product.id ? ' selected' : ''}${activeIndex === index ? ' is-keyboard-active' : ''} tone-${tone}`}
@@ -164,6 +177,7 @@ export function POSProductSearch<T extends POSSearchProduct>({
           </span>
           <span className="pos-product-tile-copy">
             <b>{product.name}</b>
+            {rateFilter === 'all' && <SpecialRates items={[product]}/>}
             <small className="pos-product-tile-meta">
               <span className="pos-sku-chip">{getPOSSearchResultLabel(product)}</span>
               <span className="pos-sku-chip">{product.sku || product.id}</span>
@@ -187,8 +201,8 @@ export function POSProductSearch<T extends POSSearchProduct>({
             <Star size={12} fill={isStarred ? 'currentColor' : 'none'}/>
           </button>}
           <div className="pos-product-tile-footer">
-            <strong>{hasConfirmedPrice ? formatMoney(product.price) : 'Precio por confirmar'}</strong>
-            {onQuickAdd && product.mode !== 'area' && getPOSSearchResultLabel(product) !== 'Servicio' && hasConfirmedPrice && <button
+            <strong>{hasConfirmedPrice && rate.amount ? <>{label} · {rate.scaled ? 'desde ' : ''}{formatMoney(rate.amount)}{product.mode === 'area' ? ' / m²' : ''}</> : 'Precio por confirmar'}</strong>
+            {rateTier(rateFilter) === 'pvp' && onQuickAdd && product.mode !== 'area' && getPOSSearchResultLabel(product) !== 'Servicio' && hasConfirmedPrice && <button
                 type="button"
                 className="pos-tile-quick-add"
                 title={`Agregar 1 ${product.unit || 'unidad'} de ${product.name} al carrito`}
@@ -200,7 +214,12 @@ export function POSProductSearch<T extends POSSearchProduct>({
           </div>
         </article>;
       })}
-    </div> : <div id={`${listId}-results`} className="pos-catalog-empty" role="status"><Search size={19}/><b>{favoritesOnly && products.length > 0 && favoriteCount === 0 ? 'Aún no tienes favoritos en esta modalidad' : products.length ? `No encontramos ${resultNoun}${resultNoun.endsWith('s') ? '' : 's'}` : emptyStateTitle || 'No hay artículos en esta modalidad'}</b><span>{favoritesOnly && products.length > 0 && favoriteCount === 0 ? 'Marca con la estrella los productos o servicios que usas con frecuencia.' : products.length ? `Prueba otras palabras o limpia la búsqueda de ${resultNoun}${resultNoun.endsWith('s') ? '' : 's'}.` : emptyStateDescription || 'Pide a administración que complete el catálogo.'}</span>{!products.length&&emptyStateAction}</div>}
+      {visible.length < filtered.length && <div role="listitem" className="vc-more-products">
+        <button className="button button-outline" type="button" onClick={() => setLimit(n => n + 24)}>
+          Ver más · quedan {filtered.length - visible.length}
+        </button>
+      </div>}
+    </div> : <div id={`${listId}-results`} className="pos-catalog-empty" role="status"><Search size={19}/><b>{favoritesOnly && products.length > 0 && favoriteCount === 0 ? 'Aún no tienes favoritos en esta modalidad' : products.length ? `No encontramos ${resultNoun}${resultNoun.endsWith('s') ? '' : 's'}` : emptyStateTitle || 'No hay artículos en esta modalidad'}</b><span>{favoritesOnly && products.length > 0 && favoriteCount === 0 ? 'Marca con la estrella los productos o servicios que usas con frecuencia.' : rateFilter !== 'all' ? 'Cambia la tarifa o restablece los filtros para ampliar la búsqueda.' : products.length ? `Prueba otras palabras o limpia la búsqueda de ${resultNoun}${resultNoun.endsWith('s') ? '' : 's'}.` : emptyStateDescription || 'Pide a administración que complete el catálogo.'}</span>{!products.length&&emptyStateAction}</div>}
     <span className="sr-only" aria-live="polite" aria-atomic="true">{activeIndex >= 0 && visible[activeIndex] ? `${visible[activeIndex].name}, opción ${activeIndex + 1} de ${visible.length}. Presiona Enter para elegir.` : ''}</span>
   </div>;
 }

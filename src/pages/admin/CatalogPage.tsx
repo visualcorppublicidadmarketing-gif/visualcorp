@@ -1,3 +1,5 @@
+import { RateSelector, SpecialRates } from '../../components/RateSelector';
+import { matchesRate, previewRate, type RateFilter } from '../../lib/rateFilter';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -110,7 +112,7 @@ export function CatalogPricingEditor({ item, editable, onSave }: { item: any; ed
     finally { setSaving(false); }
   };
 
-  const input = (label: string, value: string, onChange: (value: string) => void) => <label className="catalog-rate-field"><span>{label}</span><span className="catalog-rate-input"><span>$</span><input aria-label={`${label} · ${item.name}`} type="number" min="0.0001" step="0.0001" value={value} onChange={(event) => onChange(event.target.value)} placeholder="Sin tarifa" disabled={!editable} /></span></label>;
+  const input = (label: string, value: string, onChange: (value: string) => void) => <label className="catalog-rate-field" data-kind={label.split(" ")[0]}><span>{label}</span><span className="catalog-rate-input"><span>$</span><input aria-label={`${label} · ${item.name}`} type="number" min="0.0001" step="0.0001" value={value} onChange={(event) => onChange(event.target.value)} placeholder="Sin tarifa" disabled={!editable} /></span></label>;
 
   return <div className="catalog-pricing-editor">
     <div className="catalog-product-prices">
@@ -153,6 +155,7 @@ export function CatalogPage() {
   const [inventoryLinkStatus, setInventoryLinkStatus] = useState<InventoryLinkStatus>('loading');
   const [inventoryLinkError, setInventoryLinkError] = useState('');
   const [inventoryHealthBranchId, setInventoryHealthBranchId] = useState('all');
+  const [rateFilter, setRateFilter] = useState<RateFilter>("all");
   const [healthFilter, setHealthFilter] = useState<CommercialHealthFilter>('all');
   const [skuStatus, setSkuStatus] = useState<'hidden' | 'loading' | 'ready' | 'saving' | 'error'>('loading');
   const [legacySkuCount, setLegacySkuCount] = useState(0);
@@ -280,6 +283,7 @@ export function CatalogPage() {
       const hasArea = items.some((i) => i.mode === 'area' || i.calc_type === 'm2');
       return {
         family: fam,
+        items,
         count: items.length,
         image: sampleItem?.image || '',
         minPrice,
@@ -291,33 +295,50 @@ export function CatalogPage() {
   // Determine if we are in category drilldown, active search, or showing all
   const isSearchActive = search.trim().length > 0;
   const isViewingCategory = selectedFamily !== null;
-  const showCategoryGrid = !isSearchActive && !isViewingCategory && healthFilter === 'all';
+  const showCategoryGrid = rateFilter === 'all' && !isSearchActive && !isViewingCategory && healthFilter === 'all';
 
-  const filtered = useMemo(() => {
+  const searchMatches = useMemo(() => {
     const query = normalizeCatalogSearchText(search.trim());
     const matches = productCatalog.filter((item) => {
-      const itemFamily = item.family?.trim() || 'General';
-      if (selectedFamily && selectedFamily !== 'Todas' && itemFamily !== selectedFamily) {
-        return false;
-      }
+
       const healthIssues = commercialHealthById[item.id] || [];
       const physicalHealthUnknown = String(item.productType || item.product_type || '').toLowerCase() === 'physical' && inventoryLinkStatus !== 'ready';
       if (healthFilter !== 'all' && item.published === false) return false;
       if (healthFilter === 'attention' && healthIssues.length === 0) return false;
       if (healthFilter === 'healthy' && (healthIssues.length > 0 || physicalHealthUnknown)) return false;
       if (!query) return true;
-      return normalizeCatalogSearchText(`${item.name} ${item.family} ${item.description || ''} ${Array.isArray(item.customOptions?.search_tags) ? item.customOptions.search_tags.join(' ') : ''} ${item.unit || ''} ${item.sku || item.id || ''}`).includes(query);
+      const text = normalizeCatalogSearchText(`${item.name} ${item.family} ${item.description || ''} ${Array.isArray(item.customOptions?.search_tags) ? item.customOptions.search_tags.join(' ') : ''} ${item.unit || ''} ${item.sku || item.id || ''}`);
+      return query.split(/\s+/).every(word => text.includes(word));
     });
 
-    return matches.sort((a, b) => {
+    return matches;
+  }, [productCatalog, search, healthFilter, commercialHealthById, inventoryLinkStatus]);
+
+  const candidates = useMemo(() => searchMatches.filter(item =>
+    !selectedFamily || selectedFamily === 'Todas' || (item.family?.trim() || 'General') === selectedFamily
+  ), [searchMatches, selectedFamily]);
+  const familyCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    let total = 0;
+    for (const item of searchMatches) {
+      if (!matchesRate(item, rateFilter)) continue;
+      const key = item.family?.trim() || 'General';
+      counts.set(key, (counts.get(key) || 0) + 1);
+      total++;
+    }
+    return { counts, total };
+  }, [searchMatches, rateFilter]);
+
+  const filtered = useMemo(() => {
+    return candidates.filter(item => matchesRate(item, rateFilter)).sort((a, b) => {
       if (sortBy === 'family') return (a.family || 'General').localeCompare(b.family || 'General', 'es') || a.name.localeCompare(b.name, 'es');
       if (sortBy === 'price-low' || sortBy === 'price-high') {
-        const delta = Number(a.price || 0) - Number(b.price || 0);
+        const delta = previewRate(a, rateFilter).amount - previewRate(b, rateFilter).amount;
         return sortBy === 'price-low' ? delta || a.name.localeCompare(b.name, 'es') : -delta || a.name.localeCompare(b.name, 'es');
       }
       return a.name.localeCompare(b.name, 'es');
     });
-  }, [productCatalog, search, selectedFamily, sortBy, healthFilter, commercialHealthById, inventoryLinkStatus]);
+  }, [candidates, sortBy, rateFilter]);
 
   const grouped = useMemo<Array<[string, any[]]>>(() => {
     if (!groupByFamily) return [['Resultados del catálogo', filtered]];
@@ -409,7 +430,7 @@ export function CatalogPage() {
 
       <section className="catalog-overview" aria-label="Resumen del catálogo">
         <article className="panel"><span><Layers3 size={17}/></span><div><small>FAMILIAS DISPONIBLES</small><b><NumberTicker value={families.length}/></b><small>Categorías organizadas</small></div></article>
-        <article className="panel"><span><Grid2X2 size={17}/></span><div><small>{showCategoryGrid ? 'PRODUCTOS CATALOGADOS' : isSearchActive ? 'RESULTADOS EN VISTA' : `PRODUCTOS EN ${selectedFamily?.toUpperCase()}`}</small><b><NumberTicker value={showCategoryGrid ? productCatalog.length : filtered.length}/></b><small>{showCategoryGrid ? `En ${families.length} familias` : `${filtered.length} de ${productCatalog.length} productos`}</small></div></article>
+        <article className="panel"><span><Grid2X2 size={17}/></span><div><small>{showCategoryGrid ? 'PRODUCTOS CATALOGADOS' : isSearchActive || !selectedFamily ? 'RESULTADOS EN VISTA' : `PRODUCTOS EN ${selectedFamily?.toUpperCase()}`}</small><b><NumberTicker value={showCategoryGrid ? productCatalog.length : filtered.length}/></b><small>{showCategoryGrid ? `En ${families.length} familias` : `${filtered.length} de ${productCatalog.length} productos`}</small></div></article>
         <article className="panel catalog-service-overview"><span><BriefcaseBusiness size={17}/></span><div><small>SERVICIOS PUBLICADOS</small><b><NumberTicker value={serviceCount}/></b><small>Paquetes conectados con POS</small></div></article>
       </section>
 
@@ -470,7 +491,7 @@ export function CatalogPage() {
               aria-label="Buscar en el catálogo"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
-              placeholder={selectedFamily ? `Buscar en ${selectedFamily} o escribe para filtrar…` : "Buscar producto por nombre, SKU, familia o descripción…"}
+              placeholder={selectedFamily ? `Buscar en ${selectedFamily} o escribe para filtrar…` : "Busca por nombre, SKU o etiquetas, como «carnet clip»…"}
             />
             {search && <button type="button" onClick={() => setSearch('')} aria-label="Limpiar búsqueda"><X size={16}/></button>}
           </label>
@@ -479,7 +500,7 @@ export function CatalogPage() {
               <button
                 type="button"
                 className="catalog-back-to-categories"
-                onClick={() => { setSelectedFamily(null); setSearch(''); }}
+                onClick={() => { setSelectedFamily(null); setSearch(''); setRateFilter('all'); setHealthFilter('all'); }}
               >
                 <Layers3 size={14}/> Todas las categorías
               </button>
@@ -487,6 +508,8 @@ export function CatalogPage() {
             <span><SlidersHorizontal size={14}/>{showCategoryGrid ? `${families.length} categorías` : `${filtered.length} productos`}</span>
           </div>
         </div>
+
+        <RateSelector items={candidates} value={rateFilter} onChange={setRateFilter}/>
 
         {/* Category Pills Quick Strip (shown when inside a category or searching) */}
         {!showCategoryGrid && (
@@ -496,9 +519,9 @@ export function CatalogPage() {
               className={selectedFamily === null ? 'active' : ''}
               onClick={() => setSelectedFamily(null)}
             >
-              Ver todas <i>{productCatalog.length}</i>
+              Ver todas <i>{familyCounts.total}</i>
             </button>
-            {families.map((fam) => (
+            {families.filter(fam => familyCounts.counts.has(fam) || fam === selectedFamily).map((fam) => (
               <button
                 type="button"
                 key={fam}
@@ -506,7 +529,7 @@ export function CatalogPage() {
                 onClick={() => setSelectedFamily(fam)}
               >
                 {fam}
-                <i>{productCatalog.filter((i) => (i.family?.trim() || 'General') === fam).length}</i>
+                <i>{familyCounts.counts.get(fam) || 0}</i>
               </button>
             ))}
           </div>
@@ -559,7 +582,7 @@ export function CatalogPage() {
             <div className="catalog-categories-heading-copy">
               <span className="eyebrow">NAVEGACIÓN POR CATEGORÍA</span>
               <h3>Explora los productos por familia</h3>
-              <p>Selecciona una categoría para ver y editar sus productos y tarifas sin sobrecargar la pantalla.</p>
+              <p>Elige una familia o usa el filtro de tarifas para comparar productos de todo el catálogo.</p>
             </div>
             <button
               type="button"
@@ -596,6 +619,7 @@ export function CatalogPage() {
                       <span className="catalog-category-price">Desde {formatMoney(cat.minPrice)}</span>
                     )}
                   </div>
+                  <SpecialRates items={cat.items}/>
                 </div>
               </button>
             ))}
@@ -638,7 +662,7 @@ export function CatalogPage() {
                   </div>
                 </header>
               )}
-              <div className="catalog-products">
+              <div className="catalog-products" data-rate={rateFilter}>
                 {items.map((item) => (
                   <article className="catalog-product-card" key={item.id}>
                     <div className="catalog-product-identity">
@@ -673,11 +697,11 @@ export function CatalogPage() {
             <section className="panel catalog-no-results">
               <Search size={23}/>
               <b>No hay productos que coincidan</b>
-              <span>{search ? `No encontramos coincidencias para "${search}". Prueba otro término o regresa a las categorías.` : 'Esta categoría no tiene productos disponibles actualmente.'}</span>
+              <span>{rateFilter !== "all" ? "No hay coincidencias para esta tarifa con los filtros actuales." : search ? `No encontramos coincidencias para "${search}". Prueba otro término o regresa a las categorías.` : 'Esta categoría no tiene productos disponibles actualmente.'}</span>
               <button
                 className="button button-outline"
                 type="button"
-                onClick={() => { setSearch(''); setSelectedFamily(null); }}
+                onClick={() => { setSearch(''); setSelectedFamily(null); setRateFilter('all'); setHealthFilter('all'); }}
               >
                 Volver a todas las categorías
               </button>
