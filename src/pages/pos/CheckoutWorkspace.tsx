@@ -819,6 +819,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
   const [cartHeightCm,setCartHeightCm]=useState('100');
   const [cartPriceTier,setCartPriceTier]=useState<'pvp'|'instalacion'|'corporativo'>('pvp');
   const [cartOptionChoice,setCartOptionChoice]=useState('');
+  const [cartNeckline,setCartNeckline]=useState('');
   const [cartFinishing,setCartFinishing]=useState<CommercialFinishingValue>({...emptyCommercialFinishing});
   const [materialRecipesReload,setMaterialRecipesReload]=useState(0);
   const [centralQuotes,setCentralQuotes]=useState([]);
@@ -1849,7 +1850,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
   };
   const quickAddProductToCart=(product:any)=>{
     if(!product||product.mode==='area')return;
-    if(product.optionPrices?.length||product.customOptions?.quantity_pricing||Number(product.installPrice)>0||Number(product.corporatePrice)>0||(product.tiers||[]).some((tier:any)=>Number(tier.install_unit_price)>0||Number(tier.corporate_unit_price)>0)){chooseCartProduct(product);return;}
+    if(product.customOptions?.neckline_options?.length||product.optionPrices?.length||product.customOptions?.quantity_pricing||Number(product.installPrice)>0||Number(product.corporatePrice)>0||(product.tiers||[]).some((tier:any)=>Number(tier.install_unit_price)>0||Number(tier.corporate_unit_price)>0)){chooseCartProduct(product);return;}
     const variantLinks=catalogLinks.filter((link)=>link.active&&link.branch_id===selectedBranchId&&link.catalog_product_id===product.id);
     if(variantLinks.length>1){chooseCartProduct(product);flash(`Selecciona la talla, el color o la variante de ${product.name} antes de agregarla.`);return;}
     const inventoryVariantId=variantLinks.length===1?variantLinks[0].inventory_variant_id:'';
@@ -1900,7 +1901,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
     const links=catalogLinks.filter((link)=>link.active&&link.branch_id===selectedBranchId&&link.catalog_product_id===product.id);
     const context=resolvePOSProductContext(product);
     setCatalogKind(context.catalogKind);
-    setCartVariantId(links.length===1?links[0].inventory_variant_id:'');setCartMode(context.cartMode);setCartFamily(catalogSearchAll?'Todas':product.family||'Todas');setCartProductId(product.id);setCartItemName('');setCartUnitPrice('');setCartCustomUnitPrice('');setCartPriceTier('pvp');setCartFinishing({...emptyCommercialFinishing});setCartSearch('');
+    setCartVariantId(links.length===1?links[0].inventory_variant_id:'');setCartMode(context.cartMode);setCartFamily(catalogSearchAll?'Todas':product.family||'Todas');setCartProductId(product.id);setCartNeckline('');setCartItemName('');setCartUnitPrice('');setCartCustomUnitPrice('');setCartPriceTier('pvp');setCartFinishing({...emptyCommercialFinishing});setCartSearch('');
     const quantityPricing = product.customOptions?.quantity_pricing;
     setCartOptionChoice(resolveAutoOptionChoice(product, ''));
     if (quantityPricing) {
@@ -2167,7 +2168,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
         setCartVariantId(links.length === 1 ? links[0].inventory_variant_id : '');
         setCartMode(product.mode === 'area' ? 'area' : 'quantity');
         setCartFamily(product.family || 'Todas');
-        setCartProductId(product.id);
+        setCartProductId(product.id);setCartNeckline('');
         setCartItemName('');
         setCartUnitPrice('');
         setCartCustomUnitPrice('');
@@ -2523,6 +2524,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
       if(productInventoryLinks.length>1&&!selectedInventoryLink){flash('Selecciona la talla, el color o la variante de inventario antes de agregar este producto.');return;}
       if(effectiveCartVariantId&&!selectedInventoryLink){flash('La variante seleccionada ya no está vinculada en esta sucursal. Actualiza la selección antes de continuar.');return;}
       if(isPOSServiceProduct(selectedCartProduct)&&selectedCartProduct.optionPrices?.length&&!cartOptionChoice){flash('Elige el paquete o concepto de servicio para usar su tarifa confirmada.');return;}
+      if(selectedCartProduct.customOptions?.neckline_options?.length&&!selectedCartProduct.customOptions.neckline_options.includes(cartNeckline)){flash('Selecciona el tipo de cuello antes de agregar la camiseta.');return;}
       if(!cartPriceAvailable){flash('Este producto no tiene tarifa disponible para esta cantidad o medida. Ingresa un precio acordado o completa el catálogo.');return;}
       if(cartMode==='area'&&(!Number.isFinite(cartWidthNumber)||!Number.isFinite(cartHeightNumber)||cartWidthNumber<=0||cartHeightNumber<=0)){flash('Ingresa el ancho y el alto en centímetros para calcular la superficie.');return;}
       if(invalidMeasurementStockLink){flash(`El producto por medidas está vinculado a inventario en “${measurementStockUnit||'unidad no identificada'}”. Cambia ese vínculo a una existencia medida en m² antes de venderlo.`);return;}
@@ -2530,13 +2532,14 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
       const baseTotal=cartCalculation.baseUnitPrice*cartCalculation.billedQuantity;
       const lineTotal=roundMoney(baseTotal+finishing.total);
       const effectiveUnitPrice=Number((lineTotal/cartCalculation.billedQuantity).toFixed(8));
+      const configuredName=cartNeckline && selectedCartProduct.customOptions?.neckline_options?.includes(cartNeckline) ? `${selectedCartProduct.name} · ${cartNeckline}` : selectedCartProduct.name;
       const line={
         key:globalThis.crypto?.randomUUID?.()||`line-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-        productId:selectedCartProduct.id,sku:selectedCartProduct.sku||selectedCartProduct.id,name:selectedCartProduct.name,family:selectedCartProduct.family||'General',image:selectedCartProduct.image||'',
+        productId:selectedCartProduct.id,sku:selectedCartProduct.sku||selectedCartProduct.id,name:configuredName,family:selectedCartProduct.family||'General',image:selectedCartProduct.image||'',
         inventoryVariantId:selectedInventoryLink?.inventory_variant_id||'',
         mode:cartMode,quantity,billingQuantity:cartCalculation.billedQuantity,unit:cartCalculation.unit,unitPrice:effectiveUnitPrice,baseUnitPrice:cartCalculation.baseUnitPrice,total:lineTotal,finishing:snapshotCommercialFinishing(cartFinishing,quantity,data.calculatorSettings||{}),
         widthCm:cartMode==='area'?cartWidthNumber:null,heightCm:cartMode==='area'?cartHeightNumber:null,areaPerPiece:cartCalculation.areaPerPiece||null,areaTotal:cartCalculation.areaTotal||null,
-        pricingTier:cartPriceTier,pricingTierLabel,optionChoice:cartOptionChoice||'',customUnitPriceApplied:Boolean(hasCustomAgreedPrice),description:formatPOSLineDescription({name:selectedCartProduct.name,mode:cartMode,quantity,unit:cartCalculation.unit,unitPrice:effectiveUnitPrice,pricingTierLabel,widthCm:cartMode==='area'?cartWidthNumber:undefined,heightCm:cartMode==='area'?cartHeightNumber:undefined,areaPerPiece:cartCalculation.areaPerPiece||undefined,areaTotal:cartCalculation.areaTotal||undefined,optionChoice:cartOptionChoice||undefined,customUnitPriceApplied:Boolean(hasCustomAgreedPrice)}),
+        pricingTier:cartPriceTier,pricingTierLabel,optionChoice:cartOptionChoice||'',customUnitPriceApplied:Boolean(hasCustomAgreedPrice),description:formatPOSLineDescription({name:configuredName,mode:cartMode,quantity,unit:cartCalculation.unit,unitPrice:effectiveUnitPrice,pricingTierLabel,widthCm:cartMode==='area'?cartWidthNumber:undefined,heightCm:cartMode==='area'?cartHeightNumber:undefined,areaPerPiece:cartCalculation.areaPerPiece||undefined,areaTotal:cartCalculation.areaTotal||undefined,optionChoice:cartOptionChoice||undefined,customUnitPriceApplied:Boolean(hasCustomAgreedPrice)}),
       };
       const changeCount=Number(logoChangeCount);
       const changeRate=Number(selectedCartProduct.customOptions?.service?.changeFee);
@@ -2546,7 +2549,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
       const extraChangeLine=extraChangeCalculation?{key:globalThis.crypto?.randomUUID?.()||`line-${Date.now()}-${Math.random().toString(36).slice(2)}`,productId:selectedCartProduct.id,inventoryVariantId:'',sku:selectedCartProduct.sku||selectedCartProduct.id,name:`${selectedCartProduct.name} · Cambio adicional`,family:selectedCartProduct.family||'Diseño de identidad',image:selectedCartProduct.image||'',mode:'quantity',quantity:changeCount,billingQuantity:changeCount,unit:'unidad',unitPrice:extraChangeCalculation.unitPrice,baseUnitPrice:extraChangeCalculation.unitPrice,total:extraChangeCalculation.total,finishing:{...emptyCommercialFinishing},widthCm:null,heightCm:null,areaPerPiece:null,areaTotal:null,pricingTier:'pvp',pricingTierLabel:'Precio acordado',optionChoice:changeOption.label,description:`${selectedCartProduct.name} · ${changeCount} ${changeCount===1?'cambio adicional':'cambios adicionales'} · ${formatMoney(changeOption.price)} c/u`}:null;
       setCart(current=>[...current,line,...(extraChangeLine?[extraChangeLine]:[])]);
       if(cartPriceTier==='instalacion'){setFulfillment(current=>({...current,installationRequired:true}));setSelectedWorkAreas(current=>[...new Set([...current,'install'])]);}
-      setCartProductId('');setCartVariantId('');setCartQuantity('1');setCartWidthCm('100');setCartHeightCm('100');setCartPriceTier('pvp');setCartOptionChoice('');setCartUnitPrice('');setCartCustomUnitPrice('');setCartFinishing({...emptyCommercialFinishing});setLogoChangeCount('0');
+      setCartProductId('');setCartNeckline('');setCartVariantId('');setCartQuantity('1');setCartWidthCm('100');setCartHeightCm('100');setCartPriceTier('pvp');setCartOptionChoice('');setCartUnitPrice('');setCartCustomUnitPrice('');setCartFinishing({...emptyCommercialFinishing});setLogoChangeCount('0');
       requestAnimationFrame(()=>document.querySelector<HTMLInputElement>('[data-pos-product-search-input="true"]')?.focus());
       return;
     }
@@ -3346,6 +3349,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
               {cartEntryType==='custom-quantity'&&<label>Precio acordado por {cartCustomUnit.trim()||'unidad'}<div className="money-input"><span>$</span><input type="number" min="0.01" step="0.01" value={cartUnitPrice} onChange={(event)=>setCartUnitPrice(event.target.value)} placeholder="0,00"/></div></label>}
             </div>}
             {cartEntryType==='custom-quantity'&&cartQuantityNumber>0&&Number(cartUnitPrice)>0&&<div className="pos-calculation-total"><span>{cartQuantityNumber} {cartQuantityNumber===1?(cartCustomUnit.trim()||'unidad'):pluralizePOSUnit(cartCustomUnit.trim()||'unidad')} · precio acordado por unidad</span><strong>{formatMoney(cartQuantityNumber*Number(cartUnitPrice)+cartFinishingEstimate.total)}</strong></div>}
+            {selectedCartProduct?.customOptions?.neckline_options?.length>0&&<label className="pos-inventory-variant-select">Tipo de cuello<select value={cartNeckline} onChange={(event)=>setCartNeckline(event.target.value)} required><option value="">Selecciona el tipo de cuello</option>{selectedCartProduct.customOptions.neckline_options.map((neck:string)=><option key={neck} value={neck}>{neck}</option>)}</select><small>Ambas opciones usan la misma tarifa de talla y cantidad.</small></label>}
             {selectedCartProduct&&<div className="pos-agreed-price-wrap">
               <label><span>Precio acordado ($) · <small>Opcional: sobrescribe PVP unitario/m²</small></span><div className="money-input"><span>$</span><input type="number" min="0.01" step="0.01" value={cartCustomUnitPrice} onChange={(event)=>setCartCustomUnitPrice(event.target.value)} placeholder={cartCalculation?cartCalculation.unitPrice.toFixed(2):'0.00'}/></div></label>
               {hasCustomAgreedPrice&&<button type="button" className="button button-outline pos-reset-agreed-btn" onClick={()=>setCartCustomUnitPrice('')}>Usar catálogo</button>}

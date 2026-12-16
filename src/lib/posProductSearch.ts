@@ -12,6 +12,7 @@ export type POSSearchProduct = {
   mode?: string;
   productKind?: string;
   productType?: string;
+  customOptions?: { search_tags?: string[] };
 };
 
 const normalize = (value: unknown) => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('es').trim();
@@ -61,7 +62,7 @@ export function rankPOSProducts<T extends POSSearchProduct>(products: T[], query
     const stockCodes = (codesByProduct[product.id] || []).map(normalize);
     const codeValues = [sku, ...stockCodes];
     const name = normalize(product.name);
-    const combined = `${name} ${sku} ${normalize(product.family)} ${normalize(product.description)} ${stockCodes.join(' ')}`;
+    const combined = `${name} ${sku} ${normalize(product.family)} ${normalize(product.description)} ${normalize(Array.isArray(product.customOptions?.search_tags) ? product.customOptions.search_tags.join(' ') : '')} ${stockCodes.join(' ')}`;
     const matchesQuery = rawTokens.every((token) => {
       const alias = workshopAliases[token];
       if (!alias) return matchesToken(combined, token);
