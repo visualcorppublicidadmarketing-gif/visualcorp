@@ -202,6 +202,7 @@ export function InventoryWorkspace() {
     };
   } | null>(null);
   const [inventoryBrandScope,setInventoryBrandScope]=useState<'general'|'visual'|'giga'>('general');
+  const [lookup, setLookup] = useState<{term: string} | null>(null);
   const [inventoryAssignmentRequest,setInventoryAssignmentRequest]=useState<{groupId:string;sequence:number;remoteItemIds:string[]}|null>(null);
   const [catalogIntegrityRows,setCatalogIntegrityRows]=useState<any[]>([]);
   const [catalogIntegrityStatus,setCatalogIntegrityStatus]=useState<'loading'|'ready'|'error'>('loading');
@@ -1784,11 +1785,14 @@ export function InventoryWorkspace() {
   };
   return <div className="inventory-workspace">
     <InventoryWorkshopHome
-      scopeLabel={branch !== 'Todas' ? branch : inventoryBrandScope === 'general' ? 'Todas las sucursales' : inventoryBrandScope === 'visual' ? 'Visual Corp' : 'Gigaprint'}
+      scopeLabel={inventoryBrandScope === 'general' ? 'Todas las marcas · Sucursales autorizadas' : inventoryBrandScope === 'visual' ? 'Visual Corp' : 'GigaPrint'}
       canMove={canManageInventory}
       onEntry={() => setQuickMode('entrada')}
       onExit={() => setQuickMode('consumo')}
-      onSearch={() => {
+      pendingImports={pendingImportCount}
+      onSearch={(term) => {
+        setInventoryAssignmentRequest(null);
+        setLookup({term});
         setCollectionFilter('all');
         openWorkshopSection('catalog');
       }}
@@ -1797,8 +1801,7 @@ export function InventoryWorkspace() {
       onLiveRolls={() => openWorkshopSection('live-rolls')}
       onCount={canManageInventory ? () => openWorkshopSection('counts') : undefined}
       countProgress={countSession?.ids?.length ? { completed: countCompleted, total: countSession.ids.length } : undefined}
-    />
-    <PageHeading eyebrow="INVENTARIO · VISUAL CORP + GIGAPRINT" title="Inventarios por marca, sucursal y área" description={`${pendingImportCount===null?'Cargando las fuentes de inventario…':`${pendingImportCount} filas de origen pendientes de cotejo; no son stock activo.`} Las fichas actuales pertenecen a Visual Corp; el inventario de Giga se habilita al cargar sus artículos.`} action={canManageInventory && (
+      actions={canManageInventory && (
       <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
         <button
           type="button"
@@ -1806,7 +1809,7 @@ export function InventoryWorkspace() {
           onClick={() => setShowCmykBatchModal(true)}
           title="Crear lote de tintas CMYK (Cian, Magenta, Amarillo, Negro) y vincular a máquinas"
         >
-          <Droplets size={16} /> + Lote Tintas CMYK
+          <Droplets size={16} /> Lote CMYK
         </button>
         <button
           type="button"
@@ -1850,7 +1853,7 @@ export function InventoryWorkspace() {
       </div>
       <small className="inventory-brand-nav-note">
         {inventoryBrandScope==='general'
-          ? 'Vista general consolidada (Visual Corp + GigaPrint). Traspasos con registro y trazabilidad.'
+          ? 'Visual Corp y GigaPrint · Artículos activos por marca'
           : inventoryBrandScope==='visual'
           ? 'Viendo catálogo e inventario exclusivo de Visual Corp.'
           : 'Viendo catálogo e inventario exclusivo de GigaPrint.'}
@@ -1930,15 +1933,15 @@ export function InventoryWorkspace() {
         </div>
       </article>
 
-      <article className={`inv-stat-card ${low.length ? 'inventory-stat-alert is-alert-danger' : 'is-alert-ok'}`}>
-        <div className={`inv-stat-icon ${low.length ? 'is-danger' : 'is-ok'}`}>
+      <article className={`inv-stat-card ${low.length ? 'inventory-stat-alert is-alert-danger' : pendingPhysicalCount ? 'is-alert-warning' : 'is-alert-ok'}`}>
+        <div className={`inv-stat-icon ${low.length ? 'is-danger' : pendingPhysicalCount ? 'is-warning' : 'is-ok'}`}>
           <CircleAlert size={22}/>
         </div>
         <div className="inv-stat-body">
           <span className="inv-stat-label">Stock bajo o agotado</span>
           <b className="inv-stat-value">{low.length}</b>
-          <span className={`inv-stat-badge ${low.length ? 'is-danger' : 'is-ok'}`}>
-            {low.length ? `${low.length} por reponer` : 'Stock al día'}
+          <span className={`inv-stat-badge ${low.length ? 'is-danger' : pendingPhysicalCount ? 'is-warning' : 'is-ok'}`}>
+            {low.length ? `${low.length} por reponer` : pendingPhysicalCount ? 'Hay conteos pendientes' : 'Sin alertas de stock'}
           </span>
         </div>
       </article>
@@ -1948,10 +1951,10 @@ export function InventoryWorkspace() {
           <ClipboardCheck size={22}/>
         </div>
         <div className="inv-stat-body">
-          <span className="inv-stat-label">Conteos físicos reales pendientes</span>
+          <span className="inv-stat-label">Conteos pendientes</span>
           <b className="inv-stat-value">{pendingPhysicalCount}</b>
           <span className={`inv-stat-badge ${pendingPhysicalCount ? 'is-warning' : 'is-ok'}`}>
-            {pendingPhysicalCount ? `${pendingPhysicalCount} por conciliar${provisionalItems.length?` · ${provisionalQuantity} unidades provisionales`:''}` : '100% auditado'}
+            {pendingPhysicalCount ? `${pendingPhysicalCount} por conciliar${provisionalItems.length?` · ${provisionalQuantity} unidades provisionales`:''}` : 'Sin conteos pendientes'}
           </span>
         </div>
       </article>
@@ -1979,7 +1982,7 @@ export function InventoryWorkspace() {
     {activeSection==='catalog'&&catalogIntegrityStatus==='loading'&&<section className="inventory-catalog-integrity is-loading" role="status">Comprobando que cada ficha tenga al menos una variante activa…</section>}
     {activeSection==='catalog'&&catalogIntegrityStatus==='error'&&<section className="inventory-catalog-integrity is-error" role="status"><CircleAlert size={17}/><span>No se pudo comprobar si hay fichas incompletas. Actualiza la página para reintentar.</span></section>}
     {activeSection==='catalog'&&catalogIntegrityStatus==='ready'&&visibleCatalogIntegrityRows.length>0&&<section className="inventory-catalog-integrity" aria-labelledby="inventory-catalog-integrity-title"><div className="inventory-catalog-integrity-heading"><div><span className="eyebrow">CALIDAD DEL CATÁLOGO</span><h3 id="inventory-catalog-integrity-title">{visibleCatalogIntegrityRows.length} ficha{visibleCatalogIntegrityRows.length===1?'':'s'} sin variante activa</h3><p>No aparecen en existencias ni pueden incluirse en un conteo hasta completar la ficha.</p></div><span className="inventory-catalog-integrity-count">{visibleCatalogIntegrityRows.length}</span></div><div className="inventory-catalog-integrity-list">{visibleCatalogIntegrityRows.map(row=><article key={row.id}><span className="inventory-catalog-integrity-icon"><Boxes size={17}/></span><div className="inventory-catalog-integrity-copy"><b>{row.name}</b><small>{row.sku} · {row.base_unit||'unidad'} · {row.inventory_group_id?inventoryGroups.find(group=>group.id===row.inventory_group_id)?.name||'Colección':''}</small></div>{canManageSharedInventory&&<button type="button" className="button button-outline" onClick={()=>openVariantRepair(row)}>Completar variante</button>}</article>)}</div><p className="inventory-catalog-integrity-note">Completar una ficha no crea existencias. El saldo solo cambia después de registrar un conteo físico.</p></section>}
-    <InventoryInsights key={`inventory-catalog-${collectionFilter}`} id="inventory-catalog" hidden={activeSection!=='catalog'} items={mainScopedItems} optionSourceItems={items} inventoryGroups={inventoryGroups} canSeeCosts={canSeeCosts} canViewCost={item=>canViewCost(item.branchId??null)} canEditCosts={canEditCosts} canEdit={canManageSharedInventory} canArchive={canArchiveInventory} canReserve={item=>Boolean(item.branchId&&canEditInventory(item.branchId))} canMove={item=>Boolean(item.branchId&&canEditInventory(item.branchId))} canRequestTransfer={false} assignmentRequest={inventoryAssignmentRequest?.groupId===collectionFilter?inventoryAssignmentRequest:null} onInspect={item=>setDetailItemId(item.id)} onTransfer={(item,branchName)=>item.branchId?openTransferRequest(item,branchName||branches.find(value=>value!==item.branch)):flash('Asigna una sucursal antes de solicitar un traspaso.')} onEdit={(item)=>{const productImages=Array.isArray(item.productImages)&&item.productImages.length?item.productImages.map((image,index)=>({key:`stored-${item.remoteItemId}-${index}`,src:image.url,path:image.path,label:image.label})):item.referenceImageUrl?[{key:`legacy-${item.remoteItemId}`,src:item.referenceImageUrl,path:item.referenceImageStoragePath||item.referenceImageUrl,label:'Imagen de referencia'}]:[];setMetadataEdit({remoteItemId:item.remoteItemId,variantId:item.variantId,name:String(item.name||""),category:String(item.category||""),variant:String(item.variant||""),minimum:String(item.minimum??0),minimumConfigured:Boolean(item.minimumConfigured??Number(item.minimum??0)>0),itemType:item.itemType||'',tags:(item.tags||[]).join(', '),referenceImageUrl:item.referenceImageUrl||'',productImages,customFields:item.customFields||{},brandScope:brandOf(item),inventoryGroupId:item.inventoryGroupId||'',variantAttributes:inventoryVariantSpecificationValues(item.variantAttributes,item.customFields),description:item.description||'',sourceItem:item,duplicateCandidates:items,onOpenExisting:openMetadataEditor});}} onReserve={(item)=>item.branchId?setReservationEdit({itemId:item.id,quantity:String(item.reservedQuantity||0),note:''}):flash('Asigna una sucursal antes de reservar existencias.')} onMovement={openItemMovement} onCost={openCostEditor} onArchive={removeItem} onArchiveMany={removeItems} branchOptions={editableBranchNames} onAssignBranch={canManageSharedInventory?assignInventoryBranch:undefined} onAssignBranchMany={canManageSharedInventory?assignInventoryBranchMany:undefined} onDuplicate={duplicateItem} formatDate={formatDate} formatMoney={formatMoney} metadataEdit={metadataEdit} setMetadataEdit={setMetadataEdit} reservationEdit={reservationEdit} setReservationEdit={setReservationEdit} onSaveMetadata={saveMetadata} onSaveReservation={saveReservation} metadataSaveBusy={metadataSaveBusy} reservationSaveBusy={reservationBusy}/>
+    <InventoryInsights key={`inventory-catalog-${collectionFilter}`} id="inventory-catalog" lookup={lookup} onLookupHandled={setLookup} hidden={activeSection!=='catalog'} items={mainScopedItems} optionSourceItems={items} inventoryGroups={inventoryGroups} canSeeCosts={canSeeCosts} canViewCost={item=>canViewCost(item.branchId??null)} canEditCosts={canEditCosts} canEdit={canManageSharedInventory} canArchive={canArchiveInventory} canReserve={item=>Boolean(item.branchId&&canEditInventory(item.branchId))} canMove={item=>Boolean(item.branchId&&canEditInventory(item.branchId))} canRequestTransfer={false} assignmentRequest={inventoryAssignmentRequest?.groupId===collectionFilter?inventoryAssignmentRequest:null} onInspect={item=>setDetailItemId(item.id)} onTransfer={(item,branchName)=>item.branchId?openTransferRequest(item,branchName||branches.find(value=>value!==item.branch)):flash('Asigna una sucursal antes de solicitar un traspaso.')} onEdit={(item)=>{const productImages=Array.isArray(item.productImages)&&item.productImages.length?item.productImages.map((image,index)=>({key:`stored-${item.remoteItemId}-${index}`,src:image.url,path:image.path,label:image.label})):item.referenceImageUrl?[{key:`legacy-${item.remoteItemId}`,src:item.referenceImageUrl,path:item.referenceImageStoragePath||item.referenceImageUrl,label:'Imagen de referencia'}]:[];setMetadataEdit({remoteItemId:item.remoteItemId,variantId:item.variantId,name:String(item.name||""),category:String(item.category||""),variant:String(item.variant||""),minimum:String(item.minimum??0),minimumConfigured:Boolean(item.minimumConfigured??Number(item.minimum??0)>0),itemType:item.itemType||'',tags:(item.tags||[]).join(', '),referenceImageUrl:item.referenceImageUrl||'',productImages,customFields:item.customFields||{},brandScope:brandOf(item),inventoryGroupId:item.inventoryGroupId||'',variantAttributes:inventoryVariantSpecificationValues(item.variantAttributes,item.customFields),description:item.description||'',sourceItem:item,duplicateCandidates:items,onOpenExisting:openMetadataEditor});}} onReserve={(item)=>item.branchId?setReservationEdit({itemId:item.id,quantity:String(item.reservedQuantity||0),note:''}):flash('Asigna una sucursal antes de reservar existencias.')} onMovement={openItemMovement} onCost={openCostEditor} onArchive={removeItem} onArchiveMany={removeItems} branchOptions={editableBranchNames} onAssignBranch={canManageSharedInventory?assignInventoryBranch:undefined} onAssignBranchMany={canManageSharedInventory?assignInventoryBranchMany:undefined} onDuplicate={duplicateItem} formatDate={formatDate} formatMoney={formatMoney} metadataEdit={metadataEdit} setMetadataEdit={setMetadataEdit} reservationEdit={reservationEdit} setReservationEdit={setReservationEdit} onSaveMetadata={saveMetadata} onSaveReservation={saveReservation} metadataSaveBusy={metadataSaveBusy} reservationSaveBusy={reservationBusy}/>
     {activeSection==='standard-products'&&canViewStandardProducts&&<div className="inventory-standard-products"><div className="inventory-standard-products-note"><Boxes size={16}/><span><b>Plantillas para vender, separadas del stock físico</b><small>Define modelos, precios, materiales, colores, medidas y datos que cambiarán en cada pedido. Crear una plantilla no suma existencias.</small></span></div><Suspense fallback={<div className="panel" role="status">Cargando plantillas de catálogo…</div>}><StandardCustomProducts editable={canEditStandardProducts} editablePrices={canEditStandardPrices}/></Suspense></div>}
     {activeSection==='replenishment'&&<InventoryReplenishment
       items={mainScopedItems}

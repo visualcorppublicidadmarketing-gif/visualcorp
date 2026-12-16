@@ -1,3 +1,4 @@
+import { ProductRateStrip } from './components/ProductRateStrip';
 import { matchesRate, rateTier, type RateFilter } from '../../lib/rateFilter';
 import { useCommercialStock } from '../../app/useCommercialStock';
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -3282,6 +3283,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
                   return <button key={product.id} type="button" className="pos-quick-access-item" onClick={()=>chooseCartProduct(product)} title={`Seleccionar ${product.name}`}>
                     <span className="pos-quick-access-type">{quickAccessType}</span>
                     <span className="pos-quick-access-name">{product.name}</span>
+                    <ProductRateStrip product={product} filter={rateFilter}/>
                   </button>;
                 })}
               </div>
