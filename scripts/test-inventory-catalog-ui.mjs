@@ -21,6 +21,9 @@ const samples = Array.from({length:247}, (_, i) => ({
   id:'item-' + i, name:'Vinil ' + String(i).padStart(3,'0'), sku:'SKU-' + i,
   base_unit:'unidad', active:true, tags:['taller'], custom_fields:{},
 }));
+const products = [product, ...Array.from({ length: 25 }, (_, i) => ({
+  ...product, id: 'product-' + i, sku: 'ZZ' + (100 + i), name: 'Zeta ' + (100 + i), price_corp: null, price_inst: null,
+}))];
 let internalAccessEnabled = false;
 let globalInventory = false;
 
@@ -97,8 +100,8 @@ try {
         }],
       }));
     }
-    if (url.pathname.endsWith('/rpc/list_commercial_catalog')) {
-      return route.fulfill(reply([product]));
+    if ((internalAccessEnabled && url.pathname.endsWith('/catalog_products') && url.searchParams.has('order')) || url.pathname.endsWith('/rpc/list_commercial_catalog')) {
+      return route.fulfill(reply(products));
     }
     if (url.pathname.endsWith('/branches')) {
       return route.fulfill(reply(url.searchParams.has('code') ? [branches[0]] : branches));
@@ -121,6 +124,15 @@ try {
     for (const [tier, amount] of [['normal', '12,00'], ['corporativo', '9,00'], ['instalacion', '18,00']]) {
       assert.ok((await rates.locator('[data-tier="' + tier + '"] strong').innerText()).includes(amount), route + ' ' + tier);
     }
+    const results = page.locator('.pos-product-tile');
+    assert.equal(await results.count(), 12);
+    await page.getByRole('button', {name:'Página siguiente'}).click({timeout:4000});
+    const search = page.getByPlaceholder(/Nombre, descripción, código/);
+    await search.fill('ZZ124');
+    await results.getByText('Zeta 124', {exact:true}).waitFor({timeout:4000});
+    assert.equal(await results.count(), 1);
+    await search.fill('');
+    await results.getByText(product.name, {exact:true}).waitFor({timeout:4000});
     if (route === 'pos') {
       assert.equal(await page.getByText('Borrador local privado', { exact: true }).count(), 0);
       await page.getByText(product.name, { exact: true }).first().click();
@@ -174,6 +186,21 @@ try {
         console.log('Permiso simulado:', internalAccessEnabled, 'Errores:', pageErrors);
         throw error;
       });
+      if (route === 'catalogo') {
+        await page.getByRole('button', {name:/Ver catálogo completo/}).click({timeout:6000});
+        const pager = page.getByRole('navigation', {name:'Paginación de catálogo', exact:true});
+        const fields = page.locator('.catalog-rate-field input');
+        await pager.waitFor({timeout:5000});
+        assert.equal(await fields.count(), 36);
+        if (globalInventory) await fields.first().fill('12.25', {timeout:4000});
+        else assert.ok(await fields.first().isDisabled());
+        await pager.getByRole('button', {name:'Página siguiente'}).click();
+        await pager.getByRole('button', {name:'Página anterior'}).click();
+        assert.equal(await fields.first().inputValue(), globalInventory ? '12.25' : '12');
+        await page.getByPlaceholder(/Buscar en|Busca por nombre, SKU/).first().fill('ZZ124');
+        await page.getByText('Zeta 124', {exact:true}).first().waitFor({timeout:5000});
+        assert.equal(await fields.count(), 3);
+      }
       if (route === 'inventario') {
         const pager = page.getByRole('navigation',{name:'Paginación de inventario',exact:true});
         await pager.waitFor({timeout:8000});

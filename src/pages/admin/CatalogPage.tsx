@@ -1,3 +1,4 @@
+import { InventoryPager, useInventoryPages } from '../../components/inventory/InventoryPager';
 import { RateSelector, SpecialRates } from '../../components/RateSelector';
 import { matchesRate, previewRate, type RateFilter } from '../../lib/rateFilter';
 import React, { useEffect, useMemo, useState } from 'react';
@@ -75,13 +76,23 @@ function amount(value: string, required = false) {
 
 const normalizeCatalogSearchText = (value: unknown) => String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('es');
 
-export function CatalogPricingEditor({ item, editable, onSave }: { item: any; editable: boolean; onSave: (draft: PricingDraft) => Promise<boolean> }) {
-  const signature = JSON.stringify(makePricingDraft(item));
-  const [draft, setDraft] = useState(() => makePricingDraft(item));
+type PricingCache = Map<string, { signature: string; draft: PricingDraft }>;
+
+export function CatalogPricingEditor({ item, editable, onSave, cache }: { cache?: PricingCache; item: any; editable: boolean; onSave: (draft: PricingDraft) => Promise<boolean> }) {
+  const initial = useMemo(() => makePricingDraft(item), [item]);
+  const signature = JSON.stringify(initial);
+  const [expanded, setExpanded] = useState(false);
+  const [draft, setDraft] = useState(() => {
+    const pending = cache?.get(item.id);
+    return pending?.signature === signature ? pending.draft : initial;
+  });
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState('');
-  useEffect(() => { setDraft(makePricingDraft(item)); setError(''); }, [item.id, signature]);
+  useEffect(() => {
+    if (signature === JSON.stringify(draft)) cache?.delete(item.id);
+    else cache?.set(item.id, { signature, draft });
+  }, [cache, item.id, signature, draft]);
 
   const unit = item.mode === 'area' || item.calc_type === 'm2' ? 'm²' : (item.unit || 'unidad');
   const normalizedTiers = draft.tiers.map((tier) => ({
@@ -107,7 +118,7 @@ export function CatalogPricingEditor({ item, editable, onSave }: { item: any; ed
     if (!editable || saving) return;
     if (!validBase || invalidTier) { setError(invalidTier ? 'Revisa los umbrales y tarifas: deben ser mayores que cero, únicos; deja vacías las modalidades que heredan el precio base.' : 'El precio normal debe ser mayor que cero; las otras modalidades pueden quedar vacías o ser mayores que cero.'); return; }
     setSaving(true); setError('');
-    try { const ok = await onSave(draft); if (ok) setSaved(true); }
+    try { const ok = await onSave(draft); if (ok) { cache?.delete(item.id); setSaved(true); } }
     catch (saveError: any) { setError(saveError?.message || 'No se pudo guardar la lista de precios.'); }
     finally { setSaving(false); }
   };
@@ -121,7 +132,8 @@ export function CatalogPricingEditor({ item, editable, onSave }: { item: any; ed
       {input(`Corporativo / ${unit}`, draft.corporate, (value) => setRate('corporate', value))}
     </div>
     {editable && <div className="catalog-pricing-actions">
-      <details className="catalog-tier-editor"><summary><SlidersHorizontal size={14}/>{draft.tiers.length ? `Editar escalas (${draft.tiers.length})` : `Añadir escalas por ${unit}`}</summary>
+      <details className="catalog-tier-editor" onToggle={event => setExpanded(event.currentTarget.open)}><summary><SlidersHorizontal size={14}/>{draft.tiers.length ? `Editar escalas (${draft.tiers.length})` : `Añadir escalas por ${unit}`}</summary>
+        {expanded && <>
         <div className="catalog-tier-help">Define desde qué cantidad o medida aplica cada tarifa. En productos por área, el umbral se mide en m² totales. Deja una tarifa de escala vacía para heredar el precio base de esa modalidad.</div>
         <div className="catalog-tier-table-wrap"><table className="catalog-tier-table"><thead><tr><th>Desde ({unit})</th><th>Normal</th><th>Con instalación</th><th>Corporativo</th><th><span className="sr-only">Quitar escala</span></th></tr></thead><tbody>
           {draft.tiers.map((tier, index) => <tr key={`${item.id}-tier-${index}`}>
@@ -134,6 +146,7 @@ export function CatalogPricingEditor({ item, editable, onSave }: { item: any; ed
           {!draft.tiers.length && <tr><td colSpan={5} className="catalog-tier-empty">Todavía no hay escalas. Agrega una para configurar descuentos o modalidades por volumen/medida.</td></tr>}
         </tbody></table></div>
         <button className="catalog-tier-add" type="button" onClick={addTier}><Plus size={14}/> Añadir escala</button>
+        </>}
       </details>
       <button className="rate-save" type="button" disabled={!dirty || !validBase || invalidTier || saving} onClick={save} title="Guardar las tres tarifas y sus escalas">{saving ? 'Guardando…' : saved ? <><Check size={14}/> Guardado</> : <><Check size={14}/> Guardar tarifas</>}</button>
     </div>}
@@ -145,7 +158,7 @@ export function CatalogPricingEditor({ item, editable, onSave }: { item: any; ed
 
 export function CatalogPage() {
   const { data, update, setData } = useWorkspace();
-  const { organizationId, hasPermission } = useAuth();
+  const { organizationId, hasPermission, user } = useAuth();
   const [search, setSearch] = useState('');
   const [selectedFamily, setSelectedFamily] = useState<string | null>(null);
   const [sortBy, setSortBy] = useState('name');
@@ -167,6 +180,7 @@ export function CatalogPage() {
     catch { return 'table'; }
   });
   const canEditPrices = hasPermission('catalog_admin', 'edit_prices', null);
+  const drafts = useMemo<PricingCache>(() => new Map(), [organizationId, user?.id, canEditPrices]);
   const canEditProducts = hasPermission('catalog_admin', 'edit', null);
   const canDeleteProducts = hasPermission('catalog_admin', 'delete_records', null);
   const canViewCatalog = hasPermission('catalog_admin', 'view');
@@ -297,8 +311,10 @@ export function CatalogPage() {
   const isViewingCategory = selectedFamily !== null;
   const showCategoryGrid = rateFilter === 'all' && !isSearchActive && !isViewingCategory && healthFilter === 'all';
 
+  const searchIndex = useMemo(() => new Map<string, string>(productCatalog.map(item => [item.id, normalizeCatalogSearchText(`${item.name} ${item.family} ${item.description || ''} ${Array.isArray(item.customOptions?.search_tags) ? item.customOptions.search_tags.join(' ') : ''} ${item.unit || ''} ${item.sku || item.id || ''}`)])), [productCatalog]);
   const searchMatches = useMemo(() => {
     const query = normalizeCatalogSearchText(search.trim());
+    const words = query.split(/\s+/);
     const matches = productCatalog.filter((item) => {
 
       const healthIssues = commercialHealthById[item.id] || [];
@@ -307,12 +323,12 @@ export function CatalogPage() {
       if (healthFilter === 'attention' && healthIssues.length === 0) return false;
       if (healthFilter === 'healthy' && (healthIssues.length > 0 || physicalHealthUnknown)) return false;
       if (!query) return true;
-      const text = normalizeCatalogSearchText(`${item.name} ${item.family} ${item.description || ''} ${Array.isArray(item.customOptions?.search_tags) ? item.customOptions.search_tags.join(' ') : ''} ${item.unit || ''} ${item.sku || item.id || ''}`);
-      return query.split(/\s+/).every(word => text.includes(word));
+      const text = searchIndex.get(item.id) || '';
+      return words.every(word => text.includes(word));
     });
 
     return matches;
-  }, [productCatalog, search, healthFilter, commercialHealthById, inventoryLinkStatus]);
+  }, [searchIndex, productCatalog, search, healthFilter, commercialHealthById, inventoryLinkStatus]);
 
   const candidates = useMemo(() => searchMatches.filter(item =>
     !selectedFamily || selectedFamily === 'Todas' || (item.family?.trim() || 'General') === selectedFamily
@@ -346,6 +362,17 @@ export function CatalogPage() {
     for (const item of filtered) { const family = item.family?.trim() || 'General'; groups.set(family, [...(groups.get(family) || []), item]); }
     return [...groups.entries()].sort(([a], [b]) => a.localeCompare(b, 'es'));
   }, [filtered, groupByFamily]);
+
+  const ordered = useMemo(() => grouped.flatMap(([, items]) => items), [grouped]);
+  const pagination = useInventoryPages(ordered, JSON.stringify([
+    search, selectedFamily, sortBy, healthFilter, rateFilter, groupByFamily, selectedHealthBranch?.id,
+  ]), 'catalog');
+  let offset = 0;
+  const pageGroups = grouped.map(([family, items]) => {
+    const start = pagination.start - offset;
+    offset += items.length;
+    return { family, total: items.length, items: items.slice(Math.max(0, start), Math.max(0, start + pagination.size)) };
+  }).filter(group => group.items.length);
 
   const setCatalogView = (next: CatalogView) => { setView(next); try { window.localStorage.setItem('visualcorp.catalog.view.v1', next); } catch { /* Storage can be unavailable in private browsing. */ } };
 
@@ -649,7 +676,8 @@ export function CatalogPage() {
             </div>
           )}
 
-          {grouped.length ? grouped.map(([family, items]) => (
+          <InventoryPager data={pagination} scope="catálogo" noun="productos"/>
+          {pageGroups.length ? pageGroups.map(({family, items, total}) => (
             <section className={`panel catalog-family catalog-view-${view}`} key={family}>
               {(groupByFamily || selectedFamily === null || selectedFamily === 'Todas') && (
                 <header>
@@ -657,7 +685,7 @@ export function CatalogPage() {
                     <span className="catalog-family-icon"><Layers3 size={17}/></span>
                     <span>
                       <h2>{family}</h2>
-                      <small>{items.length} {items.length === 1 ? 'producto' : 'productos'}</small>
+                      <small>{total} {total === 1 ? 'producto' : 'productos'}</small>
                     </span>
                   </div>
                 </header>
@@ -688,7 +716,7 @@ export function CatalogPage() {
                         </span>
                       </div>
                     </div>
-                    <CatalogPricingEditor item={item} editable={canEditPrices} onSave={(draft) => savePricing(item, draft)}/>
+                    <CatalogPricingEditor key={JSON.stringify(makePricingDraft(item))} cache={drafts} item={item} editable={canEditPrices} onSave={(draft) => savePricing(item, draft)}/>
                   </article>
                 ))}
               </div>
@@ -707,6 +735,7 @@ export function CatalogPage() {
               </button>
             </section>
           )}
+          <InventoryPager data={pagination} scope="catálogo" noun="productos" bottom/>
         </>
       )}
 

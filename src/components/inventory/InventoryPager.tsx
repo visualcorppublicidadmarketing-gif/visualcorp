@@ -32,17 +32,17 @@ export function useInventoryPages<T>(rows: T[], filterKey: string, view: string)
   return {rows: rows.slice(start, start + size), page, size, pages, start, total: rows.length, go, anchor};
 }
 
-export function InventoryPager({data, bottom = false, noun = 'registros'}: {
+export function InventoryPager({data, bottom = false, scope = 'inventario', noun = 'registros'}: {
   data: ReturnType<typeof useInventoryPages>;
   bottom?: boolean;
-  noun?: string;
+  noun?: string; scope?: string;
 }) {
   const {page, pages, size, start, total, go, anchor} = data;
   if (!total || (bottom && pages <= 1)) return null;
   const first = Math.max(1, Math.min(page - 1, pages - 2));
   const numbers = Array.from({length: Math.min(pages, 3)}, (_, i) => first + i);
   return <nav className="iv-pager" ref={bottom ? undefined : anchor} tabIndex={-1}
-    aria-label={bottom ? 'Paginación inferior de inventario' : 'Paginación de inventario'}>
+    aria-label={(bottom ? 'Paginación inferior de ' : 'Paginación de ') + scope}>
     <span className="iv-range" role="status">
       <b>{start + 1}–{Math.min(start + size, total)}</b> de {total} {noun}
     </span>

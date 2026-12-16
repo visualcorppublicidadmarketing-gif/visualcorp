@@ -3,7 +3,8 @@ import { RateSelector } from '../../../components/RateSelector';
 import { matchesRate, rateTier, type RateFilter } from '../../../lib/rateFilter';
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Boxes, CheckCircle2, Link2, Plus, Search, Star, TriangleAlert, X } from 'lucide-react';
-import { getPOSSearchResultLabel, rankPOSProducts, shouldApplyPOSQuickFilters, type POSSearchProduct } from '../../../lib/posProductSearch';
+import { InventoryPager, useInventoryPages } from '../../../components/inventory/InventoryPager';
+import { buildPOSSearchIndex, getPOSSearchResultLabel, rankPOSProducts, shouldApplyPOSQuickFilters, type POSSearchProduct } from '../../../lib/posProductSearch';
 import { Kbd } from '../../../components/ui/OperationalKit';
 
 export type POSStockSemanticMeta = {
@@ -62,6 +63,7 @@ export function POSProductSearch<T extends POSSearchProduct>({
   }, [products, stockMetaByProduct]);
   const favoriteCount = useMemo(() => products.reduce((count, product) => count + Number(favoriteIds.has(product.id)), 0), [products, favoriteIds]);
 
+  const index = useMemo(() => buildPOSSearchIndex(products, codesByProduct), [products, codesByProduct]);
   const candidates = useMemo(() => rankPOSProducts(
     products.filter((product) => {
       if (applyQuickFilters && family !== 'Todas' && product.family !== family) return false;
@@ -71,22 +73,21 @@ export function POSProductSearch<T extends POSSearchProduct>({
       return true;
     }),
     query,
-    codesByProduct,
+    codesByProduct, index,
   ).sort((a, b) => {
     const favoriteRank = Number(favoriteIds.has(b.id)) - Number(favoriteIds.has(a.id));
     return favoriteRank || (query.trim() ? 0 : a.name.localeCompare(b.name, 'es'));
   }),
-  [products, family, query, codesByProduct, effectiveFavoritesOnly, favoriteIds, effectiveStockFilter, stockMetaByProduct, showInventoryFilters, applyQuickFilters]);
+  [index, products, family, query, codesByProduct, effectiveFavoritesOnly, favoriteIds, effectiveStockFilter, stockMetaByProduct, showInventoryFilters, applyQuickFilters]);
 
   const filtered = useMemo(() => candidates.filter(item => matchesRate(item, rateFilter)), [candidates, rateFilter]);
-  const [limit, setLimit] = useState(24);
-  const visible = filtered.slice(0, limit);
+  const pagination = useInventoryPages(filtered, JSON.stringify([rateFilter, contextKey, query, family, effectiveStockFilter, effectiveFavoritesOnly]), 'pos');
+  const visible = pagination.rows;
   const resultsRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    setLimit(24);
     setActiveIndex(-1);
     if (resultsRef.current) resultsRef.current.scrollTop = 0;
-  }, [rateFilter, contextKey, query, family, effectiveStockFilter, effectiveFavoritesOnly]);
+  }, [pagination.page, pagination.size, rateFilter, contextKey, query, family, effectiveStockFilter, effectiveFavoritesOnly]);
   useEffect(() => {
     setFilterContextKey(contextKey);
     setFavoritesOnly(false);
@@ -159,6 +160,7 @@ export function POSProductSearch<T extends POSSearchProduct>({
       {(rateFilter !== 'all' || family !== 'Todas' || effectiveFavoritesOnly || effectiveStockFilter !== 'all' || query.trim()) && <button type="button" className="pos-reset-filters-btn" onClick={() => { onRateChange('all'); onFamilyChange('Todas'); setFilterContextKey(contextKey); setFavoritesOnly(false); setStockFilter('all'); onQueryChange(''); }}>Restablecer filtros</button>}
     </div>
 
+    {filtered.length > 12 && <InventoryPager data={pagination} scope="resultados" noun="resultados"/>}
     {visible.length > 0 ? <div ref={resultsRef} id={`${listId}-results`} className="pos-product-grid" role="list" aria-label={resultNoun === 'servicio' ? 'Servicios encontrados' : resultNoun === 'artículo' ? 'Productos y servicios encontrados' : 'Productos encontrados'}>
       {visible.map((product, index) => {
         const meta = stockMetaByProduct[product.id];
@@ -211,11 +213,7 @@ export function POSProductSearch<T extends POSSearchProduct>({
           </div>
         </article>;
       })}
-      {visible.length < filtered.length && <div role="listitem" className="vc-more-products">
-        <button className="button button-outline" type="button" onClick={() => setLimit(n => n + 24)}>
-          Ver más · quedan {filtered.length - visible.length}
-        </button>
-      </div>}
+
     </div> : <div id={`${listId}-results`} className="pos-catalog-empty" role="status"><Search size={19}/><b>{favoritesOnly && products.length > 0 && favoriteCount === 0 ? 'Aún no tienes favoritos en esta modalidad' : products.length ? `No encontramos ${resultNoun}${resultNoun.endsWith('s') ? '' : 's'}` : emptyStateTitle || 'No hay artículos en esta modalidad'}</b><span>{favoritesOnly && products.length > 0 && favoriteCount === 0 ? 'Marca con la estrella los productos o servicios que usas con frecuencia.' : rateFilter !== 'all' ? 'Cambia la tarifa o restablece los filtros para ampliar la búsqueda.' : products.length ? `Prueba otras palabras o limpia la búsqueda de ${resultNoun}${resultNoun.endsWith('s') ? '' : 's'}.` : emptyStateDescription || 'Pide a administración que complete el catálogo.'}</span>{!products.length&&emptyStateAction}</div>}
     <span className="sr-only" aria-live="polite" aria-atomic="true">{activeIndex >= 0 && visible[activeIndex] ? `${visible[activeIndex].name}, opción ${activeIndex + 1} de ${visible.length}. Presiona Enter para elegir.` : ''}</span>
   </div>;

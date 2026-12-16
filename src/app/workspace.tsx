@@ -1,3 +1,4 @@
+import { useLocation } from 'react-router-dom';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Info, X } from 'lucide-react';
 import { catalogImagesForProduct } from '../data/catalogProductImages';
@@ -227,6 +228,8 @@ export function WorkspaceProvider({ children }) {
   const noticeTimerRef = useRef<number | null>(null);
   const { organizationId, user, hasPermission } = useAuth();
   const userId = user?.id;
+  const { pathname } = useLocation();
+  const commercialSurface = /^\/operaciones\/(pos|cotizador|catalogo)\/?$/.test(pathname);
   const inventoryAccess = useMemo(() => ({ organizationId, userId, hasPermission }), [organizationId, userId, hasPermission]);
   const [loadedInventoryAccess, setLoadedInventoryAccess] = useState<typeof inventoryAccess | null>(null);
   const refreshSequence = useRef(0);
@@ -300,7 +303,7 @@ export function WorkspaceProvider({ children }) {
     if (!organizationId || !user) return;
     const sequence = ++refreshSequence.current;
     const isCurrent = () => sequence === refreshSequence.current && currentInventoryAccess.current === inventoryAccess;
-    const canReadInventory = hasPermission('inventory', 'view');
+    const canReadInventory = !commercialSurface && hasPermission('inventory', 'view');
     setConnectionStatus('checking');
     try {
     const read = (query: any, module: string, action = 'view'): Promise<any> => {
@@ -309,7 +312,7 @@ export function WorkspaceProvider({ children }) {
     };
     const readAllPages = async (queryFactory: () => any, module: string, action = 'view'): Promise<any> => {
       const costActionAllowed = !['view_costs','edit_costs'].includes(action) || hasPermission('inventory_costs', action === 'view_costs' ? 'view' : 'edit');
-      if ((module === 'inventory_costs' && !canReadInventory) || !hasPermission(module, action) || !costActionAllowed) return { data: [], error: null };
+      if ((commercialSurface && module !== 'workshop') || (module === 'inventory_costs' && !canReadInventory) || !hasPermission(module, action) || !costActionAllowed) return { data: [], error: null };
       const pageSize = 500;
       const rows: any[] = [];
       for (let from = 0; ; from += pageSize) {
@@ -427,7 +430,7 @@ export function WorkspaceProvider({ children }) {
       setConnectionStatus('disconnected');
       setNotice(`No se pudo comprobar la conexión con Supabase: ${error?.message || 'Error de red.'}`);
     }
-  }, [organizationId, user, hasPermission, inventoryAccess]);
+  }, [organizationId, user, hasPermission, inventoryAccess, commercialSurface]);
   useEffect(() => { void refreshRemote(); }, [refreshRemote]);
   useEffect(() => {
     const publicCache = supabaseConfigured
@@ -481,7 +484,8 @@ export function useWorkspace() {
   return value;
 }
 
-export const formatMoney = (value) => new Intl.NumberFormat('es-EC', { style: 'currency', currency: 'USD' }).format(Number(value) || 0);
+const moneyFormatter = new Intl.NumberFormat('es-EC', { style: 'currency', currency: 'USD' });
+export const formatMoney = (value) => moneyFormatter.format(Number(value) || 0);
 export const formatDate = (value) => {
   if (!value) return 'Sin fecha';
   const dateOnly = typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);

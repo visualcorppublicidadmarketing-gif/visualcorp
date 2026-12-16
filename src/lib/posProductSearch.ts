@@ -51,18 +51,27 @@ export function resolvePOSProductContext(product: POSSearchProduct): {
   };
 }
 
-export function rankPOSProducts<T extends POSSearchProduct>(products: T[], query: string, codesByProduct: Record<string, string[]>): T[] {
+function searchFields(product: POSSearchProduct, codesByProduct: Record<string, string[]>) {
+  const sku = normalize(product.sku || product.id);
+  const stockCodes = (codesByProduct[product.id] || []).map(normalize);
+  const codeValues = [sku, ...stockCodes];
+  const name = normalize(product.name);
+  const combined = `${name} ${sku} ${normalize(product.family)} ${normalize(product.description)} ${normalize(Array.isArray(product.customOptions?.search_tags) ? product.customOptions.search_tags.join(' ') : '')} ${stockCodes.join(' ')}`;
+  return { name, codeValues, combined };
+}
+
+export function buildPOSSearchIndex(products: POSSearchProduct[], codes: Record<string, string[]>) {
+  return new Map(products.map(product => [product, searchFields(product, codes)]));
+}
+
+export function rankPOSProducts<T extends POSSearchProduct>(products: T[], query: string, codesByProduct: Record<string, string[]>, index?: ReturnType<typeof buildPOSSearchIndex>): T[] {
   const normalized = normalize(query);
   if (!normalized) return products;
   const rawTokens = normalized.split(/\s+/).filter(Boolean);
   const expandedTokens = rawTokens.flatMap((token) => (workshopAliases[token] || token).split(/\s+/));
   const expandedQuery = expandedTokens.join(' ');
   return products.map((product) => {
-    const sku = normalize(product.sku || product.id);
-    const stockCodes = (codesByProduct[product.id] || []).map(normalize);
-    const codeValues = [sku, ...stockCodes];
-    const name = normalize(product.name);
-    const combined = `${name} ${sku} ${normalize(product.family)} ${normalize(product.description)} ${normalize(Array.isArray(product.customOptions?.search_tags) ? product.customOptions.search_tags.join(' ') : '')} ${stockCodes.join(' ')}`;
+    const { name, codeValues, combined } = index?.get(product) ?? searchFields(product, codesByProduct);
     const matchesQuery = rawTokens.every((token) => {
       const alias = workshopAliases[token];
       if (!alias) return matchesToken(combined, token);
