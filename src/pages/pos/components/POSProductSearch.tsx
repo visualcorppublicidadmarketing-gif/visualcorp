@@ -1,8 +1,8 @@
-import { RateSelector, SpecialRates } from '../../../components/RateSelector';
-import { matchesRate, previewRate, rateTier, type RateFilter } from '../../../lib/rateFilter';
+import { ProductRateStrip } from './ProductRateStrip';
+import { RateSelector } from '../../../components/RateSelector';
+import { matchesRate, rateTier, type RateFilter } from '../../../lib/rateFilter';
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Boxes, CheckCircle2, Link2, Plus, Search, Star, TriangleAlert, X } from 'lucide-react';
-import { formatMoney } from '../../../app/workspace';
 import { getPOSSearchResultLabel, rankPOSProducts, shouldApplyPOSQuickFilters, type POSSearchProduct } from '../../../lib/posProductSearch';
 import { Kbd } from '../../../components/ui/OperationalKit';
 
@@ -165,8 +165,6 @@ export function POSProductSearch<T extends POSSearchProduct>({
         const tone = meta?.tone || 'unlinked';
         const stockLabel = meta?.label || stockByProduct[product.id] || 'Existencia sin confirmar';
         const hasConfirmedPrice = Boolean(product.confirmed || product.published);
-        const rate = previewRate(product, rateFilter);
-        const label = rateFilter === 'corporativo' ? 'Corporativo' : rateTier(rateFilter) === 'instalacion' ? 'Con instalación' : 'Normal';
         const isStarred = favoriteIds.has(product.id);
         return <article key={product.id} id={`${listId}-option-${index}`} role="listitem"
           className={`pos-product-tile${selectedId === product.id ? ' selected' : ''}${activeIndex === index ? ' is-keyboard-active' : ''} tone-${tone}`}
@@ -177,7 +175,6 @@ export function POSProductSearch<T extends POSSearchProduct>({
           </span>
           <span className="pos-product-tile-copy">
             <b>{product.name}</b>
-            {rateFilter === 'all' && <SpecialRates items={[product]}/>}
             <small className="pos-product-tile-meta">
               <span className="pos-sku-chip">{getPOSSearchResultLabel(product)}</span>
               <span className="pos-sku-chip">{product.sku || product.id}</span>
@@ -201,7 +198,7 @@ export function POSProductSearch<T extends POSSearchProduct>({
             <Star size={12} fill={isStarred ? 'currentColor' : 'none'}/>
           </button>}
           <div className="pos-product-tile-footer">
-            <strong>{hasConfirmedPrice && rate.amount ? <>{label} · {rate.scaled ? 'desde ' : ''}{formatMoney(rate.amount)}{product.mode === 'area' ? ' / m²' : ''}</> : 'Precio por confirmar'}</strong>
+            <ProductRateStrip product={product} filter={rateFilter}/>
             {rateTier(rateFilter) === 'pvp' && onQuickAdd && product.mode !== 'area' && getPOSSearchResultLabel(product) !== 'Servicio' && hasConfirmedPrice && <button
                 type="button"
                 className="pos-tile-quick-add"

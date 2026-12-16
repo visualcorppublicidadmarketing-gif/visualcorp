@@ -12,7 +12,7 @@ const branches = [
   { id: '10000000-0000-0000-0000-000000000003', code: 'VIS', name: 'Sucursal autorizada' },
   { id: '10000000-0000-0000-0000-000000000004', code: 'GIGA', name: 'Sucursal restringida' },
 ];
-const product = { id: 'product-test', sku: 'POS-TEST', name: 'Producto de prueba POS', price: 12, category: 'Pruebas', calc_type: 'fixed', is_published: true };
+const product = { id: 'product-test', sku: 'POS-TEST', name: 'Producto de prueba POS', price: 12, price_corp: 9, price_inst: 18, category: 'Pruebas', calc_type: 'fixed', is_published: true };
 const link = { catalog_product_id: product.id, inventory_variant_id: 'variant-test', branch_id: branches[0].id, location_code: 'MAIN', active: true };
 const privateRelations = /\/(inventory_(?:items|variants|stock|locations|groups|movements|categories|item_costs|stock_metrics)|catalog_(?:products|inventory_links|material_recipes))$/;
 const requests = [];
@@ -104,23 +104,27 @@ try {
     const stockRequest = page.waitForResponse((response) => response.url().endsWith('/rpc/list_commercial_stock'));
     await page.goto(`${appUrl}/operaciones/${route}`);
     assert.equal((await stockRequest).status(), 200);
+    const rates = page.locator('.pos-product-tile .product-rates').first();
+    await rates.waitFor({timeout:10000});
+    for (const [tier, amount] of [['normal', '12,00'], ['corporativo', '9,00'], ['instalacion', '18,00']]) {
+      assert.ok((await rates.locator('[data-tier="' + tier + '"] strong').innerText()).includes(amount), route + ' ' + tier);
+    }
     if (route === 'pos') {
       assert.equal(await page.getByText('Borrador local privado', { exact: true }).count(), 0);
       await page.getByText(product.name, { exact: true }).first().click();
       await page.getByText(/Disponible en Sucursal autorizada: 7 unidad/).waitFor();
     } else {
       assert.equal(await page.getByText('Borrador local privado', { exact: true }).count(), 0);
-      await page.getByText(/vínculos de inventario activos/, { exact: false }).first().waitFor({ timeout: 5000 }).catch(async (error) => {
-        console.log('Cotizador URL:', page.url());
-        console.log('Cotizador visible:', (await page.locator('body').innerText()).slice(0, 1200));
-        console.log('Errores de página:', pageErrors);
-        console.log('Consultas comerciales:', requests.filter((path) => path.includes('commercial')));
-        throw error;
-      });
+      await page.getByRole('button', {name: /^Corporativo 1$/}).click({timeout:5000});
+      assert.equal(await rates.locator('[data-tier="corporativo"]').getAttribute('data-active'), 'true');
+      assert.equal(await rates.locator('strong').count(), 3);
     }
     for (const width of [390, 768, 1280, 1366]) {
       await page.setViewportSize({ width, height: 900 });
       await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      assert.ok(await rates.evaluate(element => [...element.querySelectorAll('strong')].every(amount =>
+        amount.clientWidth >= amount.scrollWidth && amount.getBoundingClientRect().right <= innerWidth
+      )), route + ' tarifas visibles a ' + width);
       const layout = await page.evaluate(() => ({
         viewport: window.innerWidth,
         document: document.documentElement.scrollWidth,
@@ -146,7 +150,7 @@ try {
   for (const theme of ['light', 'dark']) {
     await page.evaluate((nextTheme) => localStorage.setItem('vc-suite-theme', nextTheme), theme);
     for (const [route, heading] of [
-      ['inventario', /Inventarios por marca, sucursal y área/],
+      ['inventario', /^Inventario$/],
       ['catalogo', /Catálogo de productos y artículos/],
       ['servicios', /Catálogo de servicios/],
       ['equipo', /Usuarios y Accesos/],
@@ -158,6 +162,10 @@ try {
         throw error;
       });
       if (route === 'inventario') {
+        const quick = page.getByRole('searchbox', { name: /Buscar artículo en todas/ });
+        await quick.fill('vinil MAIN');
+        await quick.press('Enter');
+        await page.waitForFunction(() => document.querySelector('#inventory-catalog .inventory-insights-search input')?.value === 'vinil MAIN', null, {timeout:5000});
         const locationStylesLoaded = await page.evaluate(() => {
           const hasRule = (rules) => Array.from(rules).some((rule) => {
             if (rule.selectorText?.includes('.inventory-location-card')) return true;

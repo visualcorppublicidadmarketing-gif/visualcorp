@@ -72,7 +72,7 @@ const productImage = (item) => {
   return { path: primaryPath, label, gallery };
 };
 
-export function InventoryInsights({ id, hidden, items, optionSourceItems = items, inventoryGroups = [], canSeeCosts, canViewCost, canEditCosts = false, canEdit, canArchive, canReserve, canMove, canRequestTransfer, onTransfer, onEdit, onReserve, onMovement, onCost, onArchive, onArchiveMany, onDuplicate, formatDate, formatMoney, metadataEdit, setMetadataEdit, reservationEdit, setReservationEdit, onSaveMetadata, onSaveReservation, metadataSaveBusy = false, reservationSaveBusy = false, branchOptions = [], onAssignBranch, onAssignBranchMany, onInspect, assignmentRequest = null }) {
+export function InventoryInsights({ id, hidden, lookup, onLookupHandled, items, optionSourceItems = items, inventoryGroups = [], canSeeCosts, canViewCost, canEditCosts = false, canEdit, canArchive, canReserve, canMove, canRequestTransfer, onTransfer, onEdit, onReserve, onMovement, onCost, onArchive, onArchiveMany, onDuplicate, formatDate, formatMoney, metadataEdit, setMetadataEdit, reservationEdit, setReservationEdit, onSaveMetadata, onSaveReservation, metadataSaveBusy = false, reservationSaveBusy = false, branchOptions = [], onAssignBranch, onAssignBranchMany, onInspect, assignmentRequest = null }) {
   const confirm = useConfirm();
   const [term, setTerm] = useState('');
   const [area, setArea] = useState('Todas');
@@ -100,6 +100,20 @@ export function InventoryInsights({ id, hidden, items, optionSourceItems = items
     setSelectedIds(new Set(unassignedIds));
     setBulkFeedback(unassignedIds.length ? `Seleccionados ${unassignedIds.length} artículos sin sucursal. Elige la sucursal para continuar.` : 'No quedan artículos sin sucursal en esta colección.');
   }, [assignmentRequest]);
+  useEffect(() => {
+    if (!lookup) return;
+    setTerm(lookup.term);
+    setArea('Todas');
+    setBranch('Todas');
+    setType('Todos');
+    setStatus('Todos');
+    setTag('Todos');
+    setMode(current => current === 'table' ? current : 'cards');
+    setSelectedIds(new Set());
+    setBulkFeedback('');
+    onLookupHandled(null);
+  }, [lookup, onLookupHandled]);
+
   const trackProductSpotlight = (event: React.PointerEvent<HTMLDivElement>) => {
     if (event.pointerType !== 'mouse' || !(event.target instanceof Element)) return;
     const card = event.target.closest<HTMLElement>('.inventory-product-card');
@@ -128,13 +142,15 @@ export function InventoryInsights({ id, hidden, items, optionSourceItems = items
     purchase_unit: inventorySpecificationSuggestions(optionSourceItems, 'purchase_unit'),
     material: inventorySpecificationSuggestions(optionSourceItems, 'material'),
   };
+  const terms = useMemo(() => normalized(term).split(/\s+/).filter(Boolean), [term]);
   const filtered = useMemo(() => items.filter((item) => {
     const currentStatus = inventoryState(item);
-    const query = normalized(`${item.name} ${item.description} ${item.sku} ${item.variantSku} ${item.variant} ${item.category} ${item.itemType} ${item.location} ${(item.tags || []).join(' ')}`);
+    const query = normalized([item.name, item.description, item.sku, item.variantSku, item.variant, item.category,
+      item.itemType, item.branch, item.area, item.location, ...(item.tags || [])].filter(Boolean).join(' '));
     return !item.archived && (area === 'Todas' || item.area === area) && (branch === 'Todas' || item.branch === branch)
       && (type === 'Todos' || item.itemType === type) && (status === 'Todos' || currentStatus === status)
-      && (tag === 'Todos' || (item.tags || []).includes(tag)) && query.includes(normalized(term));
-  }), [items, area, branch, type, status, tag, term]);
+      && (tag === 'Todos' || (item.tags || []).includes(tag)) && terms.every(word => query.includes(word));
+  }), [items, area, branch, type, status, tag, terms]);
   const uniqueFiltered = [...new Map<string, any>(filtered.filter((item)=>item.remoteItemId).map((item)=>[item.remoteItemId,item])).values()];
   const uniqueActive = [...new Map<string, any>(items.filter((item)=>!item.archived&&item.remoteItemId).map((item)=>[item.remoteItemId,item])).values()];
   const selectedItems = uniqueActive.filter((item)=>selectedIds.has(item.remoteItemId));
@@ -237,11 +253,11 @@ export function InventoryInsights({ id, hidden, items, optionSourceItems = items
   };
 
   return <><section id={id} hidden={hidden} className="panel inventory-insights">
-    <header className="inventory-insights-header"><div><span className="eyebrow">FICHA Y MÉTRICAS</span><h3>Catálogo de inventario</h3><p>Busca y filtra artículos por sucursal, área y estado. La etiqueta de cada imagen indica su origen; las referencias no confirman stock físico.</p></div>
+    <header className="inventory-insights-header"><div><span className="eyebrow">ARTÍCULOS FÍSICOS</span><h3>Catálogo de inventario</h3><p>Las fotos son referencias. Consulta el saldo y el estado del conteo para confirmar existencias.</p></div>
       <nav className="inventory-insights-modes" aria-label="Modo de vista">{viewModes.map(({ key, Icon }) => <button type="button" key={key} className={mode === key ? 'active' : ''} onClick={() => setMode(key)} title={`Vista ${modeNames[key]}`} aria-pressed={mode === key}><Icon size={16}/><span>{modeNames[key]}</span></button>)}</nav>
     </header>
     <nav className="inventory-quick-status" aria-label="Filtrar artículos por estado">{statusOptions.map((value) => <button type="button" key={value} className={`${status === value ? 'active' : ''} ${value === 'Reponer' || value === 'Agotado' ? 'attention' : ''}`} onClick={() => setStatus(value)} aria-pressed={status === value}><span>{value}</span><b>{statusCount(value)}</b></button>)}</nav>
-    <div className="inventory-insights-filters"><label className="inventory-insights-search"><Search size={15} aria-hidden="true"/><input aria-label="Buscar artículos por nombre, ID o etiqueta" value={term} onChange={(event) => setTerm(event.target.value)} placeholder="Buscar nombre, ID o tag"/></label>
+    <div className="inventory-insights-filters"><label className="inventory-insights-search"><Search size={15} aria-hidden="true"/><input aria-label="Buscar artículos por nombre, ID o etiqueta" value={term} onChange={(event) => setTerm(event.target.value)} placeholder="Nombre, SKU, ubicación o etiqueta"/></label>
       {[
         { label: 'Sucursal', allValue: 'Todas', allLabel: 'Sucursal: Todas', value: branch, setValue: setBranch, choices: branches },
         { label: 'Área', allValue: 'Todas', allLabel: 'Área: Todas', value: area, setValue: setArea, choices: areas },
