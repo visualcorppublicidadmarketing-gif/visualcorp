@@ -7,7 +7,7 @@ import { encodeSetupPayload, normalizePairCode } from '../src/features/tools/pri
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const edgePath = path.join(root, 'supabase', 'functions', 'printer-device-enroll', 'index.ts');
-const migrationPath = path.join(root, 'supabase', 'migrations', '20261201154500_printer_device_enrollment_recovery.sql');
+const migrationPath = path.join(root, 'supabase', 'migrations', '20261201165251_printer_device_enrollment_recovery.sql');
 const edgeSource = fs.readFileSync(edgePath, 'utf8');
 const migration = fs.readFileSync(migrationPath, 'utf8');
 

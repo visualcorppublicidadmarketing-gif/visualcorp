@@ -22,6 +22,7 @@ import {
   Pencil,
   Plus,
   Power,
+  Printer,
   QrCode,
   RefreshCw,
   RotateCcw,
@@ -50,6 +51,7 @@ import {
 import { FleetSharesAndPackages } from './FleetSharesAndPackages';
 import { compareSemverSimple } from '../../features/tools/printer-remote/fleetProductionIntel';
 import './printer-fleet-workspace.css';
+import './printer-fleet-theme.css';
 import '../../features/tools/printer-remote/fleet-production-ops.css';
 
 type Branch = { id: string; name: string; code: string };
@@ -2587,9 +2589,9 @@ export function PrinterFleetWorkspace() {
     <div className="vc-pr-fleet">
       <section className="vc-pr-fleet-header" aria-label="Sucursal y estado del registro">
         <div>
-          <p className="vc-pr-fleet-eyebrow">CONTROL MULTISUCURSAL</p>
-          <h2>Impresoras y dispositivos</h2>
-          <p>Registra activos reales, vincula puentes y celulares, audita el hardware de cada PC y gestiona perfiles.</p>
+          <p className="vc-pr-fleet-eyebrow">TALLER · SUCURSAL</p>
+          <h2>Equipos del taller</h2>
+          <p>{activeAssets.length} {activeAssets.length === 1 ? "equipo registrado" : "equipos registrados"} · {profilesForSelectedTarget.length} {profilesForSelectedTarget.length === 1 ? "programa disponible" : "programas disponibles"}</p>
         </div>
         <div className="vc-pr-fleet-net-actions">
           <button
@@ -2728,16 +2730,26 @@ export function PrinterFleetWorkspace() {
       <nav className="vc-pr-fleet-tabs" role="tablist" aria-label="Administración de impresoras">
         {(
           [
-            ['control', 'Control'],
-            ['equipos', 'Equipos y dispositivos'],
-            ['hardware', 'Salud de PCs'],
-            ['red', 'Red y Paquetes'],
-            ['soporte', 'Soporte TI'],
-            ['programas', 'Programas y triggers'],
-            ['historial', 'Órdenes e historial'],
-          ] as [PageTab, string][]
-        ).map(([value, label]) => (
-          <button key={value} role="tab" aria-selected={tab === value} type="button" onClick={() => setTab(value)}>
+            ['control', 'Control', Printer],
+            ['equipos', 'Equipos y dispositivos', Monitor],
+            ['hardware', 'Salud de PCs', Cpu],
+            ['red', 'Red y paquetes', Network],
+            ['soporte', 'Soporte TI', LifeBuoy],
+            ['programas', 'Programas', Zap],
+            ['historial', 'Historial', History],
+          ] as [PageTab, string, typeof Printer][]
+        ).map(([value, label, Icon]) => (
+          <button key={value} role="tab" aria-selected={tab === value} type="button" onClick={() => setTab(value)}
+            onKeyDown={event => {
+              const tabs = Array.from(event.currentTarget.parentElement!.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+              const i = tabs.indexOf(event.currentTarget);
+              const next = {ArrowRight: (i + 1) % tabs.length, ArrowLeft: (i + tabs.length - 1) % tabs.length, Home: 0, End: tabs.length - 1}[event.key];
+              if (next === undefined) return;
+              event.preventDefault();
+              tabs[next].focus();
+              tabs[next].click();
+            }}>
+            <Icon size={16} aria-hidden="true" />
             <span>{label}</span>
             {value === 'hardware' && (hardwareKpis.needsImprovement + hardwareKpis.obsolete + hardwareKpis.pendingAi) > 0 && (
               <span className="vc-pr-fleet-tab-count">
@@ -2770,6 +2782,7 @@ export function PrinterFleetWorkspace() {
                 onChange={(event) => setSelectedPrinterId(event.target.value)}
                 disabled={!activeAssets.length}
               >
+                {!activeAssets.length && <option value="">Sin impresoras disponibles</option>}
                 {activeAssets.map((asset) => (
                   <option key={asset.id} value={asset.id}>
                     {asset.name} · {asset.asset_code}
@@ -2784,6 +2797,7 @@ export function PrinterFleetWorkspace() {
                 onChange={(event) => setSelectedProfileId(event.target.value)}
                 disabled={!profilesForSelectedTarget.length}
               >
+                {!profilesForSelectedTarget.length && <option value="">Sin programas disponibles</option>}
                 {profilesForSelectedTarget.map((profile) => (
                   <option key={profile.id} value={profile.id}>
                     {profile.display_name}
