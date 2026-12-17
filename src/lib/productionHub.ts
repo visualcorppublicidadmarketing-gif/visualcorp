@@ -63,9 +63,11 @@ export type ProductionQueueViewMode =
   | 'cards'
   | 'list'
   | 'table'
+  | 'icons'
   | 'kanban'
-  | 'month'
-  | 'week';
+  | 'day'
+  | 'week'
+  | 'month';
 
 export type ProductionQueueFilter =
   | 'all'
@@ -885,9 +887,11 @@ const VALID_VIEW_MODES = new Set<ProductionQueueViewMode>([
   'cards',
   'list',
   'table',
+  'icons',
   'kanban',
-  'month',
+  'day',
   'week',
+  'month',
 ]);
 
 export function getProductionViewMode(

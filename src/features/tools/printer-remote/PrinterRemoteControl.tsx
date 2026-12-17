@@ -87,7 +87,11 @@ import {
 
 export type { RemoteMacro, RemoteSequence };
 import { BridgeDiagnosticsCard, type BridgeDiagnostics } from './BridgeDiagnosticsCard';
-import { DEFAULT_CONSUMABLES_CATALOG, type ConsumableCatalogItem } from './fleetProductionIntel';
+import {
+  DEFAULT_CONSUMABLES_CATALOG,
+  type ConsumableCatalogItem,
+  compareSemverSimple,
+} from './fleetProductionIntel';
 import './printer-remote.css';
 import './fleet-production-ops.css';
 
@@ -1090,6 +1094,37 @@ export function PrinterRemoteControl({
   const [cancelCountdown, setCancelCountdown] = useState<number | null>(null);
   const [sendingKey, setSendingKey] = useState<string | null>(null);
   const [lowStockAlerts, setLowStockAlerts] = useState<ConsumableCatalogItem[]>([]);
+  const [latestBridgeTag, setLatestBridgeTag] = useState<string>(() => {
+    try {
+      return window.sessionStorage.getItem('vc_latest_bridge_tag') || '';
+    } catch {
+      return '';
+    }
+  });
+
+  useEffect(() => {
+    let active = true;
+    if (latestBridgeTag) return undefined;
+    void fetch('https://api.github.com/repos/visualcorppublicidadmarketing-gif/visualcorp-letop-bridge/releases/latest', {
+      headers: { Accept: 'application/vnd.github+json' },
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json: { tag_name?: string } | null) => {
+        if (!active || !json?.tag_name) return;
+        const clean = String(json.tag_name).replace(/^v/i, '').trim();
+        if (!clean) return;
+        setLatestBridgeTag(clean);
+        try {
+          window.sessionStorage.setItem('vc_latest_bridge_tag', clean);
+        } catch {
+          // Ignore storage errors
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [latestBridgeTag]);
 
   useEffect(() => {
     let active = true;
@@ -3312,6 +3347,36 @@ export function PrinterRemoteControl({
           </div>
 
           <div className="vc-pr-topbar-actions">
+            {(() => {
+              const bridgeVer = activeBridge?.appVersion ? String(activeBridge.appVersion).replace(/^v/i, '') : '';
+              const displayVer =
+                latestBridgeTag && (!bridgeVer || compareSemverSimple(latestBridgeTag, bridgeVer) >= 0)
+                  ? latestBridgeTag
+                  : bridgeVer;
+              const isBehind = Boolean(latestBridgeTag && bridgeVer && compareSemverSimple(latestBridgeTag, bridgeVer) > 0);
+              return (
+                <a
+                  href={WINDOWS_INSTALLER_DOWNLOAD_URL}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="vc-pr-version-pill"
+                  title={
+                    isBehind
+                      ? `Hay actualización disponible v${latestBridgeTag} (esta PC corre v${bridgeVer}). Clic para descargar.`
+                      : displayVer
+                        ? `Última versión de Visual Corp Control v${displayVer}. Clic para descargar instalador Windows.`
+                        : 'Descargar última versión de Visual Corp Control'
+                  }
+                >
+                  <Download size={13} aria-hidden="true" />
+                  <span>
+                    {displayVer ? `Control v${displayVer}` : 'Descargar Control'}
+                    {isBehind ? ' · Nueva' : ''}
+                  </span>
+                </a>
+              );
+            })()}
+
             <button
               type="button"
               className={`vc-pr-glass-btn ${voiceTtsEnabled ? 'is-active' : ''}`}

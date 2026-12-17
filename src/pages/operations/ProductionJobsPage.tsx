@@ -61,6 +61,7 @@ import {
   ProductionQueueViews,
   type ProductionQueueViewItem,
 } from './ProductionQueueViews';
+import { AreaAutomationBar, useLinkedArtQueue } from './AreaAutomationBar';
 
 import './production-jobs.css';
 import './production-queue-components.css';
@@ -102,9 +103,11 @@ const VALID_VIEW_MODES = new Set<ProductionQueueViewMode>([
   'cards',
   'list',
   'table',
+  'icons',
   'kanban',
-  'month',
+  'day',
   'week',
+  'month',
 ]);
 
 const queueDueAt = (item: QueueItem): string | null =>
@@ -186,6 +189,7 @@ export function ProductionJobsPage() {
   const [loadError, setLoadError] = useState('');
   const [busyStepId, setBusyStepId] = useState<string | null>(null);
   const [queueLimit, setQueueLimit] = useState(150);
+  const artByJobId = useLinkedArtQueue(organizationId, jobs);
 
   // Carga centralizada de trabajos y etapas
   const loadData = useCallback(async () => {
@@ -572,6 +576,7 @@ export function ProductionJobsPage() {
       }
 
       const displayTitle = getWorkOrderDisplayTitle(item.job);
+      const linkedArt = artByJobId[item.job.id];
       return {
         id: `${item.job.id}-${item.step?.id || 'area'}`,
         title: item.step ? `${item.step.title} · ${displayTitle}` : displayTitle,
@@ -600,6 +605,13 @@ export function ProductionJobsPage() {
         progressTotal: progress?.total,
         canAct: areaConfig.code !== 'DIS' && permissions.canActInArea(areaConfig.code) && isStepOpen(status),
         actionLabel,
+        thumbUrl: linkedArt?.thumbUrl ?? null,
+        artStatus: linkedArt?.artStatus ?? null,
+        artSqm: linkedArt?.artSqm ?? null,
+        artInkMl: linkedArt?.artInkMl ?? null,
+        artMaterialCode: linkedArt?.artMaterialCode ?? null,
+        artPrintedAt: linkedArt?.artPrintedAt ?? null,
+        customerPhone: linkedArt?.customerPhone ?? null,
       };
     });
   }, [
@@ -609,7 +621,43 @@ export function ProductionJobsPage() {
     stageProgressMap,
     balanceFlags,
     permissions,
+    artByJobId,
   ]);
+
+  const areaAutomationData = useMemo(() => {
+    const pendingHandoffStepIds: string[] = [];
+    const readyToStartStepIds: string[] = [];
+    const printedToCompleteSteps: Array<{ stepId: string; title: string }> = [];
+    const readyToNotifyJobs: Array<{ title: string; code: string; customer: string; phone?: string | null }> = [];
+    const isPrintArea = areaConfig?.code === 'IMP';
+
+    for (const item of visibleItems) {
+      const s = item.step;
+      const linked = artByJobId[item.job.id];
+      if (s && isStepOpen(s.status)) {
+        if (s.status === 'ready' && s.handoff_status === 'pending') {
+          pendingHandoffStepIds.push(s.id);
+        } else if (s.status === 'ready') {
+          readyToStartStepIds.push(s.id);
+        }
+        if (isPrintArea && linked?.artStatus === 'printed' && (s.status === 'in_progress' || s.status === 'ready')) {
+          printedToCompleteSteps.push({ stepId: s.id, title: getWorkOrderDisplayTitle(item.job) });
+        }
+      }
+      if (
+        linked?.artStatus === 'printed' ||
+        ['ready_for_delivery', 'scheduled'].includes(item.job.fulfillment_status || '')
+      ) {
+        readyToNotifyJobs.push({
+          title: getWorkOrderDisplayTitle(item.job),
+          code: item.job.sale_code || 'TRABAJO',
+          customer: item.job.customer_name || 'Cliente',
+          phone: linked?.customerPhone || null,
+        });
+      }
+    }
+    return { pendingHandoffStepIds, readyToStartStepIds, printedToCompleteSteps, readyToNotifyJobs };
+  }, [visibleItems, areaConfig?.code, artByJobId]);
 
   // Validaciones de ruta y permisos
   if (!areaConfig) {
@@ -795,7 +843,20 @@ export function ProductionJobsPage() {
         {/* Esqueletos durante carga inicial */}
         {loading && !loadError && <ProductionQueueSkeleton />}
 
-        {/* 7 Vistas unificadas de cola de producción */}
+        {/* Barra de automatización y flujo de área */}
+        {!loading && !loadError && (
+          <AreaAutomationBar
+            activeAreaCode={areaConfig.code}
+            pendingHandoffStepIds={areaAutomationData.pendingHandoffStepIds}
+            readyToStartStepIds={areaAutomationData.readyToStartStepIds}
+            printedToCompleteSteps={areaAutomationData.printedToCompleteSteps}
+            readyToNotifyJobs={areaAutomationData.readyToNotifyJobs}
+            canAct={areaConfig.code !== 'DIS' && permissions.canActInArea(areaConfig.code)}
+            onChanged={() => triggerRefresh()}
+          />
+        )}
+
+        {/* Vistas unificadas de cola de producción */}
         {!loading && !loadError && visibleItems.length > 0 && (
           <ProductionQueueViews
             areaSlug={areaConfig.slug}
