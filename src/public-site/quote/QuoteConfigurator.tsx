@@ -10,6 +10,7 @@ import { buildInitialQuoteItemFromUrl, type StorefrontQuoteSourceChannel } from 
 import { SignageScaleVisualizer } from './SignageScaleVisualizer';
 import { ArtworkPreflightDropzone } from './ArtworkPreflightDropzone';
 import { LabelStudio, type LabelOrderPayload } from '../../features/tools/label-studio/LabelStudio';
+import { WorkshopLoadBanner } from '../../features/tools/printer-remote/WorkshopLoadBanner';
 
 export type QuoteService = { id: string; name: string };
 export type QuoteCalculationMode = 'unknown' | 'area' | 'units';
@@ -848,11 +849,19 @@ export function QuoteConfigurator({ services, whatsappBaseUrl = '', initialServi
           ? areaItem.measurementUnit === 'm' ? areaItem.height * 100 : areaItem.height
           : 50;
         return (
-          <ArtworkPreflightDropzone
-            compact
-            initialWidthCm={initialWidthCm}
-            initialHeightCm={initialHeightCm}
-          />
+          <div style={{ display: 'grid', gap: 12 }}>
+            <WorkshopLoadBanner
+              variant="quote"
+              widthCm={initialWidthCm}
+              heightCm={initialHeightCm}
+              serviceLabel={areaItem?.service || areaItem?.productName || ''}
+            />
+            <ArtworkPreflightDropzone
+              compact
+              initialWidthCm={initialWidthCm}
+              initialHeightCm={initialHeightCm}
+            />
+          </div>
         );
       })()}
     </div>

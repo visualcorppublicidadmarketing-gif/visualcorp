@@ -48,7 +48,9 @@ import {
   type PrinterAction,
 } from '../../features/tools/printer-remote/protocol';
 import { FleetSharesAndPackages } from './FleetSharesAndPackages';
+import { compareSemverSimple } from '../../features/tools/printer-remote/fleetProductionIntel';
 import './printer-fleet-workspace.css';
+import '../../features/tools/printer-remote/fleet-production-ops.css';
 
 type Branch = { id: string; name: string; code: string };
 type Asset = {
@@ -684,6 +686,8 @@ export function PrinterFleetWorkspace() {
   const [diagnostics, setDiagnostics] = useState<HardwareDiagnosticRow[]>([]);
   const [auditHistory, setAuditHistory] = useState<HardwareAuditHistoryRow[]>([]);
   const [diagnosticsSchemaMissing, setDiagnosticsSchemaMissing] = useState(false);
+  const [latestBridgeVersion, setLatestBridgeVersion] = useState<string>('');
+  const [massUpdatingFleet, setMassUpdatingFleet] = useState(false);
   const [hardwareFilter, setHardwareFilter] = useState<HardwareFilter>('all');
   const [auditingDeviceId, setAuditingDeviceId] = useState<string | null>(null);
   const [runningHostAction, setRunningHostAction] = useState<{
@@ -986,6 +990,52 @@ export function PrinterFleetWorkspace() {
   const selectedTriggerProfileId = profilesForSelectedTarget.some((profile) => profile.id === triggerForm.profileId)
     ? triggerForm.profileId
     : currentProfile?.id ?? '';
+  useEffect(() => {
+    let active = true;
+    void fetch('https://api.github.com/repos/visualcorppublicidadmarketing-gif/visualcorp-letop-bridge/releases/latest', {
+      headers: { Accept: 'application/vnd.github+json' },
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((rel: { tag_name?: string } | null) => {
+        if (!active || !rel?.tag_name) return;
+        setLatestBridgeVersion(String(rel.tag_name).replace(/^v/i, '').trim());
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const fleetRipAlerts = useMemo(() => {
+    const out: Array<{ host: string; category: string; message: string }> = [];
+    for (const tel of Object.values(fleetTelemetryByDeviceId)) {
+      if (Array.isArray(tel.ripAlertSummary) && tel.ripAlertSummary.length > 0) {
+        const top = tel.ripAlertSummary[0];
+        if (top?.message) {
+          out.push({
+            host: tel.hostname || tel.deviceId.slice(0, 8),
+            category: top.category || 'RIP',
+            message: top.message,
+          });
+        }
+      }
+    }
+    return out;
+  }, [fleetTelemetryByDeviceId]);
+
+  const outdatedOnlineTargets = useMemo(() => {
+    if (!latestBridgeVersion) return [];
+    const nowMs = Date.now();
+    return targets.filter((t) => {
+      if (!t.active || !t.bridge_device_id) return false;
+      const tel = fleetTelemetryByDeviceId[t.bridge_device_id];
+      const ts = tel?.updatedAt ? Date.parse(tel.updatedAt) : 0;
+      if (!ts || nowMs - ts > 3 * 60_000) return false;
+      if (!tel?.bridgeVersion) return false;
+      return compareSemverSimple(tel.bridgeVersion, latestBridgeVersion) < 0;
+    });
+  }, [targets, fleetTelemetryByDeviceId, latestBridgeVersion]);
+
   const profileTriggers = useMemo(
     () => triggers.filter((trigger) => trigger.program_profile_id === currentProfile?.id && trigger.enabled),
     [currentProfile, triggers],
@@ -1119,7 +1169,7 @@ export function PrinterFleetWorkspace() {
           .limit(80),
         supabase
           .from('fleet_device_telemetry')
-          .select('device_id,hostname,disk_free_percent,mounted_drives,bridge_version,updated_at')
+          .select('device_id,hostname,disk_free_percent,mounted_drives,bridge_version,tailscale_online,rip_alerts_count,rip_alert_summary,daily_printed_sqm,updated_at')
           .eq('organization_id', organizationId)
           .eq('branch_id', branchId),
       ]);
@@ -1227,6 +1277,10 @@ export function PrinterFleetWorkspace() {
           disk_free_percent?: number | null;
           mounted_drives?: Array<{ letter?: string; uncPath?: string; status?: string }> | null;
           bridge_version?: string | null;
+          tailscale_online?: boolean | null;
+          rip_alerts_count?: number | null;
+          rip_alert_summary?: Array<{ category?: string; severity?: string; message?: string }> | null;
+          daily_printed_sqm?: number | null;
           updated_at?: string | null;
         }>) {
           if (!row?.device_id) continue;
@@ -1236,6 +1290,10 @@ export function PrinterFleetWorkspace() {
             diskFreePercent: typeof row.disk_free_percent === 'number' ? row.disk_free_percent : null,
             mountedDrives: Array.isArray(row.mounted_drives) ? row.mounted_drives : [],
             bridgeVersion: row.bridge_version ?? null,
+            tailscaleOnline: row.tailscale_online ?? null,
+            ripAlertsCount: typeof row.rip_alerts_count === 'number' ? row.rip_alerts_count : null,
+            ripAlertSummary: Array.isArray(row.rip_alert_summary) ? row.rip_alert_summary : [],
+            dailyPrintedSqm: typeof row.daily_printed_sqm === 'number' ? row.daily_printed_sqm : null,
             updatedAt: row.updated_at ?? null,
           };
         }
@@ -1259,6 +1317,36 @@ export function PrinterFleetWorkspace() {
       setRefreshing(false);
     }
   }, [branchId, canView, organizationId]);
+
+  const handleTriggerMassFleetUpdate = useCallback(async () => {
+    if (!supabase || !organizationId || !branchId || !user?.id || !outdatedOnlineTargets.length) return;
+    setMassUpdatingFleet(true);
+    try {
+      const expiresAt = new Date(Date.now() + 90_000).toISOString();
+      const rowsToInsert = outdatedOnlineTargets.map((t) => ({
+        organization_id: organizationId,
+        branch_id: branchId,
+        target_id: t.id,
+        printer_asset_id: t.printer_asset_id,
+        device_id: t.bridge_device_id,
+        controller_device_id: null,
+        requested_by: user.id,
+        source: 'web',
+        action_key: 'trigger_update',
+        payload: { requestedFrom: 'visualcorp-suite-fleet', targetVersion: latestBridgeVersion },
+        status: 'queued',
+        expires_at: expiresAt,
+      }));
+      const { error: insErr } = await supabase.from('printer_remote_commands').insert(rowsToInsert);
+      if (insErr) throw insErr;
+      toast.success(`Actualización remota enviada a ${rowsToInsert.length} equipo(s) desactualizado(s).`);
+      await refreshWorkspace();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'No se pudo enviar actualización masiva.');
+    } finally {
+      setMassUpdatingFleet(false);
+    }
+  }, [organizationId, branchId, user?.id, outdatedOnlineTargets, latestBridgeVersion, refreshWorkspace]);
 
   useEffect(() => {
     let alive = true;
@@ -2601,6 +2689,38 @@ export function PrinterFleetWorkspace() {
               <Sparkles size={15} className={batchAnalyzing ? 'is-spinning' : ''} />
               <span>{batchAnalyzing ? 'Analizando pendientes…' : 'Analizar pendientes con IA'}</span>
             </button>
+          </div>
+        </section>
+      )}
+
+      {(fleetRipAlerts.length > 0 || outdatedOnlineTargets.length > 0) && (
+        <section className="vc-fleet-rip-alerts" aria-label="Salud RIP y versiones de flota">
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              {fleetRipAlerts.length > 0 && (
+                <strong style={{ fontSize: 13, color: '#fbbf24' }}>
+                  ⚠ {fleetRipAlerts.length} alerta(s) de log RIP detectada(s) en impresoras:
+                  {' '}
+                  {fleetRipAlerts.slice(0, 2).map((a) => `${a.host} [${a.category}]`).join(' · ')}
+                </strong>
+              )}
+              {outdatedOnlineTargets.length > 0 && latestBridgeVersion && (
+                <span style={{ fontSize: 12.5 }}>
+                  {outdatedOnlineTargets.length} equipo(s) en línea tienen versión anterior a Visual Corp Control v{latestBridgeVersion}.
+                </span>
+              )}
+            </div>
+            {outdatedOnlineTargets.length > 0 && (
+              <button
+                type="button"
+                className="vc-pr-fleet-primary"
+                disabled={massUpdatingFleet || !canControl}
+                onClick={() => void handleTriggerMassFleetUpdate()}
+              >
+                <RefreshCw size={14} className={massUpdatingFleet ? 'is-spinning' : ''} />
+                <span>{massUpdatingFleet ? 'Enviando…' : `Actualizar flota (${outdatedOnlineTargets.length})`}</span>
+              </button>
+            )}
           </div>
         </section>
       )}

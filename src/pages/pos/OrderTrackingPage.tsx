@@ -34,6 +34,20 @@ import {
 import { useToast } from '../../components/studio/Toast';
 import { useSite } from '../../store';
 import { buildWhatsAppUrl, resolveQuoteWhatsAppRoute } from '../../lib/whatsapp';
+import { supabase } from '../../lib/supabaseClient';
+import { WorkshopLoadBanner } from '../../features/tools/printer-remote/WorkshopLoadBanner';
+
+interface PublicLivePrintPiece {
+  material_label: string;
+  width_cm: number | null;
+  height_cm: number | null;
+  copies: number;
+  total_sqm: number | null;
+  status: string;
+  printed_at: string | null;
+  scheduled_start_at: string | null;
+  is_urgent: boolean;
+}
 
 export function OrderTrackingPage() {
   const toast = useToast();
@@ -47,6 +61,25 @@ export function OrderTrackingPage() {
   const [isApproving, setIsApproving] = useState(false);
   const [approvalName, setApprovalName] = useState('');
   const [approvedSuccess, setApprovedSuccess] = useState(false);
+  const [livePrintPieces, setLivePrintPieces] = useState<PublicLivePrintPiece[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    const lookupCode = String(activeSearchToken || '').trim();
+    if (!supabase || lookupCode.length < 2) {
+      setLivePrintPieces([]);
+      return undefined;
+    }
+    void supabase
+      .rpc('get_public_order_live_print', { p_order_code: lookupCode })
+      .then(({ data: rowsData, error: rpcErr }) => {
+        if (!active || rpcErr || !Array.isArray(rowsData)) return;
+        setLivePrintPieces(rowsData as PublicLivePrintPiece[]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [activeSearchToken]);
 
   useEffect(() => {
     if (!activeSearchToken) return;
@@ -157,6 +190,8 @@ export function OrderTrackingPage() {
           </form>
         </div>
 
+        <WorkshopLoadBanner variant="tracking" />
+
         {/* No Order / Empty State */}
         {!orderData && (
           <div style={{ background: 'var(--paper)', borderRadius: '20px', border: '1px solid var(--line)', padding: '40px 24px', textAlign: 'center', display: 'grid', gap: '16px', justifyItems: 'center' }}>
@@ -198,6 +233,47 @@ export function OrderTrackingPage() {
           <div style={{ display: 'grid', gap: '20px' }}>
             
             {/* Main Order Status Header Card */}
+            {livePrintPieces.length > 0 && (
+              <div className="vc-live-print-track-card">
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                  <strong style={{ fontSize: 15, display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                    <Printer size={17} style={{ color: '#0ea5e9' }} aria-hidden="true" /> Estado de impresión en taller en vivo
+                  </strong>
+                  <span style={{ fontSize: 12, color: 'var(--muted)' }}>{livePrintPieces.length} pieza(s) vinculada(s)</span>
+                </div>
+                <div style={{ display: 'grid', gap: 8 }}>
+                  {livePrintPieces.map((piece, idx) => {
+                    const isDone = piece.status === 'printed';
+                    const timeFmt = (iso: string | null) => {
+                      if (!iso) return '';
+                      const d = new Date(iso);
+                      return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('es-EC', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+                    };
+                    return (
+                      <div key={idx} style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8, padding: '10px 12px', borderRadius: 10, background: 'var(--bg)', border: '1px solid var(--line)' }}>
+                        <div>
+                          <strong style={{ fontSize: 13 }}>{piece.material_label}</strong>
+                          <div style={{ fontSize: 12, color: 'var(--muted)' }}>
+                            {piece.width_cm && piece.height_cm ? `${piece.width_cm}×${piece.height_cm} cm · ` : ''}
+                            {piece.copies} {piece.copies === 1 ? 'copia' : 'copias'}
+                            {piece.total_sqm ? ` · ${Number(piece.total_sqm).toFixed(2)} m²` : ''}
+                          </div>
+                        </div>
+                        <span style={{ fontSize: 12, fontWeight: 700, padding: '4px 10px', borderRadius: 999, background: isDone ? '#dcfce7' : 'rgba(14,165,233,0.12)', color: isDone ? '#166534' : '#0369a1' }}>
+                          {isDone
+                            ? `Impreso ${timeFmt(piece.printed_at)} · Listo para acabados/retiro`
+                            : piece.scheduled_start_at
+                              ? `Programado ${timeFmt(piece.scheduled_start_at)}`
+                              : piece.is_urgent
+                                ? 'En cola prioritaria de impresión'
+                                : 'En cola de impresión'}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
             <div style={{ background: 'var(--paper)', borderRadius: '20px', border: '1px solid var(--line)', padding: '24px', boxShadow: '0 10px 30px rgba(0,0,0,0.04)', display: 'grid', gap: '20px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'start', flexWrap: 'wrap', gap: '12px' }}>
                 <div>

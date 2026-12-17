@@ -43,6 +43,7 @@ import { useAuth } from '../../auth/AuthProvider';
 import { supabase } from '../../lib/supabaseClient';
 import { AdvisorIncomeEntry } from './AdvisorIncomeEntry';
 import { OperationsFinanceControls } from './OperationsFinanceControls';
+import { FleetConsumablesAndCostPanel } from '../../features/tools/printer-remote/FleetConsumablesAndCostPanel';
 import { FinanceSalesInsights } from './FinanceSalesInsights';
 import { FinanceCashRegisters } from './FinanceCashRegisters';
 import { AdvisorFinance } from './AdvisorFinance';
@@ -2176,6 +2177,12 @@ export function OperationsFinance() {
           <div className="op-finance-material-links"><a className="button button-outline" href="/operaciones/flujos">Ver producción</a><a className="button button-outline" href="/operaciones/inventario">Ver inventario</a></div>
           <p className="op-finance-cost-note">Incluye salidas registradas por recetas de venta y consumos de órdenes de producción. Se captura desde la activación del control; no estima costos históricos sin snapshot ni representa utilidad contable.</p>
         </section>
+
+        <FleetConsumablesAndCostPanel
+          organizationId={organizationId || undefined}
+          branchId={branch !== 'all' ? branch : undefined}
+          mode="finance"
+        />
       </>
     )}
 

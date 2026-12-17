@@ -2,10 +2,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Bell,
+  Calendar,
+  ChevronLeft,
+  ChevronRight,
+  Columns3,
   FileImage,
   Grid2x2,
+  Layers,
   LayoutGrid,
   Maximize2,
+  MessageCircle,
   RefreshCw,
   Search,
   Sparkles,
@@ -13,8 +19,30 @@ import {
   User,
   X,
 } from 'lucide-react';
+import { toast } from 'sonner';
 import { supabase } from '../../../lib/supabaseClient';
 import { getMemoryCache, invalidateMemoryCache, setMemoryCache } from '../../../lib/memoryCache';
+import { FleetConsumablesAndCostPanel } from './FleetConsumablesAndCostPanel';
+import {
+  type ArtQueueLike,
+  type ConsumableCatalogItem,
+  addDaysDateKey,
+  buildKanbanColumns,
+  buildMonthDates,
+  buildWeekDates,
+  buildWhatsAppReadyUrl,
+  computeItemSqm,
+  computeJobProductionCost,
+  computeRollNestingPlan,
+  detectPotentialDuplicates,
+  formatMinutesHHMM,
+  layoutOverlappingEvents,
+  resolveArtCalendarEvent,
+  resolveArtItemKey,
+  shiftMonthDateKey,
+  toLocalDateKey,
+} from './fleetProductionIntel';
+import './fleet-production-ops.css';
 
 export interface ArtQueueRow {
   id: string;
@@ -55,6 +83,9 @@ export interface ArtQueueRow {
   sale_paid?: number | null;
   sale_balance?: number | null;
   preflight_warnings?: string[] | null;
+  kanban_column?: string | null;
+  scheduled_start_at?: string | null;
+  tiff_meta?: ArtQueueLike['tiff_meta'];
 }
 
 interface ArtNotificationRow {
@@ -74,7 +105,11 @@ interface ArtQueuePanelProps {
 }
 
 type ScopeMode = 'pending' | 'printed' | 'all';
-type ViewMode = 'cards' | 'table' | 'icons';
+type ViewMode = 'cards' | 'table' | 'icons' | 'calendar' | 'kanban';
+type CalMode = 'day' | 'week' | 'month';
+type CalAxis = 'smart' | 'arrival' | 'printed';
+type KanbanGroupMode = 'status' | 'material' | 'advisor' | 'designer';
+type OpsTab = 'nesting' | 'stock' | 'duplicates';
 type SortMode = 'priority' | 'oldest' | 'newest' | 'sqm' | 'heaviest' | 'material' | 'advisor' | 'designer';
 type GroupMode = 'none' | 'material' | 'advisor' | 'designer' | 'urgency' | 'date';
 type UrgencyFilter = 'all' | 'urgent' | 'wait_2h' | 'wait_24h';
@@ -184,11 +219,21 @@ export function ArtQueuePanel({ organizationId, branchId }: ArtQueuePanelProps) 
   const [viewMode, setViewMode] = useState<ViewMode>(() => {
     try {
       const saved = window.localStorage.getItem('vc_suite_art_view_mode');
-      return saved === 'table' || saved === 'icons' ? saved : 'cards';
+      return saved === 'table' || saved === 'icons' || saved === 'calendar' || saved === 'kanban' ? saved : 'cards';
     } catch {
       return 'cards';
     }
   });
+  const [calMode, setCalMode] = useState<CalMode>('week');
+  const [calAnchorDate, setCalAnchorDate] = useState<string>(() => todayGuayaquilKey());
+  const [calAxis, setCalAxis] = useState<CalAxis>('smart');
+  const [kanbanGroup, setKanbanGroup] = useState<KanbanGroupMode>('status');
+  const [kanbanOverrides, setKanbanOverrides] = useState<Record<string, string>>({});
+  const [opsOpen, setOpsOpen] = useState(false);
+  const [opsTab, setOpsTab] = useState<OpsTab>('nesting');
+  const [stockMap, setStockMap] = useState<Record<string, ConsumableCatalogItem>>({});
+  const [rollWidths, setRollWidths] = useState<Record<string, number>>({});
+  const [draggedArtKey, setDraggedArtKey] = useState<string>('');
   const [alertsCollapsed, setAlertsCollapsed] = useState<boolean>(() => {
     try {
       return window.localStorage.getItem('vc_suite_art_alerts_collapsed') === '1';
@@ -284,7 +329,7 @@ export function ArtQueuePanel({ organizationId, branchId }: ArtQueuePanelProps) 
       let query = supabase
         .from('fleet_art_queue')
         .select(
-          'id,organization_id,branch_id,queue_date,share_key,file_key,file_name,file_ext,file_size_bytes,detected_at,printed_at,printed_folder,material_code,material_label,job_title,width_cm,height_cm,copies,total_sqm,advisor_name,designer_name,source_hostname,is_urgent,delivery_time_text,finish_tags,status,thumb_path,worker_hostname,last_error,order_code,sale_id,customer_name,customer_phone,payment_status,sale_total,sale_paid,sale_balance,preflight_warnings',
+          'id,organization_id,branch_id,queue_date,share_key,file_key,file_name,file_ext,file_size_bytes,detected_at,printed_at,printed_folder,material_code,material_label,job_title,width_cm,height_cm,copies,total_sqm,advisor_name,designer_name,source_hostname,is_urgent,delivery_time_text,finish_tags,status,thumb_path,worker_hostname,last_error,order_code,sale_id,customer_name,customer_phone,payment_status,sale_total,sale_paid,sale_balance,preflight_warnings,kanban_column,scheduled_start_at,tiff_meta',
         )
         .or(`status.in.(pending,processing,ready,failed),and(status.eq.printed,printed_at.gte.${cutoff7dIso})`)
         .order('is_urgent', { ascending: false })
@@ -390,6 +435,43 @@ export function ArtQueuePanel({ organizationId, branchId }: ArtQueuePanelProps) 
     setNotifications([]);
   }, [notifications]);
 
+  const handleUpdateArtSchedule = useCallback(async (
+    item: ArtQueueRow,
+    patch: { kanban_column?: string | null; scheduled_start_at?: string | null },
+  ) => {
+    if (!supabase || !item?.id) return;
+    const prevRows = rows;
+    setRows((current) => current.map((r) => (r.id === item.id ? { ...r, ...patch } : r)));
+    invalidateMemoryCache('art-queue-v2:');
+    const { error: updErr } = await supabase
+      .from('fleet_art_queue')
+      .update({ ...patch, updated_at: new Date().toISOString() })
+      .eq('id', item.id);
+    if (updErr) {
+      setRows(prevRows);
+      toast.error(updErr.message || 'No se pudo sincronizar el cambio en Supabase.');
+    } else {
+      toast.success(
+        patch.scheduled_start_at !== undefined
+          ? `Horario guardado para "${item.job_title || item.file_name}".`
+          : `Columna Kanban actualizada en tiempo real.`,
+      );
+    }
+  }, [rows]);
+
+  const handleNotifyReady = useCallback(async (item: ArtQueueRow) => {
+    const res = buildWhatsAppReadyUrl(item);
+    if (res.message && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(res.message).catch(() => {});
+    }
+    if (res.hasPhone && res.waUrl) {
+      window.open(res.waUrl, '_blank', 'noopener,noreferrer');
+      toast.success('WhatsApp abierto y mensaje copiado.');
+    } else {
+      toast.info('Mensaje de trabajo listo copiado al portapapeles.');
+    }
+  }, []);
+
   const handleRetryJob = useCallback(async (jobId: string) => {
     if (!supabase || !jobId || retryingId) return;
     setRetryingId(jobId);
@@ -423,7 +505,12 @@ export function ArtQueuePanel({ organizationId, branchId }: ArtQueuePanelProps) 
 
     return scoped
       .filter((row) => {
-        if (onlyToday && row.queue_date !== todayKey) return false;
+        if (onlyToday) {
+          const effDate = row.status === 'printed' && row.printed_at
+            ? (toLocalDateKey(row.printed_at) || row.queue_date)
+            : (row.queue_date || toLocalDateKey(row.detected_at));
+          if (effDate && effDate !== todayKey) return false;
+        }
         if (materialFilter !== 'all' && row.material_code !== materialFilter) return false;
         if (advisorFilter !== 'all' && row.advisor_name !== advisorFilter) return false;
         if (designerFilter !== 'all' && row.designer_name !== designerFilter) return false;
@@ -472,6 +559,15 @@ export function ArtQueuePanel({ organizationId, branchId }: ArtQueuePanelProps) 
         return Date.parse(b.printed_at || b.detected_at) - Date.parse(a.printed_at || a.detected_at);
       });
   }, [rows, pendingRows, printedRows, scope, onlyToday, materialFilter, advisorFilter, designerFilter, urgencyFilter, search, sortBy]);
+
+  const nestingPlans = useMemo(
+    () => computeRollNestingPlan(pendingRows, { rollWidthsByMaterial: rollWidths }),
+    [pendingRows, rollWidths],
+  );
+  const duplicatesInfo = useMemo(
+    () => detectPotentialDuplicates(rows, { windowHours: 48 }),
+    [rows],
+  );
 
   const grouped = useMemo(() => {
     if (groupBy === 'none') return [{ label: '', items: filtered }];
@@ -700,7 +796,110 @@ export function ArtQueuePanel({ organizationId, branchId }: ArtQueuePanelProps) 
             >
               <Grid2x2 size={13} aria-hidden="true" /> Iconos
             </button>
+            <button
+              type="button"
+              className={`vc-pr-art-seg-btn ${viewMode === 'calendar' ? 'is-active' : ''}`}
+              onClick={() => persistViewMode('calendar')}
+            >
+              <Calendar size={13} aria-hidden="true" /> Calendario
+            </button>
+            <button
+              type="button"
+              className={`vc-pr-art-seg-btn ${viewMode === 'kanban' ? 'is-active' : ''}`}
+              onClick={() => persistViewMode('kanban')}
+            >
+              <Columns3 size={13} aria-hidden="true" /> Kanban
+            </button>
           </div>
+        </div>
+
+        <div className="vc-ops-box">
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <Layers size={15} aria-hidden="true" />
+              <strong style={{ fontSize: 13 }}>Asistente de Rollos, Stock CMYK y Duplicados 48h</strong>
+              {duplicatesInfo.alerts.length > 0 && (
+                <span className="vc-pr-art-tag is-overdue">⚠ {duplicatesInfo.alerts.length} posible(s) duplicado(s)</span>
+              )}
+            </div>
+            <button type="button" className="vc-pr-glass-btn" onClick={() => setOpsOpen((v) => !v)}>
+              {opsOpen ? 'Ocultar asistente' : 'Abrir asistente'}
+            </button>
+          </div>
+
+          {opsOpen && (
+            <div style={{ marginTop: 12 }}>
+              <div className="vc-ops-tabs">
+                <button type="button" className={`vc-pr-art-seg-btn ${opsTab === 'nesting' ? 'is-active' : ''}`} onClick={() => setOpsTab('nesting')}>
+                  Rollos y Aprovechamiento ({nestingPlans.length})
+                </button>
+                <button type="button" className={`vc-pr-art-seg-btn ${opsTab === 'stock' ? 'is-active' : ''}`} onClick={() => setOpsTab('stock')}>
+                  Stock y Costos CMYK
+                </button>
+                <button type="button" className={`vc-pr-art-seg-btn ${opsTab === 'duplicates' ? 'is-active' : ''}`} onClick={() => setOpsTab('duplicates')}>
+                  Duplicados 48h ({duplicatesInfo.alerts.length})
+                </button>
+              </div>
+
+              {opsTab === 'nesting' && (
+                <div className="vc-ops-nesting-grid">
+                  {nestingPlans.length === 0 ? (
+                    <p style={{ margin: 0, fontSize: 12.5, color: '#94a3b8' }}>Sin artes pendientes con medidas válidas para anidar en rollo.</p>
+                  ) : nestingPlans.map((p) => (
+                    <div key={p.itemKey} className="vc-ops-nesting-card">
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                        <strong style={{ fontSize: 13 }}>{p.code} ({p.count} trab. · {p.copies}V)</strong>
+                        <select
+                          className="vc-pr-art-select"
+                          aria-label={`Ancho rollo ${p.code}`}
+                          value={Math.round(p.rollWidthCm)}
+                          onChange={(e) => setRollWidths((prev) => ({ ...prev, [p.itemKey]: Number(e.target.value) }))}
+                        >
+                          {[152, 160, 180, 220, 320].map((wCm) => (
+                            <option key={wCm} value={wCm}>Rollo {(wCm / 100).toFixed(2)} m</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div style={{ fontSize: 12, color: '#cbd5e1', display: 'flex', flexWrap: 'wrap', gap: '4px 10px' }}>
+                        <span>Lineal: <strong>{p.linearMeters.toFixed(2)} m</strong></span>
+                        <span>Área: <strong>{p.artSqm.toFixed(2)} m²</strong></span>
+                        <span>Aprovechamiento: <strong>{p.efficiencyPct}%</strong></span>
+                      </div>
+                      {p.oversizedItems.length > 0 && (
+                        <small style={{ color: '#fbbf24' }}>
+                          ⚠ {p.oversizedItems.length} archivo(s) superan {(p.rollWidthCm / 100).toFixed(2)} m
+                        </small>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {opsTab === 'stock' && (
+                <FleetConsumablesAndCostPanel
+                  organizationId={organizationId}
+                  branchId={branchId}
+                  mode="workshop"
+                  onStockChange={setStockMap}
+                />
+              )}
+
+              {opsTab === 'duplicates' && (
+                <div style={{ display: 'grid', gap: 8 }}>
+                  {duplicatesInfo.alerts.length === 0 ? (
+                    <p style={{ margin: 0, fontSize: 12.5, color: '#94a3b8' }}>Sin duplicados detectados en las últimas 48h.</p>
+                  ) : duplicatesInfo.alerts.map((al, idx) => (
+                    <div key={idx} style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8, padding: '8px 10px', borderRadius: 8, background: 'rgba(245,158,11,0.12)', border: '1px solid rgba(245,158,11,0.35)', fontSize: 12.5 }}>
+                      <span>
+                        <strong>{al.pendingItem.job_title || al.pendingItem.file_name}</strong> · {al.reason}
+                      </span>
+                      <span className="vc-pr-art-tag is-overdue">Revisar antes de reimprimir</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="vc-pr-art-filters">
@@ -825,6 +1024,266 @@ export function ArtQueuePanel({ organizationId, branchId }: ArtQueuePanelProps) 
                   ? 'Sin archivos pendientes en New Artes Finales en este momento.'
                   : 'Ningún archivo coincide con los filtros actuales.'}
             </p>
+          </div>
+        ) : viewMode === 'calendar' ? (
+          <div className="vc-art-cal-shell">
+            <div className="vc-art-cal-toolbar">
+              <div className="vc-art-cal-nav-group">
+                <button type="button" className="vc-pr-glass-btn" onClick={() => setCalAnchorDate(todayGuayaquilKey())}>Hoy</button>
+                <button
+                  type="button"
+                  className="vc-pr-glass-btn"
+                  aria-label="Periodo anterior"
+                  onClick={() => setCalAnchorDate((d) => (calMode === 'month' ? shiftMonthDateKey(d, -1) : addDaysDateKey(d, calMode === 'day' ? -1 : -7)))}
+                >
+                  <ChevronLeft size={14} />
+                </button>
+                <button
+                  type="button"
+                  className="vc-pr-glass-btn"
+                  aria-label="Periodo siguiente"
+                  onClick={() => setCalAnchorDate((d) => (calMode === 'month' ? shiftMonthDateKey(d, 1) : addDaysDateKey(d, calMode === 'day' ? 1 : 7)))}
+                >
+                  <ChevronRight size={14} />
+                </button>
+                <strong style={{ fontSize: 13 }}>{calAnchorDate}</strong>
+              </div>
+              <div className="vc-art-cal-right-controls">
+                <div className="vc-pr-art-segmented">
+                  {([['day', 'Diaria'], ['week', 'Semanal'], ['month', 'Mensual']] as [CalMode, string][]).map(([mVal, mLbl]) => (
+                    <button key={mVal} type="button" className={`vc-pr-art-seg-btn ${calMode === mVal ? 'is-active' : ''}`} onClick={() => setCalMode(mVal)}>
+                      {mLbl}
+                    </button>
+                  ))}
+                </div>
+                <select className="vc-pr-art-select" aria-label="Eje calendario" value={calAxis} onChange={(e) => setCalAxis(e.target.value as CalAxis)}>
+                  <option value="smart">Entrega / Programado</option>
+                  <option value="arrival">Llegada</option>
+                  <option value="printed">Hora impresa</option>
+                </select>
+              </div>
+            </div>
+
+            {(() => {
+              const todayKey = todayGuayaquilKey();
+              const resolved = filtered.map((it) => resolveArtCalendarEvent(it, { timeAxis: calAxis, todayKey }));
+              if (calMode === 'month') {
+                const cells = buildMonthDates(calAnchorDate);
+                return (
+                  <div className="vc-art-cal-grid-wrap">
+                    <div className="vc-art-cal-month-dow-row">
+                      {['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'].map((dName) => (
+                        <div key={dName} className="vc-art-cal-month-dow">{dName}</div>
+                      ))}
+                    </div>
+                    <div className="vc-art-cal-month-grid">
+                      {cells.map((cell) => {
+                        const dayEvs = resolved.filter((ev) => ev.dateKey === cell.dateKey || ev.pinnedDateKey === cell.dateKey);
+                        const daySqm = dayEvs.reduce((s, e) => s + computeItemSqm(e.item), 0);
+                        return (
+                          <div key={cell.dateKey} className={`vc-art-cal-month-cell ${cell.isCurrentMonth ? '' : 'is-outside'} ${cell.isToday ? 'is-today' : ''}`}>
+                            <button type="button" className="vc-art-cal-month-cell-head" onClick={() => { setCalAnchorDate(cell.dateKey); setCalMode('day'); }}>
+                              <span>{cell.dayNum} {cell.dayNum === 1 ? cell.monthShort : ''}</span>
+                              {dayEvs.length > 0 && <span style={{ fontSize: 10, color: '#7dd3fc' }}>{dayEvs.length} · {daySqm.toFixed(1)}m²</span>}
+                            </button>
+                            {dayEvs.slice(0, 3).map((ev) => (
+                              <button
+                                key={ev.item.id}
+                                type="button"
+                                className="vc-art-cal-month-chip"
+                                onClick={() => {
+                                  const url = getSignedUrl(ev.item);
+                                  if (url) setZoomItem({ row: ev.item, url });
+                                }}
+                              >
+                                <span style={{ color: '#7dd3fc', fontWeight: 700 }}>{formatMinutesHHMM(ev.startMin)}</span>
+                                <span>{ev.item.job_title || ev.item.file_name}</span>
+                              </button>
+                            ))}
+                            {dayEvs.length > 3 && (
+                              <button type="button" className="vc-pr-glass-btn" style={{ fontSize: 10.5, padding: '2px 6px' }} onClick={() => { setCalAnchorDate(cell.dateKey); setCalMode('day'); }}>
+                                +{dayEvs.length - 3} más
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              }
+
+              const days = calMode === 'day'
+                ? [{ dateKey: calAnchorDate, label: calAnchorDate, isToday: calAnchorDate === todayKey }]
+                : buildWeekDates(calAnchorDate);
+              const hours = Array.from({ length: 14 }, (_, idx) => idx + 7);
+              const pxPerHour = 58;
+              const colTemplate = calMode === 'day' ? '56px minmax(0, 1fr)' : '56px repeat(7, minmax(145px, 1fr))';
+              return (
+                <div className="vc-art-cal-grid-wrap">
+                  <div className="vc-art-cal-header-row" style={{ gridTemplateColumns: colTemplate }}>
+                    <div className="vc-art-cal-gutter-head" style={{ padding: 7 }}>Hora</div>
+                    {days.map((d) => (
+                      <button
+                        key={d.dateKey}
+                        type="button"
+                        className={`vc-art-cal-day-head ${d.isToday ? 'is-today' : ''}`}
+                        onClick={() => { setCalAnchorDate(d.dateKey); setCalMode('day'); }}
+                      >
+                        <strong>{d.label}</strong>
+                      </button>
+                    ))}
+                  </div>
+                  <div className="vc-art-cal-body-grid" style={{ gridTemplateColumns: colTemplate }}>
+                    <div className="vc-art-cal-hours-col" style={{ height: hours.length * pxPerHour }}>
+                      {hours.map((h) => (
+                        <div key={h} className="vc-art-cal-hour-label" style={{ height: pxPerHour }}>{String(h).padStart(2, '0')}:00</div>
+                      ))}
+                    </div>
+                    {days.map((d) => {
+                      const dayEvs = layoutOverlappingEvents(
+                        resolved.filter((ev) => !ev.allDay && (ev.dateKey === d.dateKey || ev.pinnedDateKey === d.dateKey)),
+                      );
+                      return (
+                        <div key={d.dateKey} className="vc-art-cal-day-col" style={{ height: hours.length * pxPerHour }}>
+                          {hours.map((h) => (
+                            <div
+                              key={h}
+                              className="vc-art-cal-hour-slot"
+                              style={{ height: pxPerHour }}
+                              onDragOver={(ev) => { ev.preventDefault(); ev.currentTarget.classList.add('is-drop-target'); }}
+                              onDragLeave={(ev) => ev.currentTarget.classList.remove('is-drop-target')}
+                              onDrop={(ev) => {
+                                ev.preventDefault();
+                                ev.currentTarget.classList.remove('is-drop-target');
+                                const targetKey = ev.dataTransfer.getData('text/plain') || draggedArtKey;
+                                const match = filtered.find((r) => resolveArtItemKey(r) === targetKey);
+                                setDraggedArtKey('');
+                                if (!match) return;
+                                const [yy, mm, dd] = d.dateKey.split('-').map(Number);
+                                const iso = new Date(yy, (mm || 1) - 1, dd || 1, h, 0, 0).toISOString();
+                                void handleUpdateArtSchedule(match, { scheduled_start_at: iso });
+                              }}
+                            />
+                          ))}
+                          {dayEvs.map((ev) => {
+                            const topPx = Math.max(0, ((ev.startMin - 7 * 60) / 60) * pxPerHour);
+                            const heightPx = Math.max(52, (ev.durationMin / 60) * pxPerHour - 2);
+                            const colPct = 100 / ev.totalCols;
+                            const ik = resolveArtItemKey(ev.item);
+                            return (
+                              <article
+                                key={ev.item.id}
+                                draggable
+                                onDragStart={(dragEv) => { setDraggedArtKey(ik); dragEv.dataTransfer.setData('text/plain', ik); }}
+                                onClick={() => { const u = getSignedUrl(ev.item); if (u) setZoomItem({ row: ev.item, url: u }); }}
+                                className={`vc-art-cal-event ${ev.item.status === 'printed' ? 'is-printed' : ''} ${ev.item.is_urgent && ev.item.status !== 'printed' ? 'is-urgent' : ''}`}
+                                style={{
+                                  top: topPx,
+                                  height: heightPx,
+                                  left: `calc(${(ev.col * colPct).toFixed(2)}% + 2px)`,
+                                  width: `calc(${colPct.toFixed(2)}% - 4px)`,
+                                }}
+                                title={`${ev.item.file_name} (Arrastra para reprogramar hora)`}
+                              >
+                                <strong>{ev.item.job_title || ev.item.file_name}</strong>
+                                <small>{formatMinutesHHMM(ev.startMin)} · {computeItemSqm(ev.item).toFixed(2)} m² · {ev.item.advisor_name || ''}</small>
+                              </article>
+                            );
+                          })}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+        ) : viewMode === 'kanban' ? (
+          <div className="vc-art-kanban-shell">
+            <div className="vc-art-kanban-toolbar">
+              <div className="vc-art-cal-nav-group">
+                <select className="vc-pr-art-select" aria-label="Agrupación Kanban" value={kanbanGroup} onChange={(e) => setKanbanGroup(e.target.value as KanbanGroupMode)}>
+                  <option value="status">Tablero por Estado (Sincronizado en Nube)</option>
+                  <option value="material">Tablero por Material</option>
+                  <option value="advisor">Tablero por Asesor</option>
+                  <option value="designer">Tablero por Diseñador</option>
+                </select>
+                <span style={{ fontSize: 12, color: '#94a3b8' }}>
+                  {kanbanGroup === 'status' ? 'Arrastra tarjetas entre columnas; se sincroniza con Visual Corp Control.' : ''}
+                </span>
+              </div>
+            </div>
+            <div className="vc-art-kanban-board">
+              {buildKanbanColumns(filtered, { groupBy: kanbanGroup, localOverrides: kanbanOverrides }).map((col) => (
+                <section
+                  key={col.key}
+                  className="vc-art-kanban-col"
+                  onDragOver={(ev) => {
+                    if (kanbanGroup !== 'status') return;
+                    ev.preventDefault();
+                    ev.currentTarget.classList.add('is-dragover');
+                  }}
+                  onDragLeave={(ev) => ev.currentTarget.classList.remove('is-dragover')}
+                  onDrop={(ev) => {
+                    ev.currentTarget.classList.remove('is-dragover');
+                    if (kanbanGroup !== 'status') return;
+                    ev.preventDefault();
+                    const key = ev.dataTransfer.getData('text/plain') || draggedArtKey;
+                    setDraggedArtKey('');
+                    const match = filtered.find((r) => resolveArtItemKey(r) === key);
+                    if (!match) return;
+                    setKanbanOverrides((prev) => ({ ...prev, [key]: col.key }));
+                    void handleUpdateArtSchedule(match, { kanban_column: col.key });
+                  }}
+                >
+                  <header className="vc-art-kanban-col-head" style={{ borderTopColor: col.color }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                      <strong style={{ fontSize: 12.5 }}>{col.title}</strong>
+                      <span className="vc-pr-art-tag">{col.items.length}</span>
+                    </div>
+                    <small style={{ color: '#94a3b8', fontSize: 11 }}>{col.totalSqm.toFixed(2)} m² · {col.totalCopies}V</small>
+                  </header>
+                  <div className="vc-art-kanban-col-body">
+                    {col.items.map((item) => {
+                      const ik = resolveArtItemKey(item);
+                      const costInfo = computeJobProductionCost(item, { stockMap });
+                      return (
+                        <article
+                          key={item.id}
+                          draggable={kanbanGroup === 'status'}
+                          onDragStart={(ev) => { setDraggedArtKey(ik); ev.dataTransfer.setData('text/plain', ik); }}
+                          className={`vc-art-kanban-card ${item.is_urgent && item.status !== 'printed' ? 'is-urgent' : ''}`}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6, alignItems: 'flex-start' }}>
+                            <strong
+                              style={{ fontSize: 12.5, cursor: 'pointer' }}
+                              onClick={() => { const u = getSignedUrl(item); if (u) setZoomItem({ row: item, url: u }); }}
+                            >
+                              {item.job_title || item.file_name}
+                            </strong>
+                            {item.material_code && <span className="vc-pr-art-tag is-mat">{item.material_code.toUpperCase()}</span>}
+                          </div>
+                          <small style={{ color: '#94a3b8', fontSize: 11 }}>
+                            {item.width_cm && item.height_cm ? `${item.width_cm}×${item.height_cm} cm · ` : ''}{item.copies || 1}V · {item.advisor_name || 'Sin asesor'}
+                          </small>
+                          {costInfo.hasConfiguredCosts && costInfo.totalCost > 0 && (
+                            <span className="vc-pr-art-tag is-printed" style={{ alignSelf: 'flex-start' }}>
+                              Costo ~${costInfo.totalCost.toFixed(2)}{costInfo.marginUsd !== null ? ` · Margen ${costInfo.marginUsd >= 0 ? '+' : ''}$${costInfo.marginUsd.toFixed(2)}` : ''}
+                            </span>
+                          )}
+                          {item.status === 'printed' && (
+                            <button type="button" className="vc-pr-glass-btn" style={{ fontSize: 11, padding: '3px 8px' }} onClick={() => void handleNotifyReady(item)}>
+                              <MessageCircle size={12} aria-hidden="true" /> Avisar listo
+                            </button>
+                          )}
+                        </article>
+                      );
+                    })}
+                  </div>
+                </section>
+              ))}
+            </div>
           </div>
         ) : (
           grouped.map((group) => (
@@ -1032,6 +1491,26 @@ export function ArtQueuePanel({ organizationId, branchId }: ArtQueuePanelProps) 
                                 ⚠ {warn}
                               </span>
                             ))}
+                            {item.tiff_meta?.inkEstimate?.totalMl ? (
+                              <span className="vc-pr-art-tag">
+                                💧 ~{Number(item.tiff_meta.inkEstimate.totalMl).toFixed(0)} ml CMYK
+                              </span>
+                            ) : null}
+                            {item.status !== 'printed' && duplicatesInfo.byItemKey[resolveArtItemKey(item)] && (
+                              <span className="vc-pr-art-tag is-overdue">
+                                ⚠ Posible duplicado 48h
+                              </span>
+                            )}
+                            {(() => {
+                              const cInfo = computeJobProductionCost(item, { stockMap });
+                              if (!cInfo.hasConfiguredCosts || cInfo.totalCost <= 0) return null;
+                              return (
+                                <span className="vc-pr-art-tag is-printed">
+                                  Costo ~${cInfo.totalCost.toFixed(2)}
+                                  {cInfo.marginUsd !== null ? ` · Margen ${cInfo.marginUsd >= 0 ? '+' : ''}$${cInfo.marginUsd.toFixed(2)}` : ''}
+                                </span>
+                              );
+                            })()}
                           </div>
 
                           <div className="vc-pr-art-meta">
@@ -1047,6 +1526,16 @@ export function ArtQueuePanel({ organizationId, branchId }: ArtQueuePanelProps) 
                                 : `Llegó ${formatArrivalTime(item.detected_at)}`}
                               {item.worker_hostname ? ` · WebP: ${item.worker_hostname}` : ''}
                             </span>
+                            {item.status === 'printed' && (
+                              <button
+                                type="button"
+                                className="vc-pr-glass-btn"
+                                style={{ fontSize: 11.5, padding: '4px 9px' }}
+                                onClick={() => void handleNotifyReady(item)}
+                              >
+                                <MessageCircle size={12} aria-hidden="true" /> Avisar listo
+                              </button>
+                            )}
                             {item.customer_phone && buildWhatsAppUrl(item.customer_phone, item) && (
                               <a
                                 href={buildWhatsAppUrl(item.customer_phone, item)}

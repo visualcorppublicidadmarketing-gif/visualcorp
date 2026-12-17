@@ -87,7 +87,9 @@ import {
 
 export type { RemoteMacro, RemoteSequence };
 import { BridgeDiagnosticsCard, type BridgeDiagnostics } from './BridgeDiagnosticsCard';
+import { DEFAULT_CONSUMABLES_CATALOG, type ConsumableCatalogItem } from './fleetProductionIntel';
 import './printer-remote.css';
+import './fleet-production-ops.css';
 
 const ArtQueuePanel = lazy(() =>
   import('./ArtQueuePanel').then((mod) => ({ default: mod.ArtQueuePanel }))
@@ -107,6 +109,10 @@ export interface FleetDeviceTelemetrySummary {
   diskFreePercent?: number | null;
   mountedDrives?: Array<{ letter?: string; uncPath?: string; status?: string }>;
   bridgeVersion?: string | null;
+  tailscaleOnline?: boolean | null;
+  ripAlertsCount?: number | null;
+  ripAlertSummary?: Array<{ category?: string; severity?: string; message?: string }>;
+  dailyPrintedSqm?: number | null;
   updatedAt?: string | null;
 }
 
@@ -1083,6 +1089,43 @@ export function PrinterRemoteControl({
   const [feedback, setFeedback] = useState<FeedbackBanner | null>(null);
   const [cancelCountdown, setCancelCountdown] = useState<number | null>(null);
   const [sendingKey, setSendingKey] = useState<string | null>(null);
+  const [lowStockAlerts, setLowStockAlerts] = useState<ConsumableCatalogItem[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    if (activeTab !== 'telemetria' || !supabase || !organizationId) return undefined;
+    let q = supabase
+      .from('fleet_consumables_stock')
+      .select('kind,item_key,label,unit,current_qty,min_threshold,roll_width_cm,unit_cost')
+      .eq('organization_id', organizationId);
+    if (branchId) q = q.eq('branch_id', branchId);
+    void q.then(({ data, error }) => {
+      if (!active || error || !Array.isArray(data)) return;
+      const lows: ConsumableCatalogItem[] = [];
+      for (const r of data as Array<Record<string, unknown>>) {
+        const cur = Number(r.current_qty ?? 0);
+        const min = Number(r.min_threshold ?? 0);
+        if (min > 0 && cur <= min) {
+          const def = DEFAULT_CONSUMABLES_CATALOG.find((c) => c.itemKey === r.item_key);
+          lows.push({
+            kind: r.kind === 'ink' ? 'ink' : 'roll',
+            itemKey: String(r.item_key || ''),
+            label: String(r.label || def?.label || r.item_key || ''),
+            unit: String(r.unit || def?.unit || ''),
+            currentQty: cur,
+            minThreshold: min,
+            rollWidthCm: r.roll_width_cm !== null ? Number(r.roll_width_cm) : null,
+            unitCost: Number(r.unit_cost ?? 0),
+            isPersisted: true,
+          });
+        }
+      }
+      setLowStockAlerts(lows);
+    });
+    return () => {
+      active = false;
+    };
+  }, [activeTab, organizationId, branchId]);
 
   const [liveAlertsByPrinter, setLiveAlertsByPrinter] = useState<Record<string, WatchdogAlert>>({});
   const [dismissedAlertIds, setDismissedAlertIds] = useState<Record<string, boolean>>({});
@@ -4492,6 +4535,21 @@ export function PrinterRemoteControl({
                 <div className="vc-pr-log-line" title={telemetry.lastLogLine}>
                   <Terminal size={13} aria-hidden="true" />
                   <code>{telemetry.lastLogLine}</code>
+                </div>
+              )}
+
+              {lowStockAlerts.length > 0 && (
+                <div className="vc-fleet-rip-alerts" style={{ marginTop: 12 }} role="status">
+                  <strong style={{ fontSize: 12.5, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    <AlertTriangle size={14} aria-hidden="true" /> Stock bajo en rollos / tintas CMYK ({lowStockAlerts.length})
+                  </strong>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                    {lowStockAlerts.map((low) => (
+                      <span key={low.itemKey} style={{ fontSize: 11.5, padding: '3px 8px', borderRadius: 999, background: 'rgba(239,68,68,0.16)', color: '#fca5a5' }}>
+                        {low.label}: {low.currentQty} {low.unit} (mín. {low.minThreshold})
+                      </span>
+                    ))}
+                  </div>
                 </div>
               )}
             </section>
