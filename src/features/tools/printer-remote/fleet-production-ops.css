@@ -1,0 +1,417 @@
+/* Shared responsive production styles (Calendar, Kanban, Stock, Costs, Load Banner, Fleet RIP Alerts) */
+.vc-art-cal-shell,
+.vc-art-kanban-shell,
+.vc-ops-panel,
+.vc-consumables-card,
+.vc-workshop-load-banner,
+.vc-live-print-track-card,
+.vc-fleet-rip-alerts {
+  box-sizing: border-box;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.vc-art-cal-toolbar,
+.vc-art-kanban-toolbar,
+.vc-ops-tabs,
+.vc-art-cal-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.vc-art-cal-nav-group,
+.vc-art-cal-right-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.vc-art-cal-grid-wrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 12px;
+  background: rgba(8, 12, 22, 0.55);
+}
+
+.vc-art-cal-header-row,
+.vc-art-cal-allday-row,
+.vc-art-cal-body-grid {
+  display: grid;
+  min-width: 100%;
+}
+
+.vc-art-cal-gutter-head,
+.vc-art-cal-allday-gutter,
+.vc-art-cal-hours-col {
+  background: rgba(255, 255, 255, 0.03);
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
+  color: #94a3b8;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.vc-art-cal-day-head {
+  border: 0;
+  border-left: 1px solid rgba(255, 255, 255, 0.08);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.02);
+  color: #e2e8f0;
+  padding: 7px 6px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.vc-art-cal-day-head.is-today {
+  background: rgba(0, 158, 226, 0.12);
+}
+
+.vc-art-cal-day-col {
+  position: relative;
+  border-left: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.vc-art-cal-hour-label {
+  padding: 4px 6px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  box-sizing: border-box;
+}
+
+.vc-art-cal-hour-slot {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  box-sizing: border-box;
+  transition: background-color 0.15s ease;
+}
+
+.vc-art-cal-hour-slot.is-drop-target {
+  background: rgba(0, 158, 226, 0.24);
+  outline: 1px dashed rgba(56, 189, 248, 0.85);
+}
+
+.vc-art-cal-event {
+  position: absolute;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-left-width: 4px;
+  background: rgba(15, 23, 42, 0.92);
+  color: #f8fafc;
+  padding: 5px 7px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  cursor: pointer;
+  z-index: 2;
+  box-sizing: border-box;
+}
+
+.vc-art-cal-event.is-urgent {
+  border-color: rgba(239, 68, 68, 0.55);
+  background: rgba(69, 10, 10, 0.78);
+}
+
+.vc-art-cal-event.is-printed {
+  opacity: 0.78;
+}
+
+.vc-art-cal-event strong {
+  font-size: 11.5px;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vc-art-cal-event small {
+  font-size: 10.5px;
+  color: #94a3b8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vc-art-cal-month-dow-row,
+.vc-art-cal-month-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(115px, 1fr));
+  min-width: 100%;
+}
+
+.vc-art-cal-month-dow {
+  padding: 7px 6px;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: #94a3b8;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.vc-art-cal-month-cell {
+  min-height: 108px;
+  padding: 6px;
+  border-right: 1px solid rgba(255, 255, 255, 0.06);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.vc-art-cal-month-cell.is-outside {
+  opacity: 0.45;
+}
+
+.vc-art-cal-month-cell.is-today {
+  background: rgba(0, 158, 226, 0.1);
+}
+
+.vc-art-cal-month-cell-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  background: transparent;
+  border: 0;
+  color: #f8fafc;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 2px;
+}
+
+.vc-art-cal-month-chip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+  padding: 3px 5px;
+  border: 0;
+  border-left: 3px solid #009ee2;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #f1f5f9;
+  font-size: 11px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.vc-art-cal-month-chip span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vc-art-kanban-board {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(230px, 1fr));
+  gap: 10px;
+  width: 100%;
+  overflow-x: auto;
+  align-items: start;
+}
+
+.vc-art-kanban-col {
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(15, 23, 42, 0.55);
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.vc-art-kanban-col.is-dragover {
+  border-color: #38bdf8;
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.25);
+}
+
+.vc-art-kanban-col-head {
+  padding: 10px;
+  border-top: 3px solid #009ee2;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.vc-art-kanban-col-body {
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 540px;
+  overflow-y: auto;
+}
+
+.vc-art-kanban-card {
+  padding: 9px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-left: 3px solid #009ee2;
+  background: rgba(30, 41, 59, 0.72);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  cursor: grab;
+  min-width: 0;
+}
+
+.vc-art-kanban-card.is-urgent {
+  border-color: rgba(239, 68, 68, 0.55);
+}
+
+.vc-ops-box {
+  margin-bottom: 12px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(15, 23, 42, 0.55);
+}
+
+.vc-ops-nesting-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 10px;
+}
+
+.vc-ops-nesting-card {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.03);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.vc-consumables-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.vc-consumables-kpi {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: rgba(15, 23, 42, 0.05);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.vc-consumables-kpi span {
+  font-size: 11.5px;
+  opacity: 0.78;
+}
+
+.vc-consumables-kpi strong {
+  font-size: 18px;
+  font-weight: 800;
+}
+
+.vc-consumables-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.vc-consumables-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+
+.vc-consumables-table th,
+.vc-consumables-table td {
+  padding: 7px 8px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.vc-consumables-row-low {
+  background: rgba(239, 68, 68, 0.1);
+}
+
+.vc-consumables-input {
+  width: 82px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(15, 23, 42, 0.08);
+  color: inherit;
+  font-size: 12px;
+}
+
+.vc-workshop-load-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(14, 165, 233, 0.28);
+  background: rgba(14, 165, 233, 0.07);
+  font-size: 12.5px;
+}
+
+.vc-workshop-load-banner.is-medium {
+  border-color: rgba(245, 158, 11, 0.35);
+  background: rgba(245, 158, 11, 0.08);
+}
+
+.vc-workshop-load-banner.is-high {
+  border-color: rgba(239, 68, 68, 0.35);
+  background: rgba(239, 68, 68, 0.08);
+}
+
+.vc-live-print-track-card {
+  background: var(--paper, #fff);
+  border-radius: 16px;
+  border: 1px solid rgba(14, 165, 233, 0.32);
+  padding: 16px 20px;
+  display: grid;
+  gap: 10px;
+}
+
+.vc-fleet-rip-alerts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  background: rgba(245, 158, 11, 0.1);
+  margin-bottom: 14px;
+}
+
+@media (max-width: 1260px) {
+  .vc-art-kanban-board {
+    grid-template-columns: repeat(2, minmax(220px, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .vc-art-kanban-board,
+  .vc-ops-nesting-grid,
+  .vc-consumables-kpi-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vc-art-cal-hour-slot {
+    transition: none !important;
+  }
+}
