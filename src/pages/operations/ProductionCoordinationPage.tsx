@@ -74,6 +74,7 @@ import {
   ProductionQueueViews,
   type ProductionQueueViewItem,
 } from './ProductionQueueViews';
+import { AreaAutomationBar, useLinkedArtQueue } from './AreaAutomationBar';
 
 import './production-coordination.css';
 
@@ -114,9 +115,11 @@ const VALID_VIEW_MODES = new Set<ProductionQueueViewMode>([
   'cards',
   'list',
   'table',
+  'icons',
   'kanban',
-  'month',
+  'day',
   'week',
+  'month',
 ]);
 
 const PAGE_SIZE = 50;
@@ -163,6 +166,7 @@ export function ProductionCoordinationPage() {
   const [error, setError] = useState('');
   const [balanceUnavailable, setBalanceUnavailable] = useState(false);
   const [balanceFlags, setBalanceFlags] = useState<Record<string, boolean>>({});
+  const artByJobId = useLinkedArtQueue(organizationId, jobs);
 
   // Chatter Drawer
   const [chatterTarget, setChatterTarget] = useState<{
@@ -464,6 +468,7 @@ export function ProductionCoordinationPage() {
           (s) => s.status === 'completed'
         ).length;
         const totalSteps = item.steps?.length || 0;
+        const linkedArt = artByJobId[job.id];
 
         return {
           id: job.id,
@@ -493,6 +498,13 @@ export function ProductionCoordinationPage() {
           progressTotal: totalSteps,
           canAct: true,
           actionLabel: 'Ver ficha',
+          thumbUrl: linkedArt?.thumbUrl ?? null,
+          artStatus: linkedArt?.artStatus ?? null,
+          artSqm: linkedArt?.artSqm ?? null,
+          artInkMl: linkedArt?.artInkMl ?? null,
+          artMaterialCode: linkedArt?.artMaterialCode ?? null,
+          artPrintedAt: linkedArt?.artPrintedAt ?? null,
+          customerPhone: linkedArt?.customerPhone ?? null,
         };
       }
     );
@@ -546,7 +558,44 @@ export function ProductionCoordinationPage() {
     );
 
     return [...mappedJobs, ...mappedLegacy];
-  }, [visibleJobs, visibleLegacy, auth.user?.id]);
+  }, [visibleJobs, visibleLegacy, auth.user?.id, artByJobId]);
+
+  const coordAutomationData = useMemo(() => {
+    const pendingHandoffStepIds: string[] = [];
+    const readyToStartStepIds: string[] = [];
+    const printedToCompleteSteps: Array<{ stepId: string; title: string }> = [];
+    const readyToNotifyJobs: Array<{ title: string; code: string; customer: string; phone?: string | null }> = [];
+
+    for (const item of visibleJobs) {
+      const job = item.job;
+      if (!job) continue;
+      const cur = item.currentStep;
+      const linked = artByJobId[job.id];
+      const curAreaCode = (cur?.area as { code?: string } | undefined)?.code || cur?.area_code;
+      if (cur && isStepOpen(cur.status)) {
+        if (cur.status === 'ready' && cur.handoff_status === 'pending') {
+          pendingHandoffStepIds.push(cur.id);
+        } else if (cur.status === 'ready' && curAreaCode !== 'DIS') {
+          readyToStartStepIds.push(cur.id);
+        }
+        if (curAreaCode === 'IMP' && linked?.artStatus === 'printed' && (cur.status === 'in_progress' || cur.status === 'ready')) {
+          printedToCompleteSteps.push({ stepId: cur.id, title: job.title });
+        }
+      }
+      if (
+        linked?.artStatus === 'printed' ||
+        ['ready_for_delivery', 'scheduled'].includes(job.fulfillment_status || '')
+      ) {
+        readyToNotifyJobs.push({
+          title: job.title,
+          code: job.sale_code || 'PEDIDO',
+          customer: job.customer_name || 'Cliente',
+          phone: linked?.customerPhone || null,
+        });
+      }
+    }
+    return { pendingHandoffStepIds, readyToStartStepIds, printedToCompleteSteps, readyToNotifyJobs };
+  }, [visibleJobs, artByJobId]);
 
   // Tarjetas personalizadas con Chatter 360 e Ir al área
   const renderQueueCard = (
@@ -973,7 +1022,20 @@ export function ProductionCoordinationPage() {
           </div>
         )}
 
-        {/* 7 Vistas unificadas de cola de producción */}
+        {/* Acceso rápido por área y automatizaciones en lote */}
+        {!loading && (
+          <AreaAutomationBar
+            activeAreaCode="ALL"
+            pendingHandoffStepIds={coordAutomationData.pendingHandoffStepIds}
+            readyToStartStepIds={coordAutomationData.readyToStartStepIds}
+            printedToCompleteSteps={coordAutomationData.printedToCompleteSteps}
+            readyToNotifyJobs={coordAutomationData.readyToNotifyJobs}
+            canAct={permissions.canCoordinate || permissions.canViewWorkshop}
+            onChanged={() => triggerRefresh()}
+          />
+        )}
+
+        {/* Vistas unificadas de cola de producción */}
         {loading && !queueViewItems.length ? (
           <ProductionQueueSkeleton />
         ) : queueViewItems.length > 0 ? (

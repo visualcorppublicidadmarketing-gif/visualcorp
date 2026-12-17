@@ -10,6 +10,7 @@ import {
   Grid2x2,
   Layers,
   LayoutGrid,
+  List,
   Maximize2,
   MessageCircle,
   RefreshCw,
@@ -31,15 +32,19 @@ import {
   buildMonthDates,
   buildWeekDates,
   buildWhatsAppReadyUrl,
+  cleanDesignerName,
   computeItemSqm,
   computeJobProductionCost,
   computeRollNestingPlan,
   detectPotentialDuplicates,
+  formatCalendarRangeLabel,
   formatMinutesHHMM,
+  getMaterialColor,
   layoutOverlappingEvents,
   resolveArtCalendarEvent,
   resolveArtItemKey,
   shiftMonthDateKey,
+  summarizeArtBucket,
   toLocalDateKey,
 } from './fleetProductionIntel';
 import './fleet-production-ops.css';
@@ -105,7 +110,7 @@ interface ArtQueuePanelProps {
 }
 
 type ScopeMode = 'pending' | 'printed' | 'all';
-type ViewMode = 'cards' | 'table' | 'icons' | 'calendar' | 'kanban';
+type ViewMode = 'cards' | 'list' | 'table' | 'icons' | 'calendar' | 'kanban';
 type CalMode = 'day' | 'week' | 'month';
 type CalAxis = 'smart' | 'arrival' | 'printed';
 type KanbanGroupMode = 'status' | 'material' | 'advisor' | 'designer';
@@ -219,7 +224,9 @@ export function ArtQueuePanel({ organizationId, branchId }: ArtQueuePanelProps) 
   const [viewMode, setViewMode] = useState<ViewMode>(() => {
     try {
       const saved = window.localStorage.getItem('vc_suite_art_view_mode');
-      return saved === 'table' || saved === 'icons' || saved === 'calendar' || saved === 'kanban' ? saved : 'cards';
+      return saved === 'list' || saved === 'table' || saved === 'icons' || saved === 'calendar' || saved === 'kanban'
+        ? saved
+        : 'cards';
     } catch {
       return 'cards';
     }
@@ -404,7 +411,10 @@ export function ArtQueuePanel({ organizationId, branchId }: ArtQueuePanelProps) 
     [rows],
   );
   const designers = useMemo(
-    () => [...new Set(rows.map((r) => r.designer_name).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es')),
+    () =>
+      [...new Set(rows.map((r) => cleanDesignerName(r.designer_name)).filter(Boolean))].sort((a, b) =>
+        a.localeCompare(b, 'es'),
+      ),
     [rows],
   );
   const materials = useMemo(() => {
@@ -513,7 +523,7 @@ export function ArtQueuePanel({ organizationId, branchId }: ArtQueuePanelProps) 
         }
         if (materialFilter !== 'all' && row.material_code !== materialFilter) return false;
         if (advisorFilter !== 'all' && row.advisor_name !== advisorFilter) return false;
-        if (designerFilter !== 'all' && row.designer_name !== designerFilter) return false;
+        if (designerFilter !== 'all' && cleanDesignerName(row.designer_name) !== designerFilter) return false;
         if (urgencyFilter !== 'all') {
           const w = computeWaitingInfo(row, nowMs);
           if (urgencyFilter === 'urgent' && !row.is_urgent) return false;
@@ -555,7 +565,12 @@ export function ArtQueuePanel({ organizationId, branchId }: ArtQueuePanelProps) 
         if (sortBy === 'heaviest') return Number(b.file_size_bytes || 0) - Number(a.file_size_bytes || 0);
         if (sortBy === 'material') return (a.material_label || 'zzz').localeCompare(b.material_label || 'zzz', 'es');
         if (sortBy === 'advisor') return (a.advisor_name || 'zzz').localeCompare(b.advisor_name || 'zzz', 'es');
-        if (sortBy === 'designer') return (a.designer_name || 'zzz').localeCompare(b.designer_name || 'zzz', 'es');
+        if (sortBy === 'designer') {
+          return (cleanDesignerName(a.designer_name) || 'zzz').localeCompare(
+            cleanDesignerName(b.designer_name) || 'zzz',
+            'es',
+          );
+        }
         return Date.parse(b.printed_at || b.detected_at) - Date.parse(a.printed_at || a.detected_at);
       });
   }, [rows, pendingRows, printedRows, scope, onlyToday, materialFilter, advisorFilter, designerFilter, urgencyFilter, search, sortBy]);
@@ -568,6 +583,7 @@ export function ArtQueuePanel({ organizationId, branchId }: ArtQueuePanelProps) 
     () => detectPotentialDuplicates(rows, { windowHours: 48 }),
     [rows],
   );
+  const bucketSummary = useMemo(() => summarizeArtBucket(filtered), [filtered]);
 
   const grouped = useMemo(() => {
     if (groupBy === 'none') return [{ label: '', items: filtered }];
@@ -580,7 +596,8 @@ export function ArtQueuePanel({ organizationId, branchId }: ArtQueuePanelProps) 
       } else if (groupBy === 'advisor') {
         key = item.advisor_name ? `Asesor: ${item.advisor_name}` : 'Sin asesor';
       } else if (groupBy === 'designer') {
-        key = item.designer_name ? `Diseño: ${item.designer_name}` : 'Sin diseñador';
+        const cleaned = cleanDesignerName(item.designer_name);
+        key = cleaned ? `Diseño: ${cleaned}` : 'Sin diseñador';
       } else if (groupBy === 'urgency') {
         const w = computeWaitingInfo(item, nowMs);
         key = item.status === 'printed'
@@ -603,6 +620,34 @@ export function ArtQueuePanel({ organizationId, branchId }: ArtQueuePanelProps) 
     }
     return Array.from(map.entries()).map(([label, items]) => ({ label, items }));
   }, [filtered, groupBy]);
+
+  const renderInkBar = (item: ArtQueueRow) => {
+    const est = item.tiff_meta?.inkEstimate;
+    if (!est || !(Number(est.totalMl) > 0)) return null;
+    const ch = est.channelsMl || {};
+    const c = Math.max(0, Number(ch.c || 0));
+    const m = Math.max(0, Number(ch.m || 0));
+    const y = Math.max(0, Number(ch.y || 0));
+    const k = Math.max(0, Number(ch.k || 0));
+    const sum = c + m + y + k;
+    return (
+      <div className="vc-art-ink-wrap">
+        {sum > 0 && (
+          <div className="vc-art-ink-bar" aria-label="Distribución de tinta CMYK">
+            {c > 0 && <span className="vc-art-ink-c" style={{ width: `${(c / sum) * 100}%` }} title={`Cyan: ${c.toFixed(1)} ml`} />}
+            {m > 0 && <span className="vc-art-ink-m" style={{ width: `${(m / sum) * 100}%` }} title={`Magenta: ${m.toFixed(1)} ml`} />}
+            {y > 0 && <span className="vc-art-ink-y" style={{ width: `${(y / sum) * 100}%` }} title={`Yellow: ${y.toFixed(1)} ml`} />}
+            {k > 0 && <span className="vc-art-ink-k" style={{ width: `${(k / sum) * 100}%` }} title={`Black: ${k.toFixed(1)} ml`} />}
+          </div>
+        )}
+        <span className="vc-art-ink-caption">
+          💧 ~{Number(est.totalMl).toFixed(1)} ml
+          {est.mlPerSqm ? ` (${Number(est.mlPerSqm).toFixed(2)} ml/m²)` : ''}
+          {sum > 0 && est.coveragePct !== undefined ? '' : ''}
+        </span>
+      </div>
+    );
+  };
 
   const getSignedUrl = (item: ArtQueueRow) =>
     item.thumb_path ? thumbUrls[item.thumb_path] || signedCacheRef.current.get(item.thumb_path) || '' : '';
@@ -743,6 +788,54 @@ export function ArtQueuePanel({ organizationId, branchId }: ArtQueuePanelProps) 
           </button>
         </div>
 
+        <div className="vc-art-summary-strip" aria-label="Resumen en vista de Cola de Artes">
+          <div className="vc-art-summary-card">
+            <span>Artes en vista</span>
+            <strong>{bucketSummary.count}</strong>
+            <small>
+              {bucketSummary.urgentCount > 0 ? `${bucketSummary.urgentCount} urgente(s)` : `${bucketSummary.pendingCount} pend. · ${bucketSummary.printedCount} imp.`}
+            </small>
+          </div>
+          <div className="vc-art-summary-card">
+            <span>Copias totales</span>
+            <strong>{bucketSummary.totalCopies}V</strong>
+            <small>{scope === 'printed' ? 'Últimos 7 días' : 'En cola filtrada'}</small>
+          </div>
+          <div className="vc-art-summary-card">
+            <span>Área estimada</span>
+            <strong>{bucketSummary.totalSqm.toFixed(2)} m²</strong>
+            <small>{bucketSummary.totalInkMl > 0 ? `💧 ~${bucketSummary.totalInkMl.toFixed(0)} ml tinta CMYK` : 'Cálculo directo WebP'}</small>
+          </div>
+          <div className="vc-art-summary-card">
+            <span>Por material (clic filtra)</span>
+            <div className="vc-art-mat-stacked-bar">
+              {bucketSummary.byMaterial.slice(0, 6).map((mat) => (
+                <button
+                  key={mat.code}
+                  type="button"
+                  className="vc-art-mat-seg"
+                  style={{ width: `${Math.max(8, mat.pctSqm)}%`, background: mat.color }}
+                  title={`${mat.label}: ${mat.count} trab. · ${mat.sqm} m²`}
+                  onClick={() => setMaterialFilter((cur) => (cur.toUpperCase() === mat.code ? 'all' : mat.code))}
+                />
+              ))}
+            </div>
+            <div className="vc-art-mat-chips">
+              {bucketSummary.byMaterial.slice(0, 4).map((mat) => (
+                <button
+                  key={mat.code}
+                  type="button"
+                  className={`vc-art-mat-chip ${materialFilter.toUpperCase() === mat.code ? 'is-active' : ''}`}
+                  onClick={() => setMaterialFilter((cur) => (cur.toUpperCase() === mat.code ? 'all' : mat.code))}
+                >
+                  <span className="vc-art-mat-dot" style={{ background: mat.color }} />
+                  <span>{mat.code}: {mat.count} · {mat.sqm}m²</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
         <div className="vc-pr-art-scope-bar">
           <div className="vc-pr-art-segmented" role="tablist" aria-label="Alcance de Cola de Artes">
             <button
@@ -781,6 +874,13 @@ export function ArtQueuePanel({ organizationId, branchId }: ArtQueuePanelProps) 
               onClick={() => persistViewMode('cards')}
             >
               <LayoutGrid size={13} aria-hidden="true" /> Tarjetas
+            </button>
+            <button
+              type="button"
+              className={`vc-pr-art-seg-btn ${viewMode === 'list' ? 'is-active' : ''}`}
+              onClick={() => persistViewMode('list')}
+            >
+              <List size={13} aria-hidden="true" /> Lista
             </button>
             <button
               type="button"
@@ -998,7 +1098,7 @@ export function ArtQueuePanel({ organizationId, branchId }: ArtQueuePanelProps) 
             ))}
           </select>
 
-          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: '#cbd5e1' }}>
+          <label className="vc-pr-art-check-label">
             <input
               type="checkbox"
               checked={onlyToday}
@@ -1046,7 +1146,7 @@ export function ArtQueuePanel({ organizationId, branchId }: ArtQueuePanelProps) 
                 >
                   <ChevronRight size={14} />
                 </button>
-                <strong style={{ fontSize: 13 }}>{calAnchorDate}</strong>
+                <strong style={{ fontSize: 13 }}>{formatCalendarRangeLabel(calAnchorDate, calMode)}</strong>
               </div>
               <div className="vc-art-cal-right-controls">
                 <div className="vc-pr-art-segmented">
@@ -1067,135 +1167,201 @@ export function ArtQueuePanel({ organizationId, branchId }: ArtQueuePanelProps) 
             {(() => {
               const todayKey = todayGuayaquilKey();
               const resolved = filtered.map((it) => resolveArtCalendarEvent(it, { timeAxis: calAxis, todayKey }));
+              const nowParts = new Date();
+              const nowMinutes = nowParts.getHours() * 60 + nowParts.getMinutes();
+
+              const renderPeriodBar = (periodItems: ArtQueueRow[], labelPrefix: string) => {
+                const pSum = summarizeArtBucket(periodItems);
+                return (
+                  <div className="vc-art-cal-period-summary">
+                    <strong>
+                      {labelPrefix}: {pSum.count} trab. · {pSum.totalCopies}V · {pSum.totalSqm.toFixed(2)} m²
+                      {pSum.totalInkMl > 0 ? ` · 💧 ~${Math.round(pSum.totalInkMl)}ml` : ''}
+                    </strong>
+                    {pSum.byMaterial.slice(0, 5).map((m) => (
+                      <span key={m.code} className="vc-pr-art-tag">
+                        {m.code}: {m.count} ({m.sqm.toFixed(2)} m²)
+                      </span>
+                    ))}
+                  </div>
+                );
+              };
+
               if (calMode === 'month') {
                 const cells = buildMonthDates(calAnchorDate);
+                const cellSet = new Set(cells.filter((c) => c.isCurrentMonth).map((c) => c.dateKey));
+                const monthItems = resolved.filter((ev) => cellSet.has(ev.dateKey) || (ev.pinnedDateKey && cellSet.has(ev.pinnedDateKey))).map((e) => e.item);
                 return (
-                  <div className="vc-art-cal-grid-wrap">
-                    <div className="vc-art-cal-month-dow-row">
-                      {['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'].map((dName) => (
-                        <div key={dName} className="vc-art-cal-month-dow">{dName}</div>
-                      ))}
+                  <>
+                    {renderPeriodBar(monthItems, 'Mes visible')}
+                    <div className="vc-art-cal-grid-wrap">
+                      <div className="vc-art-cal-month-dow-row">
+                        {['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'].map((dName) => (
+                          <div key={dName} className="vc-art-cal-month-dow">{dName}</div>
+                        ))}
+                      </div>
+                      <div className="vc-art-cal-month-grid">
+                        {cells.map((cell) => {
+                          const dayEvs = resolved.filter((ev) => ev.dateKey === cell.dateKey || ev.pinnedDateKey === cell.dateKey);
+                          const daySqm = dayEvs.reduce((s, e) => s + computeItemSqm(e.item), 0);
+                          return (
+                            <div key={cell.dateKey} className={`vc-art-cal-month-cell ${cell.isCurrentMonth ? '' : 'is-outside'} ${cell.isToday ? 'is-today' : ''}`}>
+                              <button type="button" className="vc-art-cal-month-cell-head" onClick={() => { setCalAnchorDate(cell.dateKey); setCalMode('day'); }}>
+                                <span>{cell.dayNum} {cell.dayNum === 1 ? cell.monthShort : ''}</span>
+                                {dayEvs.length > 0 && <span style={{ fontSize: 10, color: '#0ea5e9' }}>{dayEvs.length} · {daySqm.toFixed(1)}m²</span>}
+                              </button>
+                              {dayEvs.slice(0, 3).map((ev) => {
+                                const thumb = getSignedUrl(ev.item);
+                                return (
+                                  <button
+                                    key={ev.item.id}
+                                    type="button"
+                                    className="vc-art-cal-month-chip"
+                                    style={{ borderLeftColor: getMaterialColor(ev.item.material_code) }}
+                                    onClick={() => {
+                                      if (thumb) setZoomItem({ row: ev.item, url: thumb });
+                                    }}
+                                  >
+                                    {thumb && <img src={thumb} alt="" className="vc-art-cal-thumb" style={{ width: 16, height: 16 }} loading="lazy" />}
+                                    <span style={{ color: '#0ea5e9', fontWeight: 700 }}>{formatMinutesHHMM(ev.startMin)}</span>
+                                    <span>{ev.item.job_title || ev.item.file_name}</span>
+                                  </button>
+                                );
+                              })}
+                              {dayEvs.length > 3 && (
+                                <button type="button" className="vc-pr-glass-btn" style={{ fontSize: 10.5, padding: '2px 6px' }} onClick={() => { setCalAnchorDate(cell.dateKey); setCalMode('day'); }}>
+                                  +{dayEvs.length - 3} más
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
-                    <div className="vc-art-cal-month-grid">
-                      {cells.map((cell) => {
-                        const dayEvs = resolved.filter((ev) => ev.dateKey === cell.dateKey || ev.pinnedDateKey === cell.dateKey);
-                        const daySqm = dayEvs.reduce((s, e) => s + computeItemSqm(e.item), 0);
+                  </>
+                );
+              }
+
+              const days = calMode === 'day'
+                ? [{ dateKey: calAnchorDate, label: formatCalendarRangeLabel(calAnchorDate, 'day'), isToday: calAnchorDate === todayKey }]
+                : buildWeekDates(calAnchorDate);
+              const visibleDaySet = new Set(days.map((d) => d.dateKey));
+              const periodItems = resolved
+                .filter((ev) => visibleDaySet.has(ev.dateKey) || (ev.pinnedDateKey && visibleDaySet.has(ev.pinnedDateKey)))
+                .map((e) => e.item);
+              const hours = Array.from({ length: 14 }, (_, idx) => idx + 7);
+              const pxPerHour = 58;
+              const colTemplate = calMode === 'day' ? '56px minmax(0, 1fr)' : '56px repeat(7, minmax(150px, 1fr))';
+              const showNowLine = nowMinutes >= 7 * 60 && nowMinutes <= 21 * 60;
+              const nowTopPx = ((nowMinutes - 7 * 60) / 60) * pxPerHour;
+              return (
+                <>
+                  {renderPeriodBar(periodItems, calMode === 'day' ? 'Día visible' : 'Semana visible')}
+                  <div className="vc-art-cal-grid-wrap">
+                    <div className="vc-art-cal-header-row" style={{ gridTemplateColumns: colTemplate }}>
+                      <div className="vc-art-cal-gutter-head" style={{ padding: 7 }}>Hora</div>
+                      {days.map((d) => {
+                        const dItems = resolved
+                          .filter((ev) => ev.dateKey === d.dateKey || ev.pinnedDateKey === d.dateKey)
+                          .map((e) => e.item);
+                        const dSqm = dItems.reduce((s, it) => s + computeItemSqm(it), 0);
                         return (
-                          <div key={cell.dateKey} className={`vc-art-cal-month-cell ${cell.isCurrentMonth ? '' : 'is-outside'} ${cell.isToday ? 'is-today' : ''}`}>
-                            <button type="button" className="vc-art-cal-month-cell-head" onClick={() => { setCalAnchorDate(cell.dateKey); setCalMode('day'); }}>
-                              <span>{cell.dayNum} {cell.dayNum === 1 ? cell.monthShort : ''}</span>
-                              {dayEvs.length > 0 && <span style={{ fontSize: 10, color: '#7dd3fc' }}>{dayEvs.length} · {daySqm.toFixed(1)}m²</span>}
-                            </button>
-                            {dayEvs.slice(0, 3).map((ev) => (
-                              <button
-                                key={ev.item.id}
-                                type="button"
-                                className="vc-art-cal-month-chip"
-                                onClick={() => {
-                                  const url = getSignedUrl(ev.item);
-                                  if (url) setZoomItem({ row: ev.item, url });
-                                }}
-                              >
-                                <span style={{ color: '#7dd3fc', fontWeight: 700 }}>{formatMinutesHHMM(ev.startMin)}</span>
-                                <span>{ev.item.job_title || ev.item.file_name}</span>
-                              </button>
-                            ))}
-                            {dayEvs.length > 3 && (
-                              <button type="button" className="vc-pr-glass-btn" style={{ fontSize: 10.5, padding: '2px 6px' }} onClick={() => { setCalAnchorDate(cell.dateKey); setCalMode('day'); }}>
-                                +{dayEvs.length - 3} más
-                              </button>
+                          <button
+                            key={d.dateKey}
+                            type="button"
+                            className={`vc-art-cal-day-head ${d.isToday ? 'is-today' : ''}`}
+                            onClick={() => { setCalAnchorDate(d.dateKey); setCalMode('day'); }}
+                          >
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4 }}>
+                              <strong>{d.label}</strong>
+                              <span style={{ fontSize: 10.5, opacity: 0.78 }}>
+                                {dItems.length > 0 ? `${dItems.length} · ${dSqm.toFixed(1)}m²` : 'Libre'}
+                              </span>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div className="vc-art-cal-body-grid" style={{ gridTemplateColumns: colTemplate }}>
+                      <div className="vc-art-cal-hours-col" style={{ height: hours.length * pxPerHour }}>
+                        {hours.map((h) => (
+                          <div key={h} className="vc-art-cal-hour-label" style={{ height: pxPerHour }}>{String(h).padStart(2, '0')}:00</div>
+                        ))}
+                      </div>
+                      {days.map((d) => {
+                        const dayEvs = layoutOverlappingEvents(
+                          resolved.filter((ev) => !ev.allDay && (ev.dateKey === d.dateKey || ev.pinnedDateKey === d.dateKey)),
+                        );
+                        return (
+                          <div key={d.dateKey} className="vc-art-cal-day-col" style={{ height: hours.length * pxPerHour }}>
+                            {d.isToday && showNowLine && (
+                              <div className="vc-art-cal-now-line" style={{ top: nowTopPx }} title="Hora actual" />
                             )}
+                            {hours.map((h) => (
+                              <div
+                                key={h}
+                                className="vc-art-cal-hour-slot"
+                                style={{ height: pxPerHour }}
+                                onDragOver={(ev) => { ev.preventDefault(); ev.currentTarget.classList.add('is-drop-target'); }}
+                                onDragLeave={(ev) => ev.currentTarget.classList.remove('is-drop-target')}
+                                onDrop={(ev) => {
+                                  ev.preventDefault();
+                                  ev.currentTarget.classList.remove('is-drop-target');
+                                  const targetKey = ev.dataTransfer.getData('text/plain') || draggedArtKey;
+                                  const match = filtered.find((r) => resolveArtItemKey(r) === targetKey);
+                                  setDraggedArtKey('');
+                                  if (!match) return;
+                                  const [yy, mm, dd] = d.dateKey.split('-').map(Number);
+                                  const iso = new Date(yy, (mm || 1) - 1, dd || 1, h, 0, 0).toISOString();
+                                  void handleUpdateArtSchedule(match, { scheduled_start_at: iso });
+                                }}
+                              />
+                            ))}
+                            {dayEvs.map((ev) => {
+                              const topPx = Math.max(0, ((ev.startMin - 7 * 60) / 60) * pxPerHour);
+                              const heightPx = Math.max(58, (ev.durationMin / 60) * pxPerHour - 2);
+                              const colPct = 100 / ev.totalCols;
+                              const ik = resolveArtItemKey(ev.item);
+                              const thumb = getSignedUrl(ev.item);
+                              const matColor = getMaterialColor(ev.item.material_code);
+                              return (
+                                <article
+                                  key={ev.item.id}
+                                  draggable
+                                  onDragStart={(dragEv) => { setDraggedArtKey(ik); dragEv.dataTransfer.setData('text/plain', ik); }}
+                                  onClick={() => { if (thumb) setZoomItem({ row: ev.item, url: thumb }); }}
+                                  className={`vc-art-cal-event ${ev.item.status === 'printed' ? 'is-printed' : ''} ${ev.item.is_urgent && ev.item.status !== 'printed' ? 'is-urgent' : ''}`}
+                                  style={{
+                                    top: topPx,
+                                    height: heightPx,
+                                    left: `calc(${(ev.col * colPct).toFixed(2)}% + 2px)`,
+                                    width: `calc(${colPct.toFixed(2)}% - 4px)`,
+                                    borderLeftColor: matColor,
+                                  }}
+                                  title={`${ev.item.file_name} (Arrastra para reprogramar hora)`}
+                                >
+                                  <div className="vc-art-cal-event-head">
+                                    {thumb && <img src={thumb} alt="" className="vc-art-cal-thumb" loading="lazy" />}
+                                    <div style={{ minWidth: 0, display: 'grid' }}>
+                                      <strong>{ev.item.job_title || ev.item.file_name}</strong>
+                                      <small>{formatMinutesHHMM(ev.startMin)} · {computeItemSqm(ev.item).toFixed(2)} m²</small>
+                                    </div>
+                                  </div>
+                                  {heightPx >= 64 && (
+                                    <div className="vc-art-cal-event-tags">
+                                      {ev.item.material_code && <span className="vc-pr-art-tag is-mat">{ev.item.material_code.toUpperCase()}</span>}
+                                      {ev.item.advisor_name && <span className="vc-pr-art-tag">{ev.item.advisor_name}</span>}
+                                    </div>
+                                  )}
+                                </article>
+                              );
+                            })}
                           </div>
                         );
                       })}
                     </div>
                   </div>
-                );
-              }
-
-              const days = calMode === 'day'
-                ? [{ dateKey: calAnchorDate, label: calAnchorDate, isToday: calAnchorDate === todayKey }]
-                : buildWeekDates(calAnchorDate);
-              const hours = Array.from({ length: 14 }, (_, idx) => idx + 7);
-              const pxPerHour = 58;
-              const colTemplate = calMode === 'day' ? '56px minmax(0, 1fr)' : '56px repeat(7, minmax(145px, 1fr))';
-              return (
-                <div className="vc-art-cal-grid-wrap">
-                  <div className="vc-art-cal-header-row" style={{ gridTemplateColumns: colTemplate }}>
-                    <div className="vc-art-cal-gutter-head" style={{ padding: 7 }}>Hora</div>
-                    {days.map((d) => (
-                      <button
-                        key={d.dateKey}
-                        type="button"
-                        className={`vc-art-cal-day-head ${d.isToday ? 'is-today' : ''}`}
-                        onClick={() => { setCalAnchorDate(d.dateKey); setCalMode('day'); }}
-                      >
-                        <strong>{d.label}</strong>
-                      </button>
-                    ))}
-                  </div>
-                  <div className="vc-art-cal-body-grid" style={{ gridTemplateColumns: colTemplate }}>
-                    <div className="vc-art-cal-hours-col" style={{ height: hours.length * pxPerHour }}>
-                      {hours.map((h) => (
-                        <div key={h} className="vc-art-cal-hour-label" style={{ height: pxPerHour }}>{String(h).padStart(2, '0')}:00</div>
-                      ))}
-                    </div>
-                    {days.map((d) => {
-                      const dayEvs = layoutOverlappingEvents(
-                        resolved.filter((ev) => !ev.allDay && (ev.dateKey === d.dateKey || ev.pinnedDateKey === d.dateKey)),
-                      );
-                      return (
-                        <div key={d.dateKey} className="vc-art-cal-day-col" style={{ height: hours.length * pxPerHour }}>
-                          {hours.map((h) => (
-                            <div
-                              key={h}
-                              className="vc-art-cal-hour-slot"
-                              style={{ height: pxPerHour }}
-                              onDragOver={(ev) => { ev.preventDefault(); ev.currentTarget.classList.add('is-drop-target'); }}
-                              onDragLeave={(ev) => ev.currentTarget.classList.remove('is-drop-target')}
-                              onDrop={(ev) => {
-                                ev.preventDefault();
-                                ev.currentTarget.classList.remove('is-drop-target');
-                                const targetKey = ev.dataTransfer.getData('text/plain') || draggedArtKey;
-                                const match = filtered.find((r) => resolveArtItemKey(r) === targetKey);
-                                setDraggedArtKey('');
-                                if (!match) return;
-                                const [yy, mm, dd] = d.dateKey.split('-').map(Number);
-                                const iso = new Date(yy, (mm || 1) - 1, dd || 1, h, 0, 0).toISOString();
-                                void handleUpdateArtSchedule(match, { scheduled_start_at: iso });
-                              }}
-                            />
-                          ))}
-                          {dayEvs.map((ev) => {
-                            const topPx = Math.max(0, ((ev.startMin - 7 * 60) / 60) * pxPerHour);
-                            const heightPx = Math.max(52, (ev.durationMin / 60) * pxPerHour - 2);
-                            const colPct = 100 / ev.totalCols;
-                            const ik = resolveArtItemKey(ev.item);
-                            return (
-                              <article
-                                key={ev.item.id}
-                                draggable
-                                onDragStart={(dragEv) => { setDraggedArtKey(ik); dragEv.dataTransfer.setData('text/plain', ik); }}
-                                onClick={() => { const u = getSignedUrl(ev.item); if (u) setZoomItem({ row: ev.item, url: u }); }}
-                                className={`vc-art-cal-event ${ev.item.status === 'printed' ? 'is-printed' : ''} ${ev.item.is_urgent && ev.item.status !== 'printed' ? 'is-urgent' : ''}`}
-                                style={{
-                                  top: topPx,
-                                  height: heightPx,
-                                  left: `calc(${(ev.col * colPct).toFixed(2)}% + 2px)`,
-                                  width: `calc(${colPct.toFixed(2)}% - 4px)`,
-                                }}
-                                title={`${ev.item.file_name} (Arrastra para reprogramar hora)`}
-                              >
-                                <strong>{ev.item.job_title || ev.item.file_name}</strong>
-                                <small>{formatMinutesHHMM(ev.startMin)} · {computeItemSqm(ev.item).toFixed(2)} m² · {ev.item.advisor_name || ''}</small>
-                              </article>
-                            );
-                          })}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
+                </>
               );
             })()}
           </div>
@@ -1245,28 +1411,47 @@ export function ArtQueuePanel({ organizationId, branchId }: ArtQueuePanelProps) 
                     <small style={{ color: '#94a3b8', fontSize: 11 }}>{col.totalSqm.toFixed(2)} m² · {col.totalCopies}V</small>
                   </header>
                   <div className="vc-art-kanban-col-body">
-                    {col.items.map((item) => {
+                    {col.items.length === 0 ? (
+                      <div className="vc-art-kanban-empty">
+                        Suelta aquí un arte o sin elementos.
+                      </div>
+                    ) : col.items.map((item) => {
                       const ik = resolveArtItemKey(item);
                       const costInfo = computeJobProductionCost(item, { stockMap });
+                      const thumb = getSignedUrl(item);
                       return (
                         <article
                           key={item.id}
                           draggable={kanbanGroup === 'status'}
                           onDragStart={(ev) => { setDraggedArtKey(ik); ev.dataTransfer.setData('text/plain', ik); }}
                           className={`vc-art-kanban-card ${item.is_urgent && item.status !== 'printed' ? 'is-urgent' : ''}`}
+                          style={{ borderLeftColor: getMaterialColor(item.material_code) }}
                         >
-                          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6, alignItems: 'flex-start' }}>
-                            <strong
-                              style={{ fontSize: 12.5, cursor: 'pointer' }}
-                              onClick={() => { const u = getSignedUrl(item); if (u) setZoomItem({ row: item, url: u }); }}
-                            >
-                              {item.job_title || item.file_name}
-                            </strong>
-                            {item.material_code && <span className="vc-pr-art-tag is-mat">{item.material_code.toUpperCase()}</span>}
+                          <div className="vc-art-kanban-card-top">
+                            {thumb && (
+                              <img
+                                src={thumb}
+                                alt={item.job_title || item.file_name}
+                                className="vc-art-kanban-thumb"
+                                loading="lazy"
+                                onClick={() => setZoomItem({ row: item, url: thumb })}
+                              />
+                            )}
+                            <div style={{ flex: 1, minWidth: 0, display: 'grid', gap: 3 }}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6, alignItems: 'flex-start' }}>
+                                <strong
+                                  style={{ fontSize: 12.5, cursor: thumb ? 'pointer' : 'default', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                                  onClick={() => { if (thumb) setZoomItem({ row: item, url: thumb }); }}
+                                >
+                                  {item.job_title || item.file_name}
+                                </strong>
+                                {item.material_code && <span className="vc-pr-art-tag is-mat">{item.material_code.toUpperCase()}</span>}
+                              </div>
+                              <small style={{ color: '#94a3b8', fontSize: 11 }}>
+                                {item.width_cm && item.height_cm ? `${item.width_cm}×${item.height_cm} cm · ` : ''}{item.copies || 1}V · {item.advisor_name || 'Sin asesor'}
+                              </small>
+                            </div>
                           </div>
-                          <small style={{ color: '#94a3b8', fontSize: 11 }}>
-                            {item.width_cm && item.height_cm ? `${item.width_cm}×${item.height_cm} cm · ` : ''}{item.copies || 1}V · {item.advisor_name || 'Sin asesor'}
-                          </small>
                           {costInfo.hasConfiguredCosts && costInfo.totalCost > 0 && (
                             <span className="vc-pr-art-tag is-printed" style={{ alignSelf: 'flex-start' }}>
                               Costo ~${costInfo.totalCost.toFixed(2)}{costInfo.marginUsd !== null ? ` · Margen ${costInfo.marginUsd >= 0 ? '+' : ''}$${costInfo.marginUsd.toFixed(2)}` : ''}
@@ -1292,6 +1477,60 @@ export function ArtQueuePanel({ organizationId, branchId }: ArtQueuePanelProps) 
                 <h4 className="vc-pr-art-group-title">
                   {group.label} ({group.items.length})
                 </h4>
+              )}
+
+              {viewMode === 'list' && (
+                <div className="vc-art-list">
+                  {group.items.map((item) => {
+                    const wait = computeWaitingInfo(item, Date.now());
+                    const needsRetry = !item.thumb_path || item.status === 'failed';
+                    const designer = cleanDesignerName(item.designer_name, item.source_hostname) || '—';
+                    return (
+                      <article
+                        key={item.id}
+                        className={`vc-art-list-row ${item.is_urgent && item.status !== 'printed' ? 'is-urgent' : ''}`}
+                      >
+                        {renderThumbBox(item, true)}
+                        <div style={{ minWidth: 0, display: 'grid', gap: 3 }}>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+                            <strong style={{ fontSize: 13 }}>{item.job_title || item.file_name}</strong>
+                            {item.order_code && <span className="vc-pr-art-tag is-pos-order">#{item.order_code}</span>}
+                            {item.material_code && <span className="vc-pr-art-tag is-mat">{item.material_code.toUpperCase().replace(/_/g, ' ')}</span>}
+                            {item.status === 'printed' ? (
+                              <span className="vc-pr-art-tag is-printed">Impreso {formatArrivalTime(item.printed_at || item.detected_at)}</span>
+                            ) : item.is_urgent ? (
+                              <span className="vc-pr-art-tag is-urgent">URGENTE · {wait.label}</span>
+                            ) : (
+                              <span className="vc-pr-art-tag">Espera {wait.label || 'ahora'}</span>
+                            )}
+                          </div>
+                          <small className="vc-pr-art-filename">
+                            {[
+                              item.customer_name || null,
+                              item.width_cm && item.height_cm ? `${item.width_cm}×${item.height_cm} cm (${item.copies || 1}V)` : null,
+                              item.total_sqm ? `${item.total_sqm} m²` : null,
+                              item.advisor_name ? `Asesor: ${item.advisor_name}` : null,
+                              `Diseño: ${designer}`,
+                            ].filter(Boolean).join(' · ')}
+                          </small>
+                        </div>
+                        <div style={{ minWidth: 120 }}>{renderInkBar(item)}</div>
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                          {item.status === 'printed' && (
+                            <button type="button" className="vc-pr-glass-btn" style={{ minHeight: 32, padding: '0 9px', fontSize: 11.5 }} onClick={() => void handleNotifyReady(item)}>
+                              <MessageCircle size={12} aria-hidden="true" /> Avisar
+                            </button>
+                          )}
+                          {needsRetry && (
+                            <button type="button" className="vc-pr-glass-btn" style={{ minHeight: 32, padding: '0 9px', fontSize: 11.5 }} disabled={retryingId === item.id} onClick={() => void handleRetryJob(item.id)}>
+                              Regenerar
+                            </button>
+                          )}
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
               )}
 
               {viewMode === 'table' && (
@@ -1336,7 +1575,7 @@ export function ArtQueuePanel({ organizationId, branchId }: ArtQueuePanelProps) 
                             </td>
                             <td>
                               <div>{item.advisor_name || 'Sin asesor'}</div>
-                              <small style={{ color: '#94a3b8' }}>{item.designer_name || item.source_hostname || '—'}</small>
+                              <small style={{ color: '#94a3b8' }}>{cleanDesignerName(item.designer_name, item.source_hostname) || '—'}</small>
                             </td>
                             <td>
                               {item.status === 'printed' ? (
@@ -1429,6 +1668,8 @@ export function ArtQueuePanel({ organizationId, branchId }: ArtQueuePanelProps) 
                             {item.file_name}
                           </small>
 
+                          {renderInkBar(item)}
+
                           <div className="vc-pr-art-tags">
                             {item.status === 'printed' ? (
                               <span className="vc-pr-art-tag is-printed">
@@ -1518,7 +1759,7 @@ export function ArtQueuePanel({ organizationId, branchId }: ArtQueuePanelProps) 
                               <User size={12} aria-hidden="true" /> Asesor: {item.advisor_name || 'Sin asignar'}
                             </span>
                             <span>
-                              Diseño: {item.designer_name || item.source_hostname || 'Sin tag'}
+                              Diseño: {cleanDesignerName(item.designer_name, item.source_hostname) || 'Sin tag'}
                             </span>
                             <span>
                               {item.status === 'printed'

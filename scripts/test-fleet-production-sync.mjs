@@ -8,13 +8,18 @@ import {
   buildMonthDates,
   buildMonthlyProductionSummary,
   buildWhatsAppReadyUrl,
+  cleanDesignerName,
   compareSemverSimple,
   computeJobProductionCost,
   computeRollNestingPlan,
   detectPotentialDuplicates,
   evaluateQuoteRollFit,
+  formatCalendarRangeLabel,
+  getMaterialColor,
+  matchProductionJobsWithArtQueue,
   resolveArtCalendarEvent,
   shiftMonthDateKey,
+  summarizeArtBucket,
 } from '../src/features/tools/printer-remote/fleetProductionIntel.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -136,4 +141,68 @@ test('visualcorp-suite wiring: migración RPC y componentes web integrados', () 
 
   const quote = fs.readFileSync(path.join(ROOT, 'src', 'public-site', 'quote', 'QuoteConfigurator.tsx'), 'utf8');
   assert.match(quote, /WorkshopLoadBanner/);
+});
+
+test('fleetProductionIntel: cleanDesignerName, material colors, range labels, bucket summary y cruce de artes', () => {
+  assert.equal(cleanDesignerName('O:S-1-5-21-2181629072-3785452880-2613939079-1001', 'Jonathan'), 'Jonathan');
+  assert.equal(cleanDesignerName('O:S-1-5-21-2181629072-1001', 'O:S-1-5-21-1001'), '');
+  assert.equal(cleanDesignerName('Jonathan', 'PC-01'), 'Jonathan');
+
+  assert.equal(getMaterialColor('EC'), '#0ea5e9');
+  assert.equal(getMaterialColor('VN'), '#a855f7');
+
+  assert.equal(formatCalendarRangeLabel('2026-12-17', 'week'), '14 dic – 20 dic 2026');
+  assert.match(formatCalendarRangeLabel('2026-12-17', 'month'), /Diciembre 2026/i);
+
+  const summary = summarizeArtBucket([
+    { id: '1', material_code: 'EC', width_cm: 100, height_cm: 200, copies: 2, status: 'printed', tiff_meta: { inkEstimate: { totalMl: 18 } } },
+    { id: '2', material_code: 'VN', width_cm: 100, height_cm: 100, copies: 1, status: 'pending', is_urgent: true, tiff_meta: { inkEstimate: { totalMl: 12 } } },
+  ]);
+  assert.equal(summary.count, 2);
+  assert.equal(summary.totalCopies, 3);
+  assert.equal(summary.totalSqm, 5);
+  assert.equal(summary.totalInkMl, 30);
+  assert.equal(summary.urgentCount, 1);
+
+  const matched = matchProductionJobsWithArtQueue(
+    [
+      { id: 'j1', order_code: '61930', title: 'Lona Dusal Publicitaria', customer_name: 'Karla' },
+      { id: 'j2', order_code: '99999', title: 'Microperforado Macao', customer_name: 'Andrés' },
+    ],
+    [
+      { id: 'a1', order_code: '61930', job_title: 'Lona Dusal', status: 'printed', thumb_path: 'org/1.webp' },
+      { id: 'a2', order_code: '', job_title: 'Microperforado Macao 100x100', status: 'pending', thumb_path: 'org/2.webp' },
+    ],
+  );
+  assert.equal(matched.j1?.id, 'a1');
+  assert.equal(matched.j2?.id, 'a2');
+});
+
+test('visualcorp-suite Light Mode Control Web y flujos automáticos multi-vista por área', () => {
+  const printerCss = fs.readFileSync(path.join(ROOT, 'src', 'features', 'tools', 'printer-remote', 'printer-remote.css'), 'utf8');
+  assert.match(printerCss, /:where\(\[data-theme='light'\], \[data-vc-theme='light'\]\) \.vc-pr-deck/);
+  assert.match(printerCss, /object-fit:\s*contain/);
+  assert.match(printerCss, /flex:\s*0 1 168px/);
+
+  const opsCss = fs.readFileSync(path.join(ROOT, 'src', 'features', 'tools', 'printer-remote', 'fleet-production-ops.css'), 'utf8');
+  assert.match(opsCss, /\.vc-art-summary-strip/);
+  assert.match(opsCss, /\.vc-art-cal-now-line/);
+  assert.match(opsCss, /:where\(\[data-theme='light'\], \[data-vc-theme='light'\]\)/);
+
+  const hub = fs.readFileSync(path.join(ROOT, 'src', 'lib', 'productionHub.ts'), 'utf8');
+  assert.match(hub, /'icons'/);
+  assert.match(hub, /'day'/);
+
+  const views = fs.readFileSync(path.join(ROOT, 'src', 'pages', 'operations', 'ProductionQueueViews.tsx'), 'utf8');
+  assert.match(views, /id:\s*'icons'/);
+  assert.match(views, /id:\s*'day'/);
+  assert.match(views, /pj-day-schedule/);
+
+  const jobsPage = fs.readFileSync(path.join(ROOT, 'src', 'pages', 'operations', 'ProductionJobsPage.tsx'), 'utf8');
+  assert.match(jobsPage, /AreaAutomationBar/);
+  assert.match(jobsPage, /useLinkedArtQueue/);
+
+  const coordPage = fs.readFileSync(path.join(ROOT, 'src', 'pages', 'operations', 'ProductionCoordinationPage.tsx'), 'utf8');
+  assert.match(coordPage, /AreaAutomationBar/);
+  assert.match(coordPage, /useLinkedArtQueue/);
 });

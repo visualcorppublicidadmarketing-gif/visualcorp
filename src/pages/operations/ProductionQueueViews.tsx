@@ -8,7 +8,9 @@ import {
   ChevronRight,
   CircleAlert,
   CircleDashed,
+  Clock,
   Columns3,
+  Grid2x2,
   LayoutGrid,
   List as ListIcon,
   Table as TableIcon,
@@ -66,6 +68,13 @@ export type ProductionQueueViewItem<T = unknown> = {
   materialBlocked?: boolean;
   artworkLabel?: string;
   instructions?: string;
+  thumbUrl?: string | null;
+  artStatus?: string | null;
+  artSqm?: number | null;
+  artInkMl?: number | null;
+  artMaterialCode?: string | null;
+  artPrintedAt?: string | null;
+  customerPhone?: string | null;
 };
 
 export type ProductionQueueViewsProps<T = unknown> = {
@@ -108,9 +117,11 @@ const MODES: { id: ProductionQueueViewMode; label: string; icon: typeof Calendar
   { id: 'cards', label: 'Tarjetas', icon: LayoutGrid },
   { id: 'list', label: 'Lista', icon: ListIcon },
   { id: 'table', label: 'Tabla', icon: TableIcon },
+  { id: 'icons', label: 'Iconos', icon: Grid2x2 },
   { id: 'kanban', label: 'Kanban', icon: Columns3 },
-  { id: 'month', label: 'Mes', icon: CalendarDays },
+  { id: 'day', label: 'Día', icon: Clock },
   { id: 'week', label: 'Semana', icon: CalendarRange },
+  { id: 'month', label: 'Mes', icon: CalendarDays },
 ];
 
 const WEEKDAYS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
@@ -397,6 +408,34 @@ function DefaultQueueCard<T>({
           )}
         </div>
         <h2>{item.title}</h2>
+        {(item.thumbUrl || item.artStatus) && (
+          <div className="pj-card-art-row">
+            {item.thumbUrl && (
+              <img
+                src={item.thumbUrl}
+                alt={item.title}
+                className="pj-card-art-thumb"
+                loading="lazy"
+              />
+            )}
+            <div className="pj-card-art-pills">
+              {item.artStatus === 'printed' ? (
+                <span className="pj-art-pill is-printed">RIP Impreso</span>
+              ) : item.artStatus ? (
+                <span className="pj-art-pill is-queue">Arte en Cola RIP</span>
+              ) : null}
+              {item.artMaterialCode && (
+                <span className="pj-art-pill">{item.artMaterialCode.toUpperCase().replace(/_/g, ' ')}</span>
+              )}
+              {Number(item.artSqm) > 0 && (
+                <span className="pj-art-pill">{Number(item.artSqm).toFixed(2)} m²</span>
+              )}
+              {Number(item.artInkMl) > 0 && (
+                <span className="pj-art-pill">💧 ~{Math.round(Number(item.artInkMl))} ml</span>
+              )}
+            </div>
+          </div>
+        )}
         <QueueSignals item={item} />
         <div className="pj-card-meta">
           <span>
@@ -572,7 +611,9 @@ export function ProductionQueueViews<T>({
   const calendarDays =
     activeMode === 'month'
       ? monthDays.filter((key) => key.slice(0, 7) === anchorDay.slice(0, 7))
-      : weekDays;
+      : activeMode === 'day'
+        ? [anchorDay]
+        : weekDays;
   const periodItems = useMemo(
     () => calendarDays.flatMap((key) => itemsByDate.get(key) || []),
     [calendarDays, itemsByDate]
@@ -585,15 +626,21 @@ export function ProductionQueueViews<T>({
   const dateRangeLabel =
     activeMode === 'month'
       ? formatMonth(anchorDay)
-      : `${formatDay(weekStart)} – ${formatDay(weekDays[6], {
-          day: 'numeric',
-          month: 'short',
-          year: weekDays[6].slice(0, 4) !== weekStart.slice(0, 4) ? 'numeric' : undefined,
-        })}`;
+      : activeMode === 'day'
+        ? formatLongDay(anchorDay)
+        : `${formatDay(weekStart)} – ${formatDay(weekDays[6], {
+            day: 'numeric',
+            month: 'short',
+            year: weekDays[6].slice(0, 4) !== weekStart.slice(0, 4) ? 'numeric' : undefined,
+          })}`;
 
   const moveAnchor = (amount: number) => {
     setAnchorDay((current) =>
-      activeMode === 'month' ? addMonths(current, amount) : addDays(current, amount * 7)
+      activeMode === 'month'
+        ? addMonths(current, amount)
+        : activeMode === 'day'
+          ? addDays(current, amount)
+          : addDays(current, amount * 7)
     );
     if (!controlledSelectedDate) {
       setInternalSelectedDay('');
@@ -716,17 +763,17 @@ export function ProductionQueueViews<T>({
             }))}
           />
         </div>
-        {(activeMode === 'month' || activeMode === 'week') && (
+        {(activeMode === 'month' || activeMode === 'week' || activeMode === 'day') && (
           <div
             className="pj-view-navigation"
             aria-label={`Navegación del calendario por ${
-              activeMode === 'month' ? 'mes' : 'semana'
+              activeMode === 'month' ? 'mes' : activeMode === 'day' ? 'día' : 'semana'
             }`}
           >
             <button
               type="button"
               className="pj-view-nav-button"
-              aria-label={activeMode === 'month' ? 'Mes anterior' : 'Semana anterior'}
+              aria-label={activeMode === 'month' ? 'Mes anterior' : activeMode === 'day' ? 'Día anterior' : 'Semana anterior'}
               onClick={() => moveAnchor(-1)}
             >
               <ChevronLeft size={16} />
@@ -735,7 +782,7 @@ export function ProductionQueueViews<T>({
             <button
               type="button"
               className="pj-view-nav-button"
-              aria-label={activeMode === 'month' ? 'Mes siguiente' : 'Semana siguiente'}
+              aria-label={activeMode === 'month' ? 'Mes siguiente' : activeMode === 'day' ? 'Día siguiente' : 'Semana siguiente'}
               onClick={() => moveAnchor(1)}
             >
               <ChevronRight size={16} />
@@ -1045,6 +1092,50 @@ export function ProductionQueueViews<T>({
             </div>
           )}
 
+          {/* 4B. MODO ICONOS (icons): Mosaico visual con miniaturas WebP y estado operativo */}
+          {activeMode === 'icons' && (
+            <section className="pj-icons-grid" aria-label={`Mosaico visual de ${areaName}`}>
+              {items.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`pj-icon-tile${item.overdue ? ' is-overdue' : ''}`}
+                  data-state={item.status}
+                  onClick={() => handleOpen(item)}
+                >
+                  <div className="pj-icon-tile-media">
+                    {item.thumbUrl ? (
+                      <img src={item.thumbUrl} alt={item.title} loading="lazy" />
+                    ) : (
+                      <span className="pj-icon-tile-monogram">{item.code || '#'}</span>
+                    )}
+                    <span className="pj-icon-tile-badge" data-state={item.status}>
+                      {item.statusLabel}
+                    </span>
+                  </div>
+                  <div className="pj-icon-tile-body">
+                    <strong>{item.title}</strong>
+                    <small>
+                      {[
+                        item.code,
+                        item.customer,
+                        item.artMaterialCode ? item.artMaterialCode.toUpperCase() : null,
+                        item.artStatus === 'printed' ? 'Impreso RIP' : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </small>
+                  </div>
+                </button>
+              ))}
+              {!items.length && (
+                <p className="pj-period-empty" style={{ gridColumn: '1 / -1' }}>
+                  No hay trabajos para mostrar en mosaico.
+                </p>
+              )}
+            </section>
+          )}
+
           {/* 5. MODO KANBAN (kanban): Usa exactamente KANBAN_STATUS_COLUMNS (6 columnas reales) */}
           {activeMode === 'kanban' && (
             <div
@@ -1084,6 +1175,90 @@ export function ProductionQueueViews<T>({
               </section>
             </div>
           )}
+
+          {/* 6B. MODO DÍA HORARIO (day): Agenda por horas 07:00–20:00 */}
+          {activeMode === 'day' && (() => {
+            const dayItems = itemsByDate.get(anchorDay) || [];
+            const hours = Array.from({ length: 14 }, (_, idx) => idx + 7);
+            const nowHour = new Date().getHours();
+            const byHour = new Map<number, ProductionQueueViewItem<T>[]>();
+            for (const it of dayItems) {
+              const dt = it.dueAt ? safeDate(it.dueAt) : null;
+              const h = dt ? Math.min(20, Math.max(7, dt.getHours())) : 9;
+              const list = byHour.get(h) || [];
+              list.push(it);
+              byHour.set(h, list);
+            }
+            return (
+              <div className="pj-day-schedule" aria-label={`Agenda horaria de ${dateRangeLabel}`}>
+                <div className="pj-day-schedule-head">
+                  <strong>
+                    {dayItems.length} trabajo(s) programado(s) para{' '}
+                    {formatDay(anchorDay, { weekday: 'long', day: 'numeric', month: 'short' })}
+                  </strong>
+                  {undatedItems.length > 0 && (
+                    <span>+{undatedItems.length} sin fecha programada abajo</span>
+                  )}
+                </div>
+                <div className="pj-day-schedule-rows">
+                  {hours.map((h) => {
+                    const slotItems = byHour.get(h) || [];
+                    const isNow = anchorDay === today && nowHour === h;
+                    return (
+                      <div key={h} className={`pj-day-hour-row${isNow ? ' is-now' : ''}`}>
+                        <div className="pj-day-hour-label">
+                          {String(h).padStart(2, '0')}:00
+                        </div>
+                        <div className="pj-day-hour-lane">
+                          {slotItems.length > 0 ? (
+                            slotItems.map((it) => (
+                              <button
+                                key={it.id}
+                                type="button"
+                                className="pj-day-slot-card"
+                                data-state={it.status}
+                                onClick={() => handleOpen(it)}
+                              >
+                                {it.thumbUrl && (
+                                  <img src={it.thumbUrl} alt="" className="pj-day-slot-thumb" loading="lazy" />
+                                )}
+                                <span className="pj-day-slot-copy">
+                                  <b>{it.title}</b>
+                                  <small>
+                                    {it.code} · {it.customer}
+                                    {it.artStatus === 'printed' ? ' · RIP Impreso' : ''}
+                                  </small>
+                                </span>
+                                <span className="pj-status" data-state={it.status}>
+                                  {it.statusLabel}
+                                </span>
+                              </button>
+                            ))
+                          ) : (
+                            <span className="pj-day-hour-empty" />
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+                {undatedItems.length > 0 && (
+                  <details className="pj-undated" open>
+                    <summary>
+                      <span>Sin fecha programada</span>
+                      <b>{undatedItems.length}</b>
+                    </summary>
+                    <p>Estos trabajos siguen visibles aquí hasta que se defina una fecha para su etapa o entrega.</p>
+                    <div className="pj-calendar-selection-items">
+                      {undatedItems.map((item) => (
+                        <div key={item.id}>{renderCardItem(item, true)}</div>
+                      ))}
+                    </div>
+                  </details>
+                )}
+              </div>
+            );
+          })()}
 
           {/* 6 y 7. MODOS AGENDA (month & week): Calendario de agenda sincronizado con selección y bandeja sin fecha */}
           {(activeMode === 'month' || activeMode === 'week') && (

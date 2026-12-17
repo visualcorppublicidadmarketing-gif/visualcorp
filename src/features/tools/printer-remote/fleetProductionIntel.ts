@@ -62,6 +62,8 @@ export interface ArtQueueLike {
   kanbanColumn?: string | null;
   scheduled_start_at?: string | null;
   scheduledStartAt?: string | null;
+  thumb_path?: string | null;
+  thumbPath?: string | null;
   tiff_meta?: {
     inkEstimate?: {
       totalMl?: number;
@@ -917,4 +919,265 @@ export function buildMonthlyProductionSummary(
       }))
       .sort((a, b) => b.sqm - a.sqm),
   };
+}
+
+const WINDOWS_SID_RE = /^(?:O:)?S-1-\d+(?:-\d+)+$/i;
+const WINDOWS_SYS_ACCOUNT_RE = /^(?:NT AUTHORITY|BUILTIN|SYSTEM)[\\/]/i;
+
+/** Strips raw Windows SIDs (e.g. O:S-1-5-21-...) and system prefixes from designer/host tags. */
+export function cleanDesignerName(
+  raw: string | null | undefined,
+  fallbackHost?: string | null,
+): string {
+  const candidate = String(raw || '').trim();
+  if (candidate && !WINDOWS_SID_RE.test(candidate) && !WINDOWS_SYS_ACCOUNT_RE.test(candidate)) {
+    return candidate;
+  }
+  const fb = String(fallbackHost || '').trim();
+  if (fb && !WINDOWS_SID_RE.test(fb) && !WINDOWS_SYS_ACCOUNT_RE.test(fb)) {
+    return fb;
+  }
+  return '';
+}
+
+const MATERIAL_COLOR_MAP: Record<string, string> = {
+  EC: '#0ea5e9',
+  VN: '#a855f7',
+  LN: '#f59e0b',
+  LG: '#10b981',
+  BN: '#ef4444',
+  CT: '#f97316',
+  LASER: '#f97316',
+  CORTE: '#f97316',
+  SUB: '#ec4899',
+  SB: '#ec4899',
+  TAL: '#6366f1',
+};
+
+export function getMaterialColor(materialCode: string | null | undefined): string {
+  const key = normalizeMaterialItemKey(materialCode || 'OTRO');
+  for (const [prefix, hex] of Object.entries(MATERIAL_COLOR_MAP)) {
+    if (key === prefix || key.startsWith(`${prefix}_`) || key.startsWith(prefix)) {
+      return hex;
+    }
+  }
+  return '#38bdf8';
+}
+
+const ES_MONTHS_SHORT = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+const ES_MONTHS_LONG = [
+  'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
+  'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre',
+];
+const ES_DAYS_SHORT = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+
+export function formatCalendarRangeLabel(
+  anchorDateKey: string,
+  mode: 'day' | 'week' | 'month',
+): string {
+  const anchor = parseDateKeyLocal(anchorDateKey);
+  if (mode === 'month') {
+    return `${ES_MONTHS_LONG[anchor.getMonth()] || ''} ${anchor.getFullYear()}`;
+  }
+  if (mode === 'day') {
+    const dow = ES_DAYS_SHORT[anchor.getDay()] || '';
+    const mon = ES_MONTHS_SHORT[anchor.getMonth()] || '';
+    return `${dow} ${anchor.getDate()} ${mon} ${anchor.getFullYear()}`;
+  }
+  const weekDays = buildWeekDates(anchorDateKey);
+  const first = parseDateKeyLocal(weekDays[0]?.dateKey || anchorDateKey);
+  const last = parseDateKeyLocal(weekDays[weekDays.length - 1]?.dateKey || anchorDateKey);
+  const m1 = ES_MONTHS_SHORT[first.getMonth()] || '';
+  const m2 = ES_MONTHS_SHORT[last.getMonth()] || '';
+  if (first.getFullYear() === last.getFullYear()) {
+    return `${first.getDate()} ${m1} – ${last.getDate()} ${m2} ${last.getFullYear()}`;
+  }
+  return `${first.getDate()} ${m1} ${first.getFullYear()} – ${last.getDate()} ${m2} ${last.getFullYear()}`;
+}
+
+export interface ArtBucketMaterialBreakdown {
+  code: string;
+  label: string;
+  color: string;
+  count: number;
+  copies: number;
+  sqm: number;
+  inkMl: number;
+  pctSqm: number;
+}
+
+export interface ArtBucketSummary {
+  count: number;
+  totalCopies: number;
+  totalSqm: number;
+  totalInkMl: number;
+  urgentCount: number;
+  pendingCount: number;
+  printedCount: number;
+  byMaterial: ArtBucketMaterialBreakdown[];
+}
+
+export function summarizeArtBucket(items: ArtQueueLike[]): ArtBucketSummary {
+  let totalCopies = 0;
+  let totalSqm = 0;
+  let totalInkMl = 0;
+  let urgentCount = 0;
+  let pendingCount = 0;
+  let printedCount = 0;
+
+  const matMap = new Map<string, Omit<ArtBucketMaterialBreakdown, 'pctSqm'>>();
+
+  for (const row of items) {
+    const copies = Math.max(1, Number(row.copies ?? 1) || 1);
+    const sqm = computeItemSqm(row);
+    const ink = row.tiff_meta?.inkEstimate || row.tiffMeta?.inkEstimate;
+    const inkMl = Number(ink?.totalMl) > 0 ? Number(ink!.totalMl) : 0;
+    const status = String(row.status || '').toLowerCase();
+    const isUrgent = Boolean(row.is_urgent ?? row.isUrgent);
+
+    totalCopies += copies;
+    totalSqm += sqm;
+    totalInkMl += inkMl;
+    if (status === 'printed') printedCount += 1;
+    else if (status !== 'archived') pendingCount += 1;
+    if (isUrgent && status !== 'printed') urgentCount += 1;
+
+    const code = normalizeMaterialItemKey(row.material_code ?? row.materialCode ?? 'OTRO');
+    const displayLabel =
+      String(row.material_label ?? row.materialLabel ?? '').trim() || code.replace(/_/g, ' ');
+    const prev = matMap.get(code) || {
+      code,
+      label: displayLabel,
+      color: getMaterialColor(code),
+      count: 0,
+      copies: 0,
+      sqm: 0,
+      inkMl: 0,
+    };
+    prev.count += 1;
+    prev.copies += copies;
+    prev.sqm += sqm;
+    prev.inkMl += inkMl;
+    matMap.set(code, prev);
+  }
+
+  const byMaterial: ArtBucketMaterialBreakdown[] = Array.from(matMap.values())
+    .map((m) => ({
+      ...m,
+      sqm: Number(m.sqm.toFixed(2)),
+      inkMl: Number(m.inkMl.toFixed(1)),
+      pctSqm: totalSqm > 0 ? Math.round((m.sqm / totalSqm) * 100) : Math.round((m.count / Math.max(1, items.length)) * 100),
+    }))
+    .sort((a, b) => b.sqm - a.sqm || b.count - a.count);
+
+  return {
+    count: items.length,
+    totalCopies,
+    totalSqm: Number(totalSqm.toFixed(2)),
+    totalInkMl: Number(totalInkMl.toFixed(1)),
+    urgentCount,
+    pendingCount,
+    printedCount,
+    byMaterial,
+  };
+}
+
+function normalizeMatchText(value: string | null | undefined): string {
+  return String(value || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\.(tif|tiff|prn|plt|eps|pdf|jpg|jpeg|png|webp)$/gi, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+export interface ProductionJobMatchInput {
+  id: string;
+  job_code?: string | null;
+  order_code?: string | null;
+  title?: string | null;
+  customer_name?: string | null;
+}
+
+/**
+ * Matches Production Jobs with fleet_art_queue records by POS order_code,
+ * normalized job_code/title, or strong token overlap, preferring printed or newest items.
+ */
+export function matchProductionJobsWithArtQueue<T extends ArtQueueLike>(
+  jobs: ProductionJobMatchInput[],
+  artRows: T[],
+): Record<string, T> {
+  const result: Record<string, T> = {};
+  if (!jobs.length || !artRows.length) return result;
+
+  const preparedArts = artRows.map((art) => {
+    const orderKey = String(art.order_code ?? art.orderCode ?? '').trim().toLowerCase();
+    const titleNorm = normalizeMatchText(art.job_title ?? art.jobTitle ?? art.file_name ?? art.fileName);
+    const fileNorm = normalizeMatchText(art.file_name ?? art.fileName);
+    const customerNorm = normalizeMatchText(art.customer_name ?? art.customerName);
+    const isPrinted = String(art.status || '').toLowerCase() === 'printed';
+    const ts = Date.parse(String(art.printed_at || art.printedAt || art.detected_at || art.detectedAt || '')) || 0;
+    const tokens = new Set(titleNorm.split(' ').filter((w) => w.length >= 3));
+    return { art, orderKey, titleNorm, fileNorm, customerNorm, isPrinted, ts, tokens };
+  });
+
+  for (const job of jobs) {
+    const jOrder = String(job.order_code || '').trim().toLowerCase();
+    const jCode = String(job.job_code || '').trim().toLowerCase();
+    const jTitle = normalizeMatchText(job.title);
+    const jCustomer = normalizeMatchText(job.customer_name);
+    const jTokens = jTitle.split(' ').filter((w) => w.length >= 3);
+
+    let bestScore = 0;
+    let bestArt: T | null = null;
+    let bestTs = 0;
+    let bestPrinted = false;
+
+    for (const candidate of preparedArts) {
+      let score = 0;
+      if (jOrder && candidate.orderKey && jOrder === candidate.orderKey) {
+        score = 100;
+      } else if (jOrder && candidate.fileNorm.includes(jOrder)) {
+        score = 85;
+      } else if (jCode && (candidate.orderKey === jCode || candidate.fileNorm.includes(jCode))) {
+        score = 80;
+      } else if (jTitle && candidate.titleNorm && (candidate.titleNorm === jTitle || candidate.fileNorm === jTitle)) {
+        score = 72;
+      } else if (jTitle.length >= 5 && (candidate.titleNorm.includes(jTitle) || jTitle.includes(candidate.titleNorm))) {
+        score = 55;
+      } else if (jTokens.length >= 2) {
+        let overlap = 0;
+        for (const t of jTokens) {
+          if (candidate.tokens.has(t) || candidate.fileNorm.includes(t)) overlap += 1;
+        }
+        if (overlap >= 2) {
+          score = 30 + overlap * 8;
+        }
+      }
+
+      if (score > 0 && jCustomer && candidate.customerNorm && candidate.customerNorm === jCustomer) {
+        score += 12;
+      }
+
+      if (score < 38) continue;
+
+      if (
+        score > bestScore ||
+        (score === bestScore && candidate.isPrinted && !bestPrinted) ||
+        (score === bestScore && candidate.isPrinted === bestPrinted && candidate.ts > bestTs)
+      ) {
+        bestScore = score;
+        bestArt = candidate.art;
+        bestTs = candidate.ts;
+        bestPrinted = candidate.isPrinted;
+      }
+    }
+
+    if (bestArt) {
+      result[job.id] = bestArt;
+    }
+  }
+
+  return result;
 }
