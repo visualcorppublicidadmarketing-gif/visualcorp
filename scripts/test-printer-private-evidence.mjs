@@ -4,7 +4,7 @@ import test from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
 
 const migration = await readFile(
-  new URL('../supabase/migrations/20261205140602_printer_private_remote_evidence.sql', import.meta.url),
+  new URL('../supabase/migrations/20261205145526_printer_private_remote_evidence.sql', import.meta.url),
   'utf8',
 );
 const uid = (id) => `00000000-0000-4000-8000-${String(id).padStart(12, '0')}`;

@@ -1,3 +1,4 @@
+import { ProductFinder } from './ProductFinder';
 import { useEffect, useRef, useState, lazy, Suspense, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { motion, useInView, useReducedMotion } from 'motion/react';
@@ -573,7 +574,7 @@ export function PublicHomePage() {
             <div className="home-project-heading">
               <div>
                 <h2 id="home-project-title">¿Qué quieres crear?</h2>
-                <p>Elige qué necesita tu marca y descubre qué preparar para cotizar.</p>
+                <p>Busca un producto o elige un proyecto para saber qué necesitas para cotizar.</p>
               </div>
               <div className="home-heading-actions">
                 <button type="button" className="home-text-link home-text-button" onClick={() => setOrientatorOpen(true)}>
@@ -582,6 +583,7 @@ export function PublicHomePage() {
                 <Link className="home-text-link" to="/tienda">Explorar la tienda <ArrowUpRight size={17} aria-hidden="true" /></Link>
               </div>
             </div>
+            <ProductFinder />
             <div className="home-project-grid">
               {projectOrientatorGoals.slice(0, 4).map((goal) => {
                 const Icon = serviceIcons[goal.serviceId];
