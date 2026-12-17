@@ -2,23 +2,20 @@ import { startTransition, useEffect, useMemo, useRef, useState, ViewTransition, 
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeftRight, ArrowRight, ArrowUpRight, BookOpen, BriefcaseBusiness, Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, Gift, Newspaper, Search, ShoppingBag, SlidersHorizontal, Sparkles, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { supabase, supabaseConfigured } from '../lib/supabaseClient';
-import { catalogImagesForProduct } from '../data/catalogProductImages';
+import { loadPublicProducts, matchesSearch, type CatalogProduct } from './publicProducts';
 import { AnimatedList, SpotlightLayer, clearSpotlight, updateSpotlight } from '../components/ui/MagicComponents';
 import { multiProductQuoteService } from './content';
 import { MAX_QUOTE_ITEMS } from './quote/quoteConstants';
 import {
   buildStorefrontQuoteUrl,
   clearStorefrontCatalogState,
-  consolidateStorefrontQuantityTiers,
   getStorefrontProductNameKey,
   getStorefrontProductGroup,
   getStorefrontProductSearchText,
   getStorefrontSearchQuery,
   getStorefrontSortOrder,
   normalizeStorefrontSearch,
-  PUBLIC_CATALOG_SELECT_COLUMNS,
   reconcileStorefrontSelection,
-  type StorefrontCatalogItem,
   STOREFRONT_FAMILY_PARAM,
   STOREFRONT_SORT_PARAM,
   type StorefrontSortOrder,
@@ -40,10 +37,6 @@ import './store-product-sku.css';
 
 type ContentKind = 'blog' | 'publicaciones' | 'portafolio';
 const normalizeSearch = normalizeStorefrontSearch;
-const matchesSearch = (content: string, query: string) => {
-  const haystack = normalizeSearch(content);
-  return normalizeSearch(query.trim()).split(/\s+/).filter(Boolean).every((term) => haystack.includes(term));
-};
 type SiteArticle = {
   id: string;
   title: string;
@@ -53,15 +46,6 @@ type SiteArticle = {
   cover_image: string | null;
   tags: string[];
   published_at: string | null;
-};
-type CatalogProduct = StorefrontCatalogItem & {
-  description: string;
-  category_id: string | null;
-  category: string | null;
-  image: string | null;
-  featured: boolean;
-  sort_order: number;
-  type?: string | null;
 };
 function mockupBaseForProduct(product: CatalogProduct) {
   const name = `${product.name} ${product.category || ''} ${product.type || ''}`.toLocaleLowerCase('es');
@@ -352,15 +336,8 @@ export function StorefrontPage() {
     if (!supabase || !supabaseConfigured) { setError('El catálogo no está conectado en este momento. Intenta de nuevo más tarde.'); setLoading(false); return () => { current = false; }; }
     const load = async () => {
       try {
-        const { data: rows, error: productError } = await supabase.from('public_catalog_products')
-          .select(PUBLIC_CATALOG_SELECT_COLUMNS)
-          .eq('is_published', true).order('sort_order', { ascending: true });
+        const nextProducts = await loadPublicProducts();
         if (!current) return;
-        if (productError) { setError('No pudimos cargar el catálogo. Comprueba tu conexión e inténtalo de nuevo.'); return; }
-        const nextProducts = consolidateStorefrontQuantityTiers((rows || []) as CatalogProduct[]).map((product) => {
-          const images = catalogImagesForProduct({ id: product.id, name: product.name, family: product.category || '', image: product.image, images: product.images || [] });
-          return { ...product, sku: product.sku?.trim() || undefined, images: images.length ? images : product.images || [], image: images[0] || product.image };
-        });
         const reconciledSelection = reconcileStorefrontSelection(nextProducts, selectionRef.current, selectionTiersRef.current);
         if (reconciledSelection.removedCount > 0) setSelectionRecoveryCount(reconciledSelection.removedCount);
         setSelection(reconciledSelection.ids);

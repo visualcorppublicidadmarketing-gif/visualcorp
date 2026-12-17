@@ -1,0 +1,36 @@
+.vc-home .vc-finder {
+  color:var(--home-text); margin:0 0 24px; container-type:inline-size;
+  padding:clamp(12px,2vw,24px); border-radius:22px; border:1px solid var(--home-line);
+  background:linear-gradient(115deg,#e5007e0d,#7062db12);
+}
+.vc-finder, .vc-finder * { box-sizing:border-box; min-width:0; max-width:100%; }
+.vc-finder :is(form,label,button,.vf-ideas,.vf-results a) { display:flex; align-items:center; gap:10px; }
+.vc-finder form { flex-wrap:wrap; }
+.vc-finder label { flex:1; margin:0; padding:0 14px; border-radius:14px; color:#57335d; background:white; border:1px solid #dcd3e0; }
+.vc-home .vc-finder input { flex:1; padding:0; height:50px; width:100%; color:#211b29; background:white; border:0; box-shadow:none; font:inherit; font-size:16px; }
+.vc-home .vc-finder input::placeholder { color:#716775; }
+.vc-finder svg { flex:none; }
+.vc-home .vc-finder button { justify-content:center; min-height:44px; color:inherit; background:transparent; border:1px solid var(--home-line); padding:0 13px; border-radius:30px; font:inherit; font-size:14px; font-weight:600; cursor:pointer; }
+.vc-home .vc-finder .vf-submit { min-height:52px; padding:0 22px; background:#ba0064; color:white; border-radius:14px; }
+.vc-finder .vf-ideas { margin-top:12px; flex-wrap:wrap; gap:6px; font-size:14px; }
+.vc-home .vc-finder .vf-ideas button { min-height:38px; }
+.vc-finder [role=status]:not(:empty) { margin-top:14px; font-size:14px; }
+.vc-finder .vf-results { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin-top:12px; }
+.vc-finder .vf-results a { border:1px solid var(--home-line); border-radius:16px; padding:12px; color:inherit; text-decoration:none; }
+.vc-finder .vf-results img { object-fit:contain; border-radius:10px; background:white; flex:none; }
+.vc-finder .vf-results span { flex:1; overflow-wrap:anywhere; font-size:15px; font-weight:650; }
+.vc-finder .vf-results small { display:block; color:var(--home-muted); margin-top:5px; font-weight:400; }
+.vc-home .vc-finder :is(button:hover,button[aria-pressed=true],a:hover) { border-color:#e5007e; box-shadow:inset 0 0 0 1px #e5007e; }
+.vc-finder :is(label:focus-within,button:focus-visible,a:focus-visible) { outline:3px solid #e5007e; outline-offset:3px; }
+@container (max-width:650px) {
+  .vc-finder .vf-results { grid-template-columns:minmax(0,1fr); }
+  .vc-home .vc-finder .vf-submit { width:100%; min-height:46px; }
+  .vc-home .vc-finder .vf-clear { padding:0 9px; }
+  .vc-finder label { padding:0 7px; gap:5px; }
+}
+.vc-home .vc-finder form label { display:flex; flex-direction:row; align-items:center; gap:8px; }
+.vc-home .vc-finder form input:focus { outline:none; box-shadow:none; }
+@container (max-width:420px) {
+  .vc-finder .vf-ideas { gap:4px; }
+  .vc-home .vc-finder .vf-ideas button { padding-inline:8px; font-size:13px; }
+}
