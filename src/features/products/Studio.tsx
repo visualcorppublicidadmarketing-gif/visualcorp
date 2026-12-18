@@ -10,6 +10,7 @@ import {
 } from 'react';
 import {
   Box,
+  Expand,
   Camera,
   FileCheck2,
   ImagePlus,
@@ -449,6 +450,8 @@ export function StudioHome() {
   const [palette, setPalette] = useState<string[]>([]);
   const [printStatus, setPrintStatus] = useState('');
   const [family, setFamily] = useState('Todas');
+  const zoom = useRef<HTMLDialogElement>(null);
+  const [focus, choose] = useState<ProductBase>();
   const gridRef = useRef<HTMLDivElement>(null);
   const families = ['Todas', ...new Set(homeBases.map((base) => base.family))];
   useEffect(() => {
@@ -549,11 +552,44 @@ export function StudioHome() {
           .filter((base) => family === 'Todas' || base.family === family)
           .map((base) => (
             <div key={base.id}>
+              <button
+                type="button"
+                className="pcs-enlarge"
+                aria-label={'Ampliar ' + base.name}
+                onClick={() => {
+                  choose(base);
+                  zoom.current?.showModal();
+                }}
+              >
+                <Expand size={16} />
+              </button>
               <Mockup base={base} tone={tone} />
               <strong>{base.name}</strong>
             </div>
           ))}
       </div>
+      <dialog
+        ref={zoom}
+        className="pc-picker pcs-zoom"
+        aria-label="Vista ampliada del producto"
+      >
+        <header className="pc-row">
+          <h2>{focus?.name}</h2>
+          <button
+            aria-label="Cerrar vista ampliada"
+            onClick={() => zoom.current?.close()}
+          >
+            <X size={18} />
+          </button>
+        </header>
+        {focus && <Mockup base={focus} tone={tone} />}
+        {logo && (
+          <>
+            <small>Ajustes compartidos por todos los productos</small>
+            <Adjustments />
+          </>
+        )}
+      </dialog>
       {logo && <Adjustments />}
       <small>
         Colocación y variantes de color referenciales · La marca viaja contigo

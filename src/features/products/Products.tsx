@@ -1,4 +1,5 @@
 import './products.css';
+import './catalogLayout.css';
 import { Experience, Inspiration } from './Experiences';
 import { Advisor } from './Advisor';
 import { Ideas } from './Ideas';
@@ -21,6 +22,7 @@ import { motion, useReducedMotion } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom';
 import {
+  LayoutGrid,
   ArrowLeft,
   ChevronLeft,
   ChevronRight,
@@ -77,6 +79,31 @@ function Discover({ catalog, orders }: { catalog: Catalog; orders: Line[][] }) {
   const q = params.get('q') || '',
     category = params.get('categoria') || '',
     group = params.get('tipo') || '';
+  const categoryDialog = useRef<HTMLDialogElement>(null);
+  const [term, findCategory] = useState('');
+  const categories = [...new Set(goods.map((g) => g.category))];
+  const shortcuts = [...new Set([category, ...categories])]
+    .filter(Boolean)
+    .slice(0, 4);
+  function choose(c: string) {
+    categoryDialog.current?.close();
+    findCategory('');
+    set({ ...(q ? { q } : {}), ...(c ? { categoria: c } : {}) });
+  }
+  function categoryButton(c: string) {
+    const rows = goods.filter((g) => g.category === c);
+    const thumb = rows.flatMap(images)[0];
+    return (
+      <button key={c} aria-pressed={c === category} onClick={() => choose(c)}>
+        <Photo id={thumb} />
+        <span>{c}</span>
+        <small>{rows.length}</small>
+      </button>
+    );
+  }
+  const matches = categories.filter((c) =>
+    normalize(c).includes(normalize(term)),
+  );
   const categoryRows = goods.filter(
     (g) => !category || category === g.category,
   );
@@ -126,19 +153,47 @@ function Discover({ catalog, orders }: { catalog: Catalog; orders: Line[][] }) {
         </label>
       </div>
       <div className="pc-categories">
-        {['', ...new Set(goods.map((g) => g.category))].map((c) => (
+        <button aria-pressed={!category} onClick={() => choose('')}>
+          Todos
+        </button>
+        {categories.length > 4 && (
           <button
-            key={c}
-            aria-pressed={category === c}
-            onClick={() => set({ categoria: c, q })}
+            className="pc-more"
+            aria-haspopup="dialog"
+            onClick={() => categoryDialog.current?.showModal()}
           >
-            {c && (
-              <Photo id={images(goods.find((g) => g.category === c)!)[0]} />
-            )}
-            {c || 'Todos'}
+            <LayoutGrid size={17} />
+            Categorías ({categories.length})
           </button>
-        ))}
+        )}
+        {shortcuts.map(categoryButton)}
       </div>
+      <dialog
+        ref={categoryDialog}
+        className="pc-picker"
+        aria-label="Todas las categorías"
+        onClose={() => findCategory('')}
+      >
+        <header className="pc-row">
+          <h2>Categorías</h2>
+          <button
+            aria-label="Cerrar categorías"
+            onClick={() => categoryDialog.current?.close()}
+          >
+            <X size={20} />
+          </button>
+        </header>
+        <input
+          type="search"
+          autoFocus
+          placeholder="Buscar categoría"
+          aria-label="Buscar categoría"
+          value={term}
+          onChange={(e) => findCategory(e.target.value)}
+        />
+        <div>{matches.map(categoryButton)}</div>
+        {!matches.length && <p>Sin coincidencias. Prueba con otro nombre.</p>}
+      </dialog>
       {category && (
         <div className="pc-options">
           {[...new Set(categoryRows.map((g) => g.group))].map((t) => (

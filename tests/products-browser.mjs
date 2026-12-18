@@ -39,6 +39,21 @@ try {
     assert.deepEqual(catalog.map((p) => p.sku).sort(), skus.sort());
     console.log('Catálogo público verificado', catalog.length);
   }
+  if (process.env.PC_LARGE) {
+    for (let i = 0; catalog.length < 187; i++)
+      catalog.push({
+        id: 'demo-' + i,
+        sku: 'TEST' + i,
+        name: 'Ejemplo de formato especial ' + i,
+        category:
+          i % 30 === 0
+            ? 'Diseño de identidad'
+            : 'Familia adicional de prueba ' + (i % 30),
+        calc_type: 'unit',
+        price: 1,
+        is_published: true,
+      });
+  }
   await page.route('**/*', (r) => {
     const url = new URL(r.request().url());
     if (url.hostname === '127.0.0.1') return r.continue();
@@ -100,6 +115,52 @@ try {
       (await page.locator('details').first().textContent()).slice(0, 400),
     );
 
+  if (process.env.PC_LARGE) {
+    await page.setViewportSize({ width: 1366, height: 850 });
+    assert.ok(
+      await page
+        .locator('.pc-categories')
+        .evaluate((el) => el.clientHeight <= 110),
+    );
+    await page.locator('.pc-more').click();
+    await page.getByLabel('Buscar categoría').fill('identidad');
+    await page
+      .locator('.pc-picker button')
+      .filter({ hasText: 'Diseño de identidad' })
+      .click();
+    await page
+      .locator('.pc-categories button[aria-pressed=true]')
+      .filter({ hasText: 'Diseño de identidad' })
+      .waitFor();
+    assert.ok(
+      await page
+        .locator('.pc-categories .pc-placeholder')
+        .evaluate((el) => el.clientHeight === 32),
+    );
+    await page.locator('.pc-categories button').first().click();
+    await page.locator('.pc-pages button').first().click();
+    assert.equal(await page.locator('.pc-reference-list a').count(), 24);
+    await page.locator('.pc-template-filter input').first().fill('TEST158');
+    assert.equal(await page.locator('.pc-reference-list a').count(), 1);
+    await page.locator('.pc-template-filter input').first().fill('');
+    for (const sel of [
+      '.xp-board',
+      '.pc-template-library',
+      '.pc-reference-library',
+    ]) {
+      await page
+        .locator(sel)
+        .evaluate((el) =>
+          el.scrollIntoView({ block: 'start', behavior: 'instant' }),
+        );
+      await page.waitForTimeout(180);
+      if (process.env.PC_SHOTS)
+        await page.screenshot({
+          path: process.env.PC_SHOTS + '/' + sel.slice(1) + '.png',
+        });
+    }
+    await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
+  }
   assert.equal(await page.locator('.xp-scenes button').count(), 8);
   for (let scene = 0; scene < 8; scene++) {
     await page.locator('.xp-scenes button').nth(scene).click();
@@ -144,11 +205,15 @@ try {
     .locator('.pcs-home input[type=file]')
     .first()
     .setInputFiles('public/brand/visualcorp-wordmark.png');
-  await page.locator('.pcs-home .pcs-controls').waitFor();
+  await page.locator('.pcs-home > .pcs-controls').first().waitFor();
+  await page.locator('.pcs-enlarge').first().click();
+  await page.locator('.pcs-zoom:modal .pcs-mockup').waitFor();
+  await page.keyboard.press('Escape');
   if (process.env.PC_SHOTS)
-    await page
-      .locator('.pcs-home')
-      .screenshot({ path: process.env.PC_SHOTS + '/mockups.png' });
+    await page.locator('.pcs-home').screenshot({
+      path: process.env.PC_SHOTS + '/mockups.png',
+      style: '.site-header{visibility:hidden!important}',
+    });
   await page.locator('.vr-tools').getByLabel('Favoritos').click();
   await page.keyboard.press('Escape');
   await page
