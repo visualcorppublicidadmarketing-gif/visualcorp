@@ -98,7 +98,7 @@ export function ProductQuote({
       )}
       <div className="pc-row">
         <span>Total estimado</span>
-        <output>{total ? money(total) : '—'}</output>
+        <output key={total}>{total ? money(total) : '—'}</output>
       </div>
       {!total && (
         <small role="status">
@@ -107,6 +107,17 @@ export function ProductQuote({
             : area && !(+width > 0 && +height > 0)
               ? 'Completa ambas medidas.'
               : 'Sin tarifa para esa cantidad. Selecciona una escala disponible.'}
+        </small>
+      )}
+      {total && +qty > 1 && (
+        <small>
+          {money(total / +qty)} por unidad aprox. · {qty} unidades
+        </small>
+      )}
+      {area && total && (
+        <small>
+          Superficie total ·{' '}
+          {Number(((+width * +height * +qty) / 10000).toFixed(4))} m²
         </small>
       )}
     </section>

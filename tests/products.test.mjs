@@ -31,8 +31,8 @@ test('perfil y permiso obligatorios', () => {
   ])
     assert.equal(allowed({ ...auth, ...patch }), false);
 });
-test('diez fichas y SKU exclusivos', () => {
-  assert.equal(goods.length, 10);
+test('dieciséis fichas y SKU exclusivos', () => {
+  assert.equal(goods.length, 16);
   const ids = goods.flatMap((g) => g.skus);
   assert.equal(new Set(ids).size, ids.length);
   assert.equal(normalize('Presentación'), 'presentacion');
@@ -97,4 +97,17 @@ test('lotes cerrados no se multiplican por millar ni se interpolan', () => {
   };
   assert.equal(amount(goods[0], p, 1000), 75);
   assert.equal(amount(goods[0], p, 1200), null);
+});
+
+import { guides } from '../src/features/products/guides.ts';
+test('guías completas y referencias únicas', () => {
+  assert.equal(goods.flatMap((g) => g.skus).length, 28);
+  for (const g of goods) {
+    const guide = guides[g.slug];
+    assert.ok(
+      guide.uses.length >= 2 && guide.art && guide.answer && guide.advice,
+      g.slug,
+    );
+    assert.ok(g.photos.length >= 2 && g.photos.every((i) => i >= 0 && i < 36));
+  }
 });

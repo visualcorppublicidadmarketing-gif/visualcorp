@@ -421,3 +421,221 @@ body:has(.pc-detail:modal) {
 .pc-detail:modal::backdrop {
   background: var(--base);
 }
+.pc-stage {
+  position: relative;
+  overflow: hidden;
+  border-radius: 24px;
+  touch-action: pan-y pinch-zoom;
+}
+.pc-stage .pc-photo {
+  border-radius: 0;
+}
+.pc-badge {
+  position: absolute;
+  bottom: 16px;
+  left: 16px;
+  background: #101421da;
+  color: white;
+  border: 1px solid #fff4;
+  backdrop-filter: blur(12px);
+  border-radius: 24px;
+  padding: 8px 14px;
+  font-weight: 700;
+}
+.pc-specs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(122px, 100%), 1fr));
+  gap: 8px;
+  margin: 18px 0;
+}
+.pc-specs > div,
+.pc-scale,
+.pc-info details {
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--panel);
+  padding: 14px;
+}
+.pc-specs b {
+  display: block;
+  margin-top: 5px;
+  line-height: 1.25;
+}
+.pc-specs > div:first-child {
+  background: color-mix(in srgb, var(--pop) 11%, var(--panel));
+  color: var(--pop);
+}
+.pc-scale,
+.pc-info {
+  margin-top: 24px;
+}
+.pc-scale strong,
+.pc-info summary,
+.pc-tip,
+.pc-use {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.pc-diagram {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin: 12px 0;
+  background-image: radial-gradient(var(--line) 1px, transparent 1px);
+  background-size: 12px 12px;
+  padding: 16px 0 32px;
+}
+.pc .pc-diagram button {
+  position: relative;
+  border: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  aspect-ratio: 1;
+  padding: 0;
+  background: transparent;
+  border-radius: 0;
+}
+.pc-diagram button span {
+  display: block;
+  background: linear-gradient(140deg, #87bcde, #4769ab);
+  border: 1px solid #ffffff80;
+  border-radius: 3px;
+  box-shadow: 0 4px 9px #0002;
+}
+.pc-diagram button[aria-pressed='true'] span {
+  background: linear-gradient(140deg, #ff91d5, #bf096c);
+}
+.pc-diagram button b {
+  position: absolute;
+  top: calc(100% + 5px);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.pc-info summary {
+  cursor: pointer;
+  font-weight: 700;
+  list-style: none;
+}
+.pc-info summary::-webkit-details-marker {
+  display: none;
+}
+.pc-info svg {
+  flex: none;
+  color: var(--pop);
+}
+.pc-info summary svg:last-child {
+  margin-left: auto;
+}
+.pc-info details[open] summary svg:last-child {
+  transform: rotate(180deg);
+}
+.pc-info details {
+  margin: 10px 0;
+}
+.pc-info details p {
+  margin-top: 12px;
+}
+.pc-use {
+  flex-wrap: wrap;
+  margin: 10px 0 18px;
+}
+.pc-use span {
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  font-size: 13px;
+}
+.pc-tip {
+  align-items: flex-start;
+  padding: 14px 4px;
+}
+.pc .pc-card small {
+  padding-bottom: 5px;
+}
+.pc .pc-card {
+  overflow: hidden;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pc-card .pc-photo,
+  .pc .pc-card,
+  .pc button,
+  .pc-info svg,
+  .pc-diagram span {
+    transition:
+      transform 0.24s ease,
+      box-shadow 0.24s ease,
+      border-color 0.24s ease,
+      background-color 0.24s ease;
+  }
+  .pc-grid,
+  .pc-info details[open] p,
+  .pc-quote output,
+  .pc-track {
+    animation: pc-show 0.28s ease-out;
+  }
+  .pc button:active {
+    transform: scale(0.97);
+  }
+  .pc-diagram button:hover span {
+    transform: translateY(-4px);
+  }
+  @media (hover: hover) {
+    .pc .pc-card:hover {
+      transform: translateY(-5px);
+      box-shadow: 0 8px 22px #0002;
+    }
+    .pc-card:hover .pc-photo {
+      transform: scale(1.035);
+    }
+  }
+}
+@keyframes pc-show {
+  from {
+    opacity: 0.45;
+    transform: translateY(7px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (max-width: 480px) {
+  .pc-specs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .pc-specs > div:first-child {
+    grid-column: 1/-1;
+  }
+  .pc-diagram button b {
+    font-size: 10px;
+  }
+}
+
+.pc-mobile-lead {
+  display: none;
+}
+@media (max-width: 740px) {
+  .pc-mobile-lead {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    justify-content: space-between;
+    margin: 0 0 14px;
+    font-size: 20px;
+  }
+  .pc-mobile-lead button {
+    flex: none;
+    background: #ab0967;
+    color: white;
+    font-size: 14px;
+  }
+  .pc-detail:modal .pc-brand {
+    position: sticky;
+    top: -20px;
+    background: var(--base);
+    z-index: 2;
+    padding: 10px 0;
+  }
+}

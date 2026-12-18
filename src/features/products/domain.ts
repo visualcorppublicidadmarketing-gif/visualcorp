@@ -23,7 +23,7 @@ export const goods: Good[] = [
     skus: ['PF004', 'PF008', 'SV170'],
     text: 'Elige brillo para resaltar el color, mate para reducir reflejos o UV selectivo para destacar el logotipo con contraste de brillo.',
     guide:
-      'Couché de 350 g. Brillante y mate a dos caras. UV selectivo a una cara. Confirma la medida final y señala las zonas de barniz en el arte.',
+      '9 × 5 cm · Couché de 350 g. Brillante y mate a dos caras. UV selectivo a una cara. Confirma la medida final y señala las zonas de barniz en el arte.',
     photos: [0, 12, 11, 10],
     real: 'tarjeta-presentacion',
   },
@@ -78,7 +78,7 @@ export const goods: Good[] = [
     skus: ['PI001', 'PI005', 'PI006'],
     text: 'Exhibidor retráctil para ferias y recepciones. Coloca la marca arriba y la información de contacto a la altura de lectura.',
     guide:
-      'Comprueba el ancho disponible y la plantilla de la base antes de preparar el arte.',
+      'Formato estándar de 80 × 200 cm. Comprueba el ancho disponible y la plantilla de la base antes de preparar el arte.',
     photos: [17, 22, 23],
   },
   {
@@ -126,6 +126,75 @@ export const goods: Good[] = [
       'Jarro blanco sublimado de 11 oz. Confirma la plantilla de impresión y la orientación del asa.',
     photos: [9, 21],
     real: 'taza-personalizada',
+  },
+
+  {
+    slug: 'dipticos',
+    name: 'Dípticos A4',
+    category: 'Imprenta',
+    group: 'Folletos',
+    skus: ['PF016'],
+    text: 'Un pliegue central separa la portada de una doble página interior. Úsala para explicar un servicio con una imagen amplia.',
+    guide:
+      'A4 abierto · 29,7 × 21 cm en horizontal. Papel couché de 115 g impreso a dos caras.',
+    photos: [26, 27],
+  },
+  {
+    slug: 'tripticos',
+    name: 'Trípticos',
+    category: 'Imprenta',
+    group: 'Folletos',
+    skus: ['PF017'],
+    text: 'Dos pliegues dividen el folleto en seis paneles. Cada sección puede responder una pregunta del cliente.',
+    guide:
+      '29 × 21 cm abierto. Papel couché de 115 g. Confirma el plegado antes de fijar el ancho de cada panel.',
+    photos: [28, 29],
+    real: 'triptico',
+  },
+  {
+    slug: 'polos',
+    name: 'Polos bordados',
+    category: 'Textiles',
+    group: 'Camisetas',
+    skus: ['PF013'],
+    text: 'El cuello y el bordado dan presencia al uniforme. Un símbolo compacto se distingue mejor que un texto largo sobre el pecho.',
+    guide:
+      'Tallas S a XL, con cuello y bolsillo. Define la ubicación del bordado y el reparto por talla.',
+    photos: [34, 35],
+    real: 'polo',
+  },
+  {
+    slug: 'pines',
+    name: 'Pines redondos',
+    category: 'Souvenirs',
+    group: 'Pines',
+    skus: ['PF012'],
+    text: 'Una insignia para identificar equipos, lanzar una colección o regalar en eventos. Elige una silueta fácil de reconocer.',
+    guide:
+      '58 mm de diámetro. Mantén la información importante alejada del borde curvo.',
+    photos: [30, 31],
+  },
+  {
+    slug: 'tomatodos',
+    name: 'Tomatodos de aluminio',
+    category: 'Souvenirs',
+    group: 'Botellas',
+    skus: ['PF010'],
+    text: 'El fondo blanco permite usar ilustraciones a color. Prueba el logotipo centrado o un patrón que rodee la botella.',
+    guide:
+      'Capacidad de 500 ml. Confirma la plantilla de sublimación y el área útil del cuerpo cilíndrico.',
+    photos: [32, 33],
+  },
+  {
+    slug: 'banner-x',
+    name: 'Banner X · Araña',
+    category: 'Gran formato',
+    group: 'Exhibidores',
+    skus: ['PI002'],
+    text: 'La lona se tensa desde las cuatro esquinas sobre un soporte en X. El roll up, en cambio, se enrolla dentro de su base.',
+    guide:
+      '60 × 160 cm · Lona premium. Deja libres las esquinas para los puntos de sujeción y comprueba el espacio detrás del soporte.',
+    photos: [24, 25],
   },
 ];
 export const normalize = (s: string) =>

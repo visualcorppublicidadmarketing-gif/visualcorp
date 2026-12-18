@@ -106,8 +106,18 @@ try {
     .filter({ hasText: 'Explorar' })
     .click();
   await page.locator('.site-explore-links a[href="/productos"]').click();
+  await page.getByLabel('Buscar productos').fill('60x160');
+  await page
+    .locator(
+      '.pc-section[aria-label="Resultados"] .pc-card[href="/productos/banner-x"]',
+    )
+    .waitFor();
   await page.getByLabel('Buscar productos').fill('presentacion');
-  await page.locator('.pc-card').first().click();
+  await page
+    .locator(
+      '.pc-section[aria-label="Resultados"] .pc-card[href="/productos/tarjetas"]',
+    )
+    .click();
   await page.getByLabel('Cantidad', { exact: true }).fill(live ? '1000' : '12');
   await page.getByRole('button', { name: 'Presentar', exact: true }).click();
   await page.locator('dialog:modal').waitFor();
@@ -132,6 +142,32 @@ try {
     await page.locator('.pc-quote input').inputValue(),
     live ? '1000' : '12',
   );
+  await page.goto(url + '/banner-x');
+  await page.locator('.pc-scale button').nth(1).click();
+  assert.ok(
+    (await page.locator('.pc-scale').innerText()).includes('80 × 200 cm'),
+  );
+  assert.equal(
+    await page.locator('.pc-quote output').innerText(),
+    live ? '$30.00' : '$2.00',
+  );
+  await page.locator('.pc-info summary').last().click();
+  await page.locator('.pc-info details').last().locator('p').waitFor();
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+  await page.waitForTimeout(500);
+  if (process.env.PC_SHOTS)
+    await page.screenshot({ path: process.env.PC_SHOTS + '/banner-x.png' });
+  if (process.env.PC_SHOTS) {
+    await page.setViewportSize({ width: 1366, height: 1440 });
+    await page.getByRole('button', { name: 'Presentar', exact: true }).click();
+    await page.locator('dialog:modal').waitFor();
+    await page.waitForTimeout(450);
+    await page.screenshot({
+      path: process.env.PC_SHOTS + '/ficha-completa.png',
+    });
+    await page.keyboard.press('Escape');
+  }
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.setViewportSize({ width: 320, height: 800 });
   for (const g of goods) {
     await page.goto(url + '/' + g.slug);
@@ -144,9 +180,31 @@ try {
     );
     if (g.slug === 'tarjetas' && live) {
       await page.getByRole('button', { name: /UV selectivo/i }).click();
+      assert.ok(
+        (await page.locator('.pc-specs').innerText()).includes('UV · 1 cara'),
+      );
       assert.equal(
         await page.locator('.pc-quote output').innerText(),
         '$75.00',
+      );
+    }
+    if (g.slug === 'banner-x') {
+      await page.locator('.pc-mobile-lead button').click();
+      assert.ok(
+        await page
+          .locator('.pc-quote input')
+          .evaluate((el) => el === document.activeElement),
+      );
+    }
+    if (g.slug === 'dipticos')
+      assert.ok(
+        (await page.locator('.pc-scale').innerText()).includes('29,7 × 21 cm'),
+      );
+    if (g.slug === 'roll-up') {
+      await page.locator('.pc-grid>div .pc-options button').nth(1).click();
+      assert.equal(await page.locator('.pc-badge').innerText(), '120 × 200 cm');
+      assert.ok(
+        !(await page.locator('.pc-grid').innerText()).includes('80 × 200 cm'),
       );
     }
     if (g.slug === 'lonas') {
@@ -159,7 +217,7 @@ try {
     }
   }
   console.log(
-    'OK: sesión anónima, perfil excluido, asesora, 5 anchos, búsqueda, presentación, diez fichas y superficie',
+    'OK: sesión anónima, perfil excluido, asesora, 5 anchos, búsqueda, presentación, 16 fichas y superficie',
   );
 } catch (e) {
   console.log(

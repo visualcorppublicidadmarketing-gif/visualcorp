@@ -1,3 +1,7 @@
+import third from './photos2.webp';
+import { ProductGuide, Scale, features } from './ProductGuide';
+import { guides } from './guides';
+import { motion, useReducedMotion } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom';
 import {
@@ -40,7 +44,8 @@ function Photo({ id, label = '' }: { id: number | string; label?: string }) {
       role={label ? 'img' : undefined}
       aria-label={label || undefined}
       style={{
-        backgroundImage: 'url(' + (id < 12 ? first : second) + ')',
+        backgroundImage:
+          'url(' + (id < 12 ? first : id < 24 ? second : third) + ')',
         backgroundPosition:
           ((id % 4) * 100) / 3 + '% ' + Math.floor((id % 12) / 4) * 50 + '%',
       }}
@@ -101,6 +106,9 @@ function Rail({
               {g.category} · {g.group}
             </span>
             <strong>{g.name}</strong>
+            <small>
+              {features(g)[0]} · {features(g)[1]}
+            </small>
             <span className="pc-row">
               {starting(g, variants(g, catalog)[0])}
               <ArrowUpRight size={18} />
@@ -122,7 +130,7 @@ function Discover({ catalog, top }: { catalog: Catalog; top: Good[] }) {
   const filtered = categoryRows.filter(
     (g) =>
       (!group || g.group === group) &&
-      normalize(q)
+      normalize(q.replace(/(\d)\s*[×x]\s*(\d)/gi, '$1x$2'))
         .split(/\s+/)
         .every((word) =>
           normalize(
@@ -132,6 +140,9 @@ function Discover({ catalog, top }: { catalog: Catalog; top: Good[] }) {
               g.category,
               g.text,
               g.guide,
+              ...guides[g.slug].uses,
+              ...features(g),
+              features(g)[0].replace(/ /g, '').replace('×', 'x'),
               ...variants(g, catalog).map((p) => p.name + ' ' + p.sku),
             ].join(' '),
           ).includes(word),
@@ -233,6 +244,20 @@ function Discover({ catalog, top }: { catalog: Catalog; top: Good[] }) {
             catalog={catalog}
             note="Nuevas fichas de esta guía"
           />
+          <Rail
+            title="Para ferias y eventos"
+            items={goods.filter((g) =>
+              [
+                'banner-x',
+                'roll-up',
+                'pines',
+                'tripticos',
+                'polos',
+                'tarjetas',
+              ].includes(g.slug),
+            )}
+            catalog={catalog}
+          />
           <Rail title="Todo el catálogo" items={goods} catalog={catalog} />
         </>
       )}
@@ -240,6 +265,8 @@ function Discover({ catalog, top }: { catalog: Catalog; top: Good[] }) {
   );
 }
 function Detail({ g, c }: { g: Good; c: Catalog }) {
+  const reduced = useReducedMotion();
+  const touch = useRef(0);
   const dialog = useRef<HTMLDialogElement>(null);
   const [show, setShow] = useState(false);
   const [index, select] = useState(0);
@@ -284,9 +311,49 @@ function Detail({ g, c }: { g: Good; c: Catalog }) {
             </button>
           </div>
         )}
+        <div className="pc-mobile-lead">
+          <strong>{g.name}</strong>
+          {p && (
+            <button
+              onClick={() => {
+                const el =
+                  dialog.current?.querySelector<HTMLInputElement>(
+                    '.pc-quote input',
+                  );
+                el?.focus({ preventScroll: true });
+                el?.scrollIntoView({
+                  block: 'center',
+                  behavior: reduced ? 'instant' : 'smooth',
+                });
+              }}
+            >
+              Cotizar ↓
+            </button>
+          )}
+        </div>
         <div className="pc-grid">
           <section className="pc-gallery">
-            <Photo id={current} label={g.name} />
+            <div
+              className="pc-stage"
+              onTouchStart={(e) => (touch.current = e.touches[0].clientX)}
+              onTouchEnd={(e) => {
+                const dx = e.changedTouches[0].clientX - touch.current;
+                if (Math.abs(dx) > 55)
+                  pick(
+                    (photo + (dx < 0 ? 1 : -1) + photos.length) % photos.length,
+                  );
+              }}
+            >
+              <motion.div
+                key={current}
+                initial={reduced ? false : { opacity: 0.5, scale: 1.045 }}
+                animate={{ opacity: 1, scale: 1 }}
+                transition={{ duration: 0.32 }}
+              >
+                <Photo id={current} label={g.name} />
+              </motion.div>
+              <span className="pc-badge">{features(g, p?.sku)[0]}</span>
+            </div>
             <div className="pc-row">
               <small>
                 {typeof current === 'string'
@@ -322,18 +389,40 @@ function Detail({ g, c }: { g: Good; c: Catalog }) {
                 </button>
               ))}
             </div>
+            <Scale key={p?.sku} slug={g.slug} sku={p?.sku} />
           </section>
           <div>
             <span className="pc-tag">
               {g.category} · {g.group}
             </span>
             <h1>{g.name}</h1>
+            <div className="pc-specs">
+              {features(g, p?.sku).map((v, i) => (
+                <div key={v}>
+                  <small>
+                    {['Formato', 'Material o detalle', 'Opciones'][i]}
+                  </small>
+                  <b>{v}</b>
+                </div>
+              ))}
+            </div>
             <p>{g.text}</p>
             <h3>Medidas y preparación</h3>
-            <p>{g.guide}</p>
+            <p>
+              {g.slug === 'roll-up'
+                ? g.guide.replace(
+                    'Formato estándar de 80 × 200 cm',
+                    'Formato seleccionado de ' + features(g, p?.sku)[0],
+                  )
+                : g.guide}
+            </p>
             {p ? (
               <>
-                <h3>Elige la variante</h3>
+                <h3>
+                  {list.length === 1
+                    ? 'Presentación disponible'
+                    : 'Elige la variante'}
+                </h3>
                 <div className="pc-options">
                   {list.map((item, i) => (
                     <button
@@ -341,6 +430,8 @@ function Detail({ g, c }: { g: Good; c: Catalog }) {
                       aria-pressed={i === index}
                       onClick={() => {
                         select(i);
+                        if (g.slug === 'roll-up')
+                          pick(['PI001', 'PI005', 'PI006'].indexOf(item.sku));
                         if (g.slug === 'tarjetas')
                           pick(
                             item.sku === 'SV170'
@@ -361,6 +452,7 @@ function Detail({ g, c }: { g: Good; c: Catalog }) {
             ) : (
               <p>Precio pendiente de confirmación.</p>
             )}
+            <ProductGuide key={p?.sku} g={g} sku={p?.sku} />
           </div>
         </div>
       </dialog>
