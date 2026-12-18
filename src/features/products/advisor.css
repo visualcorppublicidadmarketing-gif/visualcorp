@@ -1,0 +1,233 @@
+.pc-advisor {
+  border: 1px solid var(--line);
+  background: linear-gradient(
+    130deg,
+    color-mix(in srgb, var(--pop) 8%, var(--panel)),
+    var(--panel) 46%
+  );
+  border-radius: 22px;
+  margin: 24px 0;
+  overflow: hidden;
+}
+.pc-advisor button.pc-advisor-toggle {
+  display: flex;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  width: 100%;
+  padding: 20px;
+  gap: 13px;
+}
+.pc-advisor-toggle > svg:first-child {
+  color: var(--pop);
+}
+.pc-advisor-toggle > svg {
+  flex-shrink: 0;
+}
+.pc-advisor-toggle > span {
+  flex: 1;
+}
+.pc-advisor-toggle strong {
+  font-size: 19px;
+  display: block;
+}
+.pc-advisor small {
+  color: var(--muted);
+  display: block;
+  line-height: 1.4;
+}
+.pc-advisor-body {
+  border-top: 1px solid var(--line);
+  padding: clamp(12px, 2vw, 24px);
+  display: grid;
+  gap: 22px;
+}
+.pc-advisor form {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.pc-advisor-fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.pc-advisor label {
+  display: grid;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.pc-advisor :is(input, select, textarea) {
+  background: var(--base);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  border-radius: 10px;
+  font: inherit;
+  width: 100%;
+  min-width: 0;
+  padding: 10px 12px;
+}
+.pc-advisor textarea {
+  resize: vertical;
+  min-height: 68px;
+}
+.pc-advisor fieldset {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  margin: 0;
+  padding: 10px;
+}
+.pc-advisor legend {
+  color: var(--muted);
+  padding: 0 6px;
+  font-size: 13px;
+}
+.pc-advisor-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.pc-advisor-chips button {
+  padding: 6px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+}
+.pc-advisor button.pc-advisor-primary {
+  background: var(--pop);
+  color: var(--base);
+  border-color: transparent;
+  justify-self: start;
+  font-weight: 700;
+}
+.pc-advisor-title,
+.pc-advisor-presentation,
+.pc-advisor-cardhead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 9px;
+}
+.pc-advisor :is(h3, h4) {
+  margin: 0 0 7px;
+  color: var(--ink);
+}
+.pc-advisor-results,
+.pc-advisor-saved {
+  display: grid;
+  gap: 12px;
+}
+.pc-advisor-proposals {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.pc-advisor-proposals article {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border: 1px solid var(--line);
+  background: var(--base);
+  border-radius: 16px;
+  padding: 15px;
+}
+.pc-advisor-proposals article.is-selected {
+  border-color: var(--pop);
+  box-shadow: inset 0 2px 0 var(--pop);
+}
+.pc-advisor-cardhead small {
+  color: var(--pop);
+  font-weight: 600;
+}
+.pc-advisor-amount {
+  font-size: clamp(26px, 3vw, 36px);
+  line-height: 1.1;
+  letter-spacing: -0.05em;
+}
+.pc-advisor-proposals ul {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0;
+  display: grid;
+  gap: 8px;
+  flex: 1;
+}
+.pc-advisor-proposals li {
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+  align-items: flex-start;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 8px;
+  font-size: 13px;
+}
+.pc-advisor-proposals li span {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.pc-advisor button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.pc-advisor-presentation {
+  background: var(--base);
+  padding: 14px;
+  border-radius: 14px;
+}
+.pc-advisor-support {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.pc-advisor-support > div {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 14px;
+  display: grid;
+  gap: 10px;
+  align-content: start;
+}
+.pc-advisor-support h4 {
+  margin-top: 5px;
+}
+.pc-advisor-answer {
+  border-inline-start: 3px solid var(--pop);
+  background: var(--base);
+  padding: 10px;
+  white-space: pre-line;
+}
+.pc-advisor-complements {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.pc-advisor-complements a {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--pop);
+  font-size: 13px;
+}
+.pc-advisor-saved button {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+}
+@media (max-width: 1260px) {
+  .pc-advisor-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .pc-advisor-proposals {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 640px) {
+  .pc-advisor-fields,
+  .pc-advisor-proposals,
+  .pc-advisor-support {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pc-advisor button.pc-advisor-toggle {
+    padding: 14px;
+  }
+}

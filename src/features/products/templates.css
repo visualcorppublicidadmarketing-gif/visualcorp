@@ -1,0 +1,319 @@
+.pc-template-library,
+.pc-reference-library {
+  margin: 28px 0;
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  max-width: 100%;
+}
+.pc-template-heading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 16px;
+  min-width: 0;
+}
+.pc-template-heading h2,
+.pc-inspiration-title {
+  margin: 6px 0;
+  font-size: clamp(1.3rem, 2.4vw, 1.7rem);
+}
+.pc-template-heading p,
+.pc-reference-library p {
+  margin: 4px 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.pc-template-editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+  gap: 24px;
+  align-items: center;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 18px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.pc-template-preview {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 190px;
+  background-color: var(--base);
+  background-image: radial-gradient(var(--line) 1px, transparent 1px);
+  background-size: 12px 12px;
+  border-radius: 10px;
+  padding: 12px;
+  overflow: hidden;
+  color: var(--muted);
+  box-sizing: border-box;
+}
+.pc-template-sheet {
+  background: #fff;
+  box-shadow: 0 6px 22px #0003;
+  max-width: 100%;
+  max-height: 155px;
+  min-width: 2px;
+  min-height: 2px;
+  display: flex;
+  box-sizing: border-box;
+}
+.pc-template-sheet span {
+  flex: 1;
+  display: block;
+  border: 1.5px solid #a20966;
+  min-width: 0;
+}
+.pc-template-controls,
+.pc-template-controls label {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+.pc-template-controls label {
+  font-weight: 600;
+  font-size: 0.86rem;
+  gap: 4px;
+}
+.pc-template-controls select,
+.pc-template-controls input,
+.pc-template-filter input {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  background: var(--base);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 9px;
+  font: inherit;
+}
+.pc-template-controls small {
+  color: var(--muted);
+  font-size: 0.78rem;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+.pc-template-dimensions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.pc-template-actions,
+.pc-template-links {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+}
+.pc-template-actions button,
+.pc-template-links a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.pc-template-links a {
+  color: var(--pop);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 6px 10px;
+  font-size: 0.78rem;
+  text-decoration: none;
+}
+.pc-template-links a:hover,
+.pc-reference-list a:hover {
+  border-color: var(--pop);
+}
+.pc-template-details .pc-template-editor {
+  padding: 12px;
+  grid-template-columns: minmax(0, 1fr);
+  margin-top: 10px;
+}
+.pc-template-filter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 5px 8px;
+  max-width: 100%;
+  min-width: 0;
+}
+.pc-template-filter input {
+  background: transparent;
+  border: 0;
+}
+.pc-reference-list,
+.pc-inspiration-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 10px;
+  max-width: 100%;
+  min-width: 0;
+}
+.pc-reference-list a {
+  display: flex;
+  min-width: 0;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  padding: 12px;
+  border-radius: 10px;
+  text-decoration: none;
+}
+.pc-reference-list a span {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+  overflow-wrap: anywhere;
+}
+.pc-reference-list a svg {
+  flex-shrink: 0;
+  color: var(--pop);
+}
+.pc-reference-list small {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+.pc-reference-library > button {
+  justify-self: start;
+}
+.pc-inspiration-title {
+  margin-top: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pc-inspiration-grid article {
+  display: grid;
+  gap: 8px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  padding: 16px;
+  border-radius: 14px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.pc-inspiration-grid h3 {
+  margin: 0;
+}
+.pc-guide-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin: 8px 0 14px;
+  min-width: 0;
+}
+.pc-guide-nav a {
+  border: 1px solid var(--line);
+  color: var(--pop);
+  padding: 5px 9px;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+  text-decoration: none;
+  font-size: 0.8rem;
+}
+.pc-guide-checklist {
+  display: grid;
+  gap: 8px;
+  padding-left: 22px;
+  color: var(--muted);
+  margin: 12px 0;
+  line-height: 1.5;
+}
+@media (max-width: 650px) {
+  .pc-template-editor {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 12px;
+    gap: 12px;
+  }
+  .pc-template-preview {
+    min-height: 170px;
+  }
+  .pc-template-heading {
+    align-items: stretch;
+  }
+  .pc-template-filter {
+    width: 100%;
+  }
+}
+.pc-concept-header {
+  margin-top: 18px;
+}
+.pc-concept-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+}
+.pc-concept-grid details {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.pc-concept-grid summary {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  align-items: center;
+  cursor: pointer;
+  list-style: none;
+  min-width: 0;
+}
+.pc-concept-grid summary::-webkit-details-marker {
+  display: none;
+}
+.pc-concept-grid summary span {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.pc-concept-grid summary svg {
+  color: var(--pop);
+  flex-shrink: 0;
+  transition: transform 0.15s;
+}
+.pc-concept-grid details[open] summary svg {
+  transform: rotate(90deg);
+}
+.pc-concept-grid summary small {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+.pc-concept-grid p {
+  margin: 10px 0;
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+.pc-concept-grid a {
+  color: var(--pop);
+  font-size: 0.8rem;
+  line-height: 1.4;
+  display: block;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pc-concept-grid summary svg {
+    transition: none;
+  }
+}

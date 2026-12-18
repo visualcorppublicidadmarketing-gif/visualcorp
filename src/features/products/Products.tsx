@@ -1,4 +1,8 @@
 import './products.css';
+import { Experience, Inspiration } from './Experiences';
+import { Advisor } from './Advisor';
+import { Ideas } from './Ideas';
+import { TemplatesLibrary } from './Templates';
 import { Rail } from './Rail';
 import {
   Showroom,
@@ -18,7 +22,6 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
-  ArrowUpRight,
   ChevronLeft,
   ChevronRight,
   Monitor,
@@ -98,7 +101,7 @@ function Discover({ catalog, orders }: { catalog: Catalog; orders: Line[][] }) {
     );
     return terms.every((term) => searchText.includes(term));
   });
-  const featured = goods[0];
+
   return (
     <>
       <div className="pc-row pc-head">
@@ -111,7 +114,7 @@ function Discover({ catalog, orders }: { catalog: Catalog; orders: Line[][] }) {
           <input
             type="search"
             aria-label="Buscar productos"
-            placeholder="Busca por producto, material o acabado"
+            placeholder="Producto, material o acabado"
             value={q}
             onChange={(e) =>
               set(
@@ -168,23 +171,35 @@ function Discover({ catalog, orders }: { catalog: Catalog; orders: Line[][] }) {
         </>
       ) : (
         <>
-          <Link to="/productos/tarjetas" className="pc-hero">
-            <div>
-              <span className="pc-tag">Guía de acabados</span>
-              <h2>Tarjetas de presentación</h2>
-              <p>Compara mate, brillante y UV selectivo.</p>
-              <strong>
-                Ver acabados <ArrowUpRight size={18} />
-              </strong>
-            </div>
-            <span className="pc-cover">
-              <Photo id={images(featured)[0]} />
-            </span>
-            <span className="pc-cover">
-              <Photo id={10} />
-            </span>
-          </Link>
-          <StudioHome />
+          <nav className="xp-nav" aria-label="Secciones de Productos">
+            {[
+              ['escenarios', 'Escenarios'],
+              ['marca', 'Tu marca'],
+              ['propuestas', 'Asistente comercial'],
+              ['todo', 'Catálogo'],
+              ['inspiracion', 'Inspiración'],
+              ['plantillas', 'Plantillas'],
+              ['referencias', 'Referencias'],
+            ].map(([id, label]) => (
+              <a
+                href={'#' + id}
+                key={id}
+                onClick={(e) => {
+                  e.preventDefault();
+                  document.getElementById(id)?.scrollIntoView();
+                }}
+              >
+                {label}
+              </a>
+            ))}
+          </nav>
+          <Experience goods={goods} catalog={catalog} />
+          <div className="xp-target" id="propuestas">
+            <Advisor goods={goods} catalog={catalog} />
+          </div>
+          <div className="xp-target" id="marca">
+            <StudioHome />
+          </div>
           <Rail
             title="Destacados"
             items={goods.filter((g) => g.featured)}
@@ -250,7 +265,14 @@ function Discover({ catalog, orders }: { catalog: Catalog; orders: Line[][] }) {
             )}
             catalog={catalog}
           />
-          <Rail title="Todo el catálogo" items={goods} catalog={catalog} />
+          <div className="xp-target" id="todo">
+            <Rail title="Todo el catálogo" items={goods} catalog={catalog} />
+          </div>
+          <Inspiration goods={goods} catalog={catalog} />
+          <div className="xp-target">
+            <TemplatesLibrary />
+          </div>
+          <Ideas catalog={catalog} items={goods} />
         </>
       )}
     </>
@@ -263,7 +285,13 @@ function Detail({ g, c }: { g: Good; c: Catalog }) {
   const touch = useRef({ x: 0, y: 0 });
   const dialog = useRef<HTMLDialogElement>(null);
   const [show, setShow] = useState(false);
-  const [index, select] = useState(0);
+  const [params] = useSearchParams();
+  const [index, select] = useState(() =>
+    Math.max(
+      0,
+      variants(g, c).findIndex((p) => p.sku === params.get('sku')),
+    ),
+  );
   const [photo, pick] = useState(0);
   const list = variants(g, c),
     p = list[index];
@@ -328,6 +356,27 @@ function Detail({ g, c }: { g: Good; c: Catalog }) {
             </button>
           )}
         </div>
+        {!show && (
+          <nav className="xp-nav" aria-label="Secciones de la ficha">
+            {[
+              ['.pc-gallery', 'Galería'],
+              ['.pc-quote', 'Cotizar'],
+              ['.pc-info', 'Guía'],
+              ['.pcs-detail', 'Personalizar'],
+            ].map(([selector, label]) => (
+              <button
+                key={label}
+                onClick={() =>
+                  dialog.current
+                    ?.querySelector(selector)
+                    ?.scrollIntoView({ block: 'center' })
+                }
+              >
+                {label}
+              </button>
+            ))}
+          </nav>
+        )}
         <div className="pc-grid">
           <section className="pc-gallery">
             <div

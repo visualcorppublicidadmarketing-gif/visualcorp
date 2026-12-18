@@ -88,7 +88,54 @@ try {
   await page.waitForURL('http://127.0.0.1:5187/');
   role = 'asesoras';
   await page.goto(url);
-  await page.locator('.pc-hero').waitFor();
+  page.on('console', (m) => {
+    if (m.type() === 'error') console.log(m.text().slice(0, 320));
+  });
+  await page
+    .locator('.xp-stage,details:has-text("Detalle técnico")')
+    .first()
+    .waitFor();
+  if (!(await page.locator('.xp-stage').count()))
+    throw Error(
+      (await page.locator('details').first().textContent()).slice(0, 400),
+    );
+
+  assert.equal(await page.locator('.xp-scenes button').count(), 8);
+  for (let scene = 0; scene < 8; scene++) {
+    await page.locator('.xp-scenes button').nth(scene).click();
+    await page
+      .locator('.xp-stage img')
+      .evaluateAll((imgs) => Promise.all(imgs.map((img) => img.decode())));
+    assert.ok((await page.locator('.xp-stage button').count()) >= 2);
+  }
+  await page.locator('.xp-slider input').fill('50');
+  assert.equal(
+    await page.locator('.xp-stage img').first().getAttribute('src'),
+    '/products-v4/7.webp',
+  );
+  await page.locator('.xp-stage button').first().click();
+  await page.locator('dialog:modal').waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('.xp-scenes button').first().click();
+  await page.locator('.pc-advisor-toggle').click();
+  await page.locator('.pc-advisor input[type=number]').first().fill('200');
+  await page.locator('.pc-advisor-primary').first().click();
+  await page.locator('.pc-advisor-cardhead').first().waitFor();
+  await page.getByText('Presentar selección', { exact: true }).click();
+  await page.locator('dialog:modal .vr-screen').waitFor();
+  await page.keyboard.press('ArrowLeft');
+  await page.getByText('Resumen de inversión', { exact: true }).waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('.xp-masonry button').first().click();
+  await page.locator('.xp-fields button').first().click();
+  assert.equal(await page.locator('.xp-masonry article').count(), 1);
+  await page.locator('.xp-fields button').first().click();
+  if (process.env.PC_SHOTS)
+    await page.locator('.xp').screenshot({
+      path: process.env.PC_SHOTS + '/escenarios.png',
+      style: '.site-header,.pc-cart-float{visibility:hidden!important}',
+    });
+
   assert.equal(
     await page.getByText('Administrar fichas', { exact: true }).count(),
     0,
@@ -232,7 +279,32 @@ try {
     live ? '$30.00' : '$2.00',
   );
   await page.locator('.pc-info summary').last().click();
-  await page.locator('.pc-info details').last().locator('p').waitFor();
+  await page.locator('.pc-template-details .pc-template-actions').waitFor();
+  for (const format of ['SVG', 'PDF', 'PNG']) {
+    const download = page.waitForEvent('download');
+    await page
+      .locator('.pc-template-details')
+      .getByRole('button', { name: format, exact: true })
+      .click();
+    const file = await download;
+    assert.ok(
+      file
+        .suggestedFilename()
+        .toLowerCase()
+        .endsWith('.' + format.toLowerCase()),
+    );
+    assert.equal(await file.failure(), null);
+  }
+  await page
+    .locator('.pcs-detail')
+    .getByRole('button', { name: 'Materiales', exact: true })
+    .click();
+  await page
+    .getByLabel('Acabados ilustrativos')
+    .getByText('Holográfico', { exact: true })
+    .click();
+  await page.getByLabel('Comparación de mate y Holográfico').waitFor();
+
   await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
   await page.waitForTimeout(500);
   if (process.env.PC_SHOTS)
@@ -332,7 +404,7 @@ try {
   );
   await page.keyboard.press('Escape');
   console.log(
-    'OK: sesión anónima, perfil excluido, asesora, 5 anchos, búsqueda, presentación, 16 fichas y superficie',
+    'OK: sesión anónima, perfil excluido, asesora, 5 anchos, 8 escenarios, propuestas, colecciones, búsqueda, presentación, 16 fichas, superficie, materiales y descargas',
   );
 } catch (e) {
   console.log(

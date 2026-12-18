@@ -302,7 +302,8 @@ function Compare({ goods, catalog }: { goods: Good[]; catalog: Catalog }) {
     </>
   );
 }
-function Exhibit({
+export function Exhibit({
+  proposal,
   rows,
   catalog,
   portfolio,
@@ -310,15 +311,24 @@ function Exhibit({
   rows: Good[];
   catalog: Catalog;
   portfolio: boolean;
+  proposal?: {
+    client: string;
+    logo?: string;
+    total: string;
+    lines: { title: string; detail: string; price: string }[];
+  };
 }) {
   const [i, go] = useState(0),
     [playing, play] = useState(false),
     [prices, display] = useState(false),
     [zoom, magnify] = useState(false);
-  const slides = rows.flatMap((g) =>
-    (portfolio ? [g.real!] : images(g)).map((id) => ({ g, id })),
-  );
-  const count = slides.length;
+  const touchStart = useRef(0);
+  const slides = proposal
+    ? rows.map((g) => ({ g, id: images(g)[0] }))
+    : rows.flatMap((g) =>
+        (portfolio ? [g.real!] : images(g)).map((id) => ({ g, id })),
+      );
+  const count = slides.length + (proposal ? 2 : 0);
   const move = (d: number) => {
     go((x) => (x + d + count) % count);
     magnify(false);
@@ -335,23 +345,65 @@ function Exhibit({
       clearInterval(timer);
     };
   }, [playing, count]);
-  if (!count) return <p>Sin fotografías disponibles.</p>;
-  const { g, id } = slides[i % count];
+  if (!slides.length) return <p>Sin fotografías disponibles.</p>;
+  const cover = proposal && i === 0,
+    summary = proposal && i === count - 1;
+  const line = proposal?.lines[i - 1];
+  const { g, id } =
+    slides[
+      proposal ? Math.min(slides.length - 1, Math.max(0, i - 1)) : i % count
+    ] || slides[0];
   return (
-    <div className="vr-show">
+    <div
+      className="vr-show"
+      onTouchStart={(e) => {
+        touchStart.current = e.touches[0].clientX;
+      }}
+      onTouchEnd={(e) => {
+        const dx = e.changedTouches[0].clientX - touchStart.current;
+        if (Math.abs(dx) > 70) move(dx < 0 ? 1 : -1);
+      }}
+    >
       <button
         className={'vr-screen' + (zoom ? ' zoom' : '')}
         onClick={() => magnify(!zoom)}
         aria-label="Ampliar imagen"
       >
-        <Photo key={id} id={id} label={g.name} />
+        {cover && proposal?.logo ? (
+          <img
+            className="xp-logo"
+            src={proposal.logo}
+            alt="Marca del cliente"
+          />
+        ) : (
+          <Photo key={String(id) + i} id={id} label={g.name} />
+        )}
       </button>
       <div className="vr-caption">
         <span className="pc-tag">
           Visual Corp · {i + 1} / {count}
         </span>
-        <h2>{g.name}</h2>
-        <p>{g.text}</p>
+        <h2>
+          {cover
+            ? proposal?.client
+            : summary
+              ? 'Resumen de inversión'
+              : line?.title || g.name}
+        </h2>
+        <p>
+          {cover
+            ? 'Propuesta de marca · Visual Corp'
+            : summary
+              ? 'IVA, instalación, acabados y entrega por confirmar.'
+              : g.text}
+        </p>
+        {line && <b>{line.detail}</b>}
+        {summary &&
+          proposal?.lines.map((r, n) => (
+            <div key={n}>
+              {r.title} · {r.detail} {prices && r.price}
+            </div>
+          ))}
         <small>
           {g.real === id
             ? 'Fotografía del catálogo'
@@ -359,7 +411,13 @@ function Exhibit({
               ? 'Mockup ilustrativo'
               : 'Imagen de referencia'}
         </small>
-        {prices && <strong>{starting(g, variants(g, catalog)[0])}</strong>}
+        {prices && !cover && (
+          <strong>
+            {summary
+              ? proposal?.total
+              : line?.price || starting(g, variants(g, catalog)[0])}
+          </strong>
+        )}
         <div className="pc-options">
           <button aria-label="Anterior" onClick={() => move(-1)}>
             <ChevronLeft />

@@ -7,7 +7,6 @@ import {
   useRef,
   useState,
   type ReactNode,
-  type CSSProperties,
 } from 'react';
 import {
   Box,
@@ -29,6 +28,11 @@ import {
   MaterialSamples,
   SizeComparison,
 } from './StudioScenes';
+import {
+  extractPalette,
+  removeFlatBackground,
+  printBrandSheet,
+} from './StudioBrand';
 import './studio.css';
 
 const DesignEditor = lazy(() =>
@@ -93,6 +97,8 @@ export async function readLocalImage(file: File): Promise<LocalImage> {
 
 type Session = {
   logo: LocalImage | null;
+  originalLogo: LocalImage | null;
+  setOriginalLogo: (image: LocalImage | null) => void;
   setLogo: (logo: LocalImage | null) => void;
   placement: Placement;
   setPlacement: (p: Placement) => void;
@@ -100,14 +106,24 @@ type Session = {
 const StudioContext = createContext<Session | null>(null);
 export function StudioProvider({ children }: { children: ReactNode }) {
   const [logo, setLogo] = useState<LocalImage | null>(null);
+  const [originalLogo, setOriginalLogo] = useState<LocalImage | null>(null);
   const [placement, setPlacement] = useState<Placement>(defaultPlacement);
   return (
-    <StudioContext.Provider value={{ logo, setLogo, placement, setPlacement }}>
+    <StudioContext.Provider
+      value={{
+        logo,
+        setLogo,
+        originalLogo,
+        setOriginalLogo,
+        placement,
+        setPlacement,
+      }}
+    >
       {children}
     </StudioContext.Provider>
   );
 }
-function useStudio() {
+export function useStudio() {
   const value = useContext(StudioContext);
   if (!value) throw new Error('StudioProvider debe envolver el catálogo.');
   return value;
@@ -167,7 +183,16 @@ export function ImagePicker({
 }
 
 function BrandInput() {
-  const { logo, setLogo } = useStudio();
+  const {
+    logo,
+    setLogo,
+    originalLogo: original,
+    setOriginalLogo: setOriginal,
+  } = useStudio();
+  const [status, setStatus] = useState('');
+  const [busy, setBusy] = useState(false);
+  const currentLogo = useRef(logo);
+  currentLogo.current = logo;
   return (
     <div className="pcs-brand">
       {logo && (
@@ -177,7 +202,11 @@ function BrandInput() {
           <button
             type="button"
             aria-label="Quitar logo"
-            onClick={() => setLogo(null)}
+            onClick={() => {
+              setLogo(null);
+              setOriginal(null);
+              setStatus('');
+            }}
           >
             <X size={16} />
           </button>
@@ -185,8 +214,56 @@ function BrandInput() {
       )}
       <ImagePicker
         label={logo ? 'Cambiar logo' : 'Cargar logo'}
-        onImage={setLogo}
+        onImage={(image) => {
+          setOriginal(null);
+          setStatus('');
+          setLogo(image);
+        }}
       />
+      {logo && (
+        <div className="pcs-brand-actions">
+          <button
+            type="button"
+            disabled={busy || Boolean(original)}
+            onClick={async () => {
+              const source = logo;
+              setBusy(true);
+              setStatus('');
+              try {
+                const next = await removeFlatBackground(source);
+                if (currentLogo.current === source) {
+                  setOriginal(source);
+                  setLogo(next);
+                  setStatus('Fondo simple retirado en vista previa.');
+                }
+              } catch (error) {
+                setStatus(
+                  error instanceof Error
+                    ? error.message
+                    : 'No se pudo retirar el fondo.',
+                );
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            Quitar fondo liso
+          </button>
+          {original && (
+            <button
+              type="button"
+              onClick={() => {
+                setLogo(original);
+                setOriginal(null);
+                setStatus('');
+              }}
+            >
+              Deshacer
+            </button>
+          )}
+        </div>
+      )}
+      {status && <small role="status">{status}</small>}
       <small>
         <ShieldCheck size={15} /> Tu archivo permanece en la sesión del
         navegador.
@@ -284,15 +361,21 @@ export function placedLayer(base: ProductBase, position: Placement) {
 function Mockup({
   base,
   compare = 100,
+  tone = 'light',
 }: {
   base: ProductBase;
   compare?: number;
+  tone?: 'light' | 'dark';
 }) {
   const { logo, placement } = useStudio();
   const layer = placedLayer(base, placement);
   const area = base.printArea;
   return (
-    <div className="pcs-mockup" style={{ aspectRatio: base.ratio }}>
+    <div
+      className="pcs-mockup"
+      data-tone={tone}
+      style={{ aspectRatio: base.ratio }}
+    >
       <img
         className="pcs-base"
         src={base.image}
@@ -358,34 +441,123 @@ function Comparison({ base }: { base: ProductBase }) {
     </div>
   );
 }
-const homeBases = PRODUCT_BASES.filter((b) =>
-  Object.values(baseByGood).includes(b.id),
-);
+const homeBases = PRODUCT_BASES;
 
 export function StudioHome() {
   const { logo } = useStudio();
+  const [tone, setTone] = useState<'light' | 'dark'>('light');
+  const [palette, setPalette] = useState<string[]>([]);
+  const [printStatus, setPrintStatus] = useState('');
+  const [family, setFamily] = useState('Todas');
+  const gridRef = useRef<HTMLDivElement>(null);
+  const families = ['Todas', ...new Set(homeBases.map((base) => base.family))];
+  useEffect(() => {
+    let active = true;
+    setPalette([]);
+    if (logo)
+      void extractPalette(logo)
+        .then((colors) => {
+          if (active) setPalette(colors);
+        })
+        .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [logo]);
   return (
     <section className="pcs pcs-home" aria-label="Tu marca en todo">
       <div className="pcs-heading">
         <div>
           <h2>Tu marca en todo</h2>
-          <p>
-            Carga tu logo una vez y explora cómo se ve en distintos productos.
-          </p>
+          <p>Carga tu logo y explora cómo se ve en distintos productos.</p>
         </div>
         <BrandInput />
       </div>
-      <div className="pcs-mockup-grid">
-        {homeBases.map((base) => (
-          <div key={base.id}>
-            <Mockup base={base} />
-            <strong>{base.name}</strong>
+      {logo && (
+        <div className="pcs-brand-board">
+          <div>
+            <strong>Paleta detectada</strong>
+            <div className="pcs-swatches">
+              {palette.map((color) => (
+                <span key={color}>
+                  <i style={{ background: color }} />
+                  {color}
+                </span>
+              ))}
+            </div>
           </div>
+          <div>
+            <strong>Variantes de contraste</strong>
+            <div className="pcs-tone-options">
+              <button
+                type="button"
+                onClick={() => setTone('light')}
+                aria-pressed={tone === 'light'}
+              >
+                <span className="pcs-tone-preview">
+                  <img src={logo.src} alt="" />
+                </span>
+                Original
+              </button>
+              <button
+                type="button"
+                onClick={() => setTone('dark')}
+                aria-pressed={tone === 'dark'}
+              >
+                <span className="pcs-tone-preview pcs-tone-dark">
+                  <img src={logo.src} alt="" />
+                </span>
+                Monocromo claro
+              </button>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={async () => {
+              if (!gridRef.current) return;
+              try {
+                await printBrandSheet(gridRef.current, logo, palette);
+                setPrintStatus('');
+              } catch (error) {
+                setPrintStatus(
+                  error instanceof Error
+                    ? error.message
+                    : 'No se pudo abrir la presentación.',
+                );
+              }
+            }}
+          >
+            <FileCheck2 size={17} /> Presentación imprimible
+          </button>
+          {printStatus && <small role="status">{printStatus}</small>}
+        </div>
+      )}
+      <div className="pcs-tabs" role="group" aria-label="Familias de mockups">
+        {families.map((item) => (
+          <button
+            key={item}
+            type="button"
+            aria-pressed={family === item}
+            onClick={() => setFamily(item)}
+          >
+            {item}
+          </button>
         ))}
+      </div>
+      <div ref={gridRef} className="pcs-mockup-grid">
+        {homeBases
+          .filter((base) => family === 'Todas' || base.family === family)
+          .map((base) => (
+            <div key={base.id}>
+              <Mockup base={base} tone={tone} />
+              <strong>{base.name}</strong>
+            </div>
+          ))}
       </div>
       {logo && <Adjustments />}
       <small>
-        Colocación referencial · La misma marca viaja contigo por el catálogo.
+        Colocación y variantes de color referenciales · La marca viaja contigo
+        por el catálogo.
       </small>
     </section>
   );
@@ -422,9 +594,7 @@ export function StudioDetail({
         ]
       : []),
     { id: 'photo', label: 'Sobre una foto', icon: Camera },
-    ...(good.photos.length
-      ? [{ id: 'materials' as const, label: 'Materiales', icon: Palette }]
-      : []),
+    { id: 'materials', label: 'Materiales', icon: Palette },
     { id: 'scale', label: 'Escala', icon: PersonStanding },
     { id: 'preflight', label: 'Verificar archivo', icon: FileCheck2 },
   ];
@@ -499,7 +669,12 @@ export function StudioDetail({
           <PhotoSimulation key={good.slug} logo={logo} widthCm={width} />
         )}
         {activeTab === 'materials' && (
-          <MaterialSamples key={good.slug} good={good} sku={product?.sku} />
+          <MaterialSamples
+            key={good.slug + product?.sku}
+            good={good}
+            sku={product?.sku}
+            logo={logo}
+          />
         )}
         {activeTab === 'scale' && (
           <SizeComparison

@@ -159,15 +159,17 @@ function loadEntries(key: string, goods: Good[]): Entry[] {
     return [];
   }
 }
-function openProforma(
+export function openProforma(
   rows: { name: string; detail: string; total: number }[],
   subtotal: number,
+  client?: string,
+  title = 'Proforma preliminar',
 ) {
   const popup = window.open('', '_blank');
   if (!popup) return false;
   popup.opener = null;
   const doc = popup.document;
-  doc.title = 'Proforma preliminar · Visual Corp';
+  doc.title = title + ' · Visual Corp';
   const style = doc.createElement('style');
   style.textContent =
     'body{font:15px/1.5 system-ui,sans-serif;color:#222;margin:40px auto;max-width:760px;padding:0 16px}h1{margin-bottom:0}table{width:100%;border-collapse:collapse;overflow-wrap:anywhere}td,th{padding:12px 6px;text-align:left;border-bottom:1px solid #ccc}td:last-child,th:last-child{text-align:right}footer{text-align:right;margin:20px 0}@media print{body{margin:0}button{display:none}}';
@@ -179,10 +181,8 @@ function openProforma(
     return node;
   }
   append('h1', 'Visual Corp');
-  append(
-    'p',
-    'Proforma preliminar · ' + new Date().toLocaleDateString('es-EC'),
-  );
+  append('p', title + ' · ' + new Date().toLocaleDateString('es-EC'));
+  if (client?.trim()) append('p', 'Cliente · ' + client.trim());
   const table = doc.createElement('table');
   doc.body.append(table);
   const header = table.insertRow();
