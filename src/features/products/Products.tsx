@@ -127,27 +127,27 @@ function Discover({ catalog, top }: { catalog: Catalog; top: Good[] }) {
   const categoryRows = goods.filter(
     (g) => !category || category === g.category,
   );
-  const filtered = categoryRows.filter(
-    (g) =>
-      (!group || g.group === group) &&
-      normalize(q.replace(/(\d)\s*[×x]\s*(\d)/gi, '$1x$2'))
-        .split(/\s+/)
-        .every((word) =>
-          normalize(
-            [
-              g.name,
-              g.group,
-              g.category,
-              g.text,
-              g.guide,
-              ...guides[g.slug].uses,
-              ...features(g),
-              features(g)[0].replace(/ /g, '').replace('×', 'x'),
-              ...variants(g, catalog).map((p) => p.name + ' ' + p.sku),
-            ].join(' '),
-          ).includes(word),
-        ),
-  );
+  const terms = normalize(q).split(/\s+/);
+  const filtered = categoryRows.filter((g) => {
+    if (group && g.group !== group) return false;
+    const searchText = normalize(
+      [
+        g.name,
+        g.group,
+        g.category,
+        g.text,
+        g.guide,
+        ...guides[g.slug].uses,
+        ...features(g),
+        ...variants(g, catalog).flatMap((p) => [
+          p.name,
+          p.sku,
+          ...features(g, p.sku),
+        ]),
+      ].join(' '),
+    );
+    return terms.every((term) => searchText.includes(term));
+  });
   const featured = goods[0];
   return (
     <>
@@ -266,7 +266,7 @@ function Discover({ catalog, top }: { catalog: Catalog; top: Good[] }) {
 }
 function Detail({ g, c }: { g: Good; c: Catalog }) {
   const reduced = useReducedMotion();
-  const touch = useRef(0);
+  const touch = useRef({ x: 0, y: 0 });
   const dialog = useRef<HTMLDialogElement>(null);
   const [show, setShow] = useState(false);
   const [index, select] = useState(0);
@@ -335,10 +335,16 @@ function Detail({ g, c }: { g: Good; c: Catalog }) {
           <section className="pc-gallery">
             <div
               className="pc-stage"
-              onTouchStart={(e) => (touch.current = e.touches[0].clientX)}
+              onTouchStart={(e) =>
+                (touch.current = {
+                  x: e.touches[0].clientX,
+                  y: e.touches[0].clientY,
+                })
+              }
               onTouchEnd={(e) => {
-                const dx = e.changedTouches[0].clientX - touch.current;
-                if (Math.abs(dx) > 55)
+                const dx = e.changedTouches[0].clientX - touch.current.x;
+                const dy = e.changedTouches[0].clientY - touch.current.y;
+                if (Math.abs(dx) > Math.max(55, Math.abs(dy)))
                   pick(
                     (photo + (dx < 0 ? 1 : -1) + photos.length) % photos.length,
                   );
@@ -447,7 +453,7 @@ function Detail({ g, c }: { g: Good; c: Catalog }) {
                   ))}
                 </div>
                 {!show && <small>Referencia interna · {p.sku}</small>}
-                <ProductQuote key={p.sku} product={p} good={g} />
+                <ProductQuote key={g.slug} product={p} good={g} />
               </>
             ) : (
               <p>Precio pendiente de confirmación.</p>
@@ -495,8 +501,12 @@ function CatalogPage({ org }: { org: string }) {
       if (error || !data?.length) throw Error();
       const map: Catalog = new Map();
       for (const row of data)
-        if (row.is_published !== false)
+        if (
+          row.is_published !== false &&
+          goods.some((g) => g.skus.includes(row.sku))
+        )
           map.set(row.sku, mapRemoteCatalogProduct(row));
+      if (!map.size) throw Error();
       save(map);
     }
     load().catch(() => {

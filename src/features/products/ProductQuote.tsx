@@ -31,7 +31,9 @@ export function ProductQuote({
   product: Product;
 }) {
   const options = steps(product);
-  const [qty, setQty] = useState(String(options[0] || 1));
+  // Only follow the variant minimum until the user explicitly chooses a quantity.
+  const [chosenQty, setQty] = useState<string>();
+  const qty = chosenQty ?? String(options[0] || 1);
   const [width, setWidth] = useState('');
   const [height, setHeight] = useState('');
   const area = product.mode === 'area';
@@ -90,7 +92,8 @@ export function ProductQuote({
                 aria-pressed={n === +qty}
                 onClick={() => setQty(String(n))}
               >
-                {n} uds.<b>{money(price)}</b>
+                {n} {n === 1 ? 'ud.' : 'uds.'}
+                <b>{money(price)}</b>
               </button>
             ) : null;
           })}

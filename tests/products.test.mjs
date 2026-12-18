@@ -111,3 +111,8 @@ test('guías completas y referencias únicas', () => {
     assert.ok(g.photos.length >= 2 && g.photos.every((i) => i >= 0 && i < 36));
   }
 });
+
+test('formatos con unidades, decimales y símbolo de multiplicación', () => {
+  assert.equal(normalize('14.8 x 21cm'), normalize('14,8 × 21 cm'));
+  assert.equal(normalize('120X200CM'), '120x200 cm');
+});

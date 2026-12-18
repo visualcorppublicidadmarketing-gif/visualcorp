@@ -202,6 +202,9 @@ export const normalize = (s: string) =>
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
+    .replace(/(\d)[.,](?=\d)/g, '$1,')
+    .replace(/(\d)\s*[×x]\s*(?=\d)/g, '$1x')
+    .replace(/(\d)\s*(cm|mm|ml|oz)\b/g, '$1 $2')
     .trim();
 export function amount(
   g: Good,

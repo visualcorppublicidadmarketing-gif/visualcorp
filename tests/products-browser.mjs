@@ -106,6 +106,12 @@ try {
     .filter({ hasText: 'Explorar' })
     .click();
   await page.locator('.site-explore-links a[href="/productos"]').click();
+  await page.getByLabel('Buscar productos').fill('120 × 200 cm');
+  await page
+    .locator(
+      '.pc-section[aria-label="Resultados"] .pc-card[href="/productos/roll-up"]',
+    )
+    .waitFor();
   await page.getByLabel('Buscar productos').fill('60x160');
   await page
     .locator(
@@ -213,6 +219,18 @@ try {
       assert.equal(
         await page.locator('.pc-quote output').innerText(),
         live ? '$15.00' : '$6.00',
+      );
+      await page.getByLabel('Cantidad', { exact: true }).fill('2');
+      await page.locator('.pc-grid>div .pc-options button').nth(1).click();
+      assert.equal(await page.getByLabel('Ancho (cm)').inputValue(), '200');
+      assert.equal(await page.getByLabel('Alto (cm)').inputValue(), '150');
+      assert.equal(
+        await page.getByLabel('Cantidad', { exact: true }).inputValue(),
+        '2',
+      );
+      assert.equal(
+        await page.locator('.pc-quote output').innerText(),
+        live ? '$36.00' : '$12.00',
       );
     }
   }
