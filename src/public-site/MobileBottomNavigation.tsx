@@ -21,6 +21,7 @@ const routeLabels: Record<string, string> = {
 const dedicatedRoutes = new Set(['/', '/servicios', '/nosotros', '/como-trabajamos', '/contacto', '/cotizador']);
 
 const routeIcons: Record<string, typeof Compass> = {
+  '/productos': PackageSearch,
   '/soluciones': MapPin,
   '/herramientas': Wrench,
   '/portafolio': BriefcaseBusiness,
