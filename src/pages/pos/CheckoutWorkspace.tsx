@@ -19,6 +19,7 @@ import { CommercialFinishingControls } from '../../components/CommercialFinishin
 import { calculateCommercialFinishing, emptyCommercialFinishing, sanitizeCommercialFinishing, snapshotCommercialFinishing, type CommercialFinishingValue } from '../../lib/commercialFinishing';
 import { calculatePOSPaymentBreakdown, clearPendingPOSBalancePayment, createPOSBalancePaymentKey, isDefinitivePOSBalancePaymentError, loadPendingPOSBalancePayments, savePendingPOSBalancePayment, type PendingPOSBalancePayment } from '../../lib/posPayments';
 import { prefillPrimaryPaymentAmount, selectPOSQuickAccessItems } from '../../lib/posQuickSale';
+import { clearProductCartHandoff, readProductCartHandoff, productCartScope } from '../../lib/productCartHandoff';
 import { preparePOSPublicRequestLines } from '../../lib/posPublicRequest';
 import { CommercialDocumentDetails, type CommercialDocumentKind } from '../../components/CommercialDocumentDetails';
 import { Dialog, Kbd, Sheet, useConfirm, usePrompt } from '../../components/ui/OperationalKit';
@@ -752,7 +753,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
   const promptDialog=usePrompt();
   const [deletingQuoteId,setDeletingQuoteId]=useState('');
   const { data, add, update, flash, refreshRemote }=useWorkspace();
-  const { organizationId, user, roles, hasPermission }=useAuth();
+  const { organizationId, user, roles, hasPermission, branchScopes }=useAuth();
   const [commercialMode, setCommercialMode] = useState<'sale' | 'quote'>(initialCommercialMode);
   useEffect(() => { setCommercialMode(initialCommercialMode); }, [initialCommercialMode]);
   const [entryParams] = useSearchParams();
@@ -2159,6 +2160,38 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
     appliedEntryQuote.current = quoteId;
     void handleQuoteSelection(quoteId);
   }, [entryParams, centralQuotes, pendingSaleRecoveryMode, saleAssetsRecoveryStatus]);
+  const appliedProducts = useRef('');
+  useEffect(() => {
+    const token = entryParams.get('fromProducts');
+    if (!token || initialCommercialMode !== 'quote' || appliedProducts.current === token || pendingSaleRecoveryMode ||
+        saleAssetsRecoveryStatus !== 'ready' || !data.catalog?.length || !organizationId || !user) return;
+    appliedProducts.current = token;
+    const scope = productCartScope(organizationId, user.id, branchScopes);
+    const items = readProductCartHandoff(scope, token);
+    if (!items || !hasPermission('quotes', 'edit', selectedBranchId || undefined)) {
+      flash('No se pudo importar la selección. Revisa tu permiso de cotización y vuelve a Productos.');
+      return;
+    }
+    if (form.quoteId || cart.length > 0 || items.length > 40 || sourceRequestId) {
+      flash('Conservamos el borrador actual. Abre una cotización nueva y vuelve a transferir desde Productos.');
+      return;
+    }
+    const {cartLines} = preparePOSPublicRequestLines({quote_data:{items}},data.catalog,data.calculatorSettings);
+    if (items.length !== cartLines.length || cartLines.some((line,i) => {
+      const src = items[i];
+      return line.sku !== src.sku || line.productId !== src.productId || line.customUnitPriceApplied ||
+        (line.mode === 'area' && (src.widthCm !== line.widthCm || src.heightCm !== line.heightCm)) ||
+        Math.abs(line.total - src.total) > 0.005;
+    })) {
+      flash('Hay diferencias de medidas o tarifas. Revisa la selección en Productos antes de continuar.');
+      return;
+    }
+    setCommercialMode('quote');
+    setCart(current=>[...current,...cartLines.map(line=>({...line,description:line.name}))]);
+    clearProductCartHandoff(scope, token);
+    navigate('/operaciones/cotizador', { replace:true });
+    flash('Productos añadidos. Verifica el cliente, descuentos e impuestos antes de guardar.');
+  }, [entryParams, data.catalog, initialCommercialMode, saleAssetsRecoveryStatus, pendingSaleRecoveryMode, selectedBranchId, organizationId, user, branchScopes, cart.length, form.quoteId, sourceRequestId]);
   useEffect(() => {
     const fromExpress = entryParams.get('fromExpress');
     if (fromExpress !== '1' || appliedExpressRef.current === '1' || pendingSaleRecoveryMode || saleAssetsRecoveryStatus !== 'ready' || !(data.catalog || []).length) return;

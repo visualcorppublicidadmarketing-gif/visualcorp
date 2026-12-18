@@ -1,0 +1,104 @@
+.pc .ed-dialog {
+  width: min(1160px, 96vw);
+}
+.ed-header,
+.ed-toolbar,
+.ed-inline,
+.ed-metrics,
+.ed-collections,
+.ed-media,
+.ed-videos {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px;
+  margin-block: 14px;
+}
+.ed-header {
+  justify-content: space-between;
+}
+.ed-grid {
+  display: grid;
+  grid-template-columns: minmax(200px, 26%) minmax(0, 1fr);
+  gap: 20px;
+}
+.ed-list,
+.ed-list-items,
+.ed-form,
+.ed-form label,
+.ed-stats,
+.ed-fields {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+}
+.ed-list-items,
+.ed-skus {
+  max-height: 55dvh;
+  overflow: auto;
+  padding: 5px;
+}
+.ed-fields,
+.ed-skus {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(235px, 100%), 1fr));
+  gap: 10px;
+}
+.ed-skus {
+  max-height: 190px;
+}
+.ed-list-items button {
+  flex-wrap: wrap;
+}
+.ed-shell :is(input:not([type='checkbox']), textarea) {
+  width: 100%;
+}
+.ed-shell :is(.ed-check, .ed-skus label) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ed-shell fieldset,
+.ed-private,
+.ed-metrics > * {
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  padding: 14px;
+  margin-block: 10px;
+}
+.ed-shell textarea {
+  min-height: 85px;
+  resize: vertical;
+}
+.ed-media img,
+.ed-list img {
+  width: 80px;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 10px;
+}
+.ed-videos video {
+  width: min(100%, 380px);
+}
+.ed-status,
+.ed-feedback,
+.ed-selected {
+  padding: 12px;
+  background: var(--panel);
+  border-radius: 12px;
+  margin-bottom: 10px;
+}
+.ed-error {
+  color: var(--pop);
+}
+.ed-detail summary {
+  cursor: pointer;
+}
+@media (max-width: 760px) {
+  .ed-grid {
+    grid-template-columns: 1fr;
+  }
+  .ed-list-items {
+    max-height: 175px;
+  }
+}

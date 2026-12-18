@@ -13,6 +13,12 @@ export type Good = {
   guide: string;
   photos: number[];
   real?: string;
+  media?: string[];
+  videos?: string[];
+  featured?: boolean;
+  collection?: string;
+  specs?: string[];
+  createdAt?: string;
 };
 export const goods: Good[] = [
   {
@@ -197,6 +203,10 @@ export const goods: Good[] = [
     photos: [24, 25],
   },
 ];
+// Both editions were released on the same date, in the order recorded in Git.
+export const releases = new Map(
+  goods.map((g, i) => [g.slug, { day: '2026-12-18', order: i }]),
+);
 export const normalize = (s: string) =>
   s
     .normalize('NFD')

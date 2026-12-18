@@ -28,7 +28,11 @@ const specs: Record<string, string[]> = {
   polos: ['S a XL', 'Con bolsillo', 'Bordado'],
 };
 export function features(g: Good, sku?: string) {
-  const [size, ...rest] = specs[g.slug];
+  const [size, ...rest] = g.specs?.length
+    ? g.specs
+    : Object.hasOwn(specs, g.slug)
+      ? specs[g.slug]
+      : [g.group, g.category, 'Consultar'];
   if (sku === 'SV170') return [size, 'Couché 350 g', 'UV · 1 cara'];
   if (sku === 'PF008' || sku === 'PF004')
     return [
@@ -50,6 +54,7 @@ export function features(g: Good, sku?: string) {
 }
 export function ProductGuide({ g, sku }: { g: Good; sku?: string }) {
   const data = guides[g.slug];
+  if (!data?.uses) return null;
 
   return (
     <div className="pc-info">
@@ -111,7 +116,7 @@ export function Scale({ slug, sku }: { slug: string; sku?: string }) {
     'roll-up': sku === 'PI006' ? 3 : sku === 'PI005' ? 2 : 1,
   };
   const [index, choose] = useState(selected[slug]);
-  if (index === undefined) return null;
+  if (!Number.isInteger(index)) return null;
   const group = formats[large ? 1 : 0];
   const max = large ? 200 : 29.7;
   const [name, w, h] = group[index];

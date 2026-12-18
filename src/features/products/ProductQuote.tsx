@@ -1,10 +1,9 @@
 import { useState } from 'react';
 import { amount, type Good, type Product } from './domain';
+import { money, nextSavings, quantityForBudget, useCart } from './Cart';
+import { ShoppingCart } from 'lucide-react';
 
-export const money = (n: number) =>
-  new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(
-    n,
-  );
+export { money } from './Cart';
 const steps = (p: Product) =>
   [
     ...new Set<number>(
@@ -26,11 +25,16 @@ export function starting(g: Good, p?: Product) {
 export function ProductQuote({
   good,
   product,
+  presenting = false,
 }: {
   good: Good;
   product: Product;
+  presenting?: boolean;
 }) {
   const options = steps(product);
+  const cart = useCart();
+  const [budget, setBudget] = useState('');
+  const [added, setAdded] = useState(false);
   // Only follow the variant minimum until the user explicitly chooses a quantity.
   const [chosenQty, setQty] = useState<string>();
   const qty = chosenQty ?? String(options[0] || 1);
@@ -38,6 +42,14 @@ export function ProductQuote({
   const [height, setHeight] = useState('');
   const area = product.mode === 'area';
   const total = amount(good, product, +qty, +width, +height);
+  const next = nextSavings(good, product, +qty, +width, +height);
+  const budgetResult = quantityForBudget(
+    good,
+    product,
+    +budget,
+    +width,
+    +height,
+  );
   return (
     <section className="pc-quote" aria-label="Cotizador del producto">
       <div className="pc-row">
@@ -122,6 +134,61 @@ export function ProductQuote({
           Superficie total ·{' '}
           {Number(((+width * +height * +qty) / 10000).toFixed(4))} m²
         </small>
+      )}
+      {next && (
+        <button
+          type="button"
+          className="pc-cart-saving"
+          onClick={() => setQty(String(next.qty))}
+        >
+          Con {next.qty} uds. ahorras {next.savingsPercent}% por unidad ·{' '}
+          {money(next.total)}
+        </button>
+      )}
+      <div className="pc-quote-budget">
+        <label>
+          ¿Cuántas unidades entran en mi presupuesto?
+          <input
+            type="number"
+            min="0.01"
+            step="0.01"
+            inputMode="decimal"
+            value={budget}
+            placeholder="Presupuesto USD"
+            onChange={(e) => setBudget(e.target.value)}
+          />
+        </label>
+        {+budget > 0 &&
+          (budgetResult ? (
+            <button
+              type="button"
+              onClick={() => setQty(String(budgetResult.qty))}
+            >
+              Usar {budgetResult.qty} uds. · {money(budgetResult.total)}
+            </button>
+          ) : (
+            <small>
+              Sin cantidad disponible para ese presupuesto y medidas.
+            </small>
+          ))}
+      </div>
+      {!presenting && (
+        <>
+          <button
+            type="button"
+            className="pc-cart-primary"
+            disabled={!total}
+            onClick={() => {
+              if (cart.add(good, product, +qty, +width, +height)) {
+                setAdded(true);
+                cart.open();
+              }
+            }}
+          >
+            <ShoppingCart size={18} /> Añadir a cotización
+          </button>
+          {added && <small role="status">Producto agregado al carrito.</small>}
+        </>
       )}
     </section>
   );
