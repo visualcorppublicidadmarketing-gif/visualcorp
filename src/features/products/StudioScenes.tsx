@@ -282,127 +282,242 @@ function photoStyle(id: number, zoom = 1): CSSProperties {
       '%',
   };
 }
-const finishes: Record<string, string[]> = {
-  tarjetas: ['Mate', 'Brillante', 'UV selectivo'],
-  lonas: ['Mate', 'Brillante'],
-  vinil: ['Mate', 'Brillante', 'Transparente'],
-  'gorras-gabardina': ['Bordado', 'DTF'],
-  'gorras-malla': ['DTF', 'Sublimación'],
-};
+const finishes = [
+  { id: 'matte', label: 'Mate', text: 'Luz difusa y contraste suave.' },
+  {
+    id: 'gloss',
+    label: 'Brillante',
+    text: 'Reflejo más intenso al mover la luz.',
+  },
+  {
+    id: 'uv',
+    label: 'UV selectivo',
+    text: 'Brillo localizado en detalles del arte.',
+  },
+  {
+    id: 'metal',
+    label: 'Metalizado',
+    text: 'Reflejos direccionales sobre la superficie.',
+  },
+  {
+    id: 'diecut',
+    label: 'Troquelado',
+    text: 'Contorno independiente del fondo.',
+  },
+  {
+    id: 'acrylic',
+    label: 'Acrílico',
+    text: 'Translucidez y reflejo de borde.',
+  },
+  {
+    id: 'perforated',
+    label: 'Microperforado',
+    text: 'Trama de perforaciones en la superficie.',
+  },
+  {
+    id: 'holographic',
+    label: 'Holográfico',
+    text: 'Tonos iridiscentes que cambian con la iluminación.',
+  },
+  { id: 'embroidery', label: 'Bordado', text: 'Textura de hilos y relieve.' },
+  {
+    id: 'letters',
+    label: 'Letras con luz',
+    text: 'Iluminación simulada de letras corpóreas.',
+  },
+] as const;
 
-export function MaterialSamples({ good, sku }: { good: Good; sku?: string }) {
+function FinishTile({
+  finish,
+  light,
+  night,
+  zoom,
+  logo,
+}: {
+  finish: string;
+  light: number;
+  night: boolean;
+  zoom: number;
+  logo?: LocalImage | null;
+}) {
+  return (
+    <div
+      className="pcs-finish-tile"
+      data-finish={finish}
+      data-night={night}
+      style={{ '--light': light + '%', '--zoom': zoom } as CSSProperties}
+    >
+      <div className="pcs-finish-object">
+        <div className="pcs-finish-mark">
+          {logo ? <img src={logo.src} alt="" /> : <span>V</span>}
+        </div>
+        <div className="pcs-finish-lines" aria-hidden="true">
+          <i />
+          <i />
+          <i />
+        </div>
+        <span className="pcs-finish-shine" />
+      </div>
+    </div>
+  );
+}
+
+export function MaterialSamples({
+  good,
+  sku,
+  logo,
+}: {
+  good: Good;
+  sku?: string;
+  logo?: LocalImage | null;
+}) {
   const ids = good.photos;
-  const modes = Object.hasOwn(finishes, good.slug) ? finishes[good.slug] : [];
-  const initial =
-    sku === 'PF008' || sku === 'SV170'
-      ? sku === 'SV170'
-        ? 'UV selectivo'
-        : 'Mate'
-      : sku === 'PF004'
-        ? 'Brillante'
-        : modes[0] || 'Sin efecto';
+  const initial = sku === 'SV170' ? 'uv' : sku === 'PF004' ? 'gloss' : 'matte';
   const [selected, setSelected] = useState(0);
-  const [finish, setFinish] = useState(initial);
+  const [finish, setFinish] = useState<string>(initial);
   const [zoom, setZoom] = useState(1);
   const [light, setLight] = useState(50);
-  const highlight = finish === 'Brillante' || finish === 'UV selectivo';
+  const [compare, setCompare] = useState(50);
+  const [night, setNight] = useState(false);
+  const current = finishes.find((item) => item.id === finish);
   return (
-    <div className="pcs-split">
-      <div>
-        <div
-          className="pcs-material"
-          role="img"
-          aria-label={
-            'Detalle ilustrativo de ' +
-            good.name +
-            ' con zoom ' +
-            zoom +
-            ' veces'
-          }
-          style={photoStyle(ids[selected], zoom)}
-        >
-          {highlight && (
-            <span
-              className={
-                'pcs-reflection' +
-                (finish === 'UV selectivo' ? ' pcs-selective' : '')
-              }
-              style={{ '--light': light + '%' } as CSSProperties}
-            />
-          )}
-        </div>
-        <div className="pcs-thumbs">
-          {ids.map((id, i) => (
-            <button
-              key={id}
-              type="button"
-              aria-label={'Muestra visual ' + (i + 1)}
-              aria-pressed={selected === i}
-              onClick={() => setSelected(i)}
-              style={photoStyle(id)}
-            />
-          ))}
-        </div>
-      </div>
-      <div className="pcs-photo-inputs">
-        <h3>Observa los acabados</h3>
-        <p>{good.text}</p>
-        <div className="pcs-row">
-          <button
-            type="button"
-            onClick={() => setZoom(1)}
-            aria-pressed={zoom === 1}
-          >
-            Vista completa
-          </button>
-          <button
-            type="button"
-            onClick={() => setZoom(2)}
-            aria-pressed={zoom === 2}
-          >
-            <Search size={16} /> Lupa 2×
-          </button>
-          <button
-            type="button"
-            onClick={() => setZoom(3)}
-            aria-pressed={zoom === 3}
-          >
-            3×
-          </button>
-        </div>
-        {modes.length > 0 && (
+    <>
+      <div className="pcs-split">
+        <div>
           <div
-            className="pcs-tabs"
-            role="group"
-            aria-label="Acabados disponibles en la guía"
+            className="pcs-finish-comparison"
+            role="img"
+            aria-label={'Comparación de mate y ' + current?.label}
           >
-            {modes.map((mode) => (
-              <button
-                type="button"
-                key={mode}
-                aria-pressed={mode === finish}
-                onClick={() => setFinish(mode)}
-              >
-                {mode}
-              </button>
-            ))}
+            <FinishTile
+              finish={finish}
+              light={light}
+              night={night}
+              zoom={zoom}
+              logo={logo}
+            />
+            <div
+              className="pcs-finish-overlay"
+              style={{ clipPath: 'inset(0 ' + (100 - compare) + '% 0 0)' }}
+            >
+              <FinishTile
+                finish="matte"
+                light={light}
+                night={night}
+                zoom={zoom}
+                logo={logo}
+              />
+            </div>
+            <div className="pcs-divider" style={{ left: compare + '%' }} />
+            <div className="pcs-finish-labels">
+              <span>Mate</span>
+              <span>{current?.label}</span>
+            </div>
           </div>
-        )}
-        {highlight && (
           <Range
-            label="Posición de luz simulada"
+            label="Desliza para comparar acabados"
+            value={compare}
+            min={0}
+            max={100}
+            onChange={setCompare}
+          />
+          <Range
+            label="Posición de la luz simulada"
             value={light}
             min={0}
             max={100}
             onChange={setLight}
           />
-        )}
-        <small>
-          Imágenes ilustrativas ampliables. El reflejo simula el acabado y puede
-          diferir de la muestra física.
-        </small>
+          <div
+            className="pcs-tabs"
+            role="group"
+            aria-label="Iluminación y lupa"
+          >
+            <button
+              type="button"
+              onClick={() => setZoom(1)}
+              aria-pressed={zoom === 1}
+            >
+              Vista completa
+            </button>
+            <button
+              type="button"
+              onClick={() => setZoom(2)}
+              aria-pressed={zoom === 2}
+            >
+              <Search size={16} /> Lupa 2×
+            </button>
+            <button
+              type="button"
+              onClick={() => setZoom(3)}
+              aria-pressed={zoom === 3}
+            >
+              3×
+            </button>
+            <button
+              type="button"
+              onClick={() => setNight(!night)}
+              aria-pressed={night}
+            >
+              {night ? 'Noche' : 'Día'}
+            </button>
+          </div>
+        </div>
+        <div className="pcs-photo-inputs">
+          <h3>Laboratorio visual de materiales</h3>
+          <p>{current?.text}</p>
+          <div
+            className="pcs-tabs"
+            role="group"
+            aria-label="Acabados ilustrativos"
+          >
+            {finishes.map((mode) => (
+              <button
+                type="button"
+                key={mode.id}
+                aria-pressed={mode.id === finish}
+                onClick={() => setFinish(mode.id)}
+              >
+                {mode.label}
+              </button>
+            ))}
+          </div>
+          <small>
+            Simulación orientativa de acabados. Confirma la compatibilidad con
+            el producto y compara una muestra física.
+          </small>
+        </div>
       </div>
-    </div>
+      {ids.length > 0 && (
+        <div className="pcs-sample-gallery">
+          <div
+            className="pcs-material"
+            role="img"
+            aria-label={'Imagen ilustrativa de ' + good.name}
+            style={photoStyle(ids[selected], zoom)}
+          />
+          <div>
+            <h3>Muestras de {good.name.toLocaleLowerCase('es')}</h3>
+            <p>{good.text}</p>
+            <div className="pcs-thumbs">
+              {ids.map((id, i) => (
+                <button
+                  key={id}
+                  type="button"
+                  aria-label={'Muestra visual ' + (i + 1)}
+                  aria-pressed={selected === i}
+                  onClick={() => setSelected(i)}
+                  style={photoStyle(id)}
+                />
+              ))}
+            </div>
+            <small>
+              Las imágenes ilustrativas se pueden ampliar con la lupa.
+            </small>
+          </div>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -416,14 +531,16 @@ export function SizeComparison({
   const [w, setW] = useState(widthCm ? String(widthCm) : '');
   const [h, setH] = useState(heightCm ? String(heightCm) : '');
   const [person, setPerson] = useState(170);
+  const [context, setContext] = useState('persona');
   const width = Number(w),
     height = Number(h);
   const valid = width > 0 && height > 0 && Number.isFinite(width + height);
-  const max = Math.max(person, valid ? height : 0, valid ? width : 0);
+  const max = Math.max(person, valid ? height : 0, valid ? width * 1.4 : 0);
   return (
     <div className="pcs-split">
       <div
         className="pcs-scale-stage"
+        data-context={context}
         role="img"
         aria-label={
           valid
@@ -459,8 +576,31 @@ export function SizeComparison({
         )}
       </div>
       <div className="pcs-photo-inputs">
-        <h3>Referencia junto a una persona</h3>
-        <p>Compara las dimensiones del formato en la misma escala.</p>
+        <h3>Proporción en contexto</h3>
+        <p>Compara las dimensiones del formato con una referencia ajustable.</p>
+        <div className="pcs-tabs" role="group" aria-label="Contexto de escala">
+          <button
+            type="button"
+            aria-pressed={context === 'persona'}
+            onClick={() => setContext('persona')}
+          >
+            Persona
+          </button>
+          <button
+            type="button"
+            aria-pressed={context === 'pared'}
+            onClick={() => setContext('pared')}
+          >
+            Pared
+          </button>
+          <button
+            type="button"
+            aria-pressed={context === 'vitrina'}
+            onClick={() => setContext('vitrina')}
+          >
+            Vitrina
+          </button>
+        </div>
         <label>
           Ancho (cm)
           <input

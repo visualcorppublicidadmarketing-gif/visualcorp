@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../auth/AuthProvider';
 import { optimizeCommercialImage } from '../../lib/commercialAssets';
-import { type Good, type Product } from './domain';
+import { extendCatalogGoods, type Good, type Product } from './domain';
 import {
   type EditorialGood,
   type EditorialPayload,
@@ -114,7 +114,10 @@ function useStateController(catalog: Map<string, Product>) {
   }, [localKey, viewsKey]);
 
   const stored = remote.available ? remote.payload : local;
-  const items = useMemo(() => mergeEditorial(stored.items), [stored]);
+  const items = useMemo(
+    () => extendCatalogGoods(mergeEditorial(stored.items), catalog),
+    [stored, catalog],
+  );
   const recordView = useCallback(
     (slug: string) => {
       if (

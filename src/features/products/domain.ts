@@ -253,3 +253,55 @@ export function ranking(orders: string[][]) {
     .sort((a, b) => b.n - a.n)
     .map((x) => x.g);
 }
+
+/** Create a ficha for each currently published SKU not represented editorially. */
+export function extendCatalogGoods(
+  items: Good[],
+  catalog: ReadonlyMap<string, Product>,
+): Good[] {
+  const represented = new Set(items.flatMap((item) => item.skus));
+  const slugs = new Set(items.map((item) => item.slug));
+  const result = [...items];
+  for (const product of catalog.values()) {
+    if (!product.published || !product.sku || represented.has(product.sku))
+      continue;
+    const skuSlug = product.sku.toLowerCase().replace(/[^a-z0-9-]/g, '-');
+    let slug = `ref-${skuSlug}`;
+    for (let suffix = 2; slugs.has(slug); suffix++)
+      slug = `ref-${skuSlug}-${suffix}`;
+    slugs.add(slug);
+    represented.add(product.sku);
+    const details = product.customOptions?.standard_details || {};
+    const images = (product.images || []) as string[];
+    const media = [...new Set([product.image, ...images])].filter(
+      (image): image is string =>
+        typeof image === 'string' && /^(https:\/\/|\/[^/])/.test(image),
+    );
+    result.push({
+      slug,
+      name: product.name,
+      category: product.family || 'General',
+      group: product.productType || product.family || 'General',
+      skus: [product.sku],
+      text: product.description || 'Referencia del catálogo comercial.',
+      guide:
+        'Confirma formato, acabado y requisitos de producción con el equipo antes de preparar el arte final.',
+      photos: [],
+      media,
+      specs: [
+        typeof details.dimensions === 'string'
+          ? details.dimensions
+          : product.mode === 'area'
+            ? 'A medida'
+            : 'Consultar formato',
+        typeof details.materials === 'string'
+          ? details.materials
+          : 'Consultar material',
+        typeof details.personalization === 'string'
+          ? details.personalization
+          : product.unit,
+      ],
+    });
+  }
+  return result;
+}

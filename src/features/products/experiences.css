@@ -1,0 +1,383 @@
+.pc :is(.xp, .xp-board, .xp-target) {
+  scroll-margin-top: 120px;
+}
+.xp {
+  isolation: isolate;
+  margin: 22px 0 30px;
+  border-radius: 28px;
+  background:
+    radial-gradient(ellipse at 0 100%, #68255a66, transparent 60%),
+    linear-gradient(125deg, #121623, #15111e);
+  border: 1px solid #ffffff20;
+  color: white;
+  padding: clamp(10px, 1.4vw, 20px);
+  --panel: #ffffff0e;
+  --line: #ffffff30;
+  --pop: #ffa6d8;
+  --muted: #ccc8d4;
+}
+.xp-main {
+  display: grid;
+  grid-template-columns: 36fr 64fr;
+  gap: 16px;
+  align-items: center;
+}
+.xp-copy {
+  padding: clamp(4px, 1.5vw, 22px);
+}
+.pc .xp h2 {
+  font-weight: 850;
+  font-size: clamp(34px, 4.55vw, 66px);
+  letter-spacing: -0.06em;
+  line-height: 0.98;
+  margin: 14px 0 18px;
+}
+.xp h2 span {
+  color: #ff56ac;
+}
+.xp-stage {
+  position: relative;
+  aspect-ratio: 1.6;
+  border-radius: 20px;
+  overflow: hidden;
+  background: #24202e;
+}
+.xp-stage img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.xp-stage i {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  border-left: 2px solid white;
+}
+.xp-stage small {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  padding: 4px 10px;
+  border-radius: 20px;
+  background: #000a;
+  font-size: 11px;
+}
+.pc .xp-stage button {
+  position: absolute;
+  translate: -50% -50%;
+  border-radius: 50%;
+  background: white;
+  color: black;
+  box-shadow:
+    0 0 0 6px #ffffff59,
+    0 3px 14px #0007;
+  padding: 7px;
+  border: none;
+}
+.pc .xp-stage button:is(:hover, [aria-pressed='true']) {
+  background: #cf126f;
+  color: white;
+}
+.xp-slider,
+.xp-controls,
+.xp-fields,
+.xp-nav {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.xp-slider {
+  font-size: 12px;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+  padding: 12px 5px 4px;
+}
+.pc .xp-slider input {
+  accent-color: #ff76b8;
+  padding: 0;
+  flex: 1;
+  cursor: ew-resize;
+}
+.xp-controls {
+  justify-content: space-between;
+  margin: 18px 0;
+}
+.pc .xp-controls button {
+  padding: 7px;
+  border-radius: 50%;
+}
+.pc .xp-current {
+  justify-content: space-between;
+  text-align: left;
+  width: 100%;
+  background: #fff;
+  color: #231429;
+  font-weight: 700;
+}
+.xp-current small {
+  display: block;
+  color: #8c2060;
+}
+.xp-scenes {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 9px;
+  margin-top: 14px;
+}
+.pc .xp-scenes button {
+  display: grid;
+  padding: 4px 4px 7px;
+  gap: 5px;
+  text-align: center;
+  font-size: 12px;
+  justify-content: stretch;
+}
+.xp-scenes img {
+  width: 100%;
+  border-radius: 10px;
+  aspect-ratio: 1.9;
+  object-fit: cover;
+}
+.pc .xp-scenes button[aria-pressed='true'] {
+  border-color: #fc88c6;
+  background: #83346870;
+}
+.xp-nav {
+  margin: 14px 0;
+  font-size: 14px;
+}
+.pc .xp-nav a {
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 30px;
+}
+.pc .xp-nav a:hover,
+.pc .xp-masonry a:hover {
+  color: var(--pop);
+}
+.xp-board {
+  margin-block: 44px;
+}
+.pc .xp-board h2 {
+  margin: 8px 0 20px;
+}
+.xp-fields {
+  margin: 10px 0;
+}
+.pc .xp-fields select {
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  padding: 11px;
+  border-radius: 14px;
+}
+.xp-fields input {
+  flex: 1 1 240px;
+}
+.xp-masonry {
+  columns: 3 260px;
+  column-gap: 18px;
+  margin-top: 22px;
+}
+.xp-masonry article {
+  break-inside: avoid;
+  margin: 0 0 18px;
+  padding: 10px 10px 17px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  border-radius: 22px;
+}
+.xp-masonry article > div {
+  position: relative;
+  margin-bottom: 10px;
+}
+.xp-masonry img {
+  width: 100%;
+  display: block;
+  border-radius: 14px;
+}
+.pc .xp-masonry button {
+  position: absolute;
+  right: 10px;
+  top: 10px;
+  padding: 10px;
+  border-radius: 50%;
+  background: #14121bd9;
+  color: white;
+}
+.pc .xp-masonry button[aria-pressed='true'] {
+  background: #bb0c68;
+}
+.pc .xp-masonry h3 {
+  margin: 6px 0;
+}
+.xp-masonry small {
+  color: var(--pop);
+}
+.pc .xp-masonry a {
+  font-size: 13px;
+  display: inline-block;
+  margin-right: 12px;
+}
+@media (max-width: 1000px) {
+  .xp-scenes {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .xp-main {
+    grid-template-columns: 40fr 60fr;
+  }
+  .xp-copy p {
+    font-size: 13px;
+  }
+}
+@media (max-width: 760px) {
+  .xp-main {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+  .pc .xp h2 br {
+    display: none;
+  }
+  .pc .xp h2 br + span {
+    margin-left: 0;
+  }
+  .xp-copy {
+    display: flex;
+    flex-direction: column;
+  }
+  .pc .xp h2 {
+    font-size: 32px;
+    margin: 8px 0;
+  }
+  .xp-controls {
+    margin: 10px 0;
+  }
+  .pc .xp-current {
+    font-size: 14px;
+    padding: 7px 12px;
+  }
+  .xp-scenes {
+    display: flex;
+    overflow: auto;
+    scroll-snap-type: x mandatory;
+  }
+  .pc .xp-scenes button {
+    flex: none;
+    width: 102px;
+    scroll-snap-align: start;
+  }
+  .pc .xp-stage button {
+    padding: 5px;
+  }
+  .xp-main .xp-stage {
+    border-radius: 14px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .xp-stage {
+    animation: xp-in 0.45s ease-out;
+  }
+  .xp-stage button:after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border: 1px solid white;
+    border-radius: 50%;
+    animation: xp-pulse 2.6s ease-out 3;
+    pointer-events: none;
+  }
+  .xp-scenes button,
+  .xp-masonry article {
+    transition:
+      transform 0.25s,
+      border-color 0.25s;
+  }
+  .xp-scenes button:hover,
+  .xp-masonry article:hover {
+    transform: translateY(-3px);
+  }
+  @keyframes xp-in {
+    from {
+      opacity: 0.3;
+      transform: translateY(5px);
+    }
+  }
+  @keyframes xp-pulse {
+    to {
+      transform: scale(1.7);
+      opacity: 0;
+    }
+  }
+}
+.public-site .pc label.xp-slider {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  color: #eee;
+  gap: 12px;
+  font-size: 13px;
+}
+.public-site .pc label.xp-slider input {
+  flex: 1;
+  width: 0;
+}
+.pc .pc-template-library,
+.pc .pc-reference-library,
+.pc .pc-info [id] {
+  scroll-margin-top: 110px;
+}
+@media (max-width: 760px) {
+  .pc .xp-nav,
+  .pc .pc-categories,
+  .pc .vr-tools {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow: auto;
+    scrollbar-width: none;
+    justify-content: flex-start;
+    gap: 6px;
+    padding-block: 3px;
+    margin: 6px 0;
+  }
+  .pc :is(.xp-nav, .pc-categories, .vr-tools) > :is(a, button) {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+  .pc .pc-cart-float span {
+    display: none;
+  }
+  .pc .pc-cart-float {
+    padding: 10px;
+    right: 12px;
+  }
+  .pc .xp {
+    margin-top: 10px;
+  }
+  .pc .xp-copy p {
+    line-height: 1.35;
+  }
+  .pc .xp-controls {
+    margin: 8px 0;
+  }
+  .pc .xp-current {
+    display: none;
+  }
+  .public-site .pc label.pc-search input {
+    font-size: 14px;
+  }
+}
+.pc .xp-logo {
+  aspect-ratio: 1;
+  object-fit: contain;
+  padding: 12%;
+  background: white;
+  width: 100%;
+}
+.pc .pc-advisor .vr-modal:not([open]) {
+  display: none;
+}

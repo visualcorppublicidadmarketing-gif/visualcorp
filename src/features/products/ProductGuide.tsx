@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { guides } from './guides';
 import type { Good } from './domain';
+import { ProductTemplate } from './Templates';
 
 const specs: Record<string, string[]> = {
   tarjetas: ['9 × 5 cm', 'Couché 350 g', '1 o 2 caras'],
@@ -54,39 +55,102 @@ export function features(g: Good, sku?: string) {
 }
 export function ProductGuide({ g, sku }: { g: Good; sku?: string }) {
   const data = guides[g.slug];
-  if (!data?.uses) return null;
-
   return (
-    <div className="pc-info">
-      <span className="pc-tag">Ideas de uso</span>
-      <div className="pc-use">
-        {data.uses.map((s) => (
-          <span key={s}>{s}</span>
-        ))}
-      </div>
-      <details open>
+    <div className="pc-info" id="guia-producto">
+      <nav className="pc-guide-nav" aria-label="Contenido de la ficha">
+        <a href="#preparacion">Preparación</a>
+        <a href="#preguntas">Preguntas frecuentes</a>
+        <a href="#plantilla-producto">Plantilla</a>
+      </nav>
+      {data?.uses && (
+        <>
+          <span className="pc-tag">Ideas de uso</span>
+          <div className="pc-use">
+            {data.uses.map((s) => (
+              <span key={s}>{s}</span>
+            ))}
+          </div>
+        </>
+      )}
+      <details open id="preparacion">
         <summary>
-          <FileCheck2 size={20} />
-          Antes de imprimir
-          <ChevronDown size={18} />
+          <FileCheck2 size={20} /> Antes de imprimir <ChevronDown size={18} />
         </summary>
         <p>
-          {g.slug === 'roll-up'
-            ? data.art.replace('80 × 200 cm', features(g, sku)[0])
-            : data.art}
+          {data
+            ? g.slug === 'roll-up'
+              ? data.art.replace('80 × 200 cm', features(g, sku)[0])
+              : data.art
+            : g.guide}
+        </p>
+        <ul className="pc-guide-checklist">
+          <li>Comprueba tamaño final, orientación y orden de caras.</li>
+          <li>
+            Revisa ortografía, imágenes, logotipos y legibilidad a tamaño real.
+          </li>
+          <li>
+            Confirma sangrado, margen de seguridad y requisitos de color con
+            producción.
+          </li>
+          <li>
+            Entrega archivos de referencia y el arte editable o vectorial cuando
+            esté disponible.
+          </li>
+        </ul>
+      </details>
+      <details id="preguntas">
+        <summary>
+          <MessageCircleQuestion size={20} /> Preguntas frecuentes{' '}
+          <ChevronDown size={18} />
+        </summary>
+        {data && (
+          <>
+            <h4>{data.question}</h4>
+            <p>{data.answer}</p>
+          </>
+        )}
+        <h4>¿La plantilla descargada está lista para imprimir?</h4>
+        <p>
+          La plantilla marca las dimensiones nominales o las que indicas.
+          Producción debe confirmar márgenes, troqueles, pliegues y acabados
+          antes del arte definitivo.
+        </p>
+        <h4>¿Qué ocurre si mi archivo tiene poca resolución?</h4>
+        <p>
+          Comprueba su tamaño real y solicita el archivo original o vectorial si
+          los bordes se ven pixelados. Producción puede verificarlo según la
+          técnica y distancia de lectura.
         </p>
       </details>
       <details>
         <summary>
-          <MessageCircleQuestion size={20} />
-          {data.question}
+          <FileCheck2 size={20} /> Errores que debes evitar{' '}
           <ChevronDown size={18} />
         </summary>
-        <p>{data.answer}</p>
+        <ul className="pc-guide-checklist">
+          <li>Enviar una captura de pantalla como archivo final.</li>
+          <li>Ubicar texto importante junto a cortes, uniones o pliegues.</li>
+          <li>Confundir la medida del soporte con el área personalizable.</li>
+          {g.category === 'Textiles' && (
+            <li>
+              Dejar fondos involuntarios en el diseño o ignorar las costuras.
+            </li>
+          )}
+          {g.category === 'Gran formato' && (
+            <li>
+              Omitir divisiones, estructura de montaje o distancia de lectura.
+            </li>
+          )}
+        </ul>
       </details>
-      <div className="pc-tip">
-        <Lightbulb size={20} />
-        <p>{data.advice}</p>
+      {data && (
+        <div className="pc-tip">
+          <Lightbulb size={20} />
+          <p>{data.advice}</p>
+        </div>
+      )}
+      <div id="plantilla-producto">
+        <ProductTemplate good={g} sku={sku} />
       </div>
     </div>
   );
