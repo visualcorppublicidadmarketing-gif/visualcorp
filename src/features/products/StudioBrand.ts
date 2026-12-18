@@ -163,6 +163,7 @@ export async function printBrandSheet(
   print.textContent = 'Imprimir / guardar PDF';
   print.onclick = () => page.print();
   const sheet = doc.importNode(grid, true);
+  sheet.querySelectorAll('button').forEach((button) => button.remove());
   const sourceImages = [...grid.querySelectorAll('img')];
   sheet.querySelectorAll('img').forEach((img, index) => {
     img.loading = 'eager';

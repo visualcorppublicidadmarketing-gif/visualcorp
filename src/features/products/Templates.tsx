@@ -192,7 +192,7 @@ function TemplateEditor({
     b <= 100;
   const circle = Boolean(option?.circle);
   const previewWidth = valid
-    ? Math.min(160, (140 * (w + 2 * b)) / (h + 2 * b))
+    ? Math.min(300, (208 * (w + 2 * b)) / (h + 2 * b))
     : 0;
   const previewHeight = valid ? (previewWidth * (h + 2 * b)) / (w + 2 * b) : 0;
   async function save(format: ExportFormat) {
@@ -263,6 +263,12 @@ function TemplateEditor({
         </small>
       </div>
       <div className="pc-template-controls">
+        {valid && (
+          <strong className="pc-paper-size">
+            Archivo con sangrado · {decimal(w + 2 * b)} × {decimal(h + 2 * b)}{' '}
+            mm
+          </strong>
+        )}
         <label>
           Formato
           <select

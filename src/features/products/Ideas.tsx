@@ -301,7 +301,7 @@ export function Ideas({
   items: Good[];
 }) {
   const [query, setQuery] = useState('');
-  const [expanded, setExpanded] = useState(false);
+  const [limit, setLimit] = useState(12);
   const [conceptQuery, setConceptQuery] = useState('');
   const [conceptCategory, setConceptCategory] = useState('');
   const visibleConcepts = concepts.filter(
@@ -343,38 +343,49 @@ export function Ideas({
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
-              setExpanded(false);
+              setLimit(12);
             }}
           />
         </label>
       </div>
       <div className="pc-reference-list">
-        {filtered
-          .slice(0, expanded ? filtered.length : 12)
-          .map(({ product, good }) => (
-            <Link
-              to={`/productos/${good.slug}?sku=${encodeURIComponent(product.sku)}`}
-              key={product.sku}
-            >
-              <span>
-                <small>
-                  {product.sku} · {good.category}
-                </small>
-                <strong>{product.name}</strong>
-              </span>
-              <ArrowUpRight size={17} />
-            </Link>
-          ))}
+        {filtered.slice(0, limit).map(({ product, good }) => (
+          <Link
+            to={`/productos/${good.slug}?sku=${encodeURIComponent(product.sku)}`}
+            key={product.sku}
+          >
+            <span>
+              <small>
+                {product.sku} · {good.category}
+              </small>
+              <strong>{product.name}</strong>
+            </span>
+            <ArrowUpRight size={17} />
+          </Link>
+        ))}
       </div>
       {!filtered.length && (
         <p>No hay referencias que coincidan con la búsqueda.</p>
       )}
       {filtered.length > 12 && (
-        <button type="button" onClick={() => setExpanded(!expanded)}>
-          {expanded
-            ? 'Mostrar menos'
-            : `Ver las ${filtered.length} referencias`}
-        </button>
+        <div className="pc-pages">
+          <span role="status">
+            {Math.min(limit, filtered.length)} de {filtered.length} referencias
+          </span>
+          {limit < filtered.length && (
+            <button onClick={() => setLimit(limit + 12)}>Mostrar más</button>
+          )}
+          {limit > 12 && (
+            <button
+              onClick={() => {
+                setLimit(12);
+                document.getElementById('referencias')?.scrollIntoView();
+              }}
+            >
+              Mostrar menos
+            </button>
+          )}
+        </div>
       )}
       <div className="pc-template-heading pc-concept-header">
         <div>

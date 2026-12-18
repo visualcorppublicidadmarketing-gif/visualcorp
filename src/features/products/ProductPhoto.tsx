@@ -1,3 +1,5 @@
+import { Package } from 'lucide-react';
+import { useState } from 'react';
 import first from './photos0.webp';
 import second from './photos1.webp';
 import third from './photos2.webp';
@@ -14,16 +16,19 @@ export function Photo({
   id: number | string;
   label?: string;
 }) {
-  if (id == null)
+  const [failed, fail] = useState<string>();
+  if (id == null || id === failed)
     return (
       <span className="pc-photo pc-placeholder" aria-label={label}>
-        Visual Corp
+        <Package aria-hidden="true" size={22} />
       </span>
     );
   if (typeof id === 'string')
     return (
       <img
         className="pc-photo"
+        loading="lazy"
+        onError={() => fail(id)}
         referrerPolicy="no-referrer"
         src={
           /^(https:\/\/|data:image\/|\/[^/])/.test(id)

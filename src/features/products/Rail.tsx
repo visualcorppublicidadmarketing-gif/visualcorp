@@ -25,6 +25,7 @@ export function Rail({
   note?: string;
 }) {
   const track = useRef<HTMLDivElement>(null);
+  const [limit, extend] = useState(24);
   const [edges, set] = useState(0);
   const [all, expand] = useState(false);
   const { favorite, star, launch, compare, selected } = useShowroom();
@@ -33,6 +34,7 @@ export function Rail({
     const el = track.current;
     if (!el) return;
     el.scrollLeft = 0;
+    extend(24);
     const measure = () =>
       set(
         (el.scrollLeft > 2 ? 1 : 0) +
@@ -40,13 +42,30 @@ export function Rail({
       );
     const ro = new ResizeObserver(measure);
     ro.observe(el);
-    el.addEventListener('scroll', measure, { passive: true });
+    const onScroll = () => {
+      measure();
+      if (
+        !all &&
+        el.scrollWidth - el.scrollLeft - el.clientWidth < el.clientWidth &&
+        el.childElementCount < items.length
+      )
+        extend(el.childElementCount + 24);
+    };
+    el.addEventListener('scroll', onScroll, { passive: true });
     measure();
     return () => {
       ro.disconnect();
-      el.removeEventListener('scroll', measure);
+      el.removeEventListener('scroll', onScroll);
     };
   }, [identity, all]);
+  useEffect(() => {
+    const el = track.current;
+    if (el)
+      set(
+        (el.scrollLeft > 2 ? 1 : 0) +
+          (el.scrollWidth - el.scrollLeft - el.clientWidth > 2 ? 2 : 0),
+      );
+  }, [limit]);
   function slide(d: number) {
     const el = track.current;
     if (!el?.firstElementChild) return;
@@ -88,7 +107,7 @@ export function Rail({
         data-right={!!(edges & 2)}
       >
         <div className={'pc-track' + (all ? ' vr-expanded' : '')} ref={track}>
-          {items.map((g) => {
+          {(all ? items : items.slice(0, limit)).map((g) => {
             const photos = images(g),
               p = variants(g, catalog)[0],
               active = selected.includes(g.slug);
@@ -100,7 +119,8 @@ export function Rail({
                     {photos.length > 1 && <Photo id={photos[1]} />}
                   </span>
                   <span className="pc-tag">
-                    {g.category} · {g.group}
+                    {g.category}
+                    {g.group !== g.category ? ' · ' + g.group : ''}
                   </span>
                   <strong>{g.name}</strong>
                   <small>{features(g, p?.sku).slice(0, 2).join(' · ')}</small>
