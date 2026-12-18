@@ -1,4 +1,16 @@
-import third from './photos2.webp';
+import './products.css';
+import { Rail } from './Rail';
+import {
+  Showroom,
+  Toolbar,
+  useShowroom,
+  type Catalog,
+  variants,
+} from './Showroom';
+import { CartProvider } from './Cart';
+import { EditorialProvider, useEditorial, EditorialDetail } from './Editorial';
+import { StudioProvider, StudioHome, StudioDetail } from './Studio';
+import { images, Photo } from './ProductPhoto';
 import { ProductGuide, Scale, features } from './ProductGuide';
 import { guides } from './guides';
 import { motion, useReducedMotion } from 'motion/react';
@@ -18,108 +30,46 @@ import { mapRemoteCatalogProduct } from '../../app/workspace';
 import { supabase } from '../../lib/supabaseClient';
 import {
   allowed,
-  goods,
+  releases,
   normalize,
-  ranking,
   type Good,
   type Product,
 } from './domain';
-import { ProductQuote, starting } from './ProductQuote';
-import first from './photos0.webp';
-import second from './photos1.webp';
-import './products.css';
+import { ProductQuote } from './ProductQuote';
 
-function Photo({ id, label = '' }: { id: number | string; label?: string }) {
-  if (typeof id === 'string')
-    return (
-      <img
-        className="pc-photo"
-        src={'/images/catalog-real/' + id + '.webp'}
-        alt={label}
-      />
-    );
-  return (
-    <span
-      className="pc-photo"
-      role={label ? 'img' : undefined}
-      aria-label={label || undefined}
-      style={{
-        backgroundImage:
-          'url(' + (id < 12 ? first : id < 24 ? second : third) + ')',
-        backgroundPosition:
-          ((id % 4) * 100) / 3 + '% ' + Math.floor((id % 12) / 4) * 50 + '%',
-      }}
-    />
-  );
-}
-type Catalog = Map<string, Product>;
-const variants = (g: Good, c: Catalog) =>
-  g.skus.map((s) => c.get(s)).filter((p): p is Product => !!p);
-function Rail({
-  title,
-  items,
-  catalog,
-  note,
-}: {
-  title: string;
-  items: Good[];
-  catalog: Catalog;
-  note?: string;
-}) {
-  const track = useRef<HTMLDivElement>(null);
-  function slide(direction: number) {
-    const el = track.current;
-    if (el)
-      el.scrollBy({
-        left: direction * (el.firstElementChild!.clientWidth + 16),
-      });
-  }
-  if (!items.length) return null;
-  return (
-    <section className="pc-section" aria-label={title}>
-      <div className="pc-row">
-        <div>
-          <h2>{title}</h2>
-          {note && <small>{note}</small>}
-        </div>
-        {items.length > 1 && (
-          <div className="pc-arrows">
-            {[-1, 1].map((d) => (
-              <button
-                key={d}
-                aria-label={
-                  (d === 1 ? 'Siguiente en ' : 'Anterior en ') + title
-                }
-                onClick={() => slide(d)}
-              >
-                {d === 1 ? <ChevronRight /> : <ChevronLeft />}
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-      <div className="pc-track" ref={track}>
-        {items.map((g) => (
-          <Link key={g.slug} to={'/productos/' + g.slug} className="pc-card">
-            <Photo id={g.photos[0]} />
-            <span className="pc-tag">
-              {g.category} · {g.group}
-            </span>
-            <strong>{g.name}</strong>
-            <small>
-              {features(g)[0]} · {features(g)[1]}
-            </small>
-            <span className="pc-row">
-              {starting(g, variants(g, catalog)[0])}
-              <ArrowUpRight size={18} />
-            </span>
-          </Link>
-        ))}
-      </div>
-    </section>
-  );
-}
-function Discover({ catalog, top }: { catalog: Catalog; top: Good[] }) {
+type Line = { sku_snapshot: string; quantity: number; line_total: number };
+function Discover({ catalog, orders }: { catalog: Catalog; orders: Line[][] }) {
+  const { items: goods } = useEditorial();
+  const { recent, favorites } = useShowroom();
+  const [metric, setMetric] = useState('Pedidos');
+  const top = goods
+    .map((g) => ({
+      g,
+      value: orders.reduce((sum, lines) => {
+        const match = lines.filter((line) =>
+          g.skus.includes(line.sku_snapshot),
+        );
+        return (
+          sum +
+          (metric === 'Pedidos'
+            ? Number(match.length > 0)
+            : match.reduce(
+                (a, l) =>
+                  a + Number(metric === 'Importe' ? l.line_total : l.quantity),
+                0,
+              ))
+        );
+      }, 0),
+    }))
+    .filter((x) => x.value > 0)
+    .sort((a, b) => b.value - a.value)
+    .map((x) => x.g);
+  const collections = [
+    ...new Set(goods.map((g) => g.collection).filter(Boolean)),
+  ];
+  const added = (g: Good) =>
+    Date.parse(g.createdAt || releases.get(g.slug)?.day || '1970-01-01');
+
   const [params, set] = useSearchParams();
   const q = params.get('q') || '',
     category = params.get('categoria') || '',
@@ -137,7 +87,7 @@ function Discover({ catalog, top }: { catalog: Catalog; top: Good[] }) {
         g.category,
         g.text,
         g.guide,
-        ...guides[g.slug].uses,
+        ...(guides[g.slug]?.uses || []),
         ...features(g),
         ...variants(g, catalog).flatMap((p) => [
           p.name,
@@ -179,7 +129,9 @@ function Discover({ catalog, top }: { catalog: Catalog; top: Good[] }) {
             aria-pressed={category === c}
             onClick={() => set({ categoria: c, q })}
           >
-            {c && <Photo id={goods.find((g) => g.category === c)!.photos[0]} />}
+            {c && (
+              <Photo id={images(goods.find((g) => g.category === c)!)[0]} />
+            )}
             {c || 'Todos'}
           </button>
         ))}
@@ -226,21 +178,61 @@ function Discover({ catalog, top }: { catalog: Catalog; top: Good[] }) {
               </strong>
             </div>
             <span className="pc-cover">
-              <Photo id={featured.photos[0]} />
+              <Photo id={images(featured)[0]} />
             </span>
             <span className="pc-cover">
               <Photo id={10} />
             </span>
           </Link>
+          <StudioHome />
+          <Rail
+            title="Destacados"
+            items={goods.filter((g) => g.featured)}
+            catalog={catalog}
+          />
+          <Rail
+            title="Consultados recientemente"
+            items={recent}
+            catalog={catalog}
+          />
+          <Rail title="Mis favoritos" items={favorites} catalog={catalog} />
+          {collections.map((name) => (
+            <Rail
+              key={name}
+              title={name}
+              items={goods.filter((g) => g.collection === name)}
+              catalog={catalog}
+            />
+          ))}
+          {!!orders.length && (
+            <div className="pc-options vr-metric" aria-label="Orden de ventas">
+              {['Pedidos', 'Unidades', 'Importe'].map((m) => (
+                <button
+                  key={m}
+                  aria-pressed={m === metric}
+                  onClick={() => setMetric(m)}
+                >
+                  {m}
+                </button>
+              ))}
+            </div>
+          )}
           <Rail
             title="Más vendidos"
             items={top}
             catalog={catalog}
-            note="Por pedidos · hasta 500 ventas confirmadas visibles"
+            note={metric + ' · hasta 500 ventas confirmadas visibles'}
           />
           <Rail
             title="Últimos añadidos"
-            items={goods.slice().reverse().slice(0, 6)}
+            items={[...goods]
+              .sort(
+                (a, b) =>
+                  added(b) - added(a) ||
+                  (releases.get(b.slug)?.order ?? 0) -
+                    (releases.get(a.slug)?.order ?? 0),
+              )
+              .slice(0, 6)}
             catalog={catalog}
             note="Nuevas fichas de esta guía"
           />
@@ -265,6 +257,8 @@ function Discover({ catalog, top }: { catalog: Catalog; top: Good[] }) {
   );
 }
 function Detail({ g, c }: { g: Good; c: Catalog }) {
+  const { items: goods } = useEditorial();
+  const [hide, setHide] = useState(false);
   const reduced = useReducedMotion();
   const touch = useRef({ x: 0, y: 0 });
   const dialog = useRef<HTMLDialogElement>(null);
@@ -273,8 +267,8 @@ function Detail({ g, c }: { g: Good; c: Catalog }) {
   const [photo, pick] = useState(0);
   const list = variants(g, c),
     p = list[index];
-  const photos: (number | string)[] = g.real ? [...g.photos, g.real] : g.photos;
-  const current = photos[photo];
+  const photos = images(g);
+  const current = photos[photo] ?? photos[0];
   useEffect(() => {
     const el = dialog.current!;
     if (show) {
@@ -306,6 +300,9 @@ function Detail({ g, c }: { g: Good; c: Catalog }) {
         {show && (
           <div className="pc-row pc-brand">
             <b>Visual Corp</b>
+            <button onClick={() => setHide(!hide)}>
+              {hide ? 'Mostrar precios' : 'Ocultar precios'}
+            </button>
             <button onClick={() => setShow(false)}>
               <X size={18} /> Salir
             </button>
@@ -344,7 +341,10 @@ function Detail({ g, c }: { g: Good; c: Catalog }) {
               onTouchEnd={(e) => {
                 const dx = e.changedTouches[0].clientX - touch.current.x;
                 const dy = e.changedTouches[0].clientY - touch.current.y;
-                if (Math.abs(dx) > Math.max(55, Math.abs(dy)))
+                if (
+                  photos.length > 1 &&
+                  Math.abs(dx) > Math.max(55, Math.abs(dy))
+                )
                   pick(
                     (photo + (dx < 0 ? 1 : -1) + photos.length) % photos.length,
                   );
@@ -365,7 +365,9 @@ function Detail({ g, c }: { g: Good; c: Catalog }) {
                 {typeof current === 'string'
                   ? 'Fotografía del catálogo'
                   : 'Mockup ilustrativo'}{' '}
-                · {photo + 1}/{photos.length}
+                {photos.length
+                  ? ' · ' + (photo + 1) + '/' + photos.length
+                  : 'Sin imagen'}
               </small>
               <div className="pc-arrows">
                 {[-1, 1].map((d) => (
@@ -374,6 +376,7 @@ function Detail({ g, c }: { g: Good; c: Catalog }) {
                     aria-label={
                       d === 1 ? 'Imagen siguiente' : 'Imagen anterior'
                     }
+                    disabled={photos.length < 2}
                     onClick={() =>
                       pick((photo + d + photos.length) % photos.length)
                     }
@@ -453,14 +456,23 @@ function Detail({ g, c }: { g: Good; c: Catalog }) {
                   ))}
                 </div>
                 {!show && <small>Referencia interna · {p.sku}</small>}
-                <ProductQuote key={g.slug} product={p} good={g} />
+                <div hidden={show && hide}>
+                  <ProductQuote
+                    key={g.slug}
+                    product={p}
+                    good={g}
+                    presenting={show}
+                  />
+                </div>
               </>
             ) : (
               <p>Precio pendiente de confirmación.</p>
             )}
+            <EditorialDetail good={g} presenting={show} />
             <ProductGuide key={p?.sku} g={g} sku={p?.sku} />
           </div>
         </div>
+        <StudioDetail good={g} product={p} presenting={show} />
       </dialog>
       <Rail
         title="También te puede interesar"
@@ -481,7 +493,7 @@ function CatalogPage({ org }: { org: string }) {
   const { slug } = useParams();
   const a = useAuth();
   const [catalog, save] = useState<Catalog>();
-  const [top, setTop] = useState<Good[]>([]);
+  const [orders, setTop] = useState<Line[][]>([]);
   const [retry, refresh] = useState(0);
   const [error, fail] = useState(false);
   const sales = a.hasPermission('sales', 'view');
@@ -493,18 +505,12 @@ function CatalogPage({ org }: { org: string }) {
       if (!supabase) throw Error();
       const { data, error } = await supabase
         .rpc('list_commercial_catalog', { p_organization_id: org })
-        .in(
-          'sku',
-          goods.flatMap((g) => g.skus),
-        );
+        .order('sort_order');
       if (!live) return;
       if (error || !data?.length) throw Error();
       const map: Catalog = new Map();
       for (const row of data)
-        if (
-          row.is_published !== false &&
-          goods.some((g) => g.skus.includes(row.sku))
-        )
+        if (row.is_published !== false && row.sku)
           map.set(row.sku, mapRemoteCatalogProduct(row));
       if (!map.size) throw Error();
       save(map);
@@ -523,7 +529,7 @@ function CatalogPage({ org }: { org: string }) {
     if (!sales || !supabase || ids?.length === 0) return;
     let query = supabase
       .from('sales')
-      .select('sale_lines(sku_snapshot)')
+      .select('sale_lines(sku_snapshot,quantity,line_total)')
       .eq('organization_id', org)
       .eq('status', 'confirmed')
       .order('created_at', { ascending: false })
@@ -531,17 +537,13 @@ function CatalogPage({ org }: { org: string }) {
     if (ids) query = query.in('branch_id', ids);
     void query.then(({ data, error }) => {
       if (live && !error && data)
-        setTop(
-          ranking(
-            data.map((row) => row.sale_lines.map((line) => line.sku_snapshot)),
-          ),
-        );
+        setTop(data.map((row) => row.sale_lines || []));
     });
     return () => {
       live = false;
     };
   }, [org, sales, branches]);
-  const g = goods.find((x) => x.slug === slug);
+
   if (error)
     return (
       <p>
@@ -550,12 +552,39 @@ function CatalogPage({ org }: { org: string }) {
       </p>
     );
   if (!catalog) return <p role="status">Cargando productos…</p>;
-  return g ? (
-    <Detail key={g.slug} g={g} c={catalog} />
-  ) : slug ? (
-    <Navigate replace to="/productos" />
-  ) : (
-    <Discover catalog={catalog} top={sales ? top : []} />
+  return (
+    <EditorialProvider catalog={catalog}>
+      <Ready catalog={catalog} slug={slug} orders={sales ? orders : []} />
+    </EditorialProvider>
+  );
+}
+function Ready({
+  catalog,
+  slug,
+  orders,
+}: {
+  catalog: Catalog;
+  slug?: string;
+  orders: Line[][];
+}) {
+  const { items, loading } = useEditorial();
+  const g = items.find((x) => x.slug === slug);
+  if (loading) return <p role="status">Preparando fichas…</p>;
+  return (
+    <CartProvider catalog={catalog}>
+      <StudioProvider>
+        <Showroom catalog={catalog} slug={slug}>
+          <Toolbar />
+          {g ? (
+            <Detail key={g.slug} g={g} c={catalog} />
+          ) : slug ? (
+            <Navigate replace to="/productos" />
+          ) : (
+            <Discover catalog={catalog} orders={orders} />
+          )}
+        </Showroom>
+      </StudioProvider>
+    </CartProvider>
   );
 }
 export default function Products() {

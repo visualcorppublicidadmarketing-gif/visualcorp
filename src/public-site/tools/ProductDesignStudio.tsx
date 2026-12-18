@@ -253,7 +253,26 @@ const CLIP_OPTIONS: Array<{ value: LayerClipShape; label: string }> = [
   { value: 'pill', label: 'Cápsula' },
 ];
 
-export function ProductDesignStudio({ initialBaseId, quotePath = '/cotizador', focusedEntry = false }: { initialBaseId?: string; quotePath?: string; focusedEntry?: boolean }) {
+export function ProductDesignStudio({
+  initialBaseId,
+  quotePath = '/cotizador',
+  focusedEntry = false,
+  sessionOnly = false,
+  initialBrand,
+}: {
+  initialBaseId?: string;
+  quotePath?: string;
+  focusedEntry?: boolean;
+  sessionOnly?: boolean;
+  initialBrand?: Pick<DesignLayer, 'src' | 'imageAspect' | 'x' | 'y' | 'size' | 'rotation'>;
+}) {
+  const initialLogo = (product: ProductBase) => {
+    const layer = getDefaultLogoLayer(product);
+    if (!initialBrand) return layer;
+    return product.id === initialBaseId
+      ? { ...layer, ...initialBrand, opacity: 100 }
+      : { ...layer, src: initialBrand.src, imageAspect: initialBrand.imageAspect, opacity: 100 };
+  };
   const layerInputRef = useRef<HTMLInputElement>(null);
   const replaceImageInputRef = useRef<HTMLInputElement>(null);
   const productInputRef = useRef<HTMLInputElement>(null);
@@ -277,7 +296,7 @@ export function ProductDesignStudio({ initialBaseId, quotePath = '/cotizador', f
   const [familyFilter, setFamilyFilter] = useState<string>('Todos');
   const [showProductCatalog, setShowProductCatalog] = useState(!focusedEntry);
   const [showMoreShapes, setShowMoreShapes] = useState(false);
-  const [layers, setLayers] = useState<DesignLayer[]>(() => [getDefaultLogoLayer(initialBase)]);
+  const [layers, setLayers] = useState<DesignLayer[]>(() => [initialLogo(initialBase)]);
   const [selectedLayerId, setSelectedLayerId] = useState('brand-logo');
   const [appearance, setAppearance] = useState<ProductAppearance>(() => getDefaultAppearance(initialBase));
   const initialSceneBackground: SceneBackground = focusedEntry && initialBase.model === 'mug'
@@ -354,6 +373,7 @@ export function ProductDesignStudio({ initialBaseId, quotePath = '/cotizador', f
   const localDraftBaseId = focusedEntry ? activeBase.id : initialBase.id;
   const localDraftKey = `${window.location.pathname}:studio:${localDraftBaseId}`;
   useEffect(() => {
+    if (sessionOnly) return undefined;
     let cancelled = false;
     setLocalDraftContents('');
     setLocalDraftStatus('loading');
@@ -368,10 +388,10 @@ export function ProductDesignStudio({ initialBaseId, quotePath = '/cotizador', f
         if (!cancelled) setLocalDraftStatus('unavailable');
       });
     return () => { cancelled = true; };
-  }, [localDraftKey]);
+  }, [localDraftKey, sessionOnly]);
 
   useEffect(() => {
-    if (localDraftLoadedKey !== localDraftKey || localDraftContents) return undefined;
+    if (sessionOnly || localDraftLoadedKey !== localDraftKey || localDraftContents) return undefined;
     const sequence = ++localDraftSequenceRef.current;
     const snapshotBase = activeBase;
     const snapshotLayers = layers;
@@ -391,7 +411,7 @@ export function ProductDesignStudio({ initialBaseId, quotePath = '/cotizador', f
         });
     }, 1400);
     return () => window.clearTimeout(timer);
-  }, [localDraftLoadedKey, localDraftContents, localDraftKey, activeBase, layers, appearance, background]);
+  }, [localDraftLoadedKey, localDraftContents, localDraftKey, activeBase, layers, appearance, background, sessionOnly]);
 
   useEffect(() => () => objectUrlsRef.current.forEach((url) => URL.revokeObjectURL(url)), []);
 
@@ -563,7 +583,7 @@ export function ProductDesignStudio({ initialBaseId, quotePath = '/cotizador', f
     const nextAppearance = savedDraft?.appearance || getDefaultAppearance(product);
     setAppearance(nextAppearance);
     setPreviewWarped2D(false);
-    const nextLayers = savedDraft?.layers || [getDefaultLogoLayer(product)];
+    const nextLayers = savedDraft?.layers || [initialLogo(product)];
     commitLayers(nextLayers, `product:${product.id}`);
     setSelectedLayerId(nextLayers.at(-1)?.id || '');
     if (product.isCustom3D && viewMode === '2d') {
@@ -804,7 +824,7 @@ export function ProductDesignStudio({ initialBaseId, quotePath = '/cotizador', f
       setProducts((current) => [...current, product]);
       setFamilyFilter('Todos');
       setBaseId(product.id);
-      const nextLayers = [getDefaultLogoLayer(product)];
+      const nextLayers = [initialLogo(product)];
       layersRef.current = nextLayers;
       setLayers(nextLayers);
       setSelectedLayerId(nextLayers[0].id);
@@ -1066,7 +1086,7 @@ export function ProductDesignStudio({ initialBaseId, quotePath = '/cotizador', f
   };
 
   const resetDesign = () => {
-    const nextLayers = [getDefaultLogoLayer(activeBase)];
+    const nextLayers = [initialLogo(activeBase)];
     commitLayers(nextLayers, `reset:${activeBase.id}`);
     setAppearance(getDefaultAppearance(activeBase));
     setSelectedLayerId('brand-logo');

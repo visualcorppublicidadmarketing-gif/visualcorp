@@ -24,6 +24,11 @@ function getBaseRate(product, basis) {
 export function calculateQuotePrice(product, tier, basis, optionChoice = '') {
   if (!product || !Number.isFinite(Number(basis)) || Number(basis) <= 0) return null;
   const applicable = getApplicableTier(product, Number(basis));
+  // Historical press rates represent the exact lot, even when the mapped
+  // catalog row lacks an explicit total price basis.
+  if (tier === 'pvp' && ['SV170', 'SV171', 'SV173', 'SV174'].includes(product.sku) && !product.customOptions?.quantity_pricing) {
+    return numeric(product.tiers?.find((row) => Number(row.min_qty) === Number(basis))?.unit_price);
+  }
   if (product.customOptions?.quantity_pricing && !applicable) return null;
   const rate = tier === 'instalacion'
     ? numeric(applicable?.install_unit_price) ?? numeric(product.installPrice)

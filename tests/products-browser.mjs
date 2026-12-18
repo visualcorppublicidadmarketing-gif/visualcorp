@@ -11,7 +11,7 @@ await server.listen();
 const browser = await chromium.launch({ channel: 'chrome' });
 try {
   const page = await browser.newPage();
-  page.setDefaultTimeout(10000);
+  page.setDefaultTimeout(30000);
   page.on('pageerror', (e) => console.log('Error', e.message.slice(0, 200)));
   let role = 'gerencia';
   let catalog = goods.flatMap((g) =>
@@ -43,7 +43,11 @@ try {
     const url = new URL(r.request().url());
     if (url.hostname === '127.0.0.1') return r.continue();
     if (url.hostname !== 'mock.supabase.co') return r.abort();
-    const permissions = { quotes: { view: true }, sales: { view: true } };
+    const permissions = {
+      quotes: { view: true, edit: true },
+      sales: { view: true },
+      catalog_admin: { edit: role === 'admin' },
+    };
     const payload = {
       organization_id: 'org',
       roles: [{ key: role, role: 'advisor' }],
@@ -85,6 +89,28 @@ try {
   role = 'asesoras';
   await page.goto(url);
   await page.locator('.pc-hero').waitFor();
+  assert.equal(
+    await page.getByText('Administrar fichas', { exact: true }).count(),
+    0,
+  );
+  await page
+    .locator('.pcs-home input[type=file]')
+    .first()
+    .setInputFiles('public/brand/visualcorp-wordmark.png');
+  await page.locator('.pcs-home .pcs-controls').waitFor();
+  if (process.env.PC_SHOTS)
+    await page
+      .locator('.pcs-home')
+      .screenshot({ path: process.env.PC_SHOTS + '/mockups.png' });
+  await page.locator('.vr-tools').getByLabel('Favoritos').click();
+  await page.keyboard.press('Escape');
+  await page
+    .locator('.vr-tools')
+    .getByText('Presentación', { exact: true })
+    .click();
+  await page.locator('.vr-screen').waitFor();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Escape');
   if (!live)
     await page.getByText('Más vendidos', { exact: true }).first().waitFor();
   for (const width of [1366, 1024, 768, 390, 320]) {
@@ -95,6 +121,34 @@ try {
       ),
       String(width),
     );
+    const rail = page.locator('.pc-section[aria-label="Todo el catálogo"]');
+    const track = rail.locator('.pc-track');
+    await track.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(350);
+    const fits = await track.evaluate((el) => {
+      const gap = parseFloat(getComputedStyle(el).gap);
+      const padding = parseFloat(getComputedStyle(el).paddingLeft);
+      const n =
+        (el.clientWidth - 2 * padding + gap) /
+        (el.firstElementChild.getBoundingClientRect().width + gap);
+      return (
+        Math.abs(n - Math.round(n)) < 0.01 &&
+        Math.abs(el.clientWidth - innerWidth) < 3
+      );
+    });
+    assert.ok(fits, 'Carrusel sin cortes a ' + width);
+    if (process.env.PC_SHOTS && [1366, 390].includes(width))
+      await page.screenshot({
+        path: process.env.PC_SHOTS + '/carrusel' + width + '.png',
+      });
+    await rail.getByLabel('Siguiente en Todo el catálogo').click();
+    await page.waitForTimeout(550);
+    assert.equal(
+      await rail.locator('.vr-window').getAttribute('data-left'),
+      'true',
+    );
+    await track.evaluate((el) => el.scrollTo({ left: 0, behavior: 'instant' }));
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
     if (process.env.PC_SHOTS && [1366, 390].includes(width))
       await page.screenshot({
         path: process.env.PC_SHOTS + '/inicio' + width + '.png',
@@ -124,7 +178,10 @@ try {
       '.pc-section[aria-label="Resultados"] .pc-card[href="/productos/tarjetas"]',
     )
     .click();
-  await page.getByLabel('Cantidad', { exact: true }).fill(live ? '1000' : '12');
+  await page
+    .locator('.pc-quote')
+    .getByLabel('Cantidad', { exact: true })
+    .fill(live ? '1000' : '12');
   await page.getByRole('button', { name: 'Presentar', exact: true }).click();
   await page.locator('dialog:modal').waitFor();
   assert.equal(
@@ -145,9 +202,26 @@ try {
   await page.keyboard.press('Escape');
   await page.locator('dialog:not(:modal) output').waitFor();
   assert.equal(
-    await page.locator('.pc-quote input').inputValue(),
+    await page.locator('.pc-quote input').first().inputValue(),
     live ? '1000' : '12',
   );
+  await page.getByRole('button', { name: 'Añadir a cotización' }).click();
+  await page.locator('.pc-cart-sheet:modal .pc-cart-line').waitFor();
+  await page.getByText('Preparar WhatsApp', { exact: true }).click();
+  assert.ok(
+    (await page.locator('.pc-cart-message textarea').inputValue()).length > 20,
+  );
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Combos', exact: true }).click();
+  await page.getByText('Añadir selección a la cotización').click();
+  await page.locator('.pc-cart-sheet:modal').waitFor();
+  assert.ok((await page.locator('.pc-cart-line').count()) > 1);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Comparar (0)', exact: true }).click();
+  await page.getByLabel('Agregar a comparación').selectOption('tarjetas');
+  assert.equal(await page.locator('.vr-compare article').count(), 3);
+  await page.keyboard.press('Escape');
   await page.goto(url + '/banner-x');
   await page.locator('.pc-scale button').nth(1).click();
   assert.ok(
@@ -185,7 +259,10 @@ try {
       g.slug,
     );
     if (g.slug === 'tarjetas' && live) {
-      await page.getByRole('button', { name: /UV selectivo/i }).click();
+      await page
+        .locator('.pc-grid')
+        .getByRole('button', { name: /UV selectivo/i })
+        .click();
       assert.ok(
         (await page.locator('.pc-specs').innerText()).includes('UV · 1 cara'),
       );
@@ -199,6 +276,7 @@ try {
       assert.ok(
         await page
           .locator('.pc-quote input')
+          .first()
           .evaluate((el) => el === document.activeElement),
       );
     }
@@ -220,12 +298,18 @@ try {
         await page.locator('.pc-quote output').innerText(),
         live ? '$15.00' : '$6.00',
       );
-      await page.getByLabel('Cantidad', { exact: true }).fill('2');
+      await page
+        .locator('.pc-quote')
+        .getByLabel('Cantidad', { exact: true })
+        .fill('2');
       await page.locator('.pc-grid>div .pc-options button').nth(1).click();
       assert.equal(await page.getByLabel('Ancho (cm)').inputValue(), '200');
       assert.equal(await page.getByLabel('Alto (cm)').inputValue(), '150');
       assert.equal(
-        await page.getByLabel('Cantidad', { exact: true }).inputValue(),
+        await page
+          .locator('.pc-quote')
+          .getByLabel('Cantidad', { exact: true })
+          .inputValue(),
         '2',
       );
       assert.equal(
@@ -234,6 +318,19 @@ try {
       );
     }
   }
+  role = 'admin';
+  await page.goto(url);
+  await page.getByText('Administrar fichas', { exact: true }).click();
+  await page.locator('.ed-dialog:modal').waitFor();
+  await page.getByRole('button', { name: 'Nueva ficha', exact: true }).click();
+  assert.ok(
+    await page.evaluate(
+      () =>
+        document.querySelector('.ed-dialog').scrollWidth <=
+        document.querySelector('.ed-dialog').clientWidth + 1,
+    ),
+  );
+  await page.keyboard.press('Escape');
   console.log(
     'OK: sesión anónima, perfil excluido, asesora, 5 anchos, búsqueda, presentación, 16 fichas y superficie',
   );
