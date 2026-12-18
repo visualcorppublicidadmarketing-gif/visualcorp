@@ -3,6 +3,7 @@ import { Link, NavLink, Outlet, useLocation, useParams, useSearchParams } from '
 import { motion, useReducedMotion } from 'motion/react';
 import { ArrowDownRight, ArrowRight, ArrowUpRight, Check, ChevronDown, ChevronRight, Globe2, LogIn, MapPin, MessageCircle, Phone, Printer, ScanLine, Scissors, Shirt, Sparkles, Store, PanelsTopLeft, Sun, Moon } from 'lucide-react';
 import { useWorkspace } from '../app/workspace';
+import { allowed } from '../features/products/access';
 import { useAuth } from '../auth/AuthProvider';
 import { supabase, supabaseConfigured } from '../lib/supabaseClient';
 import { Avatar, getGoogleAvatarUrl } from '../components/ui/Avatar';
@@ -177,7 +178,9 @@ function BrandLink({ onClick = undefined, footer = false, theme = 'dark' }) {
 
 function SiteHeader({ theme, onThemeChange, publicRoutes }: { theme: 'light' | 'dark'; onThemeChange: (theme: 'light' | 'dark') => void; publicRoutes: string[] }) {
   const { data } = useWorkspace();
-  const { user } = useAuth();
+  const auth = useAuth();
+  const { user } = auth;
+  const showProducts = allowed(auth);
   const location = useLocation();
   const [openMenu, setOpenMenu] = useState<'services' | 'explore' | 'company' | null>(null);
   const headerRef = useRef(null);
@@ -245,7 +248,7 @@ function SiteHeader({ theme, onThemeChange, publicRoutes }: { theme: 'light' | '
   }, [openMenu]);
   const services = data.services.filter((service) => service.enabled);
   const serviceIsActive = location.pathname.startsWith('/servicios');
-  const exploreIsActive = ['/soluciones', '/herramientas', '/portafolio', '/publicaciones', '/blog', '/tienda/promociones'].some((path) => location.pathname === path || location.pathname.startsWith(`${path}/`));
+  const exploreIsActive = ['/productos','/soluciones', '/herramientas', '/portafolio', '/publicaciones', '/blog', '/tienda/promociones'].some((path) => location.pathname === path || location.pathname.startsWith(`${path}/`));
   const companyIsActive = ['/nosotros', '/como-trabajamos', '/contacto'].includes(location.pathname);
   const storeIsActive = location.pathname.startsWith('/tienda') && !location.pathname.startsWith('/tienda/promociones');
   const userDisplayName = user?.user_metadata?.full_name || user?.user_metadata?.name || 'Tu cuenta';
@@ -279,6 +282,7 @@ function SiteHeader({ theme, onThemeChange, publicRoutes }: { theme: 'light' | '
       {openMenu === 'explore' && <div className="site-mega-panel site-explore-panel" id="site-explore-panel" role="region" aria-label="Explorar Visual Corp"><div className="site-panel-toolbar"><span>Explorar Visual Corp</span><button type="button" onClick={closeAndRestoreFocus} aria-label="Cerrar explorar visual corp">Cerrar <span aria-hidden="true">×</span></button></div>
         <div className="site-mega-intro"><span className="site-mega-kicker">IDEAS, PROYECTOS Y NOVEDADES <i/></span><h2>Encuentra<br/>inspiración<span>.</span></h2><p>Recorre nuestras soluciones, trabajos y contenidos, o encuentra promociones vigentes.</p><Link to="/soluciones" onClick={closeNavigation}>Ver soluciones <ArrowUpRight size={16} aria-hidden="true" /></Link></div>
         <div className="site-explore-links">
+          {showProducts && <Link to="/productos" onClick={closeNavigation} className={location.pathname.startsWith('/productos') ? 'is-active' : ''}><span className="site-explore-icon"><Store size={19} aria-hidden="true"/></span><span><strong>Productos</strong><small>Catálogo y cotización para el equipo.</small></span><ArrowUpRight size={17} aria-hidden="true"/></Link>}
           <Link to="/soluciones" onClick={closeNavigation} className={location.pathname.startsWith('/soluciones') ? 'is-active' : ''}><span className="site-explore-icon"><PanelsTopLeft size={19} aria-hidden="true"/></span><span><strong>Soluciones</strong><small>Ideas para marcas, espacios y negocios.</small></span><ArrowUpRight size={17} aria-hidden="true"/></Link>
           <Link to="/herramientas" onClick={closeNavigation} className={location.pathname.startsWith('/herramientas') ? 'is-active' : ''}><span className="site-explore-icon"><Sparkles size={19} aria-hidden="true"/></span><span><strong>Herramientas gratis</strong><small>Probador de logo, generador QR y verificador DPI.</small></span><ArrowUpRight size={17} aria-hidden="true"/></Link>
           <Link to="/portafolio" onClick={closeNavigation} className={location.pathname.startsWith('/portafolio') ? 'is-active' : ''}><span className="site-explore-icon"><ScanLine size={19} aria-hidden="true"/></span><span><strong>Portafolio</strong><small>Proyectos realizados para nuestros clientes.</small></span><ArrowUpRight size={17} aria-hidden="true"/></Link>
@@ -290,7 +294,7 @@ function SiteHeader({ theme, onThemeChange, publicRoutes }: { theme: 'light' | '
       {openMenu === 'company' && <div className="site-mega-panel site-company-panel" id="site-company-panel" role="region" aria-label="La empresa"><div className="site-panel-toolbar"><span>La empresa</span><button type="button" onClick={closeAndRestoreFocus} aria-label="Cerrar la empresa">Cerrar <span aria-hidden="true">×</span></button></div><div className="site-mega-intro"><span className="site-mega-kicker">VISUAL CORP <i/></span><h2>Conoce<br/>nuestro mundo<span>.</span></h2><p>Una mirada a quiénes somos y cómo damos forma a cada proyecto.</p><Link to="/contacto" onClick={closeNavigation}>Conversemos <ArrowUpRight size={16} aria-hidden="true" /></Link></div><div className="site-company-links"><Link to="/nosotros" onClick={closeNavigation}><span className="site-company-number">01</span><strong>Quiénes somos</strong><small>La marca, el equipo y lo que nos mueve.</small><ArrowUpRight size={20} aria-hidden="true" /></Link><Link to="/como-trabajamos" onClick={closeNavigation}><span className="site-company-number">02</span><strong>Cómo trabajamos</strong><small>Del primer contacto a la producción.</small><ArrowUpRight size={20} aria-hidden="true" /></Link><Link to="/contacto" onClick={closeNavigation}><span className="site-company-number">03</span><strong>Contacto</strong><small>Hablemos de tu próximo proyecto.</small><ArrowUpRight size={20} aria-hidden="true" /></Link></div></div>}
     </div>
   </header>
-  <MobileBottomNavigation services={services} publicRoutes={publicRoutes}/>
+  <MobileBottomNavigation services={services} publicRoutes={showProducts ? ['/productos', ...publicRoutes] : publicRoutes}/>
   </>;
 }
 
