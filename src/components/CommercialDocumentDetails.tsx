@@ -28,6 +28,7 @@ import { GoogleMapsPreview } from './commercial/GoogleMapsPreview';
 import { RichTextContent } from './commercial/RichTextContent';
 import { snapshotCommercialFinishing } from '../lib/commercialFinishing';
 import { canAdminDeleteSales } from '../lib/adminCashSalesControl';
+import { CommercialPaymentDocument } from './CommercialPaymentDocument';
 import { AdminDeleteRecordModal } from './AdminDeleteRecordModal';
 
 const ExecutiveQuotePdfModal = lazy(() => import('./ExecutiveQuotePdfModal'));
@@ -135,6 +136,7 @@ export function CommercialDocumentDetails({ kind, documentId, initialDocument, c
   const { organizationId, roles, hasPermission } = useAuth();
   const { data } = useWorkspace();
   const [document, setDocument] = useState<Record<string, any> | null>(initialDocument || null);
+  const [receiptTarget, setReceiptTarget] = useState<'all' | string | null>(null);
   const [proformaOpen, setProformaOpen] = useState(false);
   const [loading, setLoading] = useState(!initialDocument);
   const [error, setError] = useState('');
@@ -591,6 +593,19 @@ export function CommercialDocumentDetails({ kind, documentId, initialDocument, c
           />
         </Suspense>
       )}
+      {!isQuote && receiptTarget !== null && (
+        <CommercialPaymentDocument code={String(code || documentId)}
+          customerName={customerName} customerPhone={customer?.phone} branchName={branch?.name}
+          createdAt={formatDateTime(createdAt)} status={statusLabel(document.status)} lineRows={lineRows}
+          payments={payments.filter((payment) => receiptTarget === 'all' || String(payment.id) === receiptTarget).map(payment => ({
+            id: payment.id, date: formatDateTime(payment.created_at), method: paymentLabel(payment.method),
+            reference: payment.reference, note: payment.note, amount: numberOrNull(payment.amount) || 0,
+          }))}
+          allPayments={receiptTarget === 'all'} saleTotal={saleTotal} subtotal={saleSubtotal}
+          tax={taxAmount} discount={discount} shipping={saleShipping} paid={paid} balance={balance}
+          onClose={() => setReceiptTarget(null)}
+        />
+      )}
       {/* Top action toolbar during edit mode */}
       {isEditing && (
         <section className="commercial-edit-bar" aria-label="Controles de edición">
@@ -660,11 +675,11 @@ export function CommercialDocumentDetails({ kind, documentId, initialDocument, c
               <button
                 type="button"
                 className="commercial-detail-action-btn"
-                onClick={() => window.print()}
-                title="Imprimir comprobante o ticket"
+                onClick={() => setReceiptTarget('all')}
+                title="Ver comprobante de pago completo"
               >
                 <Printer size={13} />
-                <span>Imprimir recibo</span>
+                <span>Ver comprobante de pago</span>
               </button>
             )}
 
@@ -1161,6 +1176,7 @@ export function CommercialDocumentDetails({ kind, documentId, initialDocument, c
                         <small>{formatDateTime(payment.created_at)}{payment.reference ? ` · ${payment.reference}` : ''}{payment.note ? ` · ${payment.note}` : ''}</small>
                       </span>
                       <strong>{formatMoney(numberOrNull(payment.amount) || 0)}</strong>
+                      {payment.id && <button type="button" className="commercial-detail-action-btn" onClick={() => setReceiptTarget(String(payment.id))}>Ver comprobante</button>}
                     </li>
                   ))}
                 </ul>

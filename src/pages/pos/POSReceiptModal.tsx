@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   X,
   Printer,
@@ -7,6 +7,8 @@ import {
   SlidersHorizontal,
   Edit3
 } from 'lucide-react';
+import QRCode from 'qrcode';
+import { DocumentImageActions } from '../../components/DocumentImageActions';
 import { POSPackageLabelModal } from './POSPackageLabelModal';
 
 export function POSReceiptModal({ order, items = [], advisor, isOpen, onClose }) {
@@ -22,12 +24,20 @@ export function POSReceiptModal({ order, items = [], advisor, isOpen, onClose })
   const [customerName, setCustomerName] = useState(order?.customerName || '');
   const [receiptNote, setReceiptNote] = useState(order?.receiptNote || '');
 
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const [qrCodeUrl, setQrCodeUrl] = useState('');
+  const trackingToken = order?.trackingToken || order?.orderNumber;
+  const trackingUrl = `https://visualcorp.ec/seguimiento/${trackingToken}`;
+  useEffect(() => {
+    let active = true;
+    setQrCodeUrl('');
+    if (isOpen && trackingToken) QRCode.toDataURL(trackingUrl, { width: 360, margin: 2 }).then(url => { if (active) setQrCodeUrl(url); }).catch(() => {});
+    return () => { active = false; };
+  }, [isOpen, trackingToken, trackingUrl]);
+
   if (!isOpen || !order) return null;
 
   const money = (val) => `$${(Number(val) || 0).toFixed(2)}`;
-  const trackingToken = order.trackingToken || order.orderNumber;
-  const trackingUrl = `https://visualcorp.ec/seguimiento/${trackingToken}`;
-  const qrCodeUrl = `https://quickchart.io/qr?text=${encodeURIComponent(trackingUrl)}&size=140&margin=1`;
 
   const handlePrint = () => {
     window.print();
@@ -278,6 +288,7 @@ export function POSReceiptModal({ order, items = [], advisor, isOpen, onClose })
 
           {/* Printable Ticket Area */}
           <div
+            ref={sheetRef}
             className={`pos-printable-receipt printable-receipt ${receiptWidth === '58mm' ? 'receipt-58mm' : ''}`}
             style={{
               padding: receiptWidth === '58mm' ? '14px 10px' : '22px 20px',
@@ -374,7 +385,7 @@ export function POSReceiptModal({ order, items = [], advisor, isOpen, onClose })
             {/* QR Code for Client Tracking */}
             <div style={{ textAlign: 'center', marginTop: '14px', borderTop: '1px dashed #71717a', paddingTop: '10px' }}>
               <img
-                src={qrCodeUrl}
+                src={qrCodeUrl || undefined}
                 alt="QR Seguimiento"
                 style={{ width: receiptWidth === '58mm' ? '85px' : '105px', height: receiptWidth === '58mm' ? '85px' : '105px', margin: '0 auto', display: 'block' }}
               />
@@ -401,6 +412,7 @@ export function POSReceiptModal({ order, items = [], advisor, isOpen, onClose })
             gap: '8px',
             background: 'var(--bg)'
           }}>
+            <div style={{gridColumn:'1 / -1'}}><DocumentImageActions sheetRef={sheetRef} filename={`Comprobante-${order.orderNumber}`} width={receiptWidth === '58mm' ? 240 : 360} disabled={!qrCodeUrl}/></div>
             <button
               type="button"
               onClick={handlePrint}

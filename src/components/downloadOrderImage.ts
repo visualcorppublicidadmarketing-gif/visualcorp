@@ -1,6 +1,6 @@
 import html2canvas from 'html2canvas';
 
-export async function renderOrderImage(sheet: HTMLElement, format: 'png' | 'jpg') {
+export async function renderOrderImage(sheet: HTMLElement, format: 'png' | 'jpg', width = 860) {
   await document.fonts.ready;
   await Promise.all(Array.from(sheet.querySelectorAll('img'), image => image.decode()));
 
@@ -16,8 +16,15 @@ export async function renderOrderImage(sheet: HTMLElement, format: 'png' | 'jpg'
     async onclone(doc: Document, copy: HTMLElement) {
       doc.body.appendChild(copy);
       Object.assign(copy.style, {
-        position: 'absolute', left: '0', top: '0', width: '860px',
-        borderRadius: '0', boxShadow: 'none', overflowWrap: 'anywhere',
+        position: 'absolute', left: '0', top: '0', width: width + 'px',
+        borderRadius: '0', boxShadow: 'none', overflowWrap: 'anywhere', maxWidth: 'none', height: 'auto', maxHeight: 'none', overflow: 'visible', margin: '0',
+      });
+      // A remote map iframe cannot be read by the browser. Preserve its destination in the document.
+      copy.querySelectorAll<HTMLIFrameElement>('iframe[data-image-map-url]').forEach(frame => {
+        const address = doc.createElement('p');
+        address.textContent = 'Mapa de instalación: ' + (frame.dataset.imageMapUrl || '');
+        address.style.overflowWrap = 'anywhere';
+        frame.replaceWith(address);
       });
       const logo = sheet.querySelector<HTMLImageElement>('.eq-pdf-wordmark');
       const clonedLogo = copy.querySelector<HTMLImageElement>('.eq-pdf-wordmark');
@@ -37,7 +44,7 @@ export async function renderOrderImage(sheet: HTMLElement, format: 'png' | 'jpg'
       if (table) {
         table.scrollLeft = 0;
         const extra = table.scrollWidth - table.clientWidth;
-        if (extra > 0) Object.assign(copy.style, { maxWidth: 'none', width: (860 + extra + 2) + 'px' });
+        if (extra > 0) Object.assign(copy.style, { maxWidth: 'none', width: (width + extra + 2) + 'px' });
       }
       // html2canvas reads scale after layout. Bound canvas memory on mobile.
       const { offsetWidth: w, offsetHeight: h } = copy;
@@ -56,10 +63,14 @@ export async function renderOrderImage(sheet: HTMLElement, format: 'png' | 'jpg'
 }
 
 export async function downloadOrderImage(sheet: HTMLElement, format: 'png' | 'jpg', code: string, variant: 'quote' | 'pos' = 'pos') {
-  const blob = await renderOrderImage(sheet, format);
-  const link = document.createElement('a');
   const id = code.trim().replace(/[^\w-]+/g, '-').slice(0, 64) || new Date().toISOString().replace(/\D/g, '').slice(0, 14);
-  link.download = (variant === 'quote' ? 'Proforma-' : 'Orden-POS-') + id + '.' + format;
+  return downloadDocumentImage(sheet, format, (variant === 'quote' ? 'Proforma-' : 'Orden-POS-') + id);
+}
+
+export async function downloadDocumentImage(sheet: HTMLElement, format: 'png' | 'jpg', filename: string, width = 860) {
+  const blob = await renderOrderImage(sheet, format, width);
+  const link = document.createElement('a');
+  link.download = filename.trim().replace(/[^\p{L}\p{N}_-]+/gu, '-').slice(0, 100) + '.' + format;
   const url = URL.createObjectURL(blob);
   link.href = url;
   document.body.appendChild(link);

@@ -1,5 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { X, Printer, Wrench, Download, ExternalLink, Tag, SlidersHorizontal, Edit3 } from 'lucide-react';
+import QRCode from 'qrcode';
+import { DocumentImageActions } from '../../components/DocumentImageActions';
 import { POSPackageLabelModal } from './POSPackageLabelModal';
 import { getGoogleMapsEmbedUrl, getGoogleMapsOpenUrl } from '../../lib/maps';
 
@@ -17,11 +19,19 @@ export function POSWorkOrderModal({ order, items = [], advisor, isOpen, onClose 
   const [workshopNotes, setWorkshopNotes] = useState(order?.productionNotes || '');
   const [additionalNote, setAdditionalNote] = useState('');
 
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const [qrCodeUrl, setQrCodeUrl] = useState('');
+  const trackingToken = order?.trackingToken || order?.orderNumber;
+  const trackingUrl = `https://visualcorp.ec/seguimiento/${trackingToken}`;
+  useEffect(() => {
+    let active = true;
+    setQrCodeUrl('');
+    if (isOpen && trackingToken) QRCode.toDataURL(trackingUrl, { width: 360, margin: 2 }).then(url => { if (active) setQrCodeUrl(url); }).catch(() => {});
+    return () => { active = false; };
+  }, [isOpen, trackingToken, trackingUrl]);
+
   if (!isOpen || !order) return null;
 
-  const trackingToken = order.trackingToken || order.orderNumber;
-  const trackingUrl = `https://visualcorp.ec/seguimiento/${trackingToken}`;
-  const qrCodeUrl = `https://quickchart.io/qr?text=${encodeURIComponent(trackingUrl)}&size=90&margin=1`;
   const installationMapUrl = getGoogleMapsOpenUrl(order.installationMapsUrl, order.installationAddress);
   const installationMapEmbedUrl = getGoogleMapsEmbedUrl(order.installationMapsUrl, order.installationAddress);
 
@@ -51,7 +61,7 @@ export function POSWorkOrderModal({ order, items = [], advisor, isOpen, onClose 
         justifyContent: 'center',
         padding: '20px'
       }}>
-        <div className="pos-modal-content" style={{
+        <div className="pos-modal-content pos-work-order-modal" style={{
           background: '#fff',
           color: '#000',
           borderRadius: '16px',
@@ -148,6 +158,7 @@ export function POSWorkOrderModal({ order, items = [], advisor, isOpen, onClose 
             </div>
           </div>
 
+          <DocumentImageActions sheetRef={sheetRef} filename={`Orden-de-trabajo-${order.orderNumber}`} width={760} disabled={!qrCodeUrl}/>
           {/* Inline Customization Panel */}
           {isCustomizing && (
             <div className="no-print" style={{
@@ -264,9 +275,9 @@ export function POSWorkOrderModal({ order, items = [], advisor, isOpen, onClose 
           )}
 
           {/* Printable Production Sheet */}
-          <div className="printable-work-order" style={{ display: 'grid', gap: '14px', fontFamily: 'Arial, sans-serif' }}>
+          <div ref={sheetRef} className="printable-work-order" style={{ display: 'grid', gap: '14px', fontFamily: 'Arial, sans-serif' }}>
             {/* Header Banner */}
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '2px solid #000', paddingBottom: '10px' }}>
+            <div className="work-order-document-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '2px solid #000', paddingBottom: '10px' }}>
               <div>
                 <h1 style={{ margin: 0, fontSize: '22px', fontWeight: '900', letterSpacing: '-0.02em', color: '#1e1b4b' }}>
                   {headerTitle} — TALLER
@@ -278,7 +289,7 @@ export function POSWorkOrderModal({ order, items = [], advisor, isOpen, onClose 
               
               <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                 <img
-                  src={qrCodeUrl}
+                  src={qrCodeUrl || undefined}
                   alt="QR Tracking"
                   style={{ width: '65px', height: '65px', border: '1px solid #cbd5e1', borderRadius: '6px', padding: '2px' }}
                 />
@@ -290,7 +301,7 @@ export function POSWorkOrderModal({ order, items = [], advisor, isOpen, onClose 
             </div>
 
             {/* Job Details Meta Grid */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10px', background: '#f8fafc', padding: '12px', borderRadius: '8px', border: '1px solid #cbd5e1' }}>
+            <div className="work-order-document-meta" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10px', background: '#f8fafc', padding: '12px', borderRadius: '8px', border: '1px solid #cbd5e1' }}>
               <div>
                 <span style={{ fontSize: '11px', color: '#64748b', fontWeight: 'bold', display: 'block' }}>TRABAJO</span>
                 <strong style={{ fontSize: '14px', color: '#0f172a' }}>{order.jobName}</strong>
@@ -353,7 +364,7 @@ export function POSWorkOrderModal({ order, items = [], advisor, isOpen, onClose 
                 )}
                 {installationMapEmbedUrl && (
                   <iframe
-                    title="Mapa de instalación"
+                    title="Mapa de instalación" data-image-map-url={installationMapUrl || order.installationAddress}
                     src={installationMapEmbedUrl}
                     loading="lazy"
                     referrerPolicy="no-referrer-when-downgrade"
@@ -398,7 +409,7 @@ export function POSWorkOrderModal({ order, items = [], advisor, isOpen, onClose 
               <h3 style={{ margin: '0 0 8px 0', fontSize: '13px', fontWeight: '800', textTransform: 'uppercase' }}>
                 Productos & Acabados a Fabricar:
               </h3>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11.5px', textAlign: 'left' }}>
+              <div className="table-wrap work-order-document-table"><table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11.5px', textAlign: 'left' }}>
                 <thead>
                   <tr style={{ background: '#0f172a', color: '#fff' }}>
                     <th style={{ padding: '7px', border: '1px solid #0f172a' }}>#</th>
@@ -438,7 +449,7 @@ export function POSWorkOrderModal({ order, items = [], advisor, isOpen, onClose 
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </table></div>
             </div>
 
             {/* Special Instructions */}
@@ -460,7 +471,7 @@ export function POSWorkOrderModal({ order, items = [], advisor, isOpen, onClose 
             )}
 
             {/* Machine Operator Sign-off checkboxes */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px', marginTop: '8px', paddingTop: '10px', borderTop: '2px dashed #cbd5e1', fontSize: '11px' }}>
+            <div className="work-order-document-signoff" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px', marginTop: '8px', paddingTop: '10px', borderTop: '2px dashed #cbd5e1', fontSize: '11px' }}>
               <div style={{ border: '1px solid #cbd5e1', padding: '8px', borderRadius: '6px', textAlign: 'center' }}>
                 <span style={{ display: 'block', fontWeight: 'bold' }}>1. IMPRESIÓN</span>
                 <div style={{ height: '22px' }}></div>
