@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import type { Frame } from './engine';
+import { createLandscapes } from './landscapes';
+import { createAlternativeShips, shipColors } from './ships';
 
 const TRACK_WIDTH = 8.8;
 const LANE = 2.65;
@@ -25,6 +27,48 @@ const palette = [
     line: 0xca58ff,
     ground: 0x170b2a,
     fog: 0x2a1047,
+  },
+  {
+    sky: 0x369dce,
+    sun: 0xc4f7ff,
+    line: 0x83eaff,
+    ground: 0x0a263e,
+    fog: 0x173b55,
+  },
+  {
+    sky: 0xc72715,
+    sun: 0xffba35,
+    line: 0xff6a2e,
+    ground: 0x2b1017,
+    fog: 0x4d1b1c,
+  },
+  {
+    sky: 0x27a454,
+    sun: 0xa9fb83,
+    line: 0x41eca2,
+    ground: 0x092721,
+    fog: 0x0d422f,
+  },
+  {
+    sky: 0x273f8c,
+    sun: 0x8fc7ff,
+    line: 0x8ebfff,
+    ground: 0x070d21,
+    fog: 0x151e45,
+  },
+  {
+    sky: 0x5361c9,
+    sun: 0xcbe2ff,
+    line: 0x95b9ff,
+    ground: 0x11182c,
+    fog: 0x252b52,
+  },
+  {
+    sky: 0xe35b23,
+    sun: 0xffe49e,
+    line: 0xffce71,
+    ground: 0x331323,
+    fog: 0x57253a,
   },
 ];
 
@@ -101,6 +145,7 @@ export function createScene(canvas: HTMLCanvasElement) {
     sky: { value: new THREE.Color(palette[0].sky) },
     sun: { value: new THREE.Color(palette[0].sun) },
     hit: { value: 0 },
+    sector: { value: 1 },
   };
   const sky = new THREE.Mesh(
     new THREE.PlaneGeometry(2, 2),
@@ -112,13 +157,13 @@ export function createScene(canvas: HTMLCanvasElement) {
         'varying vec2 uvp; void main(){ uvp=uv; gl_Position=vec4(position.xy,0.,1.); }',
       fragmentShader: `
       varying vec2 uvp;
-      uniform float aspect,time,hit;
+      uniform float aspect,time,hit,sector;
       uniform vec3 sky,sun;
       float hash(vec2 v){return fract(sin(dot(v,vec2(127.1,311.7)))*43758.5453);}
       float mountain(float x,float phase){return abs(sin(x*6.1+phase)*.56+sin(x*12.4+phase*2.3)*.27+sin(x*27.1+phase)*.12);}
       void main(){
         vec2 uv=uvp; vec2 p=vec2((uv.x-.5)*aspect,uv.y-.74);
-        float h=uv.y; vec3 col=mix(vec3(.054,.014,.13), vec3(.005,.006,.055), smoothstep(.62,1.,h));
+        float nx=(uv.x-.5)*aspect; float h=uv.y; vec3 col=mix(vec3(.054,.014,.13), vec3(.005,.006,.055), smoothstep(.62,1.,h));
         col += sky*.39*exp(-abs(h-.65)*9.0);
         float halo=exp(-length(p)*7.2);
         col += sun*halo*.33;
@@ -130,8 +175,28 @@ export function createScene(canvas: HTMLCanvasElement) {
         float stripe=step(.24,fract((p.y+.18)*59.));
         float bars=mix(stripe,1.,smoothstep(-.035,.035,p.y));
         vec3 sunColor=mix(sky*.9,sun,smoothstep(-.18,.18,p.y));
-        col=mix(col,sunColor,disk*bars);
-        float nx=(uv.x-.5)*aspect;
+        float r=length(p);
+        if(sector==3.) {
+          col+=sun*(1.-smoothstep(.008,.027,abs(r-.154)))*.8;
+          col=mix(col,vec3(.013,.009,.044),1.-smoothstep(.145,.148,r));
+        } else if(sector==7.) {
+          vec2 q=p-vec2(.1,-.005); q=mat2(.94,.342,-.342,.94)*q;
+          float ring=1.-smoothstep(.008,.018,abs(length(vec2(q.x,q.y*2.8))-.25));
+          col=mix(col,sun*.65,ring*.7);
+          col=mix(col,mix(sky*.6,sun,.35+.3*sin(p.y*80.)),disk);
+        } else if(sector==9.) {
+          float ray=.45+.55*sin(atan(p.y,p.x)*21.+time*.36);
+          col+=sun*exp(-r*3.4)*ray*.32;
+          col=mix(col,sun,disk*.9);
+          col+=sun*(1.-smoothstep(.003,.013,abs(r-.225)))*.38;
+        } else {
+          col=mix(col,sunColor,disk*mix(bars,1.,step(3.,sector)));
+        }
+        if(sector==4. || sector==6. || sector==8.) {
+          float ribbon=abs(h-.79-sin(nx*6.+time*.12)*.025-sin(nx*12.)*.018);
+          col+=sky*exp(-ribbon*25.)*.40*step(.2,sin(nx*8.+time*.23));
+        }
+
         float farPeak=.635+mountain(nx+0.19,2.1)*.087;
         float nearPeak=.612+mountain(nx-0.14,4.2)*.07;
         col=mix(col,mix(vec3(.045,.012,.10),sky*.28,.24),1.-smoothstep(farPeak-.002,farPeak+.002,h));
@@ -171,7 +236,7 @@ export function createScene(canvas: HTMLCanvasElement) {
       float grid=abs(fract((wp.z-travel)*.2)-.5);
       float dash=1.-smoothstep(0.,.016+fwidth(grid),grid);
       vec3 floorColor=vec3(.055,.05,.14)+tint*(.035+.49*shoulder+.07*dash)+vec3(.09,.48,.87)*(lane*.26+boost*.25);
-      gl_FragColor=vec4(mix(floorColor,vec3(.16,.065,.27),smoothstep(28.,145.,d)),1.);
+      gl_FragColor=vec4(mix(floorColor,tint*.28+vec3(.035,.019,.055),smoothstep(28.,145.,d)),1.);
     }`,
   });
   const groundMat = new THREE.MeshBasicMaterial({ color: palette[0].ground });
@@ -326,6 +391,7 @@ export function createScene(canvas: HTMLCanvasElement) {
   }
   windows.count = windowCount;
   scene.add(buildings, windows, roofLights);
+  const renderLandscape = createLandscapes(scene);
 
   const ship = new THREE.Group();
   scene.add(ship);
@@ -385,6 +451,8 @@ export function createScene(canvas: HTMLCanvasElement) {
     ship.add(ring);
     box(0.085, 0.075, 0.46, pink, sign * 0.48, 0.23, 0.51, ship);
   }
+  const originalShipParts = [...ship.children];
+  const alternateShips = createAlternativeShips(ship);
   const thrusters: THREE.Sprite[] = [];
   for (const sign of [-1, 1]) {
     const spr = new THREE.Sprite(
@@ -451,6 +519,30 @@ export function createScene(canvas: HTMLCanvasElement) {
   shieldHalo.position.y = -0.14;
   ship.add(shieldHalo);
 
+  const magnetField = new THREE.Mesh(
+    new THREE.TorusGeometry(2.1, 0.045, 5, 42),
+    new THREE.MeshBasicMaterial({
+      color: 0xffb14e,
+      transparent: true,
+      opacity: 0.75,
+      depthWrite: false,
+    }),
+  );
+  magnetField.rotation.x = Math.PI / 2;
+  ship.add(magnetField);
+  const phaseField = new THREE.Mesh(
+    new THREE.SphereGeometry(1.85, 16, 9),
+    new THREE.MeshBasicMaterial({
+      color: 0xd19aff,
+      wireframe: true,
+      transparent: true,
+      opacity: 0.24,
+      depthWrite: false,
+    }),
+  );
+  phaseField.scale.set(1, 0.58, 1.22);
+  ship.add(phaseField);
+
   const MAX_OBJECTS = 96;
   const wallMat = material(0xf40c20, 0xff0624, 1.45);
   const wallGeo = new THREE.BoxGeometry(1.9, 2.5, 0.83);
@@ -485,7 +577,31 @@ export function createScene(canvas: HTMLCanvasElement) {
     cyan,
     MAX_OBJECTS,
   );
+  const magnetItems = new THREE.InstancedMesh(
+    new THREE.TorusGeometry(0.6, 0.18, 6, 24, Math.PI * 1.5),
+    material(0xff9b36, 0xff851f, 1.75),
+    MAX_OBJECTS,
+  );
+  const phaseItems = new THREE.InstancedMesh(
+    new THREE.TetrahedronGeometry(0.9),
+    material(0xc58aff, 0x9446ff, 1.7),
+    MAX_OBJECTS,
+  );
+  const phaseRings = new THREE.InstancedMesh(
+    new THREE.TorusGeometry(0.76, 0.045, 5, 24),
+    new THREE.MeshBasicMaterial({ color: 0xeac9ff }),
+    MAX_OBJECTS,
+  );
+  const repairItems = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(1.15, 0.37, 0.32),
+    material(0x8afaa4, 0x37fa73, 1.7),
+    MAX_OBJECTS * 2,
+  );
   const objects = [
+    magnetItems,
+    phaseItems,
+    phaseRings,
+    repairItems,
     walls,
     wallGlows,
     wallX,
@@ -526,9 +642,38 @@ export function createScene(canvas: HTMLCanvasElement) {
   const streaks = new THREE.LineSegments(streakGeo, streakMat);
   streaks.frustumCulled = false;
   scene.add(streaks);
+  // Distinct airborne snow, drifting embers, fireflies and sparks share one draw call.
+  const dustCount = 112;
+  const dustGeometry = new THREE.BufferGeometry();
+  const dustPositions = new Float32Array(dustCount * 3);
+  const dustSeeds = Array.from({ length: dustCount }, () => ({
+    x: (random() - 0.5) * 36,
+    y: 0.3 + random() * 8.4,
+    z: random() * 120,
+    phase: random() * Math.PI * 2,
+  }));
+  dustGeometry.setAttribute(
+    'position',
+    new THREE.BufferAttribute(dustPositions, 3).setUsage(
+      THREE.DynamicDrawUsage,
+    ),
+  );
+  const dustMaterial = new THREE.PointsMaterial({
+    map: glowMap,
+    color: palette[0].line,
+    size: 0.25,
+    transparent: true,
+    opacity: 0.65,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const dust = new THREE.Points(dustGeometry, dustMaterial);
+  dust.frustumCulled = false;
+  scene.add(dust);
 
   let previousTime = 0,
-    shownSector = 1,
+    shownSector = 0,
+    shownShip = -1,
     lastW = 0,
     lastH = 0,
     lastDistance = 0,
@@ -594,6 +739,10 @@ export function createScene(canvas: HTMLCanvasElement) {
     trackMat.uniforms.boost.value = s.boost;
     if (s.sector !== shownSector) {
       shownSector = s.sector;
+      skyUniforms.sector.value = s.sector;
+      buildings.visible = windows.visible = roofLights.visible = s.sector <= 3;
+      crossLines.visible = s.sector !== 7;
+      ground.visible = s.sector !== 7;
       const p =
         palette[Math.max(0, Math.min(palette.length - 1, s.sector - 1))];
       skyUniforms.sky.value.set(p.sky);
@@ -604,7 +753,11 @@ export function createScene(canvas: HTMLCanvasElement) {
       (scene.fog as THREE.FogExp2).color.set(p.fog);
       rim.color.set(p.line);
       streakMat.color.set(p.line);
+      dustMaterial.color.set(s.sector === 4 ? 0xe4faff : p.sun);
+      dustMaterial.size = s.sector === 4 ? 0.34 : s.sector === 9 ? 0.55 : 0.24;
+      dust.visible = s.sector >= 4;
     }
+    renderLandscape(s.sector, travel, time);
     skyUniforms.time.value = time;
     skyUniforms.hit.value = s.hit;
     lastX = THREE.MathUtils.lerp(lastX, s.x * LANE, 1 - Math.exp(-dt * 15));
@@ -613,6 +766,25 @@ export function createScene(canvas: HTMLCanvasElement) {
     ship.rotation.z = bank;
     ship.rotation.x = Math.sin(time * 2.6) * 0.025;
     shadow.position.x = lastX;
+    const shipIndex = THREE.MathUtils.clamp(s.ship ?? 0, 0, 4);
+    if (shipIndex !== shownShip) {
+      shownShip = shipIndex;
+      originalShipParts.forEach((part) => {
+        part.visible = shipIndex === 0;
+      });
+      alternateShips.forEach((part, i) => {
+        part.visible = shipIndex === i + 1;
+      });
+      for (const jet of jets) jet.material.color.set(shipColors[shipIndex]);
+      for (const thruster of thrusters)
+        thruster.material.color.set(shipColors[shipIndex]);
+    }
+    magnetField.visible = s.magnet > 0;
+    const magnetPulse = 1 + Math.sin(time * 7) * 0.17;
+    magnetField.scale.setScalar(magnetPulse);
+    phaseField.visible = s.ghost > 0;
+    phaseField.rotation.y = time * 1.2;
+    phaseField.material.opacity = 0.24 + Math.sin(time * 8) * 0.08;
     shieldBubble.visible = shieldHalo.visible = s.shield;
     shieldBubble.rotation.y = time * 0.8;
     shieldHalo.rotation.z = time * 1.4;
@@ -648,7 +820,10 @@ export function createScene(canvas: HTMLCanvasElement) {
     pylons.instanceMatrix.needsUpdate = true;
     let wc = 0,
       gc = 0,
-      sc = 0;
+      sc = 0,
+      mc = 0,
+      pc = 0,
+      rc = 0;
     for (const obj of s.objects) {
       if (obj.z < -4 || obj.z > WORLD_DEPTH) continue;
       const z = -obj.z,
@@ -670,12 +845,50 @@ export function createScene(canvas: HTMLCanvasElement) {
         instance(shields, sc, x, y, z, 1, 1, 1, 0, time * 1.7);
         instance(shieldEdges, sc, x, y, z, 1, 1, 1, 0, time * 0.8);
         sc++;
+      } else if (obj.kind === 'magnet' && mc < MAX_OBJECTS) {
+        instance(
+          magnetItems,
+          mc++,
+          x,
+          1.06 + Math.sin(time * 4 + obj.id) * 0.14,
+          z,
+          1,
+          1,
+          1,
+          0,
+          time * 1.8,
+          Math.PI * 0.25,
+        );
+      } else if (obj.kind === 'phase' && pc < MAX_OBJECTS) {
+        const y = 1.04 + Math.sin(time * 3 + obj.id) * 0.15;
+        instance(phaseItems, pc, x, y, z, 1, 1, 1, time * 0.6, time * 1.5);
+        instance(phaseRings, pc++, x, y, z, 1, 1, 1, time * 0.9, time * 1.2);
+      } else if (obj.kind === 'repair' && rc < MAX_OBJECTS) {
+        const y = 1.05 + Math.sin(time * 3 + obj.id) * 0.15;
+        instance(repairItems, rc * 2, x, y, z, 1, 1, 1, 0, time * 1.5);
+        instance(
+          repairItems,
+          rc * 2 + 1,
+          x,
+          y,
+          z,
+          1,
+          1,
+          1,
+          0,
+          time * 1.5,
+          Math.PI / 2,
+        );
+        rc++;
       }
     }
     walls.count = wc;
     wallGlows.count = wallX.count = wc * 2;
     gems.count = gemEdges.count = gc;
     shields.count = shieldEdges.count = sc;
+    magnetItems.count = mc;
+    phaseItems.count = phaseRings.count = pc;
+    repairItems.count = rc * 2;
     for (const mesh of objects) mesh.instanceMatrix.needsUpdate = true;
     seeds.forEach((p, i) => {
       const z = 10 - ((p.z + 125 - (travel % 125)) % 125);
@@ -686,8 +899,16 @@ export function createScene(canvas: HTMLCanvasElement) {
           p.y,
           z,
           p.x,
-          p.y,
-          z - p.length * (0.45 + s.speed / 30 + s.boost * 2),
+          p.y +
+            (s.sector === 5
+              ? p.length * 0.75
+              : s.sector === 8
+                ? -p.length * 0.68
+                : 0),
+          z -
+            p.length *
+              (0.45 + s.speed / 30 + s.boost * 2) *
+              (s.sector === 4 ? 0.28 : 1),
         ],
         offset,
       );
@@ -695,6 +916,27 @@ export function createScene(canvas: HTMLCanvasElement) {
     streakGeo.attributes.position.needsUpdate = true;
     streakMat.opacity =
       0.29 + s.boost * 0.45 + Math.max(0, s.speed - 18) * 0.006;
+    if (dust.visible) {
+      dustSeeds.forEach((p, i) => {
+        const z = 9 - ((p.z + 120 - (travel % 120)) % 120);
+        const drift = Math.sin(time * 0.8 + p.phase);
+        const rise =
+          s.sector === 5 || s.sector === 9
+            ? time * 1.15
+            : s.sector === 4
+              ? -time * 0.7
+              : 0;
+        dustPositions.set(
+          [
+            p.x + drift * (s.sector === 8 ? 2.1 : 0.5),
+            (((p.y + rise) % 9) + 9) % 9,
+            z,
+          ],
+          i * 3,
+        );
+      });
+      dustGeometry.attributes.position.needsUpdate = true;
+    }
     renderer.render(scene, camera);
   }
   function dispose() {
@@ -704,8 +946,10 @@ export function createScene(canvas: HTMLCanvasElement) {
       if (
         obj instanceof THREE.Mesh ||
         obj instanceof THREE.LineSegments ||
+        obj instanceof THREE.Points ||
         obj instanceof THREE.Sprite
       ) {
+        if (obj instanceof THREE.InstancedMesh) obj.dispose();
         if (obj.geometry && !seenGeometries.has(obj.geometry)) {
           seenGeometries.add(obj.geometry);
           obj.geometry.dispose();

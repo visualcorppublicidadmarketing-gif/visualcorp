@@ -2,7 +2,12 @@
 /dist/
 /context/
 /docs/
-/supabase/
+/supabase/*
+!/supabase/functions/
+/supabase/functions/*
+!/supabase/functions/_shared/
+/supabase/functions/_shared/*
+!/supabase/functions/_shared/prisma-engine.ts
 /backups/
 /src/legacy-reference/
 /.github/

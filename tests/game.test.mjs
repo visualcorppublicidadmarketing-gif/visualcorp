@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createGame } from '../src/game/engine.ts';
+import { createGame, replay } from '../src/game/engine.ts';
 
 test('menu animates, start resets, movement and pause respect phase', () => {
   const events = [];
@@ -81,9 +81,71 @@ test('generated rows remain navigable and game can reach all sectors and victory
     maxSector = Math.max(maxSector, state.sector);
   }
   assert.ok(sawGate);
-  assert.equal(maxSector, 3);
-  assert.equal(state.distance, 2400);
+  assert.equal(maxSector, 9);
+  assert.equal(state.distance, 5400);
   assert.equal(state.phase, 'won');
   assert.equal(events.filter((e) => e === 'won').length, 1);
   assert.ok(state.speed <= 44);
+});
+
+test('seeded replay matches fixed ticks regardless of frame batching', () => {
+  const moves = [
+    [0, 1],
+    [120, -1],
+    [240, -1],
+    [360, 1],
+    [600, 1],
+  ];
+  const game = createGame(() => {});
+  game.start(0xfedcba98);
+  let index = 0;
+  while (game.state.phase === 'playing') {
+    while (index < moves.length && moves[index][0] === game.state.tick) {
+      game.move(moves[index++][1]);
+    }
+    game.step(1 / 60);
+  }
+  assert.deepEqual(replay(0xfedcba98, moves), game.state);
+  const a = createGame(() => {}),
+    b = createGame(() => {});
+  a.start(42);
+  b.start(42);
+  a.step(1);
+  for (let i = 0; i < 60; i++) b.step(1 / 60);
+  assert.deepEqual(a.state, b.state);
+});
+
+test('new pickups attract gems, pass walls and repair lives', () => {
+  const game = createGame(() => {});
+  game.start(7, 4, 5);
+  assert.equal(game.state.ship, 4);
+  assert.equal(game.state.sector, 5);
+  const collect = (kind, lane = 0) => {
+    game.state.objects = [{ id: 1, lane, z: 0.1, kind }];
+    game.step(1 / 60);
+  };
+  collect('magnet');
+  assert.ok(game.state.magnet > 0);
+  collect('gem', 1);
+  assert.equal(game.state.gems, 1);
+  collect('wall');
+  assert.equal(game.state.lives, 2);
+  collect('repair');
+  assert.equal(game.state.lives, 3);
+  collect('phase');
+  assert.ok(game.state.ghost > 0);
+  collect('wall');
+  assert.equal(game.state.lives, 3);
+});
+
+test('terminal event sees the final tick', () => {
+  let seen = -1;
+  const game = createGame((e) => {
+    if (e === 'lost') seen = game.state.tick;
+  });
+  game.start(1);
+  game.state.lives = 1;
+  game.state.objects = [{ id: 1, lane: 0, z: 0.1, kind: 'wall' }];
+  game.step(1 / 60);
+  assert.equal(seen, 1);
 });

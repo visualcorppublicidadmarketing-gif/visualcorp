@@ -1,0 +1,303 @@
+.rush .rush-hub,
+.rush-dock,
+.rush-powers {
+  position: absolute;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: center;
+}
+.rush .rush-hub {
+  left: var(--edge);
+  top: 50%;
+  translate: 0 -50%;
+  flex-direction: column;
+}
+.rush .rush-hub button {
+  width: 160px;
+  height: 68px;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-content: center;
+  justify-items: start;
+  gap: 2px 12px;
+  background: linear-gradient(115deg, #19163aef, #080e22da);
+  text-align: left;
+  font-size: 16px;
+}
+.rush-hub svg {
+  grid-row: span 2;
+  color: var(--cyan);
+  width: 22px;
+}
+.rush-hub button:nth-child(2) svg {
+  color: #e392ff;
+}
+.rush-hub button:last-child svg,
+.league-row > svg {
+  color: #ffca65;
+}
+.rush-hub small {
+  font-size: 11px;
+  color: #d8d9f8;
+  font-weight: 500;
+}
+.rush-dock {
+  background: linear-gradient(150deg, #18173fee, #09091aeb);
+  border: 1px solid #91f2ff60;
+  border-radius: 24px;
+  top: 11%;
+  left: 50%;
+  translate: -50% 0;
+  flex-direction: column;
+  text-align: center;
+  width: min(440px, 94%);
+  padding: 20px;
+  max-height: 55%;
+  overflow: auto;
+  touch-action: pan-y;
+  justify-content: safe center;
+}
+.rush-dock small {
+  color: var(--cyan);
+  letter-spacing: 0.15em;
+}
+.rush-dock h2 {
+  font:
+    400 clamp(30px, 5vw, 54px)/1 BebasKai,
+    Impact,
+    sans-serif;
+  margin: 0;
+}
+.rush-dock > div,
+.league-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+}
+.rush-dock > div button {
+  padding: 0 10px;
+  gap: 5px;
+}
+.rush-dock button[aria-pressed='true'],
+.league button[aria-pressed='true'] {
+  border-color: currentColor;
+  background: #363361;
+}
+.rush-dock p,
+.league .rush-panel p {
+  font-size: 13px;
+  color: #d0d3f3;
+  margin: 0;
+  text-align: center;
+}
+.rush-powers {
+  top: 24%;
+  left: 50%;
+  translate: -50% 0;
+  width: 94%;
+  flex-wrap: wrap;
+  pointer-events: none;
+  gap: 5px;
+}
+.rush-powers b {
+  display: flex;
+  align-items: center;
+  background: #130f32de;
+  border-radius: 20px;
+  color: #a7fff1;
+  padding: 5px 11px;
+  font-size: 13px;
+  gap: 6px;
+}
+.rush-powers svg {
+  width: 16px;
+  height: 16px;
+}
+.rush .rush-panel {
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+}
+.rush:has(.rush-panel),
+.rush:has(.rush-dock) {
+  touch-action: pan-y;
+}
+.rush .league .rush-panel {
+  width: min(94%, 490px);
+  gap: 14px;
+}
+.league-row {
+  width: 100%;
+  justify-content: space-between;
+}
+.league-row button {
+  font-size: 13px;
+  flex: 1;
+}
+.league-row:first-child button {
+  flex: none;
+}
+.league .rush-panel ol {
+  list-style: none;
+  width: 100%;
+  padding: 0;
+  margin: 0;
+}
+.league li {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  padding: 12px 6px;
+  border-bottom: 1px solid #ffffff23;
+}
+.league li.mine {
+  background: #144359;
+  border-radius: 10px;
+}
+.league li:nth-child(-n + 3) b {
+  color: #ffd064;
+}
+.league .rush-panel li strong {
+  font:
+    400 23px BebasKai,
+    Impact,
+    sans-serif;
+  margin-left: auto;
+}
+.league .rush-panel li small {
+  display: block;
+  letter-spacing: 0;
+  font-size: 11px;
+  color: #c6c3da;
+}
+.rush .league .rush-panel > small {
+  letter-spacing: 0.1em;
+}
+@media (max-width: 850px) and (orientation: portrait) {
+  .rush .rush-hub {
+    left: 50%;
+    top: 51%;
+    translate: -50% -50%;
+    width: min(94%, 450px);
+    flex-direction: row;
+    gap: 6px;
+  }
+  .rush .rush-hub button {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    gap: 4px;
+    text-align: center;
+    font-size: 14px;
+    padding: 6px 2px;
+    height: 86px;
+  }
+  .rush .rush-hub small {
+    font-size: 10px;
+  }
+  .rush-dock {
+    top: 14%;
+    padding: 16px 10px;
+  }
+  .rush-dock > div button {
+    padding: 0 8px;
+  }
+}
+@media (max-height: 540px) {
+  .rush .rush-hub {
+    gap: 4px;
+    top: 55%;
+  }
+  .rush .rush-hub button {
+    height: 42px;
+    width: 120px;
+    font-size: 12px;
+    padding: 4px 8px;
+    gap: 0 6px;
+  }
+  .rush-hub small {
+    font-size: 9px;
+  }
+  .rush-dock {
+    top: 22%;
+    gap: 5px;
+    left: 3%;
+    translate: none;
+    width: 40%;
+    max-height: 74%;
+    padding: 10px;
+  }
+  .rush-dock p {
+    font-size: 11px;
+  }
+  .rush-dock button {
+    height: 36px;
+    padding: 0 6px;
+    font-size: 13px;
+  }
+  .rush-dock > div button {
+    padding: 0 6px;
+  }
+  .rush-dock small {
+    letter-spacing: 0;
+  }
+}
+
+.rush-checkpoint {
+  position: absolute;
+  left: 50%;
+  translate: -50%;
+  top: 16%;
+  font:
+    400 clamp(22px, 4vw, 48px) BebasKai,
+    Impact,
+    sans-serif;
+  letter-spacing: 0.09em;
+  color: white;
+  filter: drop-shadow(0 0 12px #c64aff);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.rush-charge {
+  display: flex;
+  gap: 4px;
+  justify-content: center;
+  margin: 0 auto 5px;
+}
+.rush-charge i {
+  width: 16px;
+  height: 4px;
+  transform: skew(-20deg);
+  background: #ffffff4f;
+}
+.rush-charge i[data-lit='true'] {
+  background: #77fffb;
+  box-shadow: 0 0 10px #38fff8;
+}
+@media (orientation: portrait) {
+  .rush-checkpoint {
+    top: 29%;
+  }
+}
+@media (max-height: 540px) {
+  .rush-speed {
+    left: 24%;
+    bottom: 4%;
+  }
+  .rush-checkpoint {
+    top: 20%;
+    font-size: 20px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .rush-checkpoint {
+    animation: rush-reveal 0.4s ease-out both;
+  }
+  @keyframes rush-reveal {
+    from {
+      opacity: 0;
+      transform: scale(0.82);
+    }
+  }
+}
