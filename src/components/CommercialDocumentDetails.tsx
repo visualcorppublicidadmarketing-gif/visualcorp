@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState, useCallback } from 'react';
+import React, { lazy, Suspense, useEffect, useMemo, useState, useCallback } from 'react';
 import {
   AlertCircle,
   CalendarDays,
@@ -29,6 +29,8 @@ import { RichTextContent } from './commercial/RichTextContent';
 import { snapshotCommercialFinishing } from '../lib/commercialFinishing';
 import { canAdminDeleteSales } from '../lib/adminCashSalesControl';
 import { AdminDeleteRecordModal } from './AdminDeleteRecordModal';
+
+const ExecutiveQuotePdfModal = lazy(() => import('./ExecutiveQuotePdfModal'));
 
 export type CommercialDocumentKind = 'quote' | 'sale';
 
@@ -133,6 +135,7 @@ export function CommercialDocumentDetails({ kind, documentId, initialDocument, c
   const { organizationId, roles, hasPermission } = useAuth();
   const { data } = useWorkspace();
   const [document, setDocument] = useState<Record<string, any> | null>(initialDocument || null);
+  const [proformaOpen, setProformaOpen] = useState(false);
   const [loading, setLoading] = useState(!initialDocument);
   const [error, setError] = useState('');
   const products = useMemo(() => new Map<string, any>((data.catalog || []).map((product: any) => [String(product.id), product])), [data.catalog]);
@@ -448,7 +451,7 @@ export function CommercialDocumentDetails({ kind, documentId, initialDocument, c
     const rows = isQuote
       ? (Array.isArray(document.items) ? document.items : []).map((line: any, index: number) => {
         const product = products.get(String(line.product_id));
-        const lineTotal = numberOrNull(line.total) ?? numberOrNull(line[quoteTierKey(document.chosen_tier)]);
+        const lineTotal = numberOrNull(line.total) ?? numberOrNull(line.line_total) ?? numberOrNull(line[quoteTierKey(document.chosen_tier)]);
         const billedQuantity = numberOrNull(line.quantity);
         const pieceQuantity = numberOrNull(line.piece_quantity);
         const isMeasuredArea = Boolean(product?.mode === 'area' || (line.width_cm && line.height_cm));
@@ -549,6 +552,45 @@ export function CommercialDocumentDetails({ kind, documentId, initialDocument, c
 
   return (
     <div className={`commercial-detail${compact ? ' is-compact' : ''}`}>
+      {isQuote && proformaOpen && (
+        <Suspense fallback={<Spinner label="Cargando proforma…" />}>
+          <ExecutiveQuotePdfModal
+            isOpen
+            onClose={() => setProformaOpen(false)}
+            quote={{
+              ...document,
+              customer_document: quoteDetails.customer_document || quoteDetails.customer?.document_reference || document.customer_document,
+              customer_email: quoteDetails.customer_email || quoteDetails.customer?.email || document.customer_email,
+              customer_address: quoteDetails.installation?.address || document.customer_address,
+              validity_days: quoteDetails.validity_days ?? document.validity_days,
+              notes: quoteDetails.notes || document.notes,
+              subtotal: quoteSubtotal ?? undefined,
+              subtotal_15: quoteFinancial.subtotal_15 ?? quoteSubtotal ?? undefined,
+              subtotal_0: quoteFinancial.subtotal_0 ?? 0,
+              discount_amount: quoteDiscount ?? undefined,
+              discount_percent: quoteFinancial.discount_percent,
+              shipping_cost: quoteShipping ?? undefined,
+              tax_amount: taxAmount ?? undefined,
+              tax_rate: taxRate ?? undefined,
+              tax_applied: quoteFinancial.iva_applied ?? undefined,
+              total: quoteTotal ?? undefined,
+              deposit_amount: quoteFinancial.deposit_amount,
+              remaining_balance: quoteFinancial.balance_amount,
+              items: lineRows.map((line, index) => ({
+                ...document.items[index],
+                id: line.key,
+                name: line.title,
+                description: [line.description, line.option, ...line.finishingDetails].filter(Boolean).join(' · '),
+                category: line.category,
+                quantity: line.billedQuantity ?? line.quantity ?? 1,
+                unit: line.billedUnit,
+                unit_price: line.unitPrice ?? 0,
+                line_total: line.lineTotal ?? undefined,
+              })),
+            }}
+          />
+        </Suspense>
+      )}
       {/* Top action toolbar during edit mode */}
       {isEditing && (
         <section className="commercial-edit-bar" aria-label="Controles de edición">
@@ -608,6 +650,12 @@ export function CommercialDocumentDetails({ kind, documentId, initialDocument, c
           </div>
 
           <div className="commercial-detail-overview-actions">
+            {isQuote && !isEditing && lineRows.length > 0 && (
+              <button type="button" className="commercial-detail-action-btn" onClick={() => setProformaOpen(true)}>
+                <FileText size={13} />
+                <span>Ver proforma</span>
+              </button>
+            )}
             {!isQuote && (
               <button
                 type="button"
