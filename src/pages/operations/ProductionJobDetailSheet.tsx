@@ -33,6 +33,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../auth/AuthProvider';
 import { supabase } from '../../lib/supabaseClient';
+import { ProductionWorkOrderDocument } from './ProductionWorkOrderDocument';
 import { Sheet, useConfirm } from '../../components/ui/OperationalKit';
 import { DateTimePicker } from '../../components/ui/Calendar';
 import { ChatterDrawer360 } from '../../components/ui/ChatterDrawer360';
@@ -251,6 +252,7 @@ export function ProductionJobDetailSheet({
   const perms = useMemo(() => resolveProductionPermissions(auth), [auth]);
 
   // Estados de datos remotos
+  const [orderDocumentId, setOrderDocumentId] = useState<string | null>(null);
   const [job, setJob] = useState<ProductionJob | null>(null);
   const [steps, setSteps] = useState<ProductionStep[]>([]);
   const [stepChecks, setStepChecks] = useState<ProductionStepCheck[]>([]);
@@ -1309,6 +1311,7 @@ export function ProductionJobDetailSheet({
                   )}
                 </div>
                 <h3>{getWorkOrderDisplayTitle(job)}</h3>
+                <button type="button" className="button button-outline" onClick={() => setOrderDocumentId(job.id)}><ClipboardCheck size={15}/> Ver orden de trabajo</button>
                 {getWorkOrderDisplayTitle(job) !== job.title && (
                   <p>
                     <b>Concepto de venta:</b> {job.title}
@@ -2586,6 +2589,9 @@ export function ProductionJobDetailSheet({
           )}
         </div>
       </Sheet>
+      {open && job && job.id === jobId && orderDocumentId === job.id && !unauthorizedMessage && !loadError && (
+        <ProductionWorkOrderDocument job={job} steps={steps} onClose={() => setOrderDocumentId(null)} />
+      )}
 
       {/* DRAWER DE CHATTER 360 INTEGRADO */}
       {job && (
