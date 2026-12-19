@@ -39,3 +39,8 @@
   .work-order-document-meta { grid-template-columns:repeat(2,minmax(0,1fr))!important; }
   .work-order-document-signoff { grid-template-columns:repeat(2,minmax(0,1fr))!important; }
 }
+
+/* Keep the legacy workshop sheet inside the modal while its table scrolls alone. */
+.pos-work-order-modal { grid-template-columns:minmax(0,1fr); overflow-x:hidden; }
+.printable-work-order { width:100%; grid-template-columns:minmax(0,1fr); }
+.printable-work-order > *, .work-order-document-header > *, .work-order-document-meta > div { min-width:0; max-width:100%; }
