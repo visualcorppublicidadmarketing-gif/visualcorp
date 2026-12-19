@@ -144,6 +144,9 @@ export function ExecutiveQuotePdfModal({
   const visible = isOpen ?? open ?? false;
   const { data } = useWorkspace();
   const [copied, setCopied] = useState(false);
+  const sheetRef = useRef<HTMLElement>(null);
+  const [exporting, setExporting] = useState<'png' | 'jpg' | null>(null);
+  const [imageError, setImageError] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
 
@@ -312,6 +315,21 @@ export function ExecutiveQuotePdfModal({
   const verificationUrl = `${window.location.origin}/seguimiento/${encodeURIComponent(quoteCode)}`;
   const paymentOptionsUrl = `${window.location.origin}/pagos`;
 
+  async function exportImage(format: 'png' | 'jpg') {
+    const sheet = sheetRef.current;
+    if (!sheet || exporting) return;
+    setImageError(false);
+    setExporting(format);
+    try {
+      const { downloadOrderImage } = await import('./downloadOrderImage');
+      if (sheetRef.current === sheet) await downloadOrderImage(sheet, format, quoteCode);
+    } catch {
+      setImageError(true);
+    } finally {
+      setExporting(null);
+    }
+  }
+
   // Acciones: Imprimir / Guardar como PDF
   const handlePrint = useCallback(() => {
     window.print();
@@ -461,6 +479,21 @@ export function ExecutiveQuotePdfModal({
               <span>Guardar PDF</span>
             </button>
 
+            {variant === 'pos' && (['png', 'jpg'] as const).map(format => (
+              <button
+                key={format}
+                type="button"
+                className="eq-btn eq-btn-secondary"
+                disabled={!!exporting}
+                aria-busy={exporting === format}
+                aria-label={'Descargar ' + format.toUpperCase()}
+                onClick={() => void exportImage(format)}
+              >
+                <Download size={15} aria-hidden="true" />
+                <span>{format.toUpperCase()}</span>
+              </button>
+            ))}
+
             {variant === 'quote' && <button
               type="button"
               className="eq-btn eq-btn-whatsapp"
@@ -491,13 +524,16 @@ export function ExecutiveQuotePdfModal({
               <X size={17} aria-hidden="true" />
             </button>
           </div>
+          {variant === 'pos' && <span className="eq-image-status" role="status">
+            {exporting ? 'Preparando ' + exporting.toUpperCase() + '…' : imageError ? 'No se pudo generar la imagen. Vuelve a intentarlo o guarda el PDF.' : ''}
+          </span>}
         </header>
 
         {/* ====================================================================
             HOJA A4 IMPRESA OFICIAL DE VISUAL CORP
             ==================================================================== */}
         <div className="eq-pdf-sheet-wrapper">
-          <article className={`eq-pdf-sheet is-${variant}`} id="printable-quote-sheet">
+          <article ref={sheetRef} className={`eq-pdf-sheet is-${variant}`} id="printable-quote-sheet">
             <div className="eq-pdf-brand-strip" aria-hidden="true" />
 
             {/* Cabecera Oficial de Visual Corp */}

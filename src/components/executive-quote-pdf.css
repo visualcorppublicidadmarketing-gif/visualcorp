@@ -1520,3 +1520,16 @@ dialog.eq-pdf-overlay::backdrop {
     display: none !important;
   }
 }
+
+.eq-image-status:not(:empty) {
+  flex: 1 0 100%;
+  color: #fff;
+  font-size: 13px;
+}
+
+.eq-image-status:empty { display: none; }
+.eq-pdf-toolbar .eq-btn:disabled { opacity: .7; cursor: wait; }
+
+@media (max-width: 580px) {
+  .eq-pdf-toolbar-actions .eq-btn[aria-busy] { flex-basis: 28%; }
+}
