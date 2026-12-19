@@ -324,7 +324,7 @@ export function ExecutiveQuotePdfModal({
     setExporting(format);
     try {
       const { downloadOrderImage } = await import('./downloadOrderImage');
-      if (sheetRef.current === sheet) await downloadOrderImage(sheet, format, quoteCode);
+      if (sheetRef.current === sheet) await downloadOrderImage(sheet, format, quoteCode, variant);
     } catch {
       setImageError(true);
     } finally {
@@ -459,6 +459,7 @@ export function ExecutiveQuotePdfModal({
       className="eq-pdf-overlay"
       aria-labelledby="eq-pdf-title"
       onCancel={(event) => { event.preventDefault(); handleClose(); }}
+      onKeyDown={(event) => { if (event.key === 'Escape' || event.key === 'Tab') event.stopPropagation(); }}
       onClick={(e) => {
         if (e.target === e.currentTarget) handleClose();
       }}
@@ -502,7 +503,7 @@ export function ExecutiveQuotePdfModal({
               <span>Guardar PDF</span>
             </button>
 
-            {variant === 'pos' && (['png', 'jpg'] as const).map(format => (
+            {(['png', 'jpg'] as const).map(format => (
               <button
                 key={format}
                 type="button"
@@ -517,7 +518,7 @@ export function ExecutiveQuotePdfModal({
               </button>
             ))}
 
-            {variant === 'pos' && <button
+            <button
               type="button"
               className="eq-btn eq-btn-secondary"
               disabled={!!exporting}
@@ -526,7 +527,7 @@ export function ExecutiveQuotePdfModal({
             >
               {imageCopied ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
               <span>Copiar imagen</span>
-            </button>}
+            </button>
 
             {variant === 'quote' && <button
               type="button"
@@ -558,9 +559,9 @@ export function ExecutiveQuotePdfModal({
               <X size={17} aria-hidden="true" />
             </button>
           </div>
-          {variant === 'pos' && <span className="eq-image-status" role="status">
+          <span className="eq-image-status" role="status">
             {exporting === 'copy' ? 'Copiando imagen…' : exporting ? 'Preparando ' + exporting.toUpperCase() + '…' : imageError ? 'No se pudo completar la acción. Vuelve a intentarlo o descarga el PNG.' : imageCopied ? 'Imagen copiada. Ya puedes pegarla en otra aplicación.' : ''}
-          </span>}
+          </span>
         </header>
 
         {/* ====================================================================

@@ -3639,8 +3639,8 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
          <ExecutiveQuotePdfModal
            isOpen
            onClose={() => setIsExecutivePreviewOpen(false)}
-           quote={posPreviewDocument}
-           variant="pos"
+           quote={commercialMode==='quote'&&!form.quoteId?{...posPreviewDocument, status:'Borrador', validity_days:Number(quoteValidityDays)||undefined, notes:quoteNotes.trim(), deposit_amount:quoteDepositAmount, remaining_balance:quoteBalanceAmount}:posPreviewDocument}
+           variant={commercialMode==='quote'&&!form.quoteId?'quote':'pos'}
          />
        </Suspense>
      )}

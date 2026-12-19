@@ -55,11 +55,11 @@ export async function renderOrderImage(sheet: HTMLElement, format: 'png' | 'jpg'
   }
 }
 
-export async function downloadOrderImage(sheet: HTMLElement, format: 'png' | 'jpg', code: string) {
+export async function downloadOrderImage(sheet: HTMLElement, format: 'png' | 'jpg', code: string, variant: 'quote' | 'pos' = 'pos') {
   const blob = await renderOrderImage(sheet, format);
   const link = document.createElement('a');
   const id = code.trim().replace(/[^\w-]+/g, '-').slice(0, 64) || new Date().toISOString().replace(/\D/g, '').slice(0, 14);
-  link.download = 'Orden-POS-' + id + '.' + format;
+  link.download = (variant === 'quote' ? 'Proforma-' : 'Orden-POS-') + id + '.' + format;
   const url = URL.createObjectURL(blob);
   link.href = url;
   document.body.appendChild(link);
