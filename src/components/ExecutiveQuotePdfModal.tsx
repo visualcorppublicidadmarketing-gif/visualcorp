@@ -145,8 +145,9 @@ export function ExecutiveQuotePdfModal({
   const { data } = useWorkspace();
   const [copied, setCopied] = useState(false);
   const sheetRef = useRef<HTMLElement>(null);
-  const [exporting, setExporting] = useState<'png' | 'jpg' | null>(null);
+  const [exporting, setExporting] = useState<'png' | 'jpg' | 'copy' | null>(null);
   const [imageError, setImageError] = useState(false);
+  const [imageCopied, setImageCopied] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
 
@@ -319,10 +320,32 @@ export function ExecutiveQuotePdfModal({
     const sheet = sheetRef.current;
     if (!sheet || exporting) return;
     setImageError(false);
+    setImageCopied(false);
     setExporting(format);
     try {
       const { downloadOrderImage } = await import('./downloadOrderImage');
       if (sheetRef.current === sheet) await downloadOrderImage(sheet, format, quoteCode);
+    } catch {
+      setImageError(true);
+    } finally {
+      setExporting(null);
+    }
+  }
+
+  async function copyOrderImage() {
+    const sheet = sheetRef.current;
+    if (!sheet || exporting) return;
+    setImageError(false);
+    setImageCopied(false);
+    setExporting('copy');
+    try {
+      if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') {
+        throw new Error('Portapapeles de imágenes no disponible');
+      }
+      // Register the write during the click, before asynchronous rendering.
+      const png = import('./downloadOrderImage').then(({ renderOrderImage }) => renderOrderImage(sheet, 'png'));
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
+      setImageCopied(true);
     } catch {
       setImageError(true);
     } finally {
@@ -494,6 +517,17 @@ export function ExecutiveQuotePdfModal({
               </button>
             ))}
 
+            {variant === 'pos' && <button
+              type="button"
+              className="eq-btn eq-btn-secondary"
+              disabled={!!exporting}
+              aria-busy={exporting === 'copy'}
+              onClick={() => void copyOrderImage()}
+            >
+              {imageCopied ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
+              <span>Copiar imagen</span>
+            </button>}
+
             {variant === 'quote' && <button
               type="button"
               className="eq-btn eq-btn-whatsapp"
@@ -525,7 +559,7 @@ export function ExecutiveQuotePdfModal({
             </button>
           </div>
           {variant === 'pos' && <span className="eq-image-status" role="status">
-            {exporting ? 'Preparando ' + exporting.toUpperCase() + '…' : imageError ? 'No se pudo generar la imagen. Vuelve a intentarlo o guarda el PDF.' : ''}
+            {exporting === 'copy' ? 'Copiando imagen…' : exporting ? 'Preparando ' + exporting.toUpperCase() + '…' : imageError ? 'No se pudo completar la acción. Vuelve a intentarlo o descarga el PNG.' : imageCopied ? 'Imagen copiada. Ya puedes pegarla en otra aplicación.' : ''}
           </span>}
         </header>
 

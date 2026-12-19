@@ -1,6 +1,6 @@
 import html2canvas from 'html2canvas';
 
-export async function downloadOrderImage(sheet: HTMLElement, format: 'png' | 'jpg', code: string) {
+export async function renderOrderImage(sheet: HTMLElement, format: 'png' | 'jpg') {
   await document.fonts.ready;
   await Promise.all(Array.from(sheet.querySelectorAll('img'), image => image.decode()));
 
@@ -49,16 +49,21 @@ export async function downloadOrderImage(sheet: HTMLElement, format: 'png' | 'jp
     const mime = format === 'jpg' ? 'image/jpeg' : 'image/png';
     const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, mime, 0.96));
     if (!blob?.size || blob.type !== mime) throw new Error('Imagen no disponible');
-    const link = document.createElement('a');
-    const id = code.trim().replace(/[^\w-]+/g, '-').slice(0, 64) || new Date().toISOString().replace(/\D/g, '').slice(0, 14);
-    link.download = 'Orden-POS-' + id + '.' + format;
-    const url = URL.createObjectURL(blob);
-    link.href = url;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+    return blob;
   } finally {
     canvas.width = canvas.height = 0;
   }
+}
+
+export async function downloadOrderImage(sheet: HTMLElement, format: 'png' | 'jpg', code: string) {
+  const blob = await renderOrderImage(sheet, format);
+  const link = document.createElement('a');
+  const id = code.trim().replace(/[^\w-]+/g, '-').slice(0, 64) || new Date().toISOString().replace(/\D/g, '').slice(0, 14);
+  link.download = 'Orden-POS-' + id + '.' + format;
+  const url = URL.createObjectURL(blob);
+  link.href = url;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
