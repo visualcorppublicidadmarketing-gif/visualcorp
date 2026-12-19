@@ -55,6 +55,7 @@ const PortfolioIndexPage = lazy(() => import('./public-site/ShowcasePages').then
 const ArticleDetailPage = lazy(() => import('./public-site/ShowcasePages').then((module) => ({ default: module.ArticleDetailPage })));
 const PublicationDetailPage = lazy(() => import('./public-site/ShowcasePages').then((module) => ({ default: module.PublicationArticleDetailPage })));
 const PortfolioDetailPage = lazy(() => import('./public-site/ShowcasePages').then((module) => ({ default: module.PortfolioArticleDetailPage })));
+const PrismaRush = lazy(() => import('./game/PrismaRush'));
 const Products = lazy(() => import('./features/products/Products'));
 const StorefrontPage = lazy(() => import('./public-site/ShowcasePages').then((module) => ({ default: module.StorefrontPage })));
 const StorePromotionsPage = lazy(() => import('./public-site/StorePromotionsPage').then((module) => ({ default: module.StorePromotionsPage })));
@@ -158,6 +159,7 @@ function AppRouter() {
   const location=useLocation();
   if(location.pathname==='/publico') return <Navigate to="/" replace/>;
   return <AppErrorBoundary resetKey={`${location.pathname}${location.search}`}><Suspense fallback={<RouteLoadingFallback />}><Routes>
+    <Route path="/juego" element={<PrismaRush/>}/>
     <Route element={<PublicSiteLayout publicRoutes={publicRoutes.map(({ path }) => path)}/>}>
       <Route path="/productos/:slug?" element={<Products/>}/>
       {publicRoutes.map(({ path, element }) => <Route key={path} path={path} element={element}/>)}
