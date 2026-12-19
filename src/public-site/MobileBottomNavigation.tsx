@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowUpRight, BriefcaseBusiness, Compass, CreditCard, FileText, Home, Layers3, MapPin, PackageSearch, ShoppingBag, Sparkles, Tags, Wrench, X } from 'lucide-react';
+import { Gamepad2, ArrowUpRight, BriefcaseBusiness, Compass, CreditCard, FileText, Home, Layers3, MapPin, PackageSearch, ShoppingBag, Sparkles, Tags, Wrench, X } from 'lucide-react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { Drawer } from 'vaul';
 
@@ -7,6 +7,7 @@ type ServiceLink = { id: string; name: string };
 type NavigationGroup = 'services' | 'company' | 'explore';
 
 const routeLabels: Record<string, string> = {
+  '/juego': 'Prisma Rush',
   '/soluciones': 'Soluciones',
   '/herramientas': 'Herramientas gratis',
   '/portafolio': 'Portafolio',
@@ -22,6 +23,7 @@ const dedicatedRoutes = new Set(['/', '/servicios', '/nosotros', '/como-trabajam
 
 const routeIcons: Record<string, typeof Compass> = {
   '/productos': PackageSearch,
+  '/juego': Gamepad2,
   '/soluciones': MapPin,
   '/herramientas': Wrench,
   '/portafolio': BriefcaseBusiness,
@@ -56,7 +58,7 @@ const groupMeta: Record<NavigationGroup, { title: string; description: string }>
 };
 
 export function MobileBottomNavigation({ services, publicRoutes }: { services: ServiceLink[]; publicRoutes: string[] }) {
-  const exploreLinks = publicRoutes
+  const exploreLinks = [...new Set(['/juego', ...publicRoutes])]
     .filter((path) => !path.includes(':') && !path.includes('*') && !dedicatedRoutes.has(path))
     .map((to) => ({ to, label: labelForRoute(to) }))
     .sort((a, b) => Number(b.to === '/herramientas') - Number(a.to === '/herramientas'));
