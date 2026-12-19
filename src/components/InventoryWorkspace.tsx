@@ -25,7 +25,7 @@ const InventoryLiveInkMonitor = lazy(() => import('./InventoryLiveInkMonitor').t
 import { InventoryCmykBatchModal } from './InventoryCmykBatchModal';
 const InventoryQuickMobilePad = lazy(() => import('./InventoryQuickMobilePad').then((module) => ({ default: module.InventoryQuickMobilePad })));
 import { InventoryWorkshopHome } from './InventoryWorkshopHome';
-import { InventoryMovementReceipt } from './InventoryMovementReceipt';
+import { InventoryMovementReceipt, type InventoryMovementReceiptData } from './InventoryMovementReceipt';
 import { INVENTORY_REFERENCE_BUCKET, INVENTORY_REFERENCE_PREFIX, inventoryReferenceObjectPath, prepareInventoryReferenceImage, type InventoryGalleryImage } from './inventoryImageUtils';
 import { isInventoryItemSkuConflict, isRecoverableInventoryItem, isValidInventoryReference, nextInventorySku, normalizeInventorySku } from '../lib/inventorySku.mjs';
 import { normalizeInventoryImagePath } from '../lib/inventoryImageReference.mjs';
@@ -178,13 +178,8 @@ export function InventoryWorkspace() {
   const [collectionFilter,setCollectionFilter]=useState('main');
   const [groupSaving,setGroupSaving]=useState<string|null>(null);
   const [quickMode, setQuickMode] = useState<'entrada' | 'consumo' | null>(null);
-  const [movementReceipt, setMovementReceipt] = useState<{
-    type: 'entrada' | 'consumo';
-    itemName: string;
-    location: string;
-    quantityLabel: string;
-    balanceLabel: string;
-  } | null>(null);
+  const [movementReceipt, setMovementReceipt] = useState<(InventoryMovementReceiptData & {type: 'entrada' | 'consumo'}) | null>(null);
+  const [historyMovementReceipt, setHistoryMovementReceipt] = useState<InventoryMovementReceiptData | null>(null);
   const [workshopDestination, setWorkshopDestination] = useState<'catalog' | 'movements' | 'counts' | 'live-inks' | 'live-rolls' | null>(null);
   const [expressRetryLocked, setExpressRetryLocked] = useState(false);
   const [expressError, setExpressError] = useState('');
@@ -220,6 +215,7 @@ export function InventoryWorkspace() {
     setExpressError('');
     setMovement(null);
     setMovementReceipt(null);
+    setHistoryMovementReceipt(null);
     setQuickMode(null);
     if (!expressStorageKey) return;
     try {
@@ -1329,8 +1325,15 @@ export function InventoryWorkspace() {
         location: [pending.item.branch, pending.request.p_location_code].filter(Boolean).join(' · '),
         quantityLabel: formatInventoryQuantity(pending.request.p_quantity, unit),
         balanceLabel: balance,
+        movementId: saved.movement_id || undefined,
+        sku: pending.item.sku,
+        actor: user?.email || undefined,
       });
       try {
+        if (saved.movement_id) {
+          const {data: storedMovement} = await supabase.from('inventory_movements').select('created_at').eq('organization_id', organizationId).eq('id',saved.movement_id).maybeSingle();
+          if (storedMovement?.created_at) setMovementReceipt(current => current?.movementId === saved.movement_id ? {...current,recordedAt:storedMovement.created_at} : current);
+        }
         await refreshRemote();
       } catch {
         flash('Movimiento registrado. Actualiza la lista para ver el saldo.');
@@ -2194,7 +2197,14 @@ export function InventoryWorkspace() {
         <select aria-label="Filtrar movimientos por tipo" value={movementTypeFilter} onChange={event=>setMovementTypeFilter(event.target.value)}><option value="Todos">Todos los tipos</option>{movementTypes.map(value=><option key={value} value={value}>{value.replaceAll('_',' ')}</option>)}</select>
         {(movementSearch||movementBranchFilter!=='Todas'||movementLocationFilter!=='Todas'||movementTypeFilter!=='Todos')&&<button className="button button-outline inventory-movement-clear" type="button" onClick={()=>{setMovementSearch('');setMovementBranchFilter('Todas');setMovementLocationFilter('Todas');setMovementTypeFilter('Todos');}}>Limpiar</button>}
       </div>
-      {filteredMovementEvents.length?filteredMovementEvents.slice(0,movementVisibleCount).map(ev=>{const item=items.find(candidate=>candidate.variantId===ev.itemId);const delta=Number(ev.quantityDelta??0);return <article className="inventory-event-row" key={ev.id}><span className="inventory-event-icon"><ArrowLeftRight size={15}/></span><div className="inventory-event-copy"><b>{ev.itemName}</b><div className="inventory-event-context"><span>{ev.type.replaceAll('_',' ')}</span><span>{ev.branch||'Sucursal no disponible'}</span><span>{ev.location||'MAIN'}</span><span>{formatDate(ev.createdAt)}</span></div><small>{ev.actor}{ev.reason?` · ${ev.reason}`:''}{ev.from&&ev.to?` · ${ev.from} → ${ev.to}`:''}{ev.reference?` · Ref. ${String(ev.reference).slice(0,8)}`:''}{ev.shortage?` · faltante ${ev.shortage}`:''}</small></div><strong className={delta>0?'is-positive':delta<0?'is-negative':'is-neutral'}>{delta>0?'+':delta<0?'−':'±'}{Math.abs(delta).toLocaleString('es-EC',{maximumFractionDigits:3})} {item?.unit||ev.unit||''}</strong></article>;}):<div className="inventory-empty">{scopedEvents.length?'No hay movimientos que coincidan con estos filtros.':'El historial empezará cuando se registre el primer movimiento.'}</div>}
+      {filteredMovementEvents.length?filteredMovementEvents.slice(0,movementVisibleCount).map(ev=>{const item=items.find(candidate=>candidate.variantId===ev.itemId);const delta=Number(ev.quantityDelta??0);return <article className="inventory-event-row" key={ev.id}><span className="inventory-event-icon"><ArrowLeftRight size={15}/></span><div className="inventory-event-copy"><b>{ev.itemName}</b><div className="inventory-event-context"><span>{ev.type.replaceAll('_',' ')}</span><span>{ev.branch||'Sucursal no disponible'}</span><span>{ev.location||'MAIN'}</span><span>{formatDate(ev.createdAt)}</span></div><small>{ev.actor}{ev.reason?` · ${ev.reason}`:''}{ev.from&&ev.to?` · ${ev.from} → ${ev.to}`:''}{ev.reference?` · Ref. ${String(ev.reference).slice(0,8)}`:''}{ev.shortage?` · faltante ${ev.shortage}`:''}</small><button type="button" className="button button-outline inventory-event-document-button" onClick={() => setHistoryMovementReceipt({
+        type: delta > 0 ? 'entrada' : delta < 0 ? 'consumo' : 'ajuste',
+        itemName: [ev.itemName,item?.variant].filter(Boolean).join(' · '),
+        location: [ev.branch,ev.location||'MAIN'].filter(Boolean).join(' · '),
+        quantityLabel: formatInventoryQuantity(Math.abs(delta),item?.unit||ev.unit),
+        movementId: ev.id, sku: item?.variantSku||item?.sku, movementLabel: ev.type.replaceAll('_',' '),
+        recordedAt: ev.createdAt, actor:ev.actor, reason:ev.reason, reference:ev.reference,
+      })}><ClipboardList size={13}/> Ver comprobante</button></div><strong className={delta>0?'is-positive':delta<0?'is-negative':'is-neutral'}>{delta>0?'+':delta<0?'−':'±'}{Math.abs(delta).toLocaleString('es-EC',{maximumFractionDigits:3})} {item?.unit||ev.unit||''}</strong></article>;}):<div className="inventory-empty">{scopedEvents.length?'No hay movimientos que coincidan con estos filtros.':'El historial empezará cuando se registre el primer movimiento.'}</div>}
       {events.length>=500&&!movementHistoryExhausted&&<div className="inventory-movement-more"><button type="button" className="button button-outline" onClick={loadMoreMovements} disabled={movementPageBusy}>{movementPageBusy?'Cargando…':'Cargar 100 movimientos anteriores'}</button></div>}
     </section>}
 
@@ -2228,6 +2238,7 @@ export function InventoryWorkspace() {
       onMovement={openItemMovement}
     />}
     <div className="notice-box"><span><CircleAlert size={17}/></span><div><b>Stock registrado entre sucursales</b><p>Los artículos nuevos quedan con ID único y conteo físico auditado. Los costos requieren un permiso independiente. Las filas importadas pendientes aún deben revisarse antes de tomarlas como existencia real.</p></div></div>
+    {historyMovementReceipt && <InventoryMovementReceipt {...historyMovementReceipt} onClose={() => setHistoryMovementReceipt(null)}/>}
     {movementReceipt && <InventoryMovementReceipt
       {...movementReceipt}
       busy={transferBusy}

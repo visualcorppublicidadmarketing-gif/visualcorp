@@ -68,3 +68,8 @@
   .inventory-receipt-details > div { display: block; }
   .inventory-receipt-details dd { margin-top: .2rem; text-align: left; }
 }
+
+.inventory-receipt-title { margin:0 0 .65rem; font-size:1rem; line-height:1.35; font-weight:800; color:#17342e; }
+.inventory-receipt-dialog .document-image-actions { margin-top:.85rem; }
+.inventory-receipt-details dd { max-width:100%; overflow-wrap:anywhere; }
+.inventory-event-copy .inventory-event-document-button { display:inline-flex; margin-top:6px; max-width:100%; min-height:32px; white-space:normal; }

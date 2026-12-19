@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { PurchaseOrderDocument } from '../../components/PurchaseOrderDocument';
 import {
   Truck,
   Plus,
@@ -429,62 +430,17 @@ export function POSPurchaseOrdersManager({ store, onStoreUpdate }) {
         </div>
       )}
 
-      {/* PRINTABLE PO MODAL */}
-      {selectedPOForPrint && (
-        <div className="pos-modal-overlay" style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.75)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px', backdropFilter: 'blur(4px)' }}>
-          <div className="pos-modal-card" style={{ maxWidth: '650px', background: '#fff', color: '#000', padding: '24px', borderRadius: '16px', boxShadow: '0 25px 50px -12px rgba(0,0,0,0.25)', width: '100%' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '2px solid #000', paddingBottom: '12px' }}>
-              <div>
-                <h2 style={{ margin: 0, fontSize: '20px', fontWeight: 900, color: '#ea580c' }}>GIGAPRINT — ORDEN DE COMPRA</h2>
-                <span style={{ fontSize: '12px', color: '#64748b' }}>DEPARTAMENTO DE ADQUISICIONES & BODEGA</span>
-              </div>
-              <div style={{ textAlign: 'right' }}>
-                <span style={{ fontSize: '11px', color: '#64748b', display: 'block' }}>NRO. DE ORDEN</span>
-                <strong style={{ fontSize: '18px', color: '#000' }}>{selectedPOForPrint.poNumber}</strong>
-              </div>
-            </div>
-
-            <div style={{ margin: '14px 0', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', fontSize: '12px' }}>
-              <div><b>Proveedor:</b> {selectedPOForPrint.supplierName}</div>
-              <div><b>Fecha Emisión:</b> {selectedPOForPrint.orderDate}</div>
-              <div><b>Teléfono:</b> {selectedPOForPrint.supplierPhone}</div>
-              <div><b>Fecha Llegada:</b> {selectedPOForPrint.expectedDate}</div>
-            </div>
-
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px', margin: '14px 0', border: '1px solid #cbd5e1' }}>
-              <thead>
-                <tr style={{ background: '#f1f5f9', borderBottom: '1px solid #cbd5e1', textAlign: 'left' }}>
-                  <th style={{ padding: '8px' }}>Material / Sustrato</th>
-                  <th style={{ padding: '8px' }}>Cantidad</th>
-                  <th style={{ padding: '8px', textAlign: 'right' }}>Costo Unit.</th>
-                  <th style={{ padding: '8px', textAlign: 'right' }}>Total</th>
-                </tr>
-              </thead>
-              <tbody>
-                {selectedPOForPrint.items.map((i, idx) => (
-                  <tr key={idx} style={{ borderBottom: '1px solid #e2e8f0' }}>
-                    <td style={{ padding: '8px' }}><b>{i.materialName}</b></td>
-                    <td style={{ padding: '8px' }}>{i.quantity} {i.unit}</td>
-                    <td style={{ padding: '8px', textAlign: 'right' }}>${Number(i.unitCost).toFixed(2)}</td>
-                    <td style={{ padding: '8px', textAlign: 'right', fontWeight: 800 }}>${Number(i.totalCost).toFixed(2)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-
-            <div style={{ textAlign: 'right', fontSize: '16px', fontWeight: 900, marginBottom: '20px' }}>
-              TOTAL ORDEN: ${Number(selectedPOForPrint.totalAmount).toFixed(2)}
-            </div>
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
-              <button type="button" className="pos-nav-tab" onClick={() => setSelectedPOForPrint(null)}>Cerrar</button>
-              <button type="button" className="pos-submit-order-btn" onClick={() => window.print()}>
-                <Printer size={15} /> Imprimir
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {selectedPOForPrint && <PurchaseOrderDocument
+        code={selectedPOForPrint.poNumber}
+        brandName="Gigaprint"
+        status={({draft:'Borrador',pending:'Pendiente',received:'Recibida',cancelled:'Cancelada'})[selectedPOForPrint.status] || selectedPOForPrint.status}
+        supplier={{name:selectedPOForPrint.supplierName,phone:selectedPOForPrint.supplierPhone,email:selectedPOForPrint.supplierEmail}}
+        createdAt={selectedPOForPrint.orderDate}
+        expectedDate={selectedPOForPrint.expectedDate}
+        note={selectedPOForPrint.notes}
+        lines={selectedPOForPrint.items.map((item,index) => ({id:String(index),description:item.materialName,unit:item.unit,ordered:Number(item.quantity),unitCost:item.unitCost == null ? null : Number(item.unitCost)}))}
+        onClose={() => setSelectedPOForPrint(null)}
+      />}
     </div>
   );
 }
