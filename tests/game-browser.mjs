@@ -47,6 +47,32 @@ try {
         });
     };
     await shot('inicio');
+    page.setDefaultTimeout(14000);
+    await page.locator('.rush-hub button').last().click();
+    if (live || process.env.VITE_SUPABASE_URL) {
+      await page.getByText(/Tu piloto/).waitFor();
+      await page.getByText('Hoy · Ecuador').click();
+      await page.getByText(/Tu piloto/).waitFor();
+    }
+    await shot('ranking');
+    await page.getByLabel('Cerrar ranking').click();
+    await page.locator('.rush-hub button').first().click();
+    for (const n of ['Vértice', 'Cometa', 'Manta', 'Espectro', 'Fénix'])
+      await page.getByLabel(n, { exact: true }).click();
+    await shot('hangar');
+    await page.locator('.rush-dock>button').click();
+    await page.locator('.rush-hub button').nth(1).click();
+    for (let i = 2; i <= 9; i++) {
+      await page.getByLabel('Sector siguiente').click();
+      if (width === 1366 && [4, 5, 6, 7, 8].includes(i))
+        await shot('sector' + i + '-');
+    }
+    await page.getByText('Practicar', { exact: true }).click();
+    await page.waitForTimeout(400);
+    await shot('supernova');
+    await page.keyboard.press('p');
+    await page.getByText('Menú del juego').click();
+
     console.log(
       width,
       'WebGL2',
@@ -81,6 +107,30 @@ try {
       ),
       true,
     );
+    if (width === 740 && (live || process.env.VITE_SUPABASE_URL)) {
+      // Force validation-only mode so no automated result enters the public board.
+      let verified = false;
+      await page.route('**/functions/v1/prisma-rush', async (route) => {
+        const req = route.request();
+        if (req.method() !== 'POST') return route.continue();
+        const data = req.postDataJSON();
+        if (data.mode !== 'submit') return route.continue();
+        const response = await route.fetch({
+          postData: { ...data, check: true },
+        });
+        verified =
+          response.ok() && Number.isInteger((await response.json()).points);
+        await route.fulfill({ response });
+      });
+      await page
+        .getByText('Ranking y publicar marca')
+        .waitFor({ timeout: 90000 });
+      await page.getByText('Ranking y publicar marca').click();
+      await page.getByText('Publicar marca', { exact: true }).click();
+      await page.getByText(/Carrera verificada/).waitFor();
+      assert.ok(verified);
+      console.log('Final de campaña y verificación sin publicar: OK');
+    }
     assert.deepEqual(errors, []);
     await page.close();
   }

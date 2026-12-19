@@ -437,3 +437,7 @@ enabled = true
 [functions.codex-changelog]
 # The function validates a timestamped HMAC signature before any database access.
 verify_jwt = false
+
+# Public game with server-side replay validation, no account needed.
+[functions.prisma-rush]
+verify_jwt = false
