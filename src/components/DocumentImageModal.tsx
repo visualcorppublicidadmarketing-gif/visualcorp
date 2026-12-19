@@ -4,9 +4,10 @@ import { DocumentImageActions } from './DocumentImageActions';
 import './executive-quote-pdf.css';
 import './document-image-modal.css';
 
-export function DocumentImageModal({ title, code, children, onClose }: {
+export function DocumentImageModal({ title, code, children, onClose, brandName = "Visual Corp" }: {
   title: string;
   code: string;
+  brandName?: string;
   children: ReactNode;
   onClose: () => void;
 }) {
@@ -36,7 +37,7 @@ export function DocumentImageModal({ title, code, children, onClose }: {
           <article ref={sheetRef} className="eq-pdf-sheet document-image-sheet">
             <div className="eq-pdf-brand-strip" aria-hidden="true"/>
             <header className="document-image-header">
-              <img className="eq-pdf-wordmark" src="/brand/visualcorp-wordmark.png" alt="Visual Corp"/>
+              {brandName === "Visual Corp" ? <img className="eq-pdf-wordmark" src="/brand/visualcorp-wordmark.png" alt="Visual Corp"/> : <strong className="document-brand-name">{brandName}</strong>}
               <div><h1>{title}</h1><strong>{code}</strong></div>
             </header>
             {children}

@@ -44,3 +44,12 @@
 .pos-work-order-modal { grid-template-columns:minmax(0,1fr); overflow-x:hidden; }
 .printable-work-order { width:100%; grid-template-columns:minmax(0,1fr); }
 .printable-work-order > *, .work-order-document-header > *, .work-order-document-meta > div { min-width:0; max-width:100%; }
+
+.purchase-document-table { width:100%; overflow-x:auto; }
+.purchase-document-table table { min-width:620px; }
+.purchase-document-table th:first-child { width:35%; }
+.document-image-header .document-brand-name { color:#18181b; font-weight:800; font-size:26px; text-transform:uppercase; overflow-wrap:anywhere; }
+
+/* Fixed-width document tables scroll within the paper preview on narrow screens. */
+.document-image-sheet { grid-template-columns:minmax(0,1fr); }
+.document-image-sheet > *, .document-image-header > * { min-width:0; max-width:100%; }
