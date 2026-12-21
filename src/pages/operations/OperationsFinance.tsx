@@ -1,3 +1,4 @@
+import { WeeklyAdvisorGoals } from './WeeklyAdvisorGoals';
 import { FinancialReportButton, type FinancialReportData } from '../../components/FinancialReportDocument';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -1876,6 +1877,7 @@ export function OperationsFinance() {
       </>
     )}
 
+    {activeTab !== "asesoras" && <WeeklyAdvisorGoals/>}
     {/* Executive Shortcuts (Only on Resumen) */}
     {activeTab === 'resumen' && (
       <div className="op-finance-executive-shortcuts">
