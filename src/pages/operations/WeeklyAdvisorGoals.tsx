@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUpRight, CalendarDays, CheckCircle2, RefreshCw, Target, TrendingUp } from 'lucide-react';
 import NumberFlow from '@number-flow/react';
 import { motion, useReducedMotion } from 'motion/react';
-import { Link } from 'react-router-dom';
+import { WeeklyGoalAssignmentDialog } from './WeeklyGoalAssignmentDialog';
+import { canManageCashControl } from '../../lib/adminCashSalesControl';
 import { useAuth } from '../../auth/AuthProvider';
 import { FinancialReportButton } from '../../components/FinancialReportDocument';
 import { addDays, businessDate, dateLabel, mondayOf } from './weeklyFinanceSummaryModel';
@@ -34,7 +35,8 @@ export function WeeklyAdvisorGoals({ weekStart: selectedWeek, refreshKey, setupA
   const privileged = roles.some(role => ['owner', 'admin', 'manager'].includes(role));
   const directoryAllowed = hasPermission('team', 'view');
   const teamScope = (privileged || !isAdvisor) && (directoryAllowed || hasPermission('finance', 'view')) && !(!privileged && isAdvisor);
-  const canConfigure = teamScope && (hasPermission('finance', 'manage_finance') || hasPermission('cash', 'manage_cash'));
+  const canConfigure = teamScope && canManageCashControl(roles, hasPermission);
+  const [configureWeek, setConfigureWeek] = useState<string | null>(null);
   const [currentWeek, setCurrentWeek] = useState(() => mondayOf(businessDate()));
   useEffect(() => {
     if (selectedWeek) return;
@@ -78,7 +80,7 @@ export function WeeklyAdvisorGoals({ weekStart: selectedWeek, refreshKey, setupA
             {lastUpdate && <small>Actualizado {lastUpdate}</small>}
           </div>
           <button type="button" className="button button-outline" onClick={refresh} disabled={loading && !snapshot}><RefreshCw size={15}/> Actualizar</button>
-          {canConfigure && <Link className="button button-outline" to="/operaciones/finanzas?tab=cajas#configurar-metas">Configurar metas <ArrowUpRight size={15}/></Link>}
+          {canConfigure && organizationId && <button type="button" className="button button-outline" onClick={() => setConfigureWeek(weekStart)}>Configurar metas <Target size={15}/></button>}
           {!teamScope && setupAnchor && <a className="button button-outline" href={setupAnchor}>Configurar mi meta <ArrowUpRight size={15}/></a>}
           {snapshot && !error && !!cards.length && <FinancialReportButton label="Ver reporte de metas" buildReport={() => ({
             title:teamScope ? 'Cumplimiento de metas semanales' : 'Mi meta semanal', code:weekStart+' a '+weekEnd,
@@ -90,6 +92,7 @@ export function WeeklyAdvisorGoals({ weekStart: selectedWeek, refreshKey, setupA
           })}/>}
         </div>
       </header>
+      {configureWeek && canConfigure && organizationId && <WeeklyGoalAssignmentDialog organizationId={organizationId} weekStart={configureWeek} onClose={() => setConfigureWeek(null)} onSaved={refresh}/>}
       {error && <p className="weekly-goals-alert" role="alert">{snapshot ? 'Se muestra el último resultado confirmado. ' : ''}No se pudo actualizar la meta: {error}</p>}
       {directoryError && <p className="weekly-goals-note" role="status">{directoryError}</p>}
       {loading && !snapshot ? <p className="weekly-goals-note">Consultando ventas y metas de la semana…</p> : !snapshot && !error ? <p className="weekly-goals-note">Consultando el periodo seleccionado…</p> : snapshot && <>
