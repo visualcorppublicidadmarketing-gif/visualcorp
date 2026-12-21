@@ -73,6 +73,13 @@ import {
   serializeDesignProject,
 } from './product-design/project-file';
 import type { ThreeDPreviewHandle } from './product-design/ThreeDProductPreview';
+import { getProductModelSpec } from './product-design/modelRegistry';
+import {
+  classifyChannelLetterUpload,
+  DEFAULT_CHANNEL_LETTER_CONFIG,
+  type ChannelLetterConfig,
+  type ChannelLetterLightMode,
+} from './product-design/channelLetterBuilder';
 import type {
   Custom3DModelFormat,
   Custom3DModelState,
@@ -323,6 +330,9 @@ export function ProductDesignStudio({
   const [canvasMode, setCanvasMode] = useState<CanvasMode>('mockup');
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('layers');
   const [showPrintGuides, setShowPrintGuides] = useState(true);
+  const [clothMotionEnabled, setClothMotionEnabled] = useState(true);
+  const [channelLetterConfig, setChannelLetterConfig] = useState<ChannelLetterConfig>(DEFAULT_CHANNEL_LETTER_CONFIG);
+  const [channelLetterUploadNote, setChannelLetterUploadNote] = useState('');
   const [editingPrintArea, setEditingPrintArea] = useState(false);
   const [previewWarped2D, setPreviewWarped2D] = useState(false);
   const [warpedPreviewUrl, setWarpedPreviewUrl] = useState('');
@@ -1528,8 +1538,112 @@ export function ProductDesignStudio({
                     onMoveLayer={(id, x, y) => updateLayer(id, { x, y }, '3d-drag:' + id)}
                     onExportModel={() => exportDesign('model-3d')}
                     exportingModel={exporting === 'model-3d'}
+                    channelLetterConfig={channelLetterConfig}
+                    clothMotionEnabled={clothMotionEnabled}
                   />
                 </Suspense>
+                {getProductModelSpec(activeBase.id).clothMotionEnabled && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', marginTop: '8px' }}>
+                    <button
+                      type="button"
+                      className={`vc-product-3d-chip${clothMotionEnabled ? ' is-active' : ''}`}
+                      aria-pressed={clothMotionEnabled}
+                      onClick={() => setClothMotionEnabled((v) => !v)}
+                    >
+                      {clothMotionEnabled ? 'Animación textil: activa' : 'Animación textil: pausada'}
+                    </button>
+                  </div>
+                )}
+                {activeBase.model === 'channel-letter' && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', marginTop: '10px', padding: '10px', borderRadius: '10px', border: '1px solid rgba(255,255,255,0.12)', background: 'rgba(18,19,28,0.65)', maxWidth: '100%', boxSizing: 'border-box' }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px' }}>
+                      <span>Texto</span>
+                      <input
+                        type="text"
+                        maxLength={24}
+                        value={channelLetterConfig.source.kind === 'text' ? channelLetterConfig.source.text : ''}
+                        placeholder="VISUAL"
+                        onChange={(e) => setChannelLetterConfig((prev) => ({
+                          ...prev,
+                          source: {
+                            kind: 'text',
+                            text: e.target.value,
+                            fontBuffer: prev.source.kind === 'text' ? prev.source.fontBuffer : null,
+                            fontName: prev.source.kind === 'text' ? prev.source.fontName : undefined,
+                          },
+                        }))}
+                        style={{ width: '120px', padding: '4px 8px', borderRadius: '6px', border: '1px solid rgba(255,255,255,0.18)', background: 'rgba(0,0,0,0.35)', color: '#fff' }}
+                      />
+                    </label>
+                    <label className="vc-product-3d-chip" style={{ cursor: 'pointer' }}>
+                      Subir .TTF/.OTF/.WOFF/.SVG/.EPS/.AI
+                      <input
+                        type="file"
+                        accept=".ttf,.otf,.woff,.svg,.eps,.ai"
+                        style={{ display: 'none' }}
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = '';
+                          if (!file) return;
+                          const info = classifyChannelLetterUpload(file.name);
+                          setChannelLetterUploadNote(info.message);
+                          if (info.kind === 'font') {
+                            const buf = await file.arrayBuffer();
+                            setChannelLetterConfig((prev) => ({
+                              ...prev,
+                              source: {
+                                kind: 'text',
+                                text: prev.source.kind === 'text' ? (prev.source.text || 'VISUAL') : 'VISUAL',
+                                fontBuffer: buf,
+                                fontName: file.name,
+                              },
+                            }));
+                          } else if (info.kind === 'svg') {
+                            const svgText = await file.text();
+                            setChannelLetterConfig((prev) => ({
+                              ...prev,
+                              source: { kind: 'svg', svgText, fileName: file.name },
+                            }));
+                          }
+                        }}
+                      />
+                    </label>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px' }}>
+                      <span>Grosor {channelLetterConfig.depthMm} mm</span>
+                      <input
+                        type="range"
+                        min={20}
+                        max={150}
+                        value={channelLetterConfig.depthMm}
+                        onChange={(e) => setChannelLetterConfig((prev) => ({ ...prev, depthMm: Number(e.target.value) }))}
+                      />
+                    </label>
+                    <select
+                      aria-label="Modo de iluminación LED"
+                      value={channelLetterConfig.lightMode}
+                      onChange={(e) => setChannelLetterConfig((prev) => ({ ...prev, lightMode: e.target.value as ChannelLetterLightMode }))}
+                      style={{ padding: '4px 8px', borderRadius: '6px', border: '1px solid rgba(255,255,255,0.18)', background: 'rgba(0,0,0,0.4)', color: '#fff', fontSize: '12px' }}
+                    >
+                      <option value="none">Sin luz</option>
+                      <option value="front">Luz frontal</option>
+                      <option value="halo">Halo trasero</option>
+                      <option value="both">Frontal + Halo</option>
+                    </select>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '12px' }}>
+                      <span>LED</span>
+                      <input
+                        type="color"
+                        value={channelLetterConfig.ledColor}
+                        onChange={(e) => setChannelLetterConfig((prev) => ({ ...prev, ledColor: e.target.value }))}
+                      />
+                    </label>
+                    {channelLetterUploadNote && (
+                      <p style={{ width: '100%', margin: '2px 0 0', fontSize: '11px', opacity: 0.85 }} role="status">
+                        {channelLetterUploadNote}
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
             )}
           </div>

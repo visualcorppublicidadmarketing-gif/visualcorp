@@ -8,6 +8,8 @@ export type ProductModelKind =
   | 'rollup'
   | 'banner-x'
   | 'banner-a'
+  | 'memorial'
+  | 'channel-letter'
   | 'custom'
   | 'custom-3d';
 
