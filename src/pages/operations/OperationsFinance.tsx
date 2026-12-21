@@ -1,6 +1,6 @@
 import { WeeklyAdvisorGoals } from './WeeklyAdvisorGoals';
 import { FinancialReportButton, type FinancialReportData } from '../../components/FinancialReportDocument';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { FINANCE_SUB_TABS, ModuleSubTabs } from '../../components/ui/ModuleSubTabs';
 import {
@@ -206,6 +206,7 @@ function PaymentMethodBreakdown({
 
 export function OperationsFinance() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [documentParams] = useSearchParams();
   const { organizationId, hasPermission, user, roles } = useAuth();
   const canManageFinance = hasPermission('finance', 'manage_finance');
@@ -253,29 +254,26 @@ export function OperationsFinance() {
   const [method, setMethod] = useState('all');
   const [saleOriginFilter, setSaleOriginFilter] = useState('all');
   const [familyFilter, setFamilyFilter] = useState('all');
-  const [activeTab, setActiveTab] = useState<FinanceTab>(() => {
-    if (typeof window !== 'undefined') {
-      const param = new URLSearchParams(window.location.search).get('tab') as FinanceTab;
-      if (['resumen', 'ventas', 'cajas', 'flujo', 'cartera', 'costos', 'asesoras', 'todo'].includes(param)) {
-        return param;
-      }
-    }
-    return 'resumen';
-  });
+  const requestedTab = documentParams.get('tab') as FinanceTab;
+  const activeTab: FinanceTab = ['resumen', 'ventas', 'cajas', 'flujo', 'cartera', 'costos', 'asesoras', 'todo'].includes(requestedTab)
+    ? requestedTab
+    : 'resumen';
 
   const handleTabChange = (tab: FinanceTab) => {
-    setActiveTab(tab);
-    if (typeof window !== 'undefined') {
-      const url = new URL(window.location.href);
-      if (tab === 'resumen') {
-        url.searchParams.delete('tab');
-      } else {
-        url.searchParams.set('tab', tab);
-      }
-      window.history.replaceState(null, '', url.toString());
-    }
+    const params = new URLSearchParams(documentParams);
+    if (tab === 'resumen') params.delete('tab');
+    else params.set('tab', tab);
+    navigate({ pathname: location.pathname, search: params.toString(), hash: '' }, { replace: true });
   };
   const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    if (loading || activeTab !== 'cajas' || location.hash !== '#configurar-metas') return;
+    const target = document.getElementById('configurar-metas');
+    if (target) {
+      target.scrollIntoView({ block: 'start' });
+      target.focus({ preventScroll: true });
+    }
+  }, [activeTab, loading, location.hash, location.key]);
   const [hasLoaded, setHasLoaded] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [error, setError] = useState('');
@@ -291,7 +289,8 @@ export function OperationsFinance() {
   const [materialCostError, setMaterialCostError] = useState('');
   const [inspectorSessionId, setInspectorSessionId] = useState<string | null>(null);
   const [docSaleTarget, setDocSaleTarget] = useState<{ id: string; code: string } | null>(null);
-  useEffect(() => { const id = documentParams.get('saleId'); if (id) setDocSaleTarget({ id, code: 'Venta' }); }, [documentParams]);
+  const documentSaleId = documentParams.get('saleId');
+  useEffect(() => { if (documentSaleId) setDocSaleTarget({ id: documentSaleId, code: 'Venta' }); }, [documentSaleId]);
   const [editingSaleTarget, setEditingSaleTarget] = useState<{ id: string; branchName: string } | null>(null);
   const [adminDeleteTarget, setAdminDeleteTarget] = useState<AdminDeleteTarget | null>(null);
   const [selectedTestSaleIds, setSelectedTestSaleIds] = useState<string[]>([]);

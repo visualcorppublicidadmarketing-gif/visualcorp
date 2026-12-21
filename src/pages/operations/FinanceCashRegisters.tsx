@@ -355,7 +355,7 @@ export function FinanceCashRegisters({ today, organizationId, branches, advisors
   const returnAdjustedSalesUnavailable = Boolean(saleReturnsError);
   const visibleRegisters = canManage ? registers : registers.filter((register) => register.active);
 
-  return <section className="panel finance-cash-registers" aria-labelledby="finance-cash-registers-title">
+  return <section id="configurar-metas" tabIndex={-1} className="panel finance-cash-registers" aria-labelledby="finance-cash-registers-title">
     <div className="panel-heading">
       <div><span className="eyebrow">CAJAS · METAS SEMANALES</span><h2 id="finance-cash-registers-title">Avance por caja y asesora</h2>
         <p>Semana desde el lunes {weekStart}. El avance descuenta artículos devueltos y usa la fecha local de registro; los abonos se consultan por separado.</p></div>

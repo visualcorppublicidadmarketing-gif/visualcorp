@@ -1,3 +1,4 @@
+#configurar-metas { scroll-margin-block-start: 20px; }
 .finance-cash-registers { display: grid; gap: 16px; }
 .finance-cash-registers > .panel-heading { margin-bottom: 0; }
 .finance-cash-register-list { display: grid; gap: 12px; }

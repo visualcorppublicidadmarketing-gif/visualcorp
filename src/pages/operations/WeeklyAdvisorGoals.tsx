@@ -78,7 +78,7 @@ export function WeeklyAdvisorGoals({ weekStart: selectedWeek, refreshKey, setupA
             {lastUpdate && <small>Actualizado {lastUpdate}</small>}
           </div>
           <button type="button" className="button button-outline" onClick={refresh} disabled={loading && !snapshot}><RefreshCw size={15}/> Actualizar</button>
-          {canConfigure && <Link className="button button-outline" to="/operaciones/finanzas?tab=cajas">Configurar metas <ArrowUpRight size={15}/></Link>}
+          {canConfigure && <Link className="button button-outline" to="/operaciones/finanzas?tab=cajas#configurar-metas">Configurar metas <ArrowUpRight size={15}/></Link>}
           {!teamScope && setupAnchor && <a className="button button-outline" href={setupAnchor}>Configurar mi meta <ArrowUpRight size={15}/></a>}
           {snapshot && !error && !!cards.length && <FinancialReportButton label="Ver reporte de metas" buildReport={() => ({
             title:teamScope ? 'Cumplimiento de metas semanales' : 'Mi meta semanal', code:weekStart+' a '+weekEnd,
