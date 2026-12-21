@@ -1,0 +1,14 @@
+.weekly-goal-assignment-dialog .vc-dialog-body { display:grid; gap:14px; min-width:0; }
+.weekly-goal-assignment-week { display:flex; align-items:center; gap:8px; font-size:13px; color:var(--muted); }
+.weekly-goal-assignment-group { display:grid; gap:8px; min-width:0; }
+.weekly-goal-assignment-group h3 { margin:0; font-size:13px; color:var(--muted); font-weight:700; }
+.weekly-goal-assignment-row { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,180px); align-items:center; gap:12px; min-width:0; max-width:100%; box-sizing:border-box; padding:12px; border:1px solid var(--line); background:var(--paper); border-radius:12px; }
+.weekly-goal-assignment-person { display:grid; gap:4px; min-width:0; overflow-wrap:anywhere; }
+.weekly-goal-assignment-person strong { font-size:14px; }
+.weekly-goal-assignment-person small,.weekly-goal-assignment-message { color:var(--muted); font-size:12px; line-height:1.5; }
+.weekly-goal-assignment-message { margin:0; overflow-wrap:anywhere; }
+.weekly-goal-assignment-saved { display:flex; align-items:center; gap:4px; color:#159c77; font-size:11px; font-weight:700; }
+.weekly-goal-assignment-input { display:grid; gap:5px; min-width:0; color:var(--muted); font-size:12px; font-weight:650; }
+.weekly-goal-assignment-input input { display:block; box-sizing:border-box; width:100%; min-width:0; max-width:100%; font-variant-numeric:tabular-nums; }
+.weekly-goal-assignment-row-error { grid-column:1/-1; margin:0; color:#b45339; font-size:12px; overflow-wrap:anywhere; }
+@media(max-width:520px) { .weekly-goal-assignment-row { grid-template-columns:minmax(0,1fr); gap:10px; } }
