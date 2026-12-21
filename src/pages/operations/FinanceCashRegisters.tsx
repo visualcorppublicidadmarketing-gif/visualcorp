@@ -1,3 +1,4 @@
+import { goalProgress } from './weeklyAdvisorGoalsModel';
 import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowUpRight, Banknote, CircleAlert, LoaderCircle, Save, Trash2, Wallet } from 'lucide-react';
 import { useAuth } from '../../auth/AuthProvider';
@@ -388,11 +389,12 @@ export function FinanceCashRegisters({ today, organizationId, branches, advisors
           const sold = currentWeekSales.filter((sale) => sale.branch_id === register.branch_id && sale.advisor_id === register.assigned_advisor_id)
             .reduce((sum, sale) => sum + netSaleAmount(sale, returnsBySale), 0);
           const target = Number(goal?.goal_amount || 0);
-          const percent = !returnAdjustedSalesUnavailable && target > 0 ? Math.round(sold / target * 100) : null;
+          const progress = goalProgress(target, sold);
+          const percent = !returnAdjustedSalesUnavailable ? progress.percent : null;
           return <article className="finance-cash-register-card" key={register.id}>
             <div className="finance-cash-register-summary">
               <div><span>{branchName(register.branch_id)} · {register.name} <small className={`finance-cash-register-state ${register.active ? 'is-active' : 'is-inactive'}`}>{register.active ? 'Activa' : 'Inactiva'}</small></span><b>{advisorName(register.assigned_advisor_id)}</b></div>
-                <div className="finance-cash-register-numbers"><strong>{returnAdjustedSalesUnavailable ? '—' : money(sold)}</strong><span>{returnAdjustedSalesUnavailable ? (target ? `meta ${money(target)} · avance pendiente` : 'avance pendiente') : target ? `de ${money(target)} · ${percent}%` : 'meta pendiente'}</span></div>
+                <div className="finance-cash-register-numbers"><strong>{returnAdjustedSalesUnavailable ? '—' : money(sold)}</strong><span>{returnAdjustedSalesUnavailable ? (target ? `meta ${money(target)} · avance pendiente` : 'avance pendiente') : target ? `de ${money(target)} · ${percent}% · Restan ${money(progress.remaining || 0)}` : 'meta pendiente'}</span></div>
             </div>
             {!returnAdjustedSalesUnavailable && target > 0 && <div className="finance-cash-register-progress" role="progressbar" aria-label={`Avance de ${register.name} para ${advisorName(register.assigned_advisor_id)}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, percent || 0)} aria-valuetext={`${percent}% de ${money(target)}`}><i style={{ width: `${Math.min(100, Math.max(0, sold / target * 100))}%`}}/></div>}
             {canManage && draft && <div className="finance-cash-register-form">
