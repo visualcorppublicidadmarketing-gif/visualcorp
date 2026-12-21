@@ -163,7 +163,7 @@ export function WeeklyGoalAssignmentDialog({ organizationId, weekStart, onClose,
             <small>{row.registerId ? row.registerName || 'Caja asignada' : 'Se creará una caja para esta asesora al guardar.'}</small>
             {row.saved !== null && <span className="weekly-goal-assignment-saved"><CheckCircle2 size={13}/> Meta actual {formatMoney(row.saved)}</span>}
           </div>
-          <label className="weekly-goal-assignment-input">Meta semanal · USD 
+          <label className="weekly-goal-assignment-input">Meta semanal · USD
             <input type="number" min="0.01" max="999999999999.99" step="0.01" inputMode="decimal"
               aria-label={'Meta semanal de ' + row.advisorName + ' en ' + row.branchName}
               aria-invalid={!!row.error} placeholder="0,00" disabled={saving || readOnly} value={row.amount}
