@@ -1,5 +1,5 @@
-.vc-dialog.weekly-goal-assignment-dialog { --vc-dlg-bg:#fff; --glass-bg-strong:#fff; }
-.vc-dialog.weekly-goal-assignment-dialog.theme-dark { --vc-dlg-bg:#12151f; --glass-bg-strong:#12151f; }
+.vc-dialog.weekly-goal-assignment-dialog { --vc-dlg-bg:#fff; --glass-bg-strong:#fff; background:#fff !important; }
+.vc-dialog.weekly-goal-assignment-dialog.theme-dark { --vc-dlg-bg:#12151f; --glass-bg-strong:#12151f; background:#12151f !important; }
 .weekly-goal-assignment-dialog .vc-dialog-body { display:grid; gap:14px; min-width:0; }
 .weekly-goal-assignment-week { display:flex; align-items:center; gap:8px; font-size:13px; color:var(--vc-dlg-muted); }
 .weekly-goal-assignment-group { display:grid; gap:8px; min-width:0; }
