@@ -22,7 +22,8 @@
 .advisor-cash-register-card input { width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; }
 .finance-cash-register-active { display: flex !important; align-items: center; gap: 8px !important; min-height: 40px; }
 .finance-cash-register-active input { width: 16px; height: 16px; }
-.finance-cash-register-create { display: grid; grid-template-columns: 1fr; gap: 12px; padding-top: 15px; border-top: 1px solid var(--line); }
+.finance-cash-register-create { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; max-width: 100%; gap: 12px; padding-top: 15px; border-top: 1px solid var(--line); }
+.finance-cash-register-create label, .finance-cash-register-create select, .finance-cash-register-create input { min-width: 0; max-width: 100%; box-sizing: border-box; }
 .finance-cash-register-create h3 { margin: 4px 0 0; font-size: .98rem; }
 .finance-cash-register-create .finance-cash-register-form { margin-top: 2px; }
 .finance-cash-register-create > button, .finance-cash-register-card button { justify-self: start; }
