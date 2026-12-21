@@ -1,3 +1,4 @@
+import { FinancialReportButton } from '../../components/FinancialReportDocument';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Link } from 'react-router-dom';
@@ -244,6 +245,25 @@ export function FinanceWeeklySummary() {
           <div><span className="weekly-finance-kicker">{isCurrentWeek ? 'SEMANA ACTUAL' : 'SEMANA CONSULTADA'}</span><strong>{rangeLabel}</strong><small>Semana de lunes a domingo · hora de Ecuador</small></div>
         </div>
         <div className="weekly-finance-actions">
+          <FinancialReportButton label="Ver reporte semanal" disabled={loading || !!error} buildReport={() => ({
+            title:'Resumen financiero semanal',code:weekStart+' a '+addDays(weekStart,6),
+            facts:[
+              {label:'Semana',value:rangeLabel},{label:'Sucursal',value:branchFilter==='all'?'Todas las sucursales':branchNames.get(branchFilter)},
+              {label:'Asesora',value:advisorFilter==='all'?'Todas las asesoras':advisorNames.get(advisorFilter)||advisorFallback(advisorFilter)},
+              {label:'Medio de cobro',value:selectedMethod==='all'?'Todos los medios':PAYMENT_LABELS[selectedMethod]},
+              {label:'Ventas confirmadas',value:fromCents(salesCents)},{label:'Número de ventas',value:saleCount},
+              {label:'Cobros registrados',value:fromCents(collectedCents)},{label:'Reembolsos liquidados',value:canSeeRefunds?fromCents(refundsCents):'No disponible con este perfil'},
+            ],
+            tables:[
+              {title:'Resumen por asesora',columns:['Asesora','Ventas','N.º ventas','Cobrado'],rows:advisorRows.map(row=>[row.name,fromCents(row.salesCents),row.salesCount,fromCents(row.collectionsCents)])},
+              {title:'Medios de cobro por asesora',columns:['Asesora',...PAYMENT_METHODS.map(method=>method.label)],rows:chartRows.map(row=>[row.advisorName,...PAYMENT_METHODS.map(method=>money(row[method.id]))]),note:'Comparativo de todos los medios en el alcance de asesoría y sucursal.'},
+              {title:'Cobros por día y asesora',columns:['Asesora',...weekDays.map(day=>dateLabel(day)),'Total'],rows:[...advisorRows.map(row=>[row.name,...weekDays.map(day=>day>today?'—':fromCents(row.days[day]||0)),fromCents(row.collectionsCents)]),['Total',...dailyTotals.map(day=>day.date>today?'—':fromCents(day.cents)),fromCents(collectedCents)]]},
+              {title:'Cobros registrados',columns:['Fecha','Venta','Asesora','Sucursal','Medio','Referencia','Importe'],rows:payments.map(payment=>[dateTimeLabel(payment.created_at),payment.sale.sale_code||payment.sale.id.slice(0,8),advisorNames.get(payment.advisorId)||advisorFallback(payment.advisorId),branchNames.get(payment.sale.branch_id)||'Sucursal',PAYMENT_LABELS[payment.method],payment.reference||'—',fromCents(payment.amountCents)])},
+              ...(canSeeRefunds?[{title:'Reembolsos liquidados',columns:['Fecha','Devolución','Venta','Asesora','Importe'],rows:refunds.map(refund=>[dateTimeLabel(refund.settled_at),refund.return_code,refund.sale.sale_code,advisorNames.get(refund.advisorId)||advisorFallback(refund.advisorId),fromCents(refund.amountCents)])}]:[]),
+            ],
+            notes:['Hora de Ecuador. El filtro de medio se aplica a los cobros; ventas y reembolsos conservan su propio alcance.',rosterError],
+          })}/>
+
           <Link className="button button-outline" to="/operaciones/finanzas/resumen-diario">Ver hoy</Link>
           <button type="button" className="button button-outline" onClick={() => setWeekStart((date) => addDays(date, -7))} aria-label="Ver semana anterior"><ChevronLeft size={16} /> Semana anterior</button>
           {!isCurrentWeek && <button type="button" className="button button-outline" onClick={() => setWeekStart(currentWeekStart)}><RotateCcw size={15} /> Semana actual</button>}

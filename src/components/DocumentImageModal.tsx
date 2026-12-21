@@ -4,10 +4,11 @@ import { DocumentImageActions } from './DocumentImageActions';
 import './executive-quote-pdf.css';
 import './document-image-modal.css';
 
-export function DocumentImageModal({ title, code, children, onClose, brandName = "Visual Corp" }: {
+export function DocumentImageModal({ title, code, children, onClose, brandName = "Visual Corp", exportWidth = 860 }: {
   title: string;
   code: string;
   brandName?: string;
+  exportWidth?: number;
   children: ReactNode;
   onClose: () => void;
 }) {
@@ -29,7 +30,7 @@ export function DocumentImageModal({ title, code, children, onClose, brandName =
           <div className="eq-pdf-toolbar-info"><FileText size={15} /> {title}</div>
           <div className="eq-pdf-toolbar-actions">
             <button type="button" className="eq-btn eq-btn-secondary" onClick={() => window.print()}><Printer size={15}/> Imprimir</button>
-            <DocumentImageActions sheetRef={sheetRef} filename={title + '-' + code} />
+            <DocumentImageActions sheetRef={sheetRef} filename={title + '-' + code} width={exportWidth} />
             <button type="button" className="eq-btn-icon-close" aria-label="Cerrar documento" onClick={onClose}><X size={17}/></button>
           </div>
         </header>

@@ -1,3 +1,4 @@
+import { FinancialReportButton, type FinancialReportData } from '../../components/FinancialReportDocument';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { FINANCE_SUB_TABS, ModuleSubTabs } from '../../components/ui/ModuleSubTabs';
@@ -1432,6 +1433,104 @@ export function OperationsFinance() {
     window.setTimeout(() => URL.revokeObjectURL(url), 0);
   };
 
+  const buildMonthlyReport = (): FinancialReportData => {
+    const section = (name: FinanceTab) => activeTab === name || activeTab === 'todo';
+    const labels: Record<FinanceTab,string> = {resumen:'Resumen financiero',ventas:'Reporte de ventas y cobros',cajas:'Conciliación de cajas',flujo:'Flujo financiero operativo',cartera:'Reporte de cartera',costos:'Reporte de costos',asesoras:'Reporte de asesoras',todo:'Reporte financiero consolidado'};
+    const tables: NonNullable<FinancialReportData['tables']> = [];
+    const facts: NonNullable<FinancialReportData['facts']> = [
+      {label:'Periodo',value:month?monthLabel(month):'Histórico'},
+      {label:'Sucursal',value:branch==='all'?'Todas las sucursales':branchName(branch)},
+      {label:'Asesora (ventas/cartera)',value:advisor==='all'?'Todas':personName(advisor)},
+      {label:'Medio (cobros)',value:method==='all'?'Todos':paymentMethodLabel(method)},
+      {label:'Familia (ventas)',value:familyFilter==='all'?'Todas':getFamilyDef(familyFilter).label},
+      ...(canSeeQuotes?[{label:'Origen de venta',value:saleOriginFilter==='all'?'Todos':saleOriginFilter==='quote'?'Desde cotización':'Sin cotización'}]:[]),
+    ];
+    const notes = ['Los datos respetan los filtros y permisos vigentes de la vista. Fecha y hora de Ecuador.'];
+    const amountOrMissing = (value: number | null | undefined) => value == null ? '—' : money(value);
+    if (section('resumen') || section('ventas')) {
+      facts.push(
+        {label:'Ventas netas confirmadas',value:saleReturnsError?'No disponible':money(totalSold)},
+        {label:'Recaudación del periodo',value:money(totalCollected)},
+        {label:'Pendiente de ventas del periodo',value:saleReturnsError?'No disponible':money(outstanding)},
+        {label:'Promedio neto por venta',value:saleReturnsError?'No disponible':money(salesInPeriod.length?totalSold/salesInPeriod.length:0)},
+        {label:'Número de ventas',value:salesInPeriod.length},
+      );
+      tables.push(
+        {title:'Desempeño por asesora',columns:['Asesora','Ventas netas','Cobros recibidos','N.º ventas'],rows:advisorSummary.map(row=>[advisorDisplayName(row.id),saleReturnsError?'—':money(row.sold),money(row.collected),row.count])},
+        {title:'Cobros por forma de pago',columns:['Medio','Importe','Movimientos','Participación'],rows:paymentMethodSummary.map(row=>[paymentMethodLabel(row.method),money(row.amount),row.count,row.share.toFixed(1)+'%']),note:'Composición de todos los medios en los filtros de venta y sucursal.'},
+      );
+      if (!saleLinesError && !saleReturnsError) tables.push({title:'Composición por familia / categoría',columns:['Familia','Importe','Unidades','Ventas','Participación'],rows:salesFamilyBreakdown.rows.map(row=>[row.family.label,money(row.totalAmount),row.totalUnits,row.salesCount,row.percentage.toFixed(1)+'%'])});
+      if (saleReturnsError) notes.push('No se pudo confirmar el valor neto de devoluciones: '+saleReturnsError);
+      if (saleLinesError) notes.push('Detalle de artículos no disponible: '+saleLinesError);
+    }
+    if (section('ventas')) {
+      tables.push({
+        title:'Ventas confirmadas',columns:['Fecha','Venta / cliente','Asesora / sucursal','Productos / servicios','Neto','Cobrado neto','Saldo'],
+        rows:sortedPeriodSales.map(sale=>{
+          const net=netSaleAmount(sale,returnsBySale), collected=Number(paymentsBySale.get(sale.id)||0)-Number(returnsBySale.get(sale.id)?.settledRefund||0);
+          return [timestamp(sale.created_at),[sale.sale_code||sale.id,sale.customers?.full_name||'Mostrador'].join(' · '),[personName(sale.advisor_id),branchName(sale.branch_id)].join(' · '),
+            (sale.sale_lines||[]).map(line=>[line.description_snapshot,line.quantity].filter(Boolean).join(' · ')).join('\n'),saleReturnsError?'—':money(net),saleReturnsError?'—':money(collected),saleReturnsError?'—':money(Math.max(0,net-collected))];
+        }),note:salesSearch?'Búsqueda de ventas: '+salesSearch:undefined,
+      });
+      tables.push({title:'Abonos recibidos',columns:['Fecha','Venta / cliente','Asesora','Sucursal','Medio','Registró','Monto'],rows:paymentsInPeriod.map(payment=>{
+        const sale=salesById.get(payment.sale_id);
+        return [timestamp(payment.created_at),[sale?.sale_code||payment.sale_id,sale?.customers?.full_name].filter(Boolean).join(' · '),personName(sale?.advisor_id),branchName(sale?.branch_id),paymentMethodLabel(payment.method),personName(payment.created_by),money(payment.amount)];
+      })});
+      if (canSeeQuotes) facts.push({label:'Ventas vinculadas a cotizaciones',value:quoteSalesAnalysis.sales},{label:'Cotizaciones asociadas',value:quoteSalesAnalysis.quotes},{label:'Valor neto de ventas vinculadas',value:saleReturnsError?'—':money(quoteSalesAnalysis.netSalesValue)});
+    }
+    if (section('cajas') && canSeeCashReconciliation) {
+      if (cashSessionLoading || cashSessionError) notes.push('Conciliación de caja no disponible: '+(cashSessionError||'cargando registros'));
+      else {
+        facts.push({label:'Cierres del periodo',value:closedCashRows.length},{label:'Faltante total',value:money(cashShortfall)},{label:'Sobrante total',value:money(cashSurplus)},{label:'Esperado en cajas abiertas',value:amountOrMissing(cashExpectedInOpenSessions)});
+        tables.push({title:'Conciliación de sesiones de caja',columns:['Estado','Apertura / cierre','Sucursal','Responsable','Esperado','Contado','Diferencia'],rows:cashReconciliationRows.map(session=>[
+          session.status==='open'?'Abierta':'Cerrada',[timestamp(session.opened_at),session.closed_at?timestamp(session.closed_at):''].filter(Boolean).join('\n'),branchName(session.branch_id),personName(session.opened_by),
+          amountOrMissing(session.status==='closed'&&session.expected_cash==null?null:session.expected),amountOrMissing(session.counted_cash==null?null:session.counted),amountOrMissing(session.status==='closed'&&session.difference==null?null:session.difference),
+        ]),note:'Aplica mes de cierre y sucursal; no filtros de asesora o medio.'});
+        if(cashMovementError)notes.push('Esperado de cajas abiertas no disponible: '+cashMovementError);
+      }
+    }
+    if (section('flujo') && canManageFinance) {
+      if (expensePaymentsLoading || refundSettlementError || expensePaymentsError) notes.push('Flujo operativo no disponible: '+(refundSettlementError||expensePaymentsError||'cargando registros'));
+      else {
+        facts.push({label:'Flujo neto registrado',value:money(operatingCashflow.net)},{label:'Cobros del flujo',value:money(operatingCashflow.collections)},{label:'Devoluciones liquidadas',value:money(operatingCashflow.refunds)},{label:'Egresos de sucursal',value:money(operatingCashflow.branchExpenses)},{label:'Egresos generales',value:money(operatingCashflow.generalExpenses)});
+        tables.push(
+          {title:'Movimientos de efectivo operativo',columns:['Fecha','Tipo','Referencia / detalle','Categoría','Sucursal','Medio','Monto'],rows:operatingCashflowRows.map(row=>[timestamp(row.date),row.type,[row.reference,row.description].filter(Boolean).join(' · '),row.category,row.branch,paymentMethodLabel(row.method),money(row.amount)]),note:'Fecha efectiva y sucursal; no usa filtros de asesora o medio. No es utilidad contable.'},
+          {title:'Tendencia de seis meses',columns:['Mes','Cobros','Salidas','Neto'],rows:operatingCashflowTrend.map(row=>[monthLabel(row.period),money(row.collections),money(row.outflows),money(row.net)])},
+          {title:'Egresos por categoría',columns:['Categoría','Importe'],rows:operatingExpenseCategories.map(([category,total])=>[category,money(total)])},
+        );
+      }
+    }
+    if (section('cartera')) {
+      if(saleReturnsError)notes.push('Cartera ajustada no disponible: '+saleReturnsError);
+      else {
+        tables.push(
+          {title:'Saldos abiertos y créditos',columns:['Venta / cliente','Fecha / antigüedad','Asesora / sucursal','Venta / devuelto / ajustado','Pagos / reembolsos','Cobrado neto / saldo','Saldo a favor'],rows:openReceivables.map(row=>[
+            [row.sale.sale_code||row.sale.id,row.sale.customers?.full_name].filter(Boolean).join(' · '),timestamp(row.sale.created_at)+' · '+row.ageDays+' días',
+            personName(row.sale.advisor_id)+' · '+branchName(row.sale.branch_id),
+            'Venta '+money(row.total)+'\nDevuelto '+money(row.returnedValue)+'\nAjustado '+money(row.adjustedTotal),
+            'Pagos '+money(row.collected+row.settledRefund)+'\nLiquidado '+money(row.settledRefund)+'\nPendiente '+money(row.pendingRefund),
+            'Neto '+money(row.collected)+'\nSaldo '+money(row.balance),money(row.customerCredit),
+          ]),note:'Antigüedad histórica; aplica asesora y sucursal, no mes ni medio de pago.'},
+          {title:'Antigüedad de cartera',columns:['Tramo','Saldo','Ventas'],rows:receivableAging.map(row=>[row.label,money(row.amount),row.count])},
+        );
+      }
+      if(refundSettlementError)notes.push('Reembolsos liquidados no disponibles: '+refundSettlementError);
+      else tables.push({title:'Reembolsos liquidados',columns:['Fecha','Devolución / venta','Asesora','Sucursal','Medio','Referencia / caja','Monto'],rows:refundsSettledInPeriod.map(refund=>{
+        const sale=salesById.get(refund.sale_id);
+        return [timestamp(refund.settled_at),[refund.return_code,sale?.sale_code||refund.sale_id].join(' · '),personName(sale?.advisor_id),branchName(refund.branch_id),paymentMethodLabel(refund.method),refund.reference||refund.cash_session_id||'—',money(refund.amount)];
+      })});
+    }
+    if (section('costos') && canSeeInventoryCosts) {
+      const cost = inventoryCostLoading||inventoryCostError?null:inventoryCostSummary;
+      const materials = materialCostLoading||materialCostError?null:materialCostSummary;
+      const catalog = inventoryCatalogCostLoading||inventoryCatalogCostError?null:inventoryCatalogCostSummary;
+      facts.push({label:'Costo neto de artículos vendidos',value:cost?money(cost.cost_total):'No disponible'},{label:'Costo restituido',value:cost?money(cost.restocked_return_cost):'No disponible'},{label:'Líneas con costo / sin costo',value:cost?cost.inventory_lines+' / '+cost.missing_inventory_cost_lines:'No disponible'},{label:'Costo de materiales registrados',value:materials?money(materials.material_cost_total):'No disponible'},{label:'Consumos con costo / sin costo',value:materials?materials.costed_movements+' / '+materials.missing_cost_movements:'No disponible'},{label:'Variantes activas / con costo',value:catalog?catalog.active_variants+' / '+catalog.configured_variants:'No disponible'});
+      if(catalog)tables.push({title:'Variantes activas sin costo unitario',columns:['Producto','SKU producto','Variante','SKU variante'],rows:catalog.missing_variants.map(variant=>[variant.inventory_item?.name,variant.inventory_item?.sku,variant.label,variant.sku]),note:'Catálogo actual, global; no cambia con filtros de mes, asesora o sucursal.'});
+      notes.push('Los costos capturados son referencia operativa y excluyen costos indirectos.',inventoryCostError,materialCostError,inventoryCatalogCostError);
+    }
+    return { title:labels[activeTab],code:month||'Histórico',facts,tables,notes:notes.filter(Boolean) };
+  };
+
   if (loading) return <div className="op-flow-loading"><LoaderCircle className="spin" /> Cargando ventas y pagos registrados…</div>;
   if (!hasLoaded) return <section className="panel op-finance-unavailable" role="alert">
     <div><span className="eyebrow">RESUMEN FINANCIERO</span><h2>No pudimos confirmar los datos</h2><p>{error || 'El resumen aún no está disponible. Vuelve a intentarlo para consultar los registros actuales.'}</p></div>
@@ -1461,6 +1560,7 @@ export function OperationsFinance() {
         </span>
       </div>
       <div className="op-finance-intro-actions">
+        {activeTab !== "asesoras" && <FinancialReportButton label="Ver reporte financiero" disabled={!!error} buildReport={buildMonthlyReport}/>}
         <a className="button button-outline" href="/operaciones/pos">Abrir POS <ArrowUpRight size={15} /></a>
         <a className="button button-outline" href="/operaciones/cajas-abiertas"><Coins size={15} /> Cajas abiertas</a>
       </div>

@@ -53,3 +53,8 @@
 /* Fixed-width document tables scroll within the paper preview on narrow screens. */
 .document-image-sheet { grid-template-columns:minmax(0,1fr); }
 .document-image-sheet > *, .document-image-header > * { min-width:0; max-width:100%; }
+
+.financial-report-table { width:100%; overflow-x:auto; max-width:100%; }
+.financial-report-table table { table-layout:fixed; }
+.financial-report-table td { white-space:pre-line; overflow-wrap:anywhere; }
+.financial-report-table th { white-space:normal; overflow-wrap:anywhere; }

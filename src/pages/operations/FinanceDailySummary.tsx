@@ -1,3 +1,4 @@
+import { FinancialReportButton } from '../../components/FinancialReportDocument';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
@@ -112,6 +113,26 @@ function DailyFinanceView({ today, hour, organizationId, canSeeRefunds, canSeeTe
         <p className="df-date"><span className="df-today">Hoy</span><time dateTime={today}>{date}</time></p>
       </div>
       <div className="df-actions">
+        <FinancialReportButton className="df-control" disabled={!hasData} label="Ver reporte diario" buildReport={() => ({
+          title:'Resumen financiero diario',code:today,
+          facts:[
+            {label:'Fecha',value:date},{label:'Sucursal',value:activeBranch==='all'?'Todas las sucursales':snapshot.branches.find(item=>item.id===activeBranch)?.name},
+            {label:'Asesora',value:activeAdvisor==='all'?'Todas las asesoras':directory.get(activeAdvisor)},
+            ...cards.map(card=>({label:card.label,value:card.value===null?'No disponible con este perfil':money(card.value)+' · '+card.detail})),
+          ],
+          tables:[
+            {title:'Actividad por hora',columns:['Hora','Ventas confirmadas','Cobros registrados'],rows:summary.hourly.filter(point=>point.hour<=hour).map(point=>[hourLabel(point.hour),money(point.sales),money(point.collected)])},
+            {title:'Medios de cobro',columns:['Medio','Importe'],rows:PAYMENT_METHODS.map(method=>[method.label,money(summary.methods.get(method.id)??0)])},
+            {title:'Resumen por asesora',columns:['Asesora','Ventas','Cobros'],rows:advisorRows.map(row=>[directory.get(row.id),money(row.sales),money(row.collected)])},
+            {title:'Movimientos',columns:['Hora','Tipo / medio','Documento','Asesora','Importe'],rows:movements.map(movement=>[
+              financeTime(movement.timestamp),movement.type==='refund'?'Devolución':PAYMENT_METHODS.find(method=>method.id===movement.method)?.label,
+              movement.type==='refund'?(movement.return_code||movement.sale.sale_code):movement.sale.sale_code||movement.sale.id.slice(0,8),
+              directory.get(movement.sale.advisor_id||unassignedAdvisor),(movement.type==='refund'?'−':'+')+money(movement.amountCents),
+            ])},
+          ],
+          notes:['Hora de Ecuador. Ventas por fecha de venta y cobros por fecha de pago. El bloque de movimientos respeta el tipo seleccionado.',rosterError],
+        })}/>
+
         <Link className="df-control" to="/operaciones/finanzas/resumen-semanal">Ver semana <ArrowRight size={16} aria-hidden="true" /></Link>
         <button className="df-control df-refresh" type="button" onClick={refresh} disabled={loading}>
           <RefreshCw size={16} aria-hidden="true" /> Actualizar
