@@ -412,7 +412,7 @@ export function POSReceiptModal({ order, items = [], advisor, isOpen, onClose })
             gap: '8px',
             background: 'var(--bg)'
           }}>
-            <div style={{gridColumn:'1 / -1'}}><DocumentImageActions sheetRef={sheetRef} filename={`Comprobante-${order.orderNumber}`} width={receiptWidth === '58mm' ? 240 : 360} disabled={!qrCodeUrl}/></div>
+            <div style={{gridColumn:'1 / -1'}}><DocumentImageActions sheetRef={sheetRef} filename={`Comprobante-${order.orderNumber}`} width={receiptWidth === '58mm' ? 240 : 360} thermalWidth={receiptWidth === '58mm' ? 58 : 80} disabled={!qrCodeUrl}/></div>
             <button
               type="button"
               onClick={handlePrint}

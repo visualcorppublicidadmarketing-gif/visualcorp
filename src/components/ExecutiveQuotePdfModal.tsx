@@ -5,7 +5,6 @@ import {
   Check,
   Copy,
   DollarSign,
-  Download,
   ExternalLink,
   FileText,
   Printer,
@@ -16,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useWorkspace, formatMoney } from '../app/workspace';
 import './executive-quote-pdf.css';
+import { DocumentImageActions } from './DocumentImageActions';
 
 export interface QuoteItem {
   id?: string;
@@ -145,9 +145,6 @@ export function ExecutiveQuotePdfModal({
   const { data } = useWorkspace();
   const [copied, setCopied] = useState(false);
   const sheetRef = useRef<HTMLElement>(null);
-  const [exporting, setExporting] = useState<'png' | 'jpg' | 'copy' | null>(null);
-  const [imageError, setImageError] = useState(false);
-  const [imageCopied, setImageCopied] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
 
@@ -316,43 +313,6 @@ export function ExecutiveQuotePdfModal({
   const verificationUrl = `${window.location.origin}/seguimiento/${encodeURIComponent(quoteCode)}`;
   const paymentOptionsUrl = `${window.location.origin}/pagos`;
 
-  async function exportImage(format: 'png' | 'jpg') {
-    const sheet = sheetRef.current;
-    if (!sheet || exporting) return;
-    setImageError(false);
-    setImageCopied(false);
-    setExporting(format);
-    try {
-      const { downloadOrderImage } = await import('./downloadOrderImage');
-      if (sheetRef.current === sheet) await downloadOrderImage(sheet, format, quoteCode, variant);
-    } catch {
-      setImageError(true);
-    } finally {
-      setExporting(null);
-    }
-  }
-
-  async function copyOrderImage() {
-    const sheet = sheetRef.current;
-    if (!sheet || exporting) return;
-    setImageError(false);
-    setImageCopied(false);
-    setExporting('copy');
-    try {
-      if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') {
-        throw new Error('Portapapeles de imágenes no disponible');
-      }
-      // Register the write during the click, before asynchronous rendering.
-      const png = import('./downloadOrderImage').then(({ renderOrderImage }) => renderOrderImage(sheet, 'png'));
-      await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
-      setImageCopied(true);
-    } catch {
-      setImageError(true);
-    } finally {
-      setExporting(null);
-    }
-  }
-
   // Acciones: Imprimir / Guardar como PDF
   const handlePrint = useCallback(() => {
     window.print();
@@ -493,41 +453,11 @@ export function ExecutiveQuotePdfModal({
               <span>Imprimir</span>
             </button>
 
-            <button
-              type="button"
-              className="eq-btn eq-btn-secondary"
-              onClick={handlePrint}
-              title="Exportar como PDF limpio optimizado para envío comercial"
-            >
-              <Download size={15} aria-hidden="true" />
-              <span>Guardar PDF</span>
-            </button>
-
-            {(['png', 'jpg'] as const).map(format => (
-              <button
-                key={format}
-                type="button"
-                className="eq-btn eq-btn-secondary"
-                disabled={!!exporting}
-                aria-busy={exporting === format}
-                aria-label={'Descargar ' + format.toUpperCase()}
-                onClick={() => void exportImage(format)}
-              >
-                <Download size={15} aria-hidden="true" />
-                <span>{format.toUpperCase()}</span>
-              </button>
-            ))}
-
-            <button
-              type="button"
-              className="eq-btn eq-btn-secondary"
-              disabled={!!exporting}
-              aria-busy={exporting === 'copy'}
-              onClick={() => void copyOrderImage()}
-            >
-              {imageCopied ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
-              <span>Copiar imagen</span>
-            </button>
+            <DocumentImageActions
+              sheetRef={sheetRef}
+              filename={(variant === 'quote' ? 'Proforma-' : 'Orden-POS-') + (quoteCode || new Date().toISOString().replace(/\D/g, '').slice(0, 14))}
+              toolbar
+            />
 
             {variant === 'quote' && <button
               type="button"
@@ -559,9 +489,6 @@ export function ExecutiveQuotePdfModal({
               <X size={17} aria-hidden="true" />
             </button>
           </div>
-          <span className="eq-image-status" role="status">
-            {exporting === 'copy' ? 'Copiando imagen…' : exporting ? 'Preparando ' + exporting.toUpperCase() + '…' : imageError ? 'No se pudo completar la acción. Vuelve a intentarlo o descarga el PNG.' : imageCopied ? 'Imagen copiada. Ya puedes pegarla en otra aplicación.' : ''}
-          </span>
         </header>
 
         {/* ====================================================================

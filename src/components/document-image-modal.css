@@ -58,3 +58,7 @@
 .financial-report-table table { table-layout:fixed; }
 .financial-report-table td { white-space:pre-line; overflow-wrap:anywhere; }
 .financial-report-table th { white-space:normal; overflow-wrap:anywhere; }
+
+/* Shared download controls participate directly in the executive document toolbar. */
+.document-image-actions.is-toolbar { display:contents; }
+.document-image-actions.is-toolbar .document-image-status { color:#fff; }
