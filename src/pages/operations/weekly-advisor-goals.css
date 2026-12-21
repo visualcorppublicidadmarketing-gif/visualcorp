@@ -45,3 +45,16 @@
 @media(max-width:720px) { .weekly-goals-grid { grid-template-columns:minmax(0,1fr); }.weekly-goals-overview { grid-template-columns:repeat(2,minmax(0,1fr)); }.weekly-goal-card { padding:12px; }.weekly-goal-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); }.weekly-goal-metrics>div:last-child { grid-column:1/-1; } }
 @media(max-width:340px) { .weekly-goal-metrics,.weekly-goals-overview { grid-template-columns:minmax(0,1fr); } }
 @media(prefers-reduced-motion:reduce) { .weekly-goal-progress span { transition:none; } }
+.weekly-goal-card { --goal-start:#8759f2; --goal-end:#ce4f91; --goal-text:var(--ink); transition:border-color .45s ease, box-shadow .45s ease; }
+.weekly-goal-card.is-near { --goal-start:#d48823; --goal-end:#edb83f; --goal-text:#b47817; border-color:#d9a456; }
+.weekly-goal-card.is-reached { --goal-start:#087f68; --goal-end:#34c99c; --goal-text:#159c77; box-shadow:0 0 20px #18a37b19; }
+.weekly-goal-percent strong,.weekly-goal-card.is-reached .weekly-goal-percent strong { color:var(--goal-text); transition:color .45s ease; }
+.weekly-goal-progress { height:12px; }
+.weekly-goal-progress span,.weekly-goal-card.is-reached .weekly-goal-progress span { position:relative; background:linear-gradient(100deg,var(--goal-start),var(--goal-end)); transition:none; }
+.weekly-goal-progress span::after { content:""; position:absolute; inset:0; background:linear-gradient(105deg,transparent 20%,#ffffff36 50%,transparent 78%); background-size:210% 100%; animation:weekly-goal-shimmer 2.8s ease-in-out 1; }
+.weekly-goals-live.is-live>span { box-shadow:0 0 0 3px #18a37b26; }
+.weekly-goal-metrics>div { transition:background-color .35s ease, border-color .35s ease; }
+.weekly-goal-card.is-reached .weekly-goal-metrics>div:last-child { border-color:#219c7c; }
+.weekly-goal-metrics number-flow-react, .weekly-goal-percent number-flow-react { max-width:100%; }
+@keyframes weekly-goal-shimmer { from { background-position:100% 0; } to { background-position:-100% 0; } }
+@media(prefers-reduced-motion:reduce) { .weekly-goal-card,.weekly-goal-percent strong,.weekly-goal-metrics>div { transition:none; }.weekly-goal-progress span::after { animation:none; } }
