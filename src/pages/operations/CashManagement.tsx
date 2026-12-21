@@ -1,3 +1,5 @@
+import { FinancialReportButton } from '../../components/FinancialReportDocument';
+import { cashClosureReport } from './cashClosureReport';
 import React, { useState } from 'react';
 import {
   ArrowDownToLine,
@@ -853,6 +855,7 @@ export function CashManagement({
                 {/* Botones de acción: Editar arqueo, Reabrir y Eliminar turno */}
                 {!isEditing && !isReopening && (
                   <div className="cash-history-actions">
+                    <FinancialReportButton label="Ver cierre de caja" disabled={isBusy} buildReport={() => cashClosureReport({id:session.id,branch:branchName(session.branch_id),openedAt:session.opened_at,closedAt:session.closed_at,status:session.status||"closed",opening:session.opening_cash,expected:session.expected_cash,counted:session.counted_cash,difference:session.difference,note:session.closing_note})}/>
                     <button
                       type="button"
                       className="button button-outline button-sm"

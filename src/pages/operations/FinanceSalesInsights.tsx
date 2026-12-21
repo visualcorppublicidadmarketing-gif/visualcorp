@@ -1,3 +1,4 @@
+import { FinancialReportButton } from '../../components/FinancialReportDocument';
 import React, { useMemo, useState } from 'react';
 import { Banknote, ChartNoAxesCombined, Clock3, Package, TrendingUp } from 'lucide-react';
 import { netSaleAmount } from './financeSales';
@@ -192,7 +193,18 @@ export function FinanceSalesInsights({ today, month, monthSales, currentWeekSale
     <div className="panel-heading">
       <div><span className="eyebrow">VENTAS · TENDENCIAS DEL POS</span><h2 id="finance-sales-insights-title">Ritmo de ventas</h2>
         <p>{saleReturnsError ? 'Ventas confirmadas brutas, por fecha local, sucursal y asesora. No son utilidad ni pagos recibidos.' : 'Ventas confirmadas netas de artículos devueltos, por fecha local, sucursal y asesora. No son utilidad ni pagos recibidos.'}</p></div>
-      <ChartNoAxesCombined size={19} aria-hidden="true" />
+      <FinancialReportButton label="Ver reporte de tendencias" buildReport={()=>({
+        title:'Tendencias de ventas',code:month,
+        facts:[{label:'Periodo',value:month},{label:'Semana actual',value:shortDate(insights.weekStart)+' – '+shortDate(insights.weekEnd)},{label:'Ventas de la semana',value:money(insights.weekTotal)},{label:'Número de ventas de la semana',value:insights.week.length}],
+        tables:[
+          {title:'Ventas por día de la semana actual',columns:['Fecha','Importe','Ventas'],rows:insights.weekDaily.map(day=>[day.date,money(day.amount),day.count])},
+          {title:'Ventas diarias del mes',columns:['Fecha','Importe','Ventas'],rows:insights.daily.map(day=>[day.date,money(day.amount),day.count])},
+          {title:'Patrón por día',columns:['Día','Importe','Ventas'],rows:insights.weekdayRows.map(day=>[day.label,money(day.amount),day.count])},
+          {title:'Patrón por hora',columns:['Hora','Importe','Ventas'],rows:insights.hourly.map(hour=>[String(hour.hour).padStart(2,'0')+':00',money(hour.amount),hour.count])},
+          ...(!saleLinesError&&!saleReturnsError&&!(productSort==='margin'&&(!insights.canCalculateMargins||saleLineCostsError))?[{title:'Productos vendidos',columns:['Producto','SKU','Ventas','Cantidad','Facturación neta',...(canViewProductMargins&&productSort==='margin'?['Margen bruto','Margen %']:[])],rows:rankedProducts.map(item=>[item.label,item.sku,item.salesCount,item.units,money(item.amount),...(canViewProductMargins&&productSort==='margin'?[item.margin==null?'—':money(item.margin),item.marginRate==null?'—':(item.marginRate*100).toFixed(1)+'%']:[])])}]:[]),
+        ],
+        notes:[saleReturnsError?'Las ventas son brutas por error de carga de devoluciones.':'Las ventas descuentan artículos devueltos según su fecha original.',saleLinesError?'Ranking de productos no disponible por error de líneas de venta.':'',productSort==='margin'?'Margen disponible únicamente para líneas con costo real completo; excluye costos indirectos.':''],
+      })}/>
     </div>
     {saleReturnsError && <p className="finance-sales-empty" role="alert">No se pudieron cargar las devoluciones; estas tendencias muestran ventas brutas y no descuentan artículos devueltos.</p>}
     <div className="finance-sales-week">

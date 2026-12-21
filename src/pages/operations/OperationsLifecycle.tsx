@@ -1,3 +1,5 @@
+import { FinancialReportButton } from '../../components/FinancialReportDocument';
+import { cashClosureReport } from './cashClosureReport';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
@@ -2012,6 +2014,13 @@ export function OperationsLifecycle() {
                       <p>
                         Fondo inicial {money(session.opening_cash)} · {session.closing_note || 'Sin nota de cierre'}
                       </p>
+                      <FinancialReportButton label="Ver cierre de caja" disabled={busy} buildReport={() => cashClosureReport({
+                        id:session.id, branch:branchName(session.branch_id), register:cashRegisters.find(register=>register.id===session.cash_register_id)?.name,
+                        responsible:teamMembers.find(member=>member.user_id===session.opened_by)?.full_name || session.opened_by,
+                        openedAt:session.opened_at, closedAt:session.closed_at, status:session.status,
+                        opening:session.opening_cash, expected:session.expected_cash, counted:session.counted_cash, difference:session.difference, note:session.closing_note,
+                      })}/>
+
                       {canDeleteCash && (
                         <button
                           className="button button-outline op-flow-danger"

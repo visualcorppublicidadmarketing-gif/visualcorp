@@ -1,3 +1,5 @@
+import { FinancialReportButton } from '../../../components/FinancialReportDocument';
+import { cashClosureReport } from '../cashClosureReport';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
@@ -262,6 +264,14 @@ export function CashSessionInspectorModal({
               </button>
             )}
             <div className="ocm-inspector-footer-right">
+              {session && totals && detail && <FinancialReportButton className="vc-dlg-btn variant-outline" disabled={loading || !!error || session.id !== sessionId}
+                label={isOpen?'Ver reporte del turno':'Ver cierre completo'} buildReport={() => cashClosureReport({
+                  id:session.id,branch:session.branch_name,register:session.register_name,responsible:session.opened_by,
+                  openedAt:session.opened_at,closedAt:session.closed_at,status:session.status,
+                  opening:session.opening_cash,expected:isOpen?totals.expected_cash:session.expected_cash,
+                  counted:session.closing_cash,difference:session.cash_difference,note:session.note,
+                },detail)}/>}
+
               {session && (isOpen ? (
                 <>
                   <button
