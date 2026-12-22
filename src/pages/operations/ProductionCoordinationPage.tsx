@@ -50,7 +50,7 @@ import {
   currentStage,
   dayKey,
   getGlobalProductionUiPrefs,
-  getProductionViewMode,
+  getSharedProductionViewMode,
   isDateOverdue,
   isStepOpen,
   priorityDetails,
@@ -151,7 +151,7 @@ export function ProductionCoordinationPage() {
 
   // Persistencia de modo de vista
   const viewParam = searchParams.get('view') as ProductionQueueViewMode | null;
-  const storedMode = useMemo(() => getProductionViewMode('coordinacion', 'cards'), []);
+  const storedMode = getSharedProductionViewMode('coordinacion');
   const activeViewMode: ProductionQueueViewMode =
     viewParam && VALID_VIEW_MODES.has(viewParam) ? viewParam : storedMode;
 
@@ -888,7 +888,7 @@ export function ProductionCoordinationPage() {
         {/* Vistas unificadas de cola de producción */}
         {loading && (!hasLoaded || !queueViewItems.length) ? (
           <ProductionQueueSkeleton />
-        ) : hasLoaded && queueViewItems.length > 0 ? (
+        ) : hasLoaded && !error ? (
           <ProductionQueueViews
             areaSlug="coordinacion"
             areaName="Coordinación de trabajos"
@@ -899,17 +899,14 @@ export function ProductionCoordinationPage() {
             onModeChange={handleViewModeChange}
             storageScope="coordinacion"
             overviewVariant="compact"
+            emptyState={<div className="pc-empty">No hay coincidencias entre los trabajos cargados para los filtros seleccionados.</div>}
             selectedDate={selectedDate}
             onSelectDate={handleSelectDate}
             onOpenItem={handleOpenItem}
             onOpen={handleOpenItem}
             renderCard={renderQueueCard}
           />
-        ) : error || !hasLoaded ? null : (
-          <div className="pc-empty">
-            No hay coincidencias entre los trabajos cargados para los filtros seleccionados.
-          </div>
-        )}
+        ) : null}
 
         {/* Botón Cargar Más */}
         {hasLoaded && jobs.length + legacyOrders.length < totalCount && (

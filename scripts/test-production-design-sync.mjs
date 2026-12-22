@@ -16,6 +16,7 @@ const routes = [
 ];
 const before = process.argv.includes('--before');
 const populated = process.argv.includes('--populated');
+const views = process.argv.includes('--views');
 const areas = ['ASE', 'DIS', 'IMP', 'SUB', 'LAS', 'TAL'].map(code => ({
   id: 'area-' + code, code, name: code,
 }));
@@ -74,7 +75,8 @@ try {
     const page = await context.newPage();
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
-    for (const width of populated ? [1280] : before || process.argv.includes('--quick') ? [375, 1280] : [320, 375, 768, 1280, 1920]) {
+    let sharedSelection = false;
+    for (const width of views ? [375, 1280] : populated ? [1280] : before || process.argv.includes('--quick') ? [375, 1280] : [320, 375, 768, 1280, 1920]) {
       await page.setViewportSize({ width, height: 900 });
       for (const [path, label] of routes) {
         await page.goto('http://127.0.0.1:5197/operaciones/' + path, { waitUntil: 'domcontentloaded' });
@@ -84,6 +86,27 @@ try {
           await page.getByText(/Rotulación de vitrina/).first().waitFor({ timeout: 30000 });
         }
         assert.equal(await nav.getByRole('link').count(), 9, path);
+        if (views && (path.startsWith('trabajos/') || path === 'coordinacion-trabajos')) {
+          const group = page.getByRole('group', { name: 'Cambiar vista de trabajos' });
+          await group.waitFor({ timeout: 30000 });
+          const modes = ['Resumen', 'Tarjetas', 'Lista', 'Tabla', 'Iconos', 'Kanban', 'Día', 'Semana', 'Mes'];
+          assert.equal(await group.getByRole('button').count(), modes.length, path);
+          if (sharedSelection) assert.equal(await group.getByRole('button', { name: 'Tabla', exact: true }).getAttribute('aria-pressed'), 'true', path);
+          for (const name of modes) {
+            const button = group.getByRole('button', { name, exact: true });
+            await button.click();
+            await group.getByRole('button', { name, exact: true, pressed: true }).waitFor();
+            assert.equal(await button.getAttribute('aria-pressed'), 'true', path + ' ' + name);
+            assert.equal(new URL(page.url()).searchParams.get('view'), {
+              Resumen: 'summary', Tarjetas: 'cards', Lista: 'list', Tabla: 'table', Iconos: 'icons',
+              Kanban: 'kanban', Día: 'day', Semana: 'week', Mes: 'month',
+            }[name], path + ' ' + name);
+            const dimensions = await page.evaluate(() => ({ width: document.documentElement.clientWidth, scroll: document.documentElement.scrollWidth }));
+            assert.ok(dimensions.scroll <= dimensions.width + 1, JSON.stringify({ path, name, ...dimensions }));
+          }
+          await group.getByRole('button', { name: 'Tabla', exact: true }).click();
+          sharedSelection = true;
+        }
         if (!before) {
           assert.equal(await page.locator('.production-workspace').count(), 1, path);
           const dimensions = await page.evaluate(() => ({ width: document.documentElement.clientWidth, scroll: document.documentElement.scrollWidth }));

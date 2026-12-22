@@ -29,6 +29,7 @@ import {
   KANBAN_STATUS_COLUMNS,
   getProductionViewMode,
   setProductionViewMode,
+  setSharedProductionViewMode,
   priorityDetails,
   safeDate,
   todayKey,
@@ -84,6 +85,7 @@ export type ProductionQueueViewsProps<T = unknown> = {
   items: ProductionQueueViewItem<T>[];
   today?: string;
   renderCard?: (item: ProductionQueueViewItem<T>, compact?: boolean) => ReactNode;
+  emptyState?: ReactNode;
   onOpen?: (item: ProductionQueueViewItem<T>) => void;
   onOpenItem?: (item: ProductionQueueViewItem<T>) => void;
   onStepAction?: (item: ProductionQueueViewItem<T>, actionKey?: string) => void;
@@ -508,6 +510,7 @@ function DefaultQueueCard<T>({
 }
 
 export function ProductionQueueViews<T>({
+  emptyState,
   overviewVariant = 'default',
   areaSlug,
   areaName,
@@ -580,6 +583,7 @@ export function ProductionQueueViews<T>({
       setInternalMode(next);
     }
     setProductionViewMode(effectiveScope, next);
+    setSharedProductionViewMode(next);
     if (fallbackSlug && fallbackSlug !== effectiveScope) {
       setProductionViewMode(fallbackSlug, next);
     }
@@ -806,7 +810,8 @@ export function ProductionQueueViews<T>({
 
       {loading && <ProductionQueueSkeleton />}
 
-      {!loading && (
+      {!loading && !items.length && emptyState && !['kanban', 'day', 'week', 'month'].includes(activeMode) && emptyState}
+      {!loading && (items.length > 0 || !emptyState || ['kanban', 'day', 'week', 'month'].includes(activeMode)) && (
         <>
           {/* 1. MODO RESUMEN (summary): Muestra resumen operativo + TODOS los trabajos filtrados sin truncar silenciosamente */}
           {activeMode === 'summary' && (
