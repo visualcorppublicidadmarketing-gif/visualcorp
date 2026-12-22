@@ -39,13 +39,13 @@ import {
 } from '../../app/homeModules';
 import { legacyRoleNames } from '../../auth/accessCatalog';
 import { WorkspaceLauncher } from '../../components/workspace';
-import { AnimatedList, clearSpotlight, GlassSparkline, NumberTicker, SpotlightLayer, updateSpotlight } from '../../components/ui/MagicComponents';
+import { NumberTicker } from '../../components/ui/MagicComponents';
 import { WidgetErrorBoundary } from '../../components/ui/ResilienceKit';
 import { useAuth, type DesignGroupAccess } from '../../auth/AuthProvider';
 import { supabase } from '../../lib/supabaseClient';
 import { Skeleton } from '../../components/ui/Skeleton';
-import { UiLiquidGlassAccent } from '../../components/ui/DesignSystemPrimitives';
 import './unified-home.css';
+import './operations-desk.css';
 
 const LazyLeadsTable = lazy(() =>
   import('./CRMRequestsWidget').then((module) => ({ default: module.CRMRequestsWidget })),
@@ -589,83 +589,42 @@ export function UnifiedHome() {
 
   return <AppFrame area="operations">
     <div className="unified-dashboard">
-      <header className="unified-dashboard-hero">
-        <UiLiquidGlassAccent />
-        <div className="unified-dashboard-hero-copy">
-          <div className="unified-dashboard-eyebrow">
-            <span className="unified-dashboard-mark"><ClipboardCheck size={17} aria-hidden="true" /></span>
-            <span>HOLA, {greetingName.toUpperCase()}</span>
-          </div>
-          <h1>Mi trabajo<span className="unified-greeting-dot">.</span></h1>
-          <p>{activePreset.description}</p>
-          <div className="unified-dashboard-badges">
-            <span><ActiveProfileIcon size={14} aria-hidden="true" />Perfil · {activePreset.label}</span>
-            {primaryRole !== activePreset.label && <span>{primaryRole}</span>}
-            <span><MapPin size={14} aria-hidden="true" />{data?.settings?.location || 'Milagro, Ecuador'}</span>
-          </div>
-          {availableProfiles.length > 1 && (
-            <div className="home-profile-switcher" role="group" aria-label="Perfil de inicio">
-              <span className="home-profile-switcher-label">
-                {canPreviewAllProfiles && resolvedProfiles.length <= 1 ? 'Vista por perfil' : 'Perfil de inicio'}
-              </span>
-              <div className="home-profile-switcher-chips">
-                {availableProfiles.map((profileKey) => {
-                  const preset = HOME_PROFILE_PRESETS[profileKey];
-                  const ProfileIcon = HOME_PROFILE_ICONS[profileKey];
-                  const isActive = profileKey === activeProfileKey;
-                  return (
-                    <button
-                      key={profileKey}
-                      type="button"
-                      className={`home-profile-chip${isActive ? ' is-active' : ''}`}
-                      aria-pressed={isActive}
-                      onClick={() => handleSelectProfile(profileKey)}
-                    >
-                      <ProfileIcon size={14} aria-hidden="true" className="home-profile-chip-icon" />
-                      <span>{preset.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-        </div>
-        <div className="unified-dashboard-hero-side">
-          <div className="unified-dashboard-context">
-            <div className="unified-clock-card"><span className="unified-context-label">HORA LOCAL</span><strong>{currentTime}</strong><small>{currentDate}</small></div>
-            <div className="unified-weather-card" aria-label={weatherView ? `${weatherView.label}, ${weather?.temperature} grados en ${city}` : `Clima de ${city}`}>
-              <span className="unified-context-label"><MapPin size={12} aria-hidden="true"/>{city}</span>
-              <WeatherIcon size={25} aria-hidden="true"/>
-              <strong>{weatherLoading && !weather ? '···' : weather ? `${weather.temperature}°` : '—'}</strong>
-              <small>{weatherView?.label || (weatherLoading ? 'Buscando clima' : 'Clima no disponible')}</small>
-            </div>
-          </div>
-          <div className="unified-dashboard-hero-actions">
-            {(loading || updatedAt) && <div className="unified-summary-meta" role="status" aria-live="polite"><span className={`status-dot${error ? ' is-warning' : ''}`}/>{loading ? 'Actualizando información…' : error ? `Última consulta: ${updatedAt} · sin actualizar` : `Información actualizada a las ${updatedAt}`}</div>}
-            {primaryQuickLink ? (
-              <Link className="unified-dashboard-action is-primary" to={primaryQuickLink.to}>
-                <span>Abrir {primaryQuickLink.label}</span>
-                <ArrowUpRight size={17} aria-hidden="true" />
-              </Link>
-            ) : (
-              <a className="unified-dashboard-action is-primary" href="#dashboard-all-tools">
-                <span>Explorar herramientas</span>
-                <ArrowUpRight size={17} aria-hidden="true" />
-              </a>
-            )}
-            <button type="button" className="unified-dashboard-action" onClick={handleOpenCommandSearch}>
-              <Search size={16} aria-hidden="true" />
-              <span>Buscar herramienta</span>
-              <kbd className="home-kbd-hint">Ctrl+K</kbd>
-            </button>
-            {canPresentSuite && (
-              <Link className="unified-dashboard-action is-subtle" to="/admin/presentacion">
-                <span>Presentar la Suite</span>
-                <ArrowUpRight size={15} aria-hidden="true" />
-              </Link>
-            )}
+      <header className="ops-desk-header">
+        <div className="ops-desk-main">
+          <div className="ops-desk-kicker"><span className="ops-desk-mark" aria-hidden="true"><ClipboardCheck size={18}/></span><span>Visual Corp</span><span className="ops-desk-divider" aria-hidden="true">/</span><span>Operaciones</span></div>
+          <h1>Mi trabajo</h1>
+          <p>{greetingName}, esta es tu vista de {activePreset.label.toLocaleLowerCase('es')}. {activePreset.description}</p>
+          <div className="ops-desk-context">
+            <span><ActiveProfileIcon size={15} aria-hidden="true"/>Rol: {primaryRole}</span>
+            <span><MapPin size={15} aria-hidden="true"/>{data?.settings?.location || 'Milagro, Ecuador'}</span>
           </div>
         </div>
+        <div className="ops-desk-tools">
+          <div className="ops-desk-time">
+            <span className="ops-desk-time-value">{currentTime}</span>
+            <span>{currentDate}</span>
+            <span className="ops-desk-weather" aria-label={weatherView ? `${weatherView.label}, ${weather?.temperature} grados en ${city}` : `Clima de ${city}`}>
+              <WeatherIcon size={17} aria-hidden="true"/>{weather ? `${city} · ${weatherView?.label || 'Clima'} · ${weather.temperature}°` : weatherLoading ? 'Consultando clima' : `${city} · Clima no disponible`}
+            </span>
+          </div>
+          <div className="ops-desk-actions">
+            {primaryQuickLink ? <Link className="ops-desk-primary" to={primaryQuickLink.to}><span>Abrir {primaryQuickLink.label}</span><ArrowUpRight size={16} aria-hidden="true"/></Link>
+              : <a className="ops-desk-primary" href="#dashboard-all-tools">Explorar herramientas <ArrowUpRight size={16} aria-hidden="true"/></a>}
+            <button type="button" className="ops-desk-search" onClick={handleOpenCommandSearch}><Search size={16} aria-hidden="true"/>Buscar herramienta <kbd>Ctrl+K</kbd></button>
+            {canPresentSuite && <Link className="ops-desk-present" to="/admin/presentacion">Presentar la Suite <ArrowUpRight size={14} aria-hidden="true"/></Link>}
+          </div>
+          {(loading || updatedAt) && <div className="ops-desk-update" role="status"><span className={error ? 'is-warning' : ''}/>{loading ? 'Actualizando información…' : error ? `Última consulta: ${updatedAt} · sin actualizar` : `Actualizado a las ${updatedAt}`}</div>}
+        </div>
+        {availableProfiles.length > 1 && <div className="ops-desk-profiles" role="group" aria-label="Perfil de inicio">
+          <span className="ops-desk-profile-label">{canPreviewAllProfiles && resolvedProfiles.length <= 1 ? 'Vista por perfil' : 'Perfil de inicio'}</span>
+          <div className="ops-desk-profile-options">{availableProfiles.map(profileKey => {
+            const preset = HOME_PROFILE_PRESETS[profileKey];
+            const ProfileIcon = HOME_PROFILE_ICONS[profileKey];
+            return <button key={profileKey} type="button" aria-pressed={profileKey === activeProfileKey} onClick={() => handleSelectProfile(profileKey)}>
+              <ProfileIcon size={15} aria-hidden="true"/>{preset.label}
+            </button>;
+          })}</div>
+        </div>}
       </header>
 
       {designGroups.length > 0 && (
@@ -739,7 +698,7 @@ export function UnifiedHome() {
 
       {(visibleMetrics.length > 0 || widgets.priorities) && (
         <div className={`dashboard-overview-layout${visibleMetrics.length === 0 ? ' is-priorities-only' : ''}`}>
-          {visibleMetrics.length > 0 && <section className="unified-overview" aria-labelledby="unified-overview-heading"><div className="unified-overview-heading"><div><h2 className="unified-overview-title" id="unified-overview-heading">Resumen de operación</h2><p>Cifras del periodo, ordenadas para {activePreset.label.toLowerCase()} según tus permisos.</p></div><button type="button" className="unified-refresh" onClick={() => setRefreshKey(value => value + 1)} disabled={loading}><RefreshCw size={14} aria-hidden="true"/>{loading ? 'Actualizando…' : 'Actualizar resumen'}</button></div><div className="stat-grid unified-stat-grid">{visibleMetrics.map(({ module, to, key, label, scope, note, noteKey, icon: Icon, tone, money }, metricIndex) => {
+          {visibleMetrics.length > 0 && <section className="unified-overview" aria-labelledby="unified-overview-heading"><div className="unified-overview-heading"><div><h2 className="unified-overview-title" id="unified-overview-heading">Resumen de operación</h2><p>Cifras del periodo, ordenadas para {activePreset.label.toLowerCase()} según tus permisos.</p></div><button type="button" className="unified-refresh" onClick={() => setRefreshKey(value => value + 1)} disabled={loading}><RefreshCw size={14} aria-hidden="true"/>{loading ? 'Actualizando…' : 'Actualizar resumen'}</button></div><div className="ops-desk-metrics">{visibleMetrics.map(({ module, to, key, label, scope, note, noteKey, icon: Icon, tone, money }) => {
             const value = metricValue(summary, key);
             const trend = key === 'sales_today_total' || key === 'quotes_this_month' ? metricTrends[key] : undefined;
             const initialLoading = loading && !summary;
@@ -758,48 +717,41 @@ export function UnifiedHome() {
                   : note;
             const trendMax = trend ? Math.max(0, ...trend.points.map((point) => point.value)) : 0;
             const trendAccessibleLabel = trend ? metricTrendAccessibleLabel(trend, Boolean(money)) : '';
-            return <Link key={module} className={`unified-metric-link vc-magic-card metric-${tone}${metricIndex === 0 ? ' is-featured-kpi' : ''}`} to={to} onPointerMove={updateSpotlight} onPointerLeave={clearSpotlight} aria-label={`${label}: ${typeof value === 'number' ? value : value}. ${detail}. ${trendAccessibleLabel} Abrir módulo`}>
-              <SpotlightLayer/>
-              <span className={`dashboard-metric-icon tone-${tone}`}><Icon size={19} aria-hidden="true"/></span><span className="dashboard-metric-scope">{error ? 'SIN ACTUALIZAR' : scope}</span><span className="unified-metric-open" aria-hidden="true"><ArrowUpRight size={16}/></span>
-              <strong className="dashboard-metric-value">{displayValue}</strong><span className="dashboard-metric-label">{label}</span><small className="dashboard-metric-note">{detail}</small>
-              {trend && <span className="dashboard-metric-trend">
-                <span className="dashboard-metric-trend-heading"><span>{money ? 'VENTAS' : 'COTIZACIONES'} · 14 DÍAS</span><strong>{trend.changePercent !== null && trend.changePercent !== 0 && (trend.changePercent > 0 ? <TrendingUp size={12} aria-hidden="true"/> : <TrendingDown size={12} aria-hidden="true"/>)}{metricTrendLabel(trend)}</strong></span>
-                <span className="dashboard-metric-spark-wrap" aria-hidden="true">
-                  <GlassSparkline values={trend.points.map((point) => point.value)} stroke={metricIndex === 0 ? 'currentColor' : tone === 'blue' ? 'var(--vc-brand-blue, #069cdb)' : 'var(--vc-brand, #a51091)'} />
-                </span>
-                <span className="dashboard-metric-trend-bars" aria-hidden="true">{trend.points.map((point, index) => {
+            return <Link key={module} className={`ops-desk-metric metric-${tone}`} to={to} aria-label={`${label}: ${typeof value === 'number' ? value : value}. ${detail}. ${trendAccessibleLabel} Abrir módulo`}>
+              <span className="ops-desk-metric-icon"><Icon size={18} aria-hidden="true"/></span><span className="ops-desk-metric-scope">{error ? 'Sin actualizar' : scope}</span><span className="ops-desk-metric-open" aria-hidden="true"><ArrowUpRight size={16}/></span>
+              <strong className="ops-desk-metric-value">{displayValue}</strong><span className="ops-desk-metric-label">{label}</span><small className="ops-desk-metric-note">{detail}</small>
+              {trend && <span className="ops-desk-trend">
+                <span className="ops-desk-trend-heading"><span>{money ? 'Ventas' : 'Cotizaciones'} · 14 días</span><strong>{trend.changePercent !== null && trend.changePercent !== 0 && (trend.changePercent > 0 ? <TrendingUp size={12} aria-hidden="true"/> : <TrendingDown size={12} aria-hidden="true"/>)}{metricTrendLabel(trend)}</strong></span>
+                <span className="ops-desk-trend-bars" aria-hidden="true">{trend.points.map((point, index) => {
                   const height = trendMax > 0 ? Math.max(8, Math.round((point.value / trendMax) * 100)) : 5;
                   const valueLabel = money ? formatMoney(point.value) : `${point.value} ${point.value === 1 ? 'cotización' : 'cotizaciones'}`;
                   return <span key={point.key} className={index === trend.points.length - 1 ? 'is-today' : ''} style={{ height: `${height}%` }} title={`${point.fullLabel}: ${valueLabel}`}/>;
                 })}</span>
-                <span className="dashboard-metric-trend-axis" aria-hidden="true"><span>Hace 13 días</span><span>Hoy</span></span>
+                <span className="ops-desk-trend-axis" aria-hidden="true"><span>Hace 13 días</span><span>Hoy</span></span>
               </span>}
             </Link>;
           })}</div></section>}
           {widgets.priorities ? <section className="panel unified-priority-panel" aria-labelledby="unified-priority-heading">
-            <div className="panel-heading"><div><span className="eyebrow">SIGUIENTE PASO</span><h2 id="unified-priority-heading">Pendientes que puedes atender</h2></div>{loading ? <span className="unified-priority-state">Actualizando</span> : error ? <span className="unified-priority-state">Sin actualizar</span> : priorities.length ? <span className="unified-priority-state has-items">{priorities.length} {priorities.length === 1 ? 'pendiente' : 'pendientes'}</span> : priorityDataComplete ? <span className="unified-priority-state is-clear"><CheckCircle2 size={15}/> Sin alertas</span> : <span className="unified-priority-state">Sin datos</span>}</div>
+            <div className="panel-heading"><div><h2 id="unified-priority-heading">Pendientes que puedes atender</h2></div>{loading ? <span className="unified-priority-state">Actualizando</span> : error ? <span className="unified-priority-state">Sin actualizar</span> : priorities.length ? <span className="unified-priority-state has-items">{priorities.length} {priorities.length === 1 ? 'pendiente' : 'pendientes'}</span> : priorityDataComplete ? <span className="unified-priority-state is-clear"><CheckCircle2 size={15}/> Sin alertas</span> : <span className="unified-priority-state">Sin datos</span>}</div>
             {error ? <p className="unified-priority-empty">No se muestran pendientes hasta confirmar que la información está actualizada.</p> : loading ? <div className="unified-priority-loading" role="status"><span className="sr-only">Consultando los registros autorizados para tu perfil</span><Skeleton className="dashboard-priority-skeleton"/><Skeleton className="dashboard-priority-skeleton is-short"/></div> : priorities.length ? <div className="unified-priority-list">{priorities.map(({ key, to, icon: Icon, title, detail, count }) => <Link className="unified-priority-item" to={to} key={key}><span className={`unified-priority-icon ${key}`}><Icon size={18}/></span><span className="unified-priority-copy"><b>{title}</b><small>{detail}</small></span><span className="unified-priority-count">{count}</span><ArrowUpRight size={16} aria-hidden="true"/></Link>)}</div> : priorityDataComplete ? <p className="unified-priority-empty">No se detectan pendientes en los módulos visibles para tu perfil.</p> : <p className="unified-priority-empty">No se recibieron datos suficientes para confirmar si hay pendientes.</p>}
           </section> : null}
         </div>
       )}
 
       {quickLinks.length > 0 && <section className="dashboard-shortcuts" aria-labelledby="dashboard-shortcuts-heading" id="dashboard-shortcuts">
-        <div className="dashboard-section-heading"><div><span className="eyebrow">ACCESOS CLAVE · {activePreset.label.toUpperCase()}</span><h2 id="dashboard-shortcuts-heading">Tus herramientas para empezar</h2><p>Atajos priorizados para {activePreset.label.toLowerCase()} según tus permisos; las demás herramientas siguen disponibles más abajo.</p></div><span className="dashboard-shortcut-count">{quickLinks.length} de {workspaceToolCount} herramientas</span></div>
-        <AnimatedList className={`dashboard-shortcut-grid${quickLinks.length === 4 ? ' has-four-shortcuts' : ''}`} itemClassName="dashboard-shortcut-item" stagger={0.055}>
-          {quickLinks.map(({ to, label, icon: Icon, groupLabel }, index) => <Link key={to} className={`dashboard-shortcut vc-magic-card${index === 0 ? ' is-featured' : ''}`} to={to} onPointerMove={updateSpotlight} onPointerLeave={clearSpotlight}>
-            <SpotlightLayer/>
-            {index === 0 && <span className="dashboard-shortcut-art" aria-hidden="true"><span className="dashboard-shortcut-art-back"/><span className="dashboard-shortcut-art-orbit"/><span className="dashboard-shortcut-art-front"><Icon size={46}/></span></span>}
-            <span className="dashboard-shortcut-top">{index !== 0 && <span className="dashboard-shortcut-icon"><Icon size={19} aria-hidden="true"/></span>}<span className="dashboard-shortcut-area">{groupLabel}</span><ArrowUpRight className="dashboard-shortcut-open" size={17} aria-hidden="true"/></span>
-            <strong>{label}</strong><small>{descriptions[to] || 'Consulta y gestiona los registros de este módulo.'}</small>
-            <span className="dashboard-shortcut-cta">Abrir herramienta <ArrowUpRight size={14} aria-hidden="true"/></span>
+        <div className="dashboard-section-heading"><div><h2 id="dashboard-shortcuts-heading">Accesos de trabajo</h2><p>Herramientas priorizadas para {activePreset.label.toLowerCase()} según tus permisos.</p></div><span className="dashboard-shortcut-count">{quickLinks.length} de {workspaceToolCount} herramientas</span></div>
+        <div className="ops-desk-shortcuts">
+          {quickLinks.map(({ to, label, icon: Icon, groupLabel }) => <Link key={to} className="ops-desk-shortcut" to={to}>
+            <span className="ops-desk-shortcut-icon"><Icon size={19} aria-hidden="true"/></span>
+            <span className="ops-desk-shortcut-copy"><strong>{label}</strong><small>{groupLabel}</small></span>
+            <ArrowUpRight size={16} aria-hidden="true"/>
           </Link>)}
-          <a className="dashboard-shortcut dashboard-shortcut-explore vc-magic-card" href="#dashboard-all-tools" onPointerMove={updateSpotlight} onPointerLeave={clearSpotlight}>
-            <SpotlightLayer/>
-            <span className="dashboard-shortcut-top"><span className="dashboard-shortcut-icon"><LayoutGrid size={19} aria-hidden="true"/></span><span className="dashboard-shortcut-area">TU ESPACIO</span><ArrowUpRight className="dashboard-shortcut-open" size={17} aria-hidden="true"/></span>
-            <strong>Explora tus herramientas</strong><small>Busca por área, filtra opciones y guarda tus favoritas.</small>
-            <span className="dashboard-shortcut-cta">Ver todas las áreas <ArrowUpRight size={14} aria-hidden="true"/></span>
+          <a className="ops-desk-shortcut" href="#dashboard-all-tools">
+            <span className="ops-desk-shortcut-icon"><LayoutGrid size={19} aria-hidden="true"/></span>
+            <span className="ops-desk-shortcut-copy"><strong>Todas las herramientas</strong><small>Explorar por área</small></span>
+            <ArrowUpRight size={16} aria-hidden="true"/>
           </a>
-        </AnimatedList>
+        </div>
       </section>}
 
       {widgets.advisorJobs && user?.id && (
