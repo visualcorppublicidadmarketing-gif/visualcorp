@@ -2018,3 +2018,12 @@ select.pwr-select-filter {
     animation: none;
   }
 }
+.pwr-auto-review {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding: 12px;
+  border: 1px solid var(--border, #778297);
+  border-radius: 10px;
+}
+.pwr-auto-review summary { cursor: pointer; font-weight: 600; }
+.pwr-auto-review ul { max-height: 220px; overflow-y: auto; padding-inline-start: 22px; }

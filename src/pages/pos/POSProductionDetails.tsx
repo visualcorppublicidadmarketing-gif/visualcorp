@@ -74,8 +74,8 @@ export function POSProductionDetails({ lines, values, routeByProduct, routeSourc
       const value = getProductionDetails(line, values[line.line_key], mappedRoute || 'review');
       const spec = value.specifications;
       const patch = (key: string, next: unknown) => onChange(line.line_key, { ...value, specifications: { ...spec, [key]: next } });
-      const showMaterial = ['print', 'printing_press', 'troquelado', 'laser', 'laser_cut_finish', 'sign', 'sign_measure', 'neon', 'sublimation'].includes(value.workflow_code);
-      const showFinish = ['print', 'printing_press', 'troquelado', 'sign', 'sign_measure', 'sublimation', 'laser_cut_finish'].includes(value.workflow_code);
+      const showMaterial = ['print', 'printing_press', 'troquelado', 'laser', 'laser_cut_finish', 'sign', 'sign_measure', 'neon', 'sublimation', 'dtf_textile', 'rigid_vinyl'].includes(value.workflow_code);
+      const showFinish = ['print', 'printing_press', 'troquelado', 'sign', 'sign_measure', 'sublimation', 'laser_cut_finish', 'dtf_textile', 'rigid_vinyl', 'print_bind'].includes(value.workflow_code);
       const showSite = ['sign', 'sign_measure', 'neon'].includes(value.workflow_code);
       const showColor = value.workflow_code === 'neon';
       const showThickness = ['laser', 'laser_cut_finish', 'neon'].includes(value.workflow_code);

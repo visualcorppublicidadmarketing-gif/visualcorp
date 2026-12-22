@@ -186,6 +186,7 @@ export function ProductWorkflowRoutesPage() {
 
       if (templateResult.error) throw templateResult.error;
       if (routeResult.error) throw routeResult.error;
+      if (catalogResult.error) throw catalogResult.error;
 
       const nextRoutes = (routeResult.data || []) as ProductRoute[];
       const nextFamilyRules = !familyRuleResult.error
@@ -250,6 +251,9 @@ export function ProductWorkflowRoutesPage() {
     for (const wp of data.catalog || []) {
       const id = String(wp.id);
       const existing = map.get(id);
+      // El catálogo comercial puede contener referencias ajenas a catalog_products.
+      // Las rutas se guardan con la clave foránea de catalog_products.
+      if (supabase && !existing) continue;
       map.set(id, {
         id,
         sku: wp.sku || existing?.sku || id,
@@ -307,7 +311,10 @@ export function ProductWorkflowRoutesPage() {
 
   // Metrics
   const explicitConfiguredIds = useMemo(
-    () => new Set(products.filter((p) => routeByProduct.get(p.id)?.active).map((p) => p.id)),
+    () => new Set(products.filter((p) => {
+      const route = routeByProduct.get(p.id);
+      return route?.active && route.workflow_code !== 'review';
+    }).map((p) => p.id)),
     [products, routeByProduct],
   );
   const inheritedProductIds = useMemo(
@@ -324,6 +331,10 @@ export function ProductWorkflowRoutesPage() {
     [products, explicitConfiguredIds, recommendations],
   );
   const effectiveConfiguredCount = explicitConfiguredIds.size + inheritedProductIds.size;
+  const configuredProductIds = useMemo(
+    () => new Set([...explicitConfiguredIds, ...inheritedProductIds]),
+    [explicitConfiguredIds, inheritedProductIds],
+  );
   const unassignedCount = Math.max(products.length - effectiveConfiguredCount, 0);
   const coveragePercent = products.length
     ? Math.round((effectiveConfiguredCount / products.length) * 100)
@@ -404,7 +415,7 @@ export function ProductWorkflowRoutesPage() {
       const rec = recommendations.get(product.id);
       const effectiveCode = draftWorkflow || (rec?.ruleType === 'explicit_family' ? rec.workflow_code : '');
       const isDirty = draftWorkflow !== savedWorkflow;
-      const isExplicit = Boolean(savedWorkflow);
+      const isExplicit = Boolean(savedWorkflow && savedWorkflow !== 'review');
       const isInherited = !isExplicit && rec?.ruleType === 'explicit_family';
 
       if (
@@ -1791,6 +1802,11 @@ export function ProductWorkflowRoutesPage() {
                               <span />
                               Cambio sin guardar
                             </span>
+                          ) : savedWorkflow === 'review' ? (
+                            <span className="pwr-status is-unassigned">
+                              <CircleHelp size={14} />
+                              <span>Por definir en Asesoría</span>
+                            </span>
                           ) : savedWorkflow ? (
                             <span className="pwr-status is-configured">
                               <CheckCheck size={14} />
@@ -2029,7 +2045,7 @@ export function ProductWorkflowRoutesPage() {
         open={autoModalOpen}
         onOpenChange={setAutoModalOpen}
         products={products}
-        assignedProductIds={explicitConfiguredIds}
+        assignedProductIds={configuredProductIds}
         assignedFamilyNames={new Set(familyRuleByName.keys())}
         templates={templates}
         areaNames={areaNames}

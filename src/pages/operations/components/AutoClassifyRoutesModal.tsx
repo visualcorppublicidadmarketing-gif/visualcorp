@@ -40,7 +40,7 @@ export function AutoClassifyRoutesModal({
   onApply,
 }: Props) {
   const [includeAssigned, setIncludeAssigned] = useState(false);
-  const [alsoCreateFamilyRules, setAlsoCreateFamilyRules] = useState(true);
+  const [alsoCreateFamilyRules, setAlsoCreateFamilyRules] = useState(false);
   const [selectedWorkflows, setSelectedWorkflows] = useState<Record<string, string>>({});
   const [excludedIds, setExcludedIds] = useState<Set<string>>(() => new Set());
   const [expandedWorkflow, setExpandedWorkflow] = useState<string>('');
@@ -97,6 +97,11 @@ export function AutoClassifyRoutesModal({
       }));
   }, [rawPlan, excludedIds, selectedWorkflows]);
 
+  const needsReview = useMemo(() => {
+    const proposed = new Set(rawPlan.map((item) => item.productId));
+    return products.filter((product) => !assignedProductIds.has(product.id) && !proposed.has(product.id));
+  }, [products, assignedProductIds, rawPlan]);
+
   // Compute unanimous family rules from activeAssignments if enabled
   const derivedFamilyRules = useMemo(() => {
     if (!alsoCreateFamilyRules) return [];
@@ -122,12 +127,13 @@ export function AutoClassifyRoutesModal({
           bestCode = code;
         }
       }
-      if (bestCode && total >= 2 && bestCount / total >= 0.8) {
+      const familySize = products.filter((product) => productFamilyOf(product) === fam).length;
+      if (bestCode && bestCode !== 'review' && total >= 2 && bestCount === total && total === familySize) {
         rules.push({ family_name: fam, workflow_code: bestCode });
       }
     }
     return rules;
-  }, [alsoCreateFamilyRules, activeAssignments, productById, assignedFamilyNames]);
+  }, [alsoCreateFamilyRules, activeAssignments, productById, assignedFamilyNames, products]);
 
   const toggleGroup = (items: Array<{ product: ProductWorkflowProduct }>, checked: boolean) => {
     setExcludedIds((prev) => {
@@ -171,7 +177,7 @@ export function AutoClassifyRoutesModal({
         if (!saving) onOpenChange(nextOpen);
       }}
       title="Asistente de Auto-clasificación de Rutas"
-      description="Analiza nombres, familias y unidades (m² vs. unidad) del catálogo de Visual Corp para asignar rutas de taller en un clic."
+      description="Propone rutas cuando el producto indica su proceso. Revisa las propuestas antes de guardarlas."
       eyebrow="CONFIGURACIÓN INTELIGENTE"
       icon={<Sparkles size={18} />}
       size="xl"
@@ -228,17 +234,24 @@ export function AutoClassifyRoutesModal({
               <small>
                 {derivedFamilyRules.length > 0
                   ? `Se crearán reglas automáticas para ${derivedFamilyRules.length} familias (ej. nuevos productos heredarán la ruta).`
-                  : 'Los nuevos productos que se agreguen heredarán automáticamente la ruta de su categoría.'}
+                  : 'Solo se proponen familias completas con una misma ruta.'}
               </small>
             </span>
           </label>
         </div>
 
+        {needsReview.length > 0 && (
+          <details className="pwr-auto-review">
+            <summary>{needsReview.length === 1 ? '1 producto requiere' : `${needsReview.length} productos requieren`} definir su proceso</summary>
+            <p>La técnica no está clara o su plantilla no está activa. Asígnalos desde Productos.</p>
+            <ul>{needsReview.map((product) => <li key={product.id}>{product.name} · {productFamilyOf(product)}</li>)}</ul>
+          </details>
+        )}
         {rawPlan.length === 0 ? (
           <DialogCallout tone="success">
             {includeAssigned
               ? 'No se encontraron productos compatibles para auto-clasificar.'
-              : '¡Excelente! Todos los productos clasificables ya tienen una ruta asignada. Marca "Incluir productos que ya tienen ruta" si deseas re-evaluarlos.'}
+              : 'No hay propuestas nuevas con un proceso identificable.'}
           </DialogCallout>
         ) : (
           <DialogSection
