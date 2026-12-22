@@ -97,6 +97,7 @@ export function CRMInboxPage({ area = 'operations' }: { area?: 'admin' | 'operat
   const [stage, setStage] = useState(saved.stage || 'all');
   const [source, setSource] = useState(saved.source || 'all');
   const [assignee, setAssignee] = useState(saved.assignee || 'all');
+  const [branch, setBranch] = useState(saved.branch || 'all');
   const [from, setFrom] = useState(saved.from || '');
   const [to, setTo] = useState(saved.to || '');
   const [page, setPage] = useState(saved.page || 1);
@@ -118,8 +119,8 @@ export function CRMInboxPage({ area = 'operations' }: { area?: 'admin' | 'operat
     return () => window.clearTimeout(timer);
   }, [query]);
   useEffect(() => {
-    try { sessionStorage.setItem('visualcorp-crm-filters', JSON.stringify({ view, query, stage, source, assignee, from, to, page, period })); } catch { /* Storage is optional. */ }
-  }, [view, query, stage, source, assignee, from, to, page, period]);
+    try { sessionStorage.setItem('visualcorp-crm-filters', JSON.stringify({ view, query, stage, source, assignee, branch, from, to, page, period })); } catch { /* Storage is optional. */ }
+  }, [view, query, stage, source, assignee, branch, from, to, page, period]);
 
   const loadInbox = async () => {
     if (!supabaseConfigured || !supabase) { setMode('offline'); return; }
@@ -129,14 +130,14 @@ export function CRMInboxPage({ area = 'operations' }: { area?: 'admin' | 'operat
     try {
       const { data: result, error } = await supabase.rpc('get_visualcorp_crm_inbox', {
         p_view: view, p_search: search, p_stage: stage, p_source: source, p_assignee: assignee,
-        p_from: from || null, p_to: to || null, p_period: period, p_page: page, p_page_size: 25,
+        p_from: from || null, p_to: to || null, p_period: period, p_page: page, p_page_size: 25, p_branch: branch,
       });
       if (error) throw error;
       setData(result || { items: [], total: 0, metrics: {}, assignees: [] }); setMode('ready'); setHasLoaded(true); setErrorMessage('');
     } catch (error: any) { setErrorMessage(error.message || 'No se pudo cargar la bandeja.'); setMode('error'); }
     finally { setRefreshing(false); }
   };
-  useEffect(() => { void loadInbox(); }, [user?.id, canView, view, search, stage, source, assignee, from, to, period, page, retry]);
+  useEffect(() => { void loadInbox(); }, [user?.id, canView, view, search, stage, source, assignee, branch, from, to, period, page, retry]);
 
   useEffect(() => {
     if (!supabase || !user || !canView) return;
@@ -168,6 +169,14 @@ export function CRMInboxPage({ area = 'operations' }: { area?: 'admin' | 'operat
     setDetailBusy(true); const { error } = await supabase.rpc('update_visualcorp_request', { p_request_id: detail.id, ...payload }); setDetailBusy(false);
     if (error) { await alert({ eyebrow: 'SOLICITUDES Y CRM', title: 'No se guardaron los cambios', description: error.message, tone: 'danger' }); return false; }
     await refresh(); if (success) await alert({ eyebrow: 'SOLICITUDES Y CRM', title: success, tone: 'success' }); return true;
+  };
+  const assignBranch = async (branchId: string) => {
+    if (!supabase || !detail?.id) return;
+    setDetailBusy(true);
+    const { error } = await supabase.rpc('assign_visualcorp_request_branch', { p_request_id: detail.id, p_branch_id: branchId || null });
+    setDetailBusy(false);
+    if (error) { await alert({ eyebrow: 'SOLICITUDES Y CRM', title: 'No se asignó la sucursal', description: error.message, tone: 'danger' }); return; }
+    await refresh();
   };
   const createRequest = async (event: React.FormEvent) => {
     event.preventDefault(); if (!supabase) return;
@@ -201,9 +210,9 @@ export function CRMInboxPage({ area = 'operations' }: { area?: 'admin' | 'operat
   const received = Number(data.metrics?.received || 0);
   const won = Number(data.metrics?.won || 0);
   const conversionRate = received ? Math.round((won / received) * 100) : 0;
-  const filtersActive = view !== 'all' || Boolean(search.trim()) || stage !== 'all' || source !== 'all' || assignee !== 'all' || Boolean(from || to);
+  const filtersActive = view !== 'all' || Boolean(search.trim()) || stage !== 'all' || source !== 'all' || assignee !== 'all' || branch !== 'all' || Boolean(from || to);
   const setViewFilter = (next: string) => { setView(next); setStage('all'); setPage(1); };
-  const clearFilters = () => { setView('all'); setQuery(''); setSearch(''); setStage('all'); setSource('all'); setAssignee('all'); setFrom(''); setTo(''); setPage(1); };
+  const clearFilters = () => { setView('all'); setQuery(''); setSearch(''); setStage('all'); setSource('all'); setAssignee('all'); setBranch('all'); setFrom(''); setTo(''); setPage(1); };
   const metricCard = (viewKey: string, metricKey: string, label: string, noteText: string, tone: string, icon: React.ReactNode) => {
     const active = viewKey === 'new' ? view === 'all' && stage === 'new' : view === viewKey;
     const value = mode === 'loading' && !hasLoaded ? null : Number(data.metrics?.[metricKey] || 0);
@@ -262,6 +271,7 @@ export function CRMInboxPage({ area = 'operations' }: { area?: 'admin' | 'operat
           <div className="crm-filters" aria-label="Filtros de solicitudes">
             <label className="crm-filter-select"><span><SlidersHorizontal size={13}/> Etapa</span><select aria-label="Etapa" value={stage} onChange={e=>{setStage(e.target.value);setPage(1)}}><option value="all">Todas las etapas</option>{stageKeys.map(k=><option value={k} key={k}>{stages[k]}</option>)}</select></label>
             <label className="crm-filter-select"><span><Filter size={13}/> Origen</span><select aria-label="Origen" value={source} onChange={e=>{setSource(e.target.value);setPage(1)}}><option value="all">Todos los orígenes</option>{['Sitio web','Cotizador público','WhatsApp','Teléfono','Local'].map(s=><option key={s}>{s}</option>)}</select></label>
+            <label className="crm-filter-select"><span>Sucursal</span><select aria-label="Sucursal" value={branch} onChange={e=>{setBranch(e.target.value);setPage(1)}}><option value="all">Todas</option><option value="unassigned">Sin asignar</option>{(data.branches||[]).map((b:any)=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
             <label className="crm-filter-select"><span><UserRound size={13}/> Responsable</span><select aria-label="Responsable" value={assignee} onChange={e=>{setAssignee(e.target.value);setPage(1)}}><option value="all">Todo el equipo</option><option value="unassigned">Sin asignar</option>{(data.assignees||[]).map((p:any)=><option value={p.id} key={p.id}>{p.name}</option>)}</select></label>
             <label className="crm-date-filter"><span>Desde</span><input type="date" value={from} onChange={e=>{setFrom(e.target.value);setPage(1)}} aria-label="Fecha desde"/></label>
             <label className="crm-date-filter"><span>Hasta</span><input type="date" value={to} onChange={e=>{setTo(e.target.value);setPage(1)}} aria-label="Fecha hasta"/></label>
@@ -287,7 +297,7 @@ export function CRMInboxPage({ area = 'operations' }: { area?: 'admin' | 'operat
           <section className="crm-detail-summary"><div className="crm-detail-summary-main"><span className={`crm-stage-pill stage-${detail.status}`}>{stages[detail.status]}</span><small>{detail.source==='Sitio web'&&detail.request_type==='quote'?'Cotizador público':detail.source} · {formatDate(detail.created_at)}</small></div>{detail.customer_id&&<Link className="button button-outline" to={`/operaciones/clientes?cliente=${encodeURIComponent(detail.customer_id)}`}><Users size={14}/> Ficha 360°</Link>}</section>
           <section className="crm-detail-section"><h3>Contacto</h3><p><b>{detail.name||'Sin nombre'}</b>{detail.company&&` · ${detail.company}`}</p><p className="crm-detail-contact-line">{detail.phone||'Teléfono pendiente'}{detail.email?` · ${detail.email}`:''}</p>{detail.email&&<a className="crm-email-link" href={`mailto:${detail.email}`}><Mail size={14}/> Escribir correo</a>}{detail.message&&<blockquote>{detail.message}</blockquote>}{detail.quote_data?.request&&<details className="crm-quote-details"><summary>Ver especificaciones del cotizador</summary><pre>{JSON.stringify(detail.quote_data.request,null,2)}</pre></details>}</section>
           <section className="crm-detail-section"><h3>Gestión</h3>{canEdit?<>
-            <div className="crm-form-row"><label>Etapa<select value={detail.status} onChange={e=>{const next=e.target.value;if(next==='won') return;if(next==='lost'){setDetail({...detail,status:'lost'});return}void saveRequest({p_status:next},'Etapa actualizada')}}>{stageKeys.map(k=><option value={k} key={k} disabled={k==='won' && detail.status!=='won'}>{stages[k]}</option>)}</select></label><label>Responsable<select value={detail.assigned_to||''} onChange={e=>void saveRequest({p_update_assignment:true,p_assigned_to:e.target.value||null},'Responsable actualizado')}><option value="">Sin asignar</option>{(data.assignees||[]).map((p:any)=><option value={p.id} key={p.id}>{p.name}</option>)}</select></label></div>
+            <label>Sucursal<select value={detail.branch_id||''} onChange={e=>void assignBranch(e.target.value)}><option value="">Sin asignar</option>{(data.branches||[]).map((b:any)=><option value={b.id} key={b.id}>{b.name}</option>)}</select></label><div className="crm-form-row"><label>Etapa<select value={detail.status} onChange={e=>{const next=e.target.value;if(next==='won') return;if(next==='lost'){setDetail({...detail,status:'lost'});return}void saveRequest({p_status:next},'Etapa actualizada')}}>{stageKeys.map(k=><option value={k} key={k} disabled={k==='won' && detail.status!=='won'}>{stages[k]}</option>)}</select></label><label>Responsable<select value={detail.assigned_to||''} onChange={e=>void saveRequest({p_update_assignment:true,p_assigned_to:e.target.value||null},'Responsable actualizado')}><option value="">Sin asignar</option>{(data.assignees||[]).map((p:any)=><option value={p.id} key={p.id}>{p.name}</option>)}</select></label></div>
             {detail.status==='lost'&&<div className="crm-inline-action"><label>Motivo de pérdida<input required value={lostReason} onChange={e=>setLostReason(e.target.value)} maxLength={500}/></label><button className="button button-primary" type="button" disabled={!lostReason.trim()} onClick={()=>void saveRequest({p_status:'lost',p_lost_reason:lostReason},'Motivo registrado')}>Guardar motivo</button></div>}
             <div className="crm-followup-editor"><label>Próxima acción<input value={followUpAction} onChange={e=>setFollowUpAction(e.target.value)} maxLength={180} placeholder="Ej. Llamar para revisar el alcance"/></label><label>Fecha y hora<input type="datetime-local" value={followUp} onChange={e=>setFollowUp(e.target.value)}/></label><small>Hora de Ecuador continental (Guayaquil). Se considera vencido desde el día siguiente. Completa acción y fecha, o deja ambos vacíos para retirar el seguimiento.</small><button className="button button-primary" type="button" disabled={Boolean(followUpAction.trim())!==Boolean(followUp)||detailBusy} onClick={()=>void saveRequest({p_update_follow_up:true,p_follow_up_action:followUpAction.trim(),p_follow_up_at:followUp?new Date(`${followUp}:00-05:00`).toISOString():null},'Próxima acción guardada')}><CalendarClock size={14}/> Guardar próxima acción</button></div>
           </>:<p>{detail.assigned_name||'Sin asignar'}{detail.follow_up_action?` · ${detail.follow_up_action}`:''}{detail.follow_up_at?` · ${new Date(detail.follow_up_at).toLocaleString('es-EC',{timeZone:'America/Guayaquil'})}`:''}</p>}</section>
