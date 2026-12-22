@@ -114,3 +114,43 @@
     width: 100%;
   }
 }
+
+/* Shared navigation for coordination and every production area. */
+.vc-production-navigation .vc-module-subtabs {
+  flex: 1 1 620px;
+  gap: 4px;
+}
+
+.vc-production-navigation .vc-module-subtab {
+  min-height: 38px;
+  padding: 0 10px;
+}
+
+.vc-production-navigation .vc-module-subtab svg {
+  flex: 0 0 auto;
+}
+
+.vc-production-navigation .vc-module-subtab:focus-visible,
+.vc-production-navigation .vc-module-subtabs-actions a:focus-visible {
+  outline: 2px solid var(--vc-accent, #a855f7);
+  outline-offset: 2px;
+}
+
+@media (max-width: 640px) {
+  .vc-production-navigation .vc-module-subtabs {
+    flex: 0 1 auto;
+    width: 100%;
+  }
+
+  .vc-production-navigation .vc-module-subtab {
+    flex: 1 1 auto;
+    justify-content: center;
+    min-height: 42px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vc-production-navigation .vc-module-subtab {
+    transition: none;
+  }
+}

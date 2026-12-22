@@ -1,9 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
 import {
   CheckCheck,
   Inbox,
-  Layers,
   Loader2,
   MessageCircle,
   Play,
@@ -12,8 +10,6 @@ import {
 import { toast } from 'sonner';
 import { supabase } from '../../lib/supabaseClient';
 import {
-  type AreaCode,
-  PRODUCTION_AREA_LIST,
   emitProductionChanged,
 } from '../../lib/productionHub';
 import {
@@ -154,8 +150,6 @@ export function useLinkedArtQueue(
 }
 
 export interface AreaAutomationBarProps {
-  activeAreaCode: 'ALL' | AreaCode;
-  showAreaSwitcher?: boolean;
   pendingHandoffStepIds: string[];
   readyToStartStepIds: string[];
   printedToCompleteSteps: Array<{ stepId: string; title: string }>;
@@ -170,8 +164,6 @@ export interface AreaAutomationBarProps {
 }
 
 export function AreaAutomationBar({
-  activeAreaCode,
-  showAreaSwitcher = true,
   pendingHandoffStepIds,
   readyToStartStepIds,
   printedToCompleteSteps,
@@ -297,35 +289,10 @@ export function AreaAutomationBar({
         readyToStartStepIds.length > 0)) ||
     readyToNotifyJobs.length > 0;
 
-  if (!showAreaSwitcher && !hasActions) return null;
+  if (!hasActions) return null;
 
   return (
-    <section className="vc-area-auto-bar" aria-label="Flujo rápido de áreas y automatizaciones">
-      {showAreaSwitcher && (
-        <nav className="vc-area-auto-areas" aria-label="Cambio rápido de área">
-          <Link
-            to="/operaciones/coordinacion-trabajos"
-            className={`vc-area-auto-chip ${activeAreaCode === 'ALL' ? 'is-active' : ''}`}
-          >
-            <Layers size={13} aria-hidden="true" />
-            <span>Coordinación</span>
-          </Link>
-          {PRODUCTION_AREA_LIST.map((area) => {
-            const Icon = area.icon;
-            return (
-              <Link
-                key={area.code}
-                to={`/operaciones/trabajos/${area.slug}`}
-                className={`vc-area-auto-chip ${activeAreaCode === area.code ? 'is-active' : ''}`}
-              >
-                <Icon size={13} aria-hidden="true" />
-                <span>{area.title}</span>
-              </Link>
-            );
-          })}
-        </nav>
-      )}
-
+    <section className="vc-area-auto-bar" aria-label="Automatizaciones del área">
       {hasActions && (
         <div className="vc-area-auto-actions">
           <span className="vc-area-auto-title">

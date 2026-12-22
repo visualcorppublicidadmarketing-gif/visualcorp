@@ -11,7 +11,7 @@ import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
   FolderOpen,
-  MapPin,
+  Radio,
   RefreshCw,
   Search,
 } from 'lucide-react';
@@ -30,7 +30,6 @@ import {
   AREA_CODE_TO_SLUG,
   DESIGN_STATUS_LABELS,
   PRODUCTION_AREA_CONFIG,
-  PRODUCTION_AREA_LIST,
   STEP_STATUS_LABELS,
   currentStage,
   dayKey,
@@ -692,8 +691,8 @@ export function ProductionJobsPage() {
           description={areaConfig.intro}
           action={
             <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-              <Link className="button button-outline" to="/operaciones/cartelera-taller">
-                <MapPin size={15} /> Cartelera & Mapa
+              <Link className="button button-outline" to="/operaciones/kiosk">
+                <Radio size={15} /> Kiosk
               </Link>
               <button
                 className="button button-outline"
@@ -712,27 +711,6 @@ export function ProductionJobsPage() {
         />
         <ProductionModuleSubTabs />
 
-        {/* Navegación declarativa entre áreas según permisos del usuario */}
-        <nav className="pj-area-nav" aria-label="Áreas de trabajo">
-          {PRODUCTION_AREA_LIST.filter((entry) =>
-            entry.code === 'ASE'
-              ? permissions.canViewSales || permissions.canViewWorkshop
-              : permissions.canViewWorkshop
-          ).map((entry) => {
-            const NavIcon = entry.icon;
-            const isCurrent = entry.slug === areaConfig.slug;
-            return (
-              <Link
-                key={entry.slug}
-                to={`/operaciones/trabajos/${entry.slug}`}
-                aria-current={isCurrent ? 'page' : undefined}
-              >
-                <NavIcon size={15} />
-                {entry.title}
-              </Link>
-            );
-          })}
-        </nav>
 
         {/* Resumen numérico accesible */}
         <ProductionQueueSummary
@@ -846,7 +824,6 @@ export function ProductionJobsPage() {
         {/* Barra de automatización y flujo de área */}
         {!loading && !loadError && (
           <AreaAutomationBar
-            activeAreaCode={areaConfig.code}
             pendingHandoffStepIds={areaAutomationData.pendingHandoffStepIds}
             readyToStartStepIds={areaAutomationData.readyToStartStepIds}
             printedToCompleteSteps={areaAutomationData.printedToCompleteSteps}

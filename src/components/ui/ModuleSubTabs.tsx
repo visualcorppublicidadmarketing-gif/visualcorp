@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
-import { Link, NavLink } from 'react-router-dom';
-import { Radio } from 'lucide-react';
+import { NavLink } from 'react-router-dom';
+import { Layers, ClipboardList, PenTool, Printer, Shirt, ScanLine, Hammer, MapPin, Route, type LucideIcon } from 'lucide-react';
 import './module-sub-tabs.css';
 
 export type ModuleSubTab = {
@@ -8,6 +8,7 @@ export type ModuleSubTab = {
   label: string;
   badge?: string | number;
   end?: boolean;
+  icon?: LucideIcon;
 };
 
 type ModuleSubTabsProps = {
@@ -18,14 +19,15 @@ type ModuleSubTabsProps = {
 };
 
 export const PRODUCTION_SUB_TABS: ModuleSubTab[] = [
-  { to: '/operaciones/coordinacion-trabajos', label: 'Coordinación' },
-  { to: '/operaciones/trabajos/diseno', label: 'Diseño' },
-  { to: '/operaciones/trabajos/impresion', label: 'Impresión' },
-  { to: '/operaciones/trabajos/sublimacion', label: 'Sublimación' },
-  { to: '/operaciones/trabajos/laser', label: 'Láser' },
-  { to: '/operaciones/trabajos/taller', label: 'Taller' },
-  { to: '/operaciones/cartelera-taller', label: 'Cartelera' },
-  { to: '/operaciones/rutas-productos', label: 'Rutas' },
+  { to: '/operaciones/coordinacion-trabajos', label: 'Coordinación', icon: Layers, end: true },
+  { to: '/operaciones/trabajos/asesoria', label: 'Asesoría', icon: ClipboardList, end: true },
+  { to: '/operaciones/trabajos/diseno', label: 'Diseño', icon: PenTool, end: true },
+  { to: '/operaciones/trabajos/impresion', label: 'Impresión', icon: Printer, end: true },
+  { to: '/operaciones/trabajos/sublimacion', label: 'Sublimación', icon: Shirt, end: true },
+  { to: '/operaciones/trabajos/laser', label: 'Corte láser', icon: ScanLine, end: true },
+  { to: '/operaciones/trabajos/taller', label: 'Taller', icon: Hammer, end: true },
+  { to: '/operaciones/cartelera-taller', label: 'Cartelera', icon: MapPin },
+  { to: '/operaciones/rutas-productos', label: 'Rutas', icon: Route },
 ];
 
 export const FINANCE_SUB_TABS: ModuleSubTab[] = [
@@ -71,6 +73,7 @@ export function ModuleSubTabs({
             end={tab.end}
             className={({ isActive }) => `vc-module-subtab${isActive ? ' is-active' : ''}`}
           >
+            {tab.icon && <tab.icon size={15} aria-hidden="true" />}
             <span>{tab.label}</span>
             {tab.badge !== undefined && tab.badge !== null && tab.badge !== '' && (
               <span className="vc-module-subtab-badge">{tab.badge}</span>
@@ -87,12 +90,8 @@ export function ProductionModuleSubTabs() {
   return (
     <ModuleSubTabs
       tabs={PRODUCTION_SUB_TABS}
+      className="vc-production-navigation"
       ariaLabel="Áreas de taller y producción"
-      actions={
-        <Link className="button button-outline" to="/operaciones/kiosk">
-          <Radio size={14} aria-hidden="true" /> Kiosk
-        </Link>
-      }
     />
   );
 }
