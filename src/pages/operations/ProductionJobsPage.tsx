@@ -318,7 +318,7 @@ export function ProductionJobsPage() {
   ]);
 
   // Sincronización explícita y detección de datos desactualizados
-  useDesignQueueUpdates(areaConfig?.code === 'DIS' ? organizationId : null, () => void loadData());
+  useDesignQueueUpdates(organizationId, () => void loadData());
   const { refreshing, isStale, triggerRefresh } = useProductionSync({
     onRefresh: loadData,
     staleAfterMs: 120000,

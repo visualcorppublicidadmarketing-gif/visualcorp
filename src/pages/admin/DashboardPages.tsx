@@ -48,7 +48,7 @@ import { UiLiquidGlassAccent } from '../../components/ui/DesignSystemPrimitives'
 import './unified-home.css';
 
 const LazyLeadsTable = lazy(() =>
-  import('./CRMPage').then((module) => ({ default: module.LeadsTable })),
+  import('./CRMRequestsWidget').then((module) => ({ default: module.CRMRequestsWidget })),
 );
 const LazyInventoryReplenishment = lazy(() =>
   import('../../components/InventoryReplenishment').then((module) => ({
@@ -831,7 +831,7 @@ export function UnifiedHome() {
 
       {widgets.leads && (
         <section className="panel unified-recent-panel">
-          <div className="panel-heading"><div><span className="eyebrow">SEGUIMIENTO COMERCIAL</span><h2>Solicitudes recientes</h2></div><Link className="text-link" to="/operaciones/crm">Abrir CRM <ArrowUpRight size={14}/></Link></div>
+          <div className="panel-heading"><div><span className="eyebrow">SEGUIMIENTO COMERCIAL</span><h2>Solicitudes prioritarias</h2></div><Link className="text-link" to="/operaciones/crm">Abrir CRM <ArrowUpRight size={14}/></Link></div>
           <WidgetErrorBoundary title="Solicitudes recientes">
             <Suspense fallback={<WidgetSuspenseFallback label="Cargando solicitudes recientes…" />}>
               <LazyLeadsTable />

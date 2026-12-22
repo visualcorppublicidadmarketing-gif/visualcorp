@@ -897,14 +897,14 @@ export function ProductionOrderWorkspace({
               >
                 <option value="">Trabajo interno sin venta vinculada</option>
                 {sales
-                  .filter((sale) => sale.status === 'confirmed' && !orders.some((order) => order.sale_id === sale.id))
+                  .filter((sale) => sale.status === 'confirmed' && !orders.some((order) => order.sale_id === sale.id) && !jobs.some(job => job.sale_id === sale.id))
                   .map((sale) => (
                     <option key={sale.id} value={sale.id}>
                       {sale.sale_code} · {sale.customers?.full_name || 'Cliente'}
                     </option>
                   ))}
               </select>
-              <small>Al vincularla, la ficha conserva la referencia comercial para seguir el trabajo hasta producción.</small>
+              <small>Solo se permiten ventas sin trabajos de producción existentes, para evitar duplicar órdenes.</small>
             </label>
             <label>
               Instrucción breve

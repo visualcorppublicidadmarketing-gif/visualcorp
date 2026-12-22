@@ -42,7 +42,8 @@ import {
 } from 'lucide-react';
 import { useWorkspace, formatMoney, formatDate } from '../../app/workspace';
 import { useAuth } from '../../auth/AuthProvider';
-import { matchesProductionRecord } from '../../lib/productionHub';
+import { EVENT_TITLE_LABELS, matchesProductionRecord } from '../../lib/productionHub';
+import { supabase } from '../../lib/supabaseClient';
 import './ChatterDrawer360.css';
 
 /* --------------------------------------------------------------------------
@@ -196,7 +197,7 @@ function ChatterTimelinePanelContent({
   const vaultStorageKey = `${VAULT_STORAGE_KEY}:${organizationId || 'none'}:${user?.id || 'none'}`;
 
   // Local storage state
-  const [storedChatter, setStoredChatter] = useState<ChatterStoragePayload>(() => {
+  const [localHistory] = useState<ChatterStoragePayload>(() => {
     try {
       const raw = localStorage.getItem(chatterStorageKey);
       if (!raw) return { items: [], activities: [] };
@@ -213,15 +214,64 @@ function ChatterTimelinePanelContent({
     }
   });
 
-  // Sync back to localStorage
-  const saveChatterPayload = useCallback((next: ChatterStoragePayload) => {
-    setStoredChatter(next);
-    try {
-      localStorage.setItem(chatterStorageKey, JSON.stringify(next));
-    } catch (e) {
-      console.warn('Error al guardar en vc-enterprise-chatter-v1', e);
+  const [storedChatter, setStoredChatter] = useState<ChatterStoragePayload>({ items: [], activities: [] });
+  const [sharedError, setSharedError] = useState('');
+  const [sharedReady, setSharedReady] = useState(false);
+  const [productionEvents, setProductionEvents] = useState<ChatterEvent[]>([]);
+  const mutationLock = useRef(false);
+  const loadShared = useCallback(async () => {
+    if (!supabase || !organizationId || !user?.id) return;
+    const { data: rows, error } = await supabase.from('operational_chatter').select('*')
+      .eq('organization_id', organizationId).eq('record_type', recordType).eq('record_id', recordId)
+      .is('removed_at', null).order('created_at', { ascending: false });
+    if (error) { setSharedError(error.message); return; }
+    setStoredChatter({
+      items: (rows || []).filter(row => row.kind === 'event').map(row => ({ ...row.payload, id: row.entry_id, metadata: { ...row.payload.metadata, actorId: row.actor_id } })),
+      activities: (rows || []).filter(row => row.kind === 'activity').map(row => ({ ...row.payload, id: row.entry_id, status: row.completed_at ? 'completed' : 'pending', completedAt: row.completed_at })),
+    });
+    if (recordType === 'job') {
+      const { data: events } = await supabase.from('production_job_events')
+        .select('id,event_type,created_at,details').eq('organization_id', organizationId).eq('job_id', recordId)
+        .order('created_at', { ascending: false }).limit(100);
+      setProductionEvents((events || []).map(event => ({
+        id: `production-${event.id}`, recordType, recordId, type: 'stage_change',
+        title: EVENT_TITLE_LABELS[event.event_type] || event.event_type,
+        createdAt: event.created_at, author: 'Producción', isSystem: true,
+        content: typeof event.details?.note === 'string' ? event.details.note : EVENT_TITLE_LABELS[event.event_type] || event.event_type,
+      })));
     }
-  }, [chatterStorageKey]);
+    setSharedReady(true);
+    setSharedError('');
+  }, [organizationId, recordType, recordId, user?.id]);
+  useEffect(() => {
+    void loadShared();
+    if (!supabase || !organizationId) return;
+    const client = supabase;
+    const channel = client.channel(`operational-chatter:${crypto.randomUUID()}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'operational_chatter', filter: `record_id=eq.${recordId}` }, () => void loadShared())
+      .subscribe(status => { if (status === 'SUBSCRIBED') void loadShared(); });
+    return () => { void client.removeChannel(channel); };
+  }, [loadShared, organizationId, recordId]);
+  const saveChatterPayload = async (next: ChatterStoragePayload) => {
+    if (!supabase || !organizationId || !sharedReady || mutationLock.current) return false;
+    mutationLock.current = true;
+    try {
+      const events = next.items.filter(item => !storedChatter.items.some(old => old.id === item.id));
+      const activities = next.activities.filter(item => !storedChatter.activities.some(old => old.id === item.id));
+      const completed = next.activities.find(item => item.status === 'completed' && storedChatter.activities.some(old => old.id === item.id && old.status === 'pending'));
+      const removed = storedChatter.items.find(item => !next.items.some(old => old.id === item.id));
+      const { error } = await supabase.rpc('change_operational_chatter', {
+        p_org: organizationId, p_type: recordType, p_id: recordId,
+        p_events: events, p_activities: activities, p_complete: completed?.id || null, p_remove: removed?.id || null,
+      });
+      if (error) throw error;
+      await loadShared();
+      return true;
+    } catch (error: any) {
+      setSharedError(error.message || 'No se pudo guardar el cambio.');
+      return false;
+    } finally { mutationLock.current = false; }
+  };
 
   // Composer Tabs State
   const [composerTab, setComposerTab] = useState<'note' | 'activity' | 'client'>('note');
@@ -470,46 +520,15 @@ function ChatterTimelinePanelContent({
     );
   }, [storedChatter.items, recordId, recordType]);
 
-  // If completely empty, generate initial baseline demo/reference items (marked as Referencia / Demo operativa)
-  const initialDemoItems = useMemo<ChatterEvent[]>(() => {
-    if (matchingStoredItems.length > 0 || liveEvents.length > 0) return [];
-
-    return [
-      {
-        id: `demo-init-${recordId}`,
-        recordType,
-        recordId,
-        recordTitle,
-        type: 'system',
-        author: 'Sistema Visual Corp',
-        authorRole: 'Auditoría ERP',
-        createdAt: new Date(Date.now() - 3600 * 1000 * 48).toISOString(),
-        title: 'Apertura de Expediente 360°',
-        content: `Registro creado exitosamente en el sistema operativo de Visual Corp (Milagro, Guayas). Etapa inicial: ${recordStage || 'Activo'}.`,
-        isDemo: true
-      },
-      {
-        id: `demo-note-${recordId}`,
-        recordType,
-        recordId,
-        recordTitle,
-        type: 'note',
-        author: user?.email || 'esteban@visualcorp.ec',
-        authorRole: 'Dirección / Operaciones',
-        createdAt: new Date(Date.now() - 3600 * 1000 * 24).toISOString(),
-        title: 'Verificación de Requerimientos',
-        content: 'Se verificaron las especificaciones técnicas iniciales y el canal de contacto preferente. @Diseño @Taller coordinar revisión previa a impresión.',
-        tags: ['@Diseño', '@Taller'],
-        isDemo: true
-      }
-    ];
-  }, [matchingStoredItems.length, liveEvents.length, recordId, recordType, recordTitle, recordStage, user?.email]);
+  const legacyItems = useMemo(() => localHistory.items
+    .filter(item => matchesProductionRecord(item, recordType, recordId) && !item.isDemo)
+    .map(item => ({ ...item, authorRole: 'Historial local anterior · solo lectura' })), [localHistory, recordId, recordType]);
 
   // All chronological items
   const allTimelineItems = useMemo(() => {
-    const combined = [...matchingStoredItems, ...liveEvents, ...initialDemoItems];
+    const combined = [...matchingStoredItems, ...liveEvents, ...legacyItems, ...productionEvents];
     return combined.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-  }, [matchingStoredItems, liveEvents, initialDemoItems]);
+  }, [matchingStoredItems, liveEvents, legacyItems, productionEvents]);
 
   // Filtered timeline items
   const filteredTimelineItems = useMemo(() => {
@@ -639,13 +658,13 @@ function ChatterTimelinePanelContent({
   /* --------------------------------------------------------------------------
      Quick Action Handlers
      -------------------------------------------------------------------------- */
-  const handleOpenWhatsApp = () => {
+  const handleOpenWhatsApp = async () => {
     const phone = normalizeEcuadorPhone(recordPhone);
     const text = buildWhatsAppMessage(recordType, recordTitle, recordId);
 
     // Log WhatsApp launch to timeline
     const auditItem: ChatterEvent = {
-      id: `wa-${Date.now()}`,
+      id: crypto.randomUUID(),
       recordType,
       recordId,
       recordTitle,
@@ -654,10 +673,10 @@ function ChatterTimelinePanelContent({
       authorRole: 'Atención al Cliente',
       createdAt: new Date().toISOString(),
       title: `Mensaje WhatsApp Directo: ${recordTitle}`,
-      content: `Mensaje enviado al número ${recordPhone || 'registrado'}: "${text}"`
+      content: `Se preparó un mensaje de WhatsApp: "${text}"`
     };
 
-    saveChatterPayload({
+    void saveChatterPayload({
       ...storedChatter,
       items: [auditItem, ...storedChatter.items]
     });
@@ -683,13 +702,13 @@ function ChatterTimelinePanelContent({
      Composer Form Submissions
      -------------------------------------------------------------------------- */
   // 1. Submit Internal Note
-  const handleSubmitNote = (e: React.FormEvent) => {
+  const handleSubmitNote = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!noteText.trim()) return;
 
     const detectedMentions = extractMentions(noteText);
     const newNote: ChatterEvent = {
-      id: `note-${Date.now()}`,
+      id: crypto.randomUUID(),
       recordType,
       recordId,
       recordTitle,
@@ -701,22 +720,22 @@ function ChatterTimelinePanelContent({
       tags: detectedMentions
     };
 
-    saveChatterPayload({
+    if (!await saveChatterPayload({
       ...storedChatter,
       items: [newNote, ...storedChatter.items]
-    });
+    })) return;
 
     setNoteText('');
     flash?.('Nota interna publicada y visible para el equipo.');
   };
 
   // 2. Submit Scheduled Activity
-  const handleSubmitActivity = (e: React.FormEvent) => {
+  const handleSubmitActivity = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activityTitle.trim()) return;
 
     const newActivity: ScheduledActivity = {
-      id: `act-${Date.now()}`,
+      id: crypto.randomUUID(),
       recordType,
       recordId,
       recordTitle,
@@ -732,7 +751,7 @@ function ChatterTimelinePanelContent({
     };
 
     const timelineLog: ChatterEvent = {
-      id: `log-act-${Date.now()}`,
+      id: crypto.randomUUID(),
       recordType,
       recordId,
       recordTitle,
@@ -744,10 +763,10 @@ function ChatterTimelinePanelContent({
       content: `Asignado a: ${activityAssignee} · Vence: ${formatDate(activityDueDate)} · Prioridad: ${activityPriority}.${activityNotes ? ` Detalle: ${activityNotes}` : ''}`
     };
 
-    saveChatterPayload({
+    if (!await saveChatterPayload({
       items: [timelineLog, ...storedChatter.items],
       activities: [newActivity, ...storedChatter.activities]
-    });
+    })) return;
 
     setActivityTitle('');
     setActivityNotes('');
@@ -755,13 +774,13 @@ function ChatterTimelinePanelContent({
   };
 
   // 3. Submit Client Interaction
-  const handleSubmitClientInteraction = (e: React.FormEvent) => {
+  const handleSubmitClientInteraction = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!clientNote.trim()) return;
 
     const phone = normalizeEcuadorPhone(recordPhone);
     const newEvent: ChatterEvent = {
-      id: `client-${Date.now()}`,
+      id: crypto.randomUUID(),
       recordType,
       recordId,
       recordTitle,
@@ -773,10 +792,10 @@ function ChatterTimelinePanelContent({
       content: clientNote.trim()
     };
 
-    saveChatterPayload({
+    if (!await saveChatterPayload({
       ...storedChatter,
       items: [newEvent, ...storedChatter.items]
-    });
+    })) return;
 
     if (openWhatsAppOnSubmit && clientChannel === 'WhatsApp') {
       const url = phone
@@ -790,13 +809,13 @@ function ChatterTimelinePanelContent({
   };
 
   // Mark Activity Done
-  const handleCompleteActivity = (act: ScheduledActivity) => {
+  const handleCompleteActivity = async (act: ScheduledActivity) => {
     const updatedActivities = storedChatter.activities.map((a) =>
       a.id === act.id ? { ...a, status: 'completed' as const, completedAt: new Date().toISOString() } : a
     );
 
     const completionLog: ChatterEvent = {
-      id: `act-done-${Date.now()}`,
+      id: crypto.randomUUID(),
       recordType,
       recordId,
       recordTitle,
@@ -808,21 +827,21 @@ function ChatterTimelinePanelContent({
       content: `Marcada como resuelta por ${user?.email || 'Equipo Visual Corp'} asignada a ${act.assignee}.`
     };
 
-    saveChatterPayload({
+    if (!await saveChatterPayload({
       items: [completionLog, ...storedChatter.items],
       activities: updatedActivities
-    });
+    })) return;
 
     flash?.('Actividad completada y archivada en el Chatter.');
   };
 
   // Delete manual note
-  const handleDeleteNote = (noteId: string) => {
+  const handleDeleteNote = async (noteId: string) => {
     if (!window.confirm('¿Deseas eliminar esta nota interna del historial?')) return;
-    saveChatterPayload({
+    if (!await saveChatterPayload({
       ...storedChatter,
       items: storedChatter.items.filter((i) => i.id !== noteId)
-    });
+    })) return;
     flash?.('Nota eliminada del historial.');
   };
 
@@ -933,6 +952,8 @@ function ChatterTimelinePanelContent({
 
       {/* 2. Composer Box (Odoo Chatter Style) */}
       <section className="vc-chatter-composer">
+        {sharedError && <p role="alert">{sharedError} <button type="button" onClick={() => void loadShared()}>Actualizar</button></p>}
+        {!sharedReady && !sharedError && <p role="status">Consultando historial compartido…</p>}
         <div className="vc-chatter-composer-tabs">
           <button
             type="button"
@@ -1415,7 +1436,7 @@ function ChatterTimelinePanelContent({
                           <Copy size={13} />
                         </button>
 
-                        {event.id.startsWith('note-') && (
+                        {event.type === 'note' && event.metadata?.actorId === user?.id && (
                           <button
                             type="button"
                             className="vc-chatter-icon-btn"

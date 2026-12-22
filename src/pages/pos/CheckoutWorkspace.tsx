@@ -918,6 +918,9 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
   const posDraftStorageKey=`visualcorp-pos-cart-draft-v1:${organizationId||'sin-organizacion'}:${user?.id||'sin-usuario'}`;
   const parkedOrderRetryStorageKey=`visualcorp-pos-park-retry-v1:${organizationId||'sin-organizacion'}:${user?.id||'sin-usuario'}`;
   const parkedOrderRetryRef=useRef<any>(null);
+  const pendingQuoteStorageKey=`visualcorp-pos-pending-quote-v1:${organizationId||'sin-organizacion'}:${user?.id||'sin-usuario'}`;
+  const [hasPendingQuote,setHasPendingQuote]=useState(false);
+  useEffect(()=>{try{setHasPendingQuote(Boolean(localStorage.getItem(pendingQuoteStorageKey)));}catch{setHasPendingQuote(false);}},[pendingQuoteStorageKey]);
   const pendingSaleStorageKey=`visualcorp-pos-pending-sale-key:${organizationId||'sin-organizacion'}:${user?.id||'sin-usuario'}`;
   const pendingSaleSnapshotStorageKey=`${pendingSaleStorageKey}:snapshot`;
   const posSaleAssetScopeKey=`${organizationId||'sin-organizacion'}:${user?.id||'sin-usuario'}`;
@@ -2148,7 +2151,8 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
   const handleQuoteSelection=async(nextQuoteId:string,select?:HTMLSelectElement)=>{
     if(nextQuoteId&&(cart.length||form.quoteId)){const accepted=await confirmDialog({eyebrow:'ORIGEN DE LA VENTA',title:'¿Cargar esta cotización aprobada?',description:'Los artículos o la cotización que ya tienes en el POS serán reemplazados por el contenido de la cotización elegida.',tone:'warning',confirmLabel:'Cargar cotización',cancelLabel:'Conservar pedido actual',consequences:['Se conserva la cotización aprobada y su total confirmado.','Puedes revisar los datos antes de registrar la venta.']});if(!accepted){if(select)select.value=form.quoteId;return;}}
     const quote=centralQuotes.find((item)=>item.id===nextQuoteId);
-    const knownCustomer=(data.customers||[]).find((customer)=>quote?.customer_id&&customer.id===quote.customer_id)||(data.customers||[]).find((customer)=>quote?.customer_phone&&customer.phone===quote.customer_phone)||(data.customers||[]).find((customer)=>quote?.customer_name&&customer.name.trim().toLocaleLowerCase('es')===quote.customer_name.trim().toLocaleLowerCase('es'));
+    // Only a previously confirmed customer ID may link a quote to a customer.
+    const knownCustomer=(data.customers||[]).find((customer)=>quote?.customer_id&&customer.id===quote.customer_id);
     setSelectedCustomerSnapshot(knownCustomer||null);
     setForm({...form,quoteId:nextQuoteId,total:quote?.selected_total??'',amountPaid:quote?.selected_total??'',customerId:quote?.customer_id||knownCustomer?.id||'',customer:knownCustomer?.name||quote?.customer_name||'',customerPhone:knownCustomer?.phone||quote?.customer_phone||'',customerEmail:knownCustomer?.email||'',customerDocumentReference:knownCustomer?.documentReference||'',description:Array.isArray(quote?.items)?quote.items.map(item=>item.name||item.product_name).join(', '):''});
     if(nextQuoteId){setDiscountPercent('0');setDiscountReason('');}
@@ -2505,9 +2509,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
         notes: quoteNotes.trim(),
       };
       const itemsWithDetails = itemPayload.map((item, idx) => idx === 0 ? { ...item, document_details: documentDetails } : item);
-      const operationKey = globalThis.crypto?.randomUUID?.() || `quote-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-      const { data: created, error } = await supabase.rpc('create_commercial_quote_durable', {
-        p_payload: {
+      const quotePayload = {
           p_customer_id: form.customerId || null,
           p_customer_name: form.customer.trim() || 'Cliente por confirmar',
           p_customer_phone: form.customerPhone.trim(),
@@ -2521,10 +2523,24 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
           p_notes: quoteNotes.trim(),
           p_client_brief_html: clientBriefHtml,
           p_public_request_id: sourceRequestId || null,
-        },
-        p_operation_key: operationKey,
-        p_manifest: await commercialAssetManifest(saleAssets),
-        p_source_quote_id: form.quoteId || null,
+      };
+      await saleAssetDraftWriteRef.current;
+      const manifest = await commercialAssetManifest(saleAssets);
+      const fingerprint = JSON.stringify({payload:quotePayload,manifest,sourceQuoteId:form.quoteId||null});
+      // Persist before the request: an unknown response must never create a fresh operation.
+      const rawPending = localStorage.getItem(pendingQuoteStorageKey);
+      const pending = rawPending ? JSON.parse(rawPending) : null;
+      if (pending && (typeof pending.key !== 'string' || pending.fingerprint !== fingerprint)) {
+        throw new Error('Hay una cotización pendiente de confirmar con otros datos. Recupera el borrador original y reintenta; revisa las cotizaciones antes de crear otra.');
+      }
+      const operationKey = pending?.key || globalThis.crypto?.randomUUID?.() || `quote-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      if (!pending) {
+        if (saleAssets.length) await posSaleAssetRecovery.save(`${posSaleAssetScopeKey}:quote:${operationKey}`, saleAssets, null);
+        localStorage.setItem(pendingQuoteStorageKey, JSON.stringify({key:operationKey,fingerprint}));
+        setHasPendingQuote(true);
+      }
+      const { data: created, error } = await supabase.rpc('create_commercial_quote_durable', {
+        p_payload: quotePayload, p_operation_key: operationKey, p_manifest: manifest, p_source_quote_id: form.quoteId || null,
       });
       if (error) throw error;
       if (!created?.id || !created?.quote_code) throw new Error('El servidor no devolvió el código de la cotización.');
@@ -2542,6 +2558,9 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
         setCentralQuotes((prev: any) => [refreshedQuote, ...prev.filter((q: any) => q.id !== refreshedQuote.id)]);
       }
       const savedTotal = activeTotal;
+      localStorage.removeItem(pendingQuoteStorageKey);
+      await posSaleAssetRecovery.clear(`${posSaleAssetScopeKey}:quote:${operationKey}`).catch(()=>{});
+      setHasPendingQuote(false);
       resetCheckout();
       setLastSavedQuote({ id: created.id, quote_code: created.quote_code, status: refreshedQuote?.status || 'draft', total: savedTotal });
       flash(`Cotización ${created.quote_code} guardada (${formatMoney(savedTotal)}). Ya puedes aceptarla y cobrar aquí mismo.`);
@@ -2550,6 +2569,35 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
     } finally {
       setSavingQuote(false);
     }
+  };
+  const recoverPendingQuote = async () => {
+    if (!supabase || !organizationId || !user?.id || savingQuote || !canEditQuotes) return;
+    setSavingQuote(true);
+    try {
+      const raw = localStorage.getItem(pendingQuoteStorageKey);
+      const pending = raw ? JSON.parse(raw) : null;
+      if (!pending || typeof pending.key !== 'string' || typeof pending.fingerprint !== 'string') throw new Error('No se encontró una operación recuperable.');
+      const original = JSON.parse(pending.fingerprint);
+      if (!original.payload || !Array.isArray(original.manifest)) throw new Error('Los datos de recuperación están incompletos.');
+      const scope = `${posSaleAssetScopeKey}:quote:${pending.key}`;
+      const recovered = await posSaleAssetRecovery.load(scope);
+      const assets = recovered?.assets || [];
+      if (JSON.stringify(await commercialAssetManifest(assets)) !== JSON.stringify(original.manifest)) throw new Error('Faltan adjuntos originales o no coinciden. Conserva la operación y solicita ayuda para recuperar los archivos.');
+      const { data: created, error } = await supabase.rpc('create_commercial_quote_durable', {
+        p_payload: original.payload, p_operation_key: pending.key, p_manifest: original.manifest, p_source_quote_id: original.sourceQuoteId || null,
+      });
+      if (error) throw error;
+      if (!created?.id || !created?.quote_code) throw new Error('El servidor no devolvió el código de la cotización.');
+      if (assets.length) await persistCommercialAssets({organizationId,documentId:created.id,kind:'quote',assets});
+      localStorage.removeItem(pendingQuoteStorageKey);
+      await posSaleAssetRecovery.clear(scope).catch(()=>{});
+      setHasPendingQuote(false);
+      const {data: refreshed} = await supabase.from('central_quotes').select('*').eq('organization_id',organizationId).eq('id',created.id).maybeSingle();
+      if (refreshed) setCentralQuotes((prev:any)=>[refreshed,...prev.filter((q:any)=>q.id!==refreshed.id)]);
+      setLastSavedQuote({id:created.id,quote_code:created.quote_code,status:refreshed?.status||created.status||'draft',total:Number(original.payload.p_selected)||0});
+      flash(`Cotización ${created.quote_code} recuperada. Revisa el documento antes de continuar.`);
+    } catch (error:any) { flash(`No se pudo recuperar la cotización: ${error?.message || 'Error desconocido'}`); }
+    finally { setSavingQuote(false); }
   };
   const addCartLine=()=>{
     const quantity=cartQuantityNumber;
@@ -2951,6 +2999,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
 
   return <AppFrame area="operations">
     <div className="pos-workspace-shell" data-vc-theme={theme}>
+      {hasPendingQuote && <UiNotice tone="warning" title="Cotización pendiente de confirmar"><p>Recupera el guardado anterior y sus adjuntos antes de iniciar otra cotización.</p><button className="button button-outline" type="button" disabled={savingQuote||!canEditQuotes} onClick={()=>void recoverPendingQuote()}>{savingQuote?'Recuperando…':'Recuperar cotización pendiente'}</button></UiNotice>}
       <PageHeading
         eyebrow="COMERCIAL · POS Y COTIZADOR UNIFICADO"
         title={commercialMode === 'quote' ? 'Mostrador · Cotización / Proforma' : 'Mostrador · Venta y Caja'}

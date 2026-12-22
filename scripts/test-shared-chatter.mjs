@@ -1,0 +1,77 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+import { PGlite } from '@electric-sql/pglite';
+
+test('shared chatter persists events, protects record access and preserves concurrent entries', async () => {
+  const db = new PGlite();
+  const org = '10000000-0000-0000-0000-000000000001';
+  const customer = '10000000-0000-0000-0000-000000000002';
+  const actor = '10000000-0000-0000-0000-000000000003';
+  const teammate = '10000000-0000-0000-0000-000000000004';
+  const outsider = '10000000-0000-0000-0000-000000000005';
+  const event = '10000000-0000-0000-0000-000000000006';
+  const second = '10000000-0000-0000-0000-000000000007';
+  const task = '10000000-0000-0000-0000-000000000008';
+  const completion = '10000000-0000-0000-0000-000000000009';
+  await db.exec(`
+    create role anon; create role authenticated; create schema auth; create schema app_private;
+    grant usage on schema auth,app_private to authenticated;
+    create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('test.uid',true),'')::uuid $$;
+    create table public.organizations(id uuid primary key);
+    create table public.customers(id uuid primary key,organization_id uuid);
+    create table public.profiles(user_id uuid,full_name text,email text);
+    create table public.central_quotes(id uuid,organization_id uuid);
+    create table public.sales(id uuid,organization_id uuid,branch_id uuid);
+    create table public.inventory_items(id uuid,organization_id uuid);
+    create table public.inventory_variants(id uuid,organization_id uuid);
+    create table public.production_jobs(id uuid,organization_id uuid,branch_id uuid,advisor_id uuid,design_group_id uuid,design_entered_at timestamptz);
+    create table public.production_orders(id uuid,organization_id uuid,branch_id uuid);
+    create function app_private.has_visualcorp_access(uuid,text,text,uuid default null) returns boolean language sql stable as $$ select auth.uid() in ('${actor}'::uuid,'${teammate}'::uuid) and $1='${org}'::uuid $$;
+    create function app_private.design_workshop_job_access(uuid,uuid,uuid,timestamptz) returns boolean language sql stable as $$ select true $$;
+    insert into public.organizations values ('${org}');
+    insert into public.customers values ('${customer}','${org}');
+    insert into public.profiles values ('${actor}','Asesora',''),('${teammate}','Jefe','');
+  `);
+  const migration = await readFile(new URL('../supabase/migrations/20261222140000_shared_chatter.sql', import.meta.url), 'utf8');
+  await db.exec(migration);
+  await db.exec('set role authenticated');
+  const asUser = id => db.query(`select set_config('test.uid',$1,false)`, [id]);
+  const mutate = (events, activities = [], complete = null, remove = null) => db.query('select public.change_operational_chatter($1,$2,$3,$4,$5,$6,$7)', [org,'customer',customer,JSON.stringify(events),JSON.stringify(activities),complete,remove]);
+  const read = async () => (await db.query('select * from public.operational_chatter where removed_at is null order by created_at')).rows;
+  await asUser(actor);
+  await mutate([{ id:event,type:'note',content:'Primera nota',author:'Nombre falso' }], [{ id:task,title:'Revisar',dueDate:'2026-12-22' }]);
+  await asUser(teammate);
+  assert.equal((await read()).length,2);
+  assert.equal((await read()).find(row=>row.entry_id===event).payload.author,'Asesora');
+  await mutate([{id:second,type:'note',content:'Segunda nota'}]);
+  await mutate([{id:completion,type:'activity_done',content:'Completada'}],[],task);
+  await assert.rejects(mutate([],[],task),/ya se completó/);
+  await assert.rejects(mutate([],[],null,event),/propias notas/);
+  assert.equal((await read()).length,4);
+  await asUser(outsider);
+  assert.equal((await read()).length,0);
+  await assert.rejects(mutate([{id:second,type:'note',content:'Sin permiso'}]),/Sin permiso/);
+  await asUser(actor);
+  await mutate([],[],null,event);
+  assert.equal((await read()).length,3);
+  await db.close();
+});
+
+test('legacy contingency cannot duplicate a sale that already has modern production jobs', async () => {
+  const db = new PGlite();
+  await db.exec(`
+    create role anon; create role authenticated; create schema app_private;
+    create table public.sales(id uuid primary key,organization_id uuid);
+    create table public.production_jobs(id uuid primary key default gen_random_uuid(),sale_id uuid,organization_id uuid);
+    create table public.production_orders(id uuid primary key default gen_random_uuid(),sale_id uuid,organization_id uuid);
+    insert into public.sales values ('10000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000001');
+    insert into public.production_jobs(sale_id,organization_id) values ('10000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000001');
+  `);
+  const migration = await readFile(new URL('../supabase/migrations/20261222150000_prevent_duplicate_legacy_orders.sql', import.meta.url), 'utf8');
+  await db.exec(migration);
+  await assert.rejects(db.exec(`insert into public.production_orders(sale_id,organization_id) values ('10000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000001')`), /ya dispone de trabajos/);
+  await db.exec(`insert into public.production_orders(organization_id) values ('10000000-0000-0000-0000-000000000001')`);
+  assert.equal((await db.query('select * from public.production_orders')).rows.length,1);
+  await db.close();
+});
