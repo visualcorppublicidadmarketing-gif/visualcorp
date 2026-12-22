@@ -33,7 +33,7 @@ import { AppFrame } from '../../app/layout';
 import { useAuth } from '../../auth/AuthProvider';
 import { EmptyState } from '../../components/feedback';
 import { ChatterDrawer360 } from '../../components/ui/ChatterDrawer360';
-import { ProductionModuleSubTabs } from '../../components/ui/ModuleSubTabs';
+import { ProductionWorkspaceHeader } from '../../components/ui/ProductionWorkspaceHeader';
 import { supabase } from '../../lib/supabaseClient';
 import {
   type AreaCode,
@@ -50,7 +50,7 @@ import {
   currentStage,
   dayKey,
   getGlobalProductionUiPrefs,
-  getProductionViewMode,
+  getSharedProductionViewMode,
   isDateOverdue,
   isStepOpen,
   priorityDetails,
@@ -151,7 +151,7 @@ export function ProductionCoordinationPage() {
 
   // Persistencia de modo de vista
   const viewParam = searchParams.get('view') as ProductionQueueViewMode | null;
-  const storedMode = useMemo(() => getProductionViewMode('coordinacion', 'cards'), []);
+  const storedMode = getSharedProductionViewMode('coordinacion');
   const activeViewMode: ProductionQueueViewMode =
     viewParam && VALID_VIEW_MODES.has(viewParam) ? viewParam : storedMode;
 
@@ -717,14 +717,12 @@ export function ProductionCoordinationPage() {
 
   return (
     <AppFrame area="operations">
-      <main className="pc-page">
-        <header className="pc-desk-heading">
-          <div className="pc-desk-title">
-            <span className="pc-desk-kicker"><Layers size={15} aria-hidden="true" /> Producción</span>
-            <h1>Coordinación de trabajos</h1>
-            <p>Consulta la etapa, el responsable y la entrega de cada trabajo.</p>
-          </div>
-          <button
+      <main className="pc-page production-workspace">
+        <ProductionWorkspaceHeader
+          className="pc-desk-heading"
+          title="Coordinación de trabajos"
+          description="Consulta la etapa, el responsable y la entrega de cada trabajo."
+          actions={<button
             className="button pc-desk-refresh"
             type="button"
             onClick={() => void triggerRefresh()}
@@ -732,7 +730,8 @@ export function ProductionCoordinationPage() {
           >
             <RefreshCw size={16} className={loading || refreshing ? 'animate-spin' : ''} />
             {refreshing ? 'Actualizando…' : 'Actualizar'}
-          </button>
+          </button>}
+          tools={
           <nav className="pc-desk-tools" aria-label="Herramientas de producción">
               <Link className="button button-outline" to="/operaciones/kiosk">
                 <Radio size={15} /> Kiosk
@@ -747,8 +746,8 @@ export function ProductionCoordinationPage() {
                 <ShieldCheck size={15} /> Portal aprobación
               </Link>
           </nav>
-        </header>
-        <ProductionModuleSubTabs />
+          }
+        />
 
         {/* Resumen métrico superior */}
         <section className="pc-summary" aria-label="Resumen del trabajo cargado">
@@ -889,7 +888,7 @@ export function ProductionCoordinationPage() {
         {/* Vistas unificadas de cola de producción */}
         {loading && (!hasLoaded || !queueViewItems.length) ? (
           <ProductionQueueSkeleton />
-        ) : hasLoaded && queueViewItems.length > 0 ? (
+        ) : hasLoaded && !error ? (
           <ProductionQueueViews
             areaSlug="coordinacion"
             areaName="Coordinación de trabajos"
@@ -900,17 +899,14 @@ export function ProductionCoordinationPage() {
             onModeChange={handleViewModeChange}
             storageScope="coordinacion"
             overviewVariant="compact"
+            emptyState={<div className="pc-empty">No hay coincidencias entre los trabajos cargados para los filtros seleccionados.</div>}
             selectedDate={selectedDate}
             onSelectDate={handleSelectDate}
             onOpenItem={handleOpenItem}
             onOpen={handleOpenItem}
             renderCard={renderQueueCard}
           />
-        ) : error || !hasLoaded ? null : (
-          <div className="pc-empty">
-            No hay coincidencias entre los trabajos cargados para los filtros seleccionados.
-          </div>
-        )}
+        ) : null}
 
         {/* Botón Cargar Más */}
         {hasLoaded && jobs.length + legacyOrders.length < totalCount && (

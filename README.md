@@ -280,3 +280,10 @@ La carpeta `src/legacy-reference/` contiene material de referencia. No importes 
 - **Aplicado:** 11 PNG RGBA transparentes en `public/images/catalog-products/frontal-blanco-2026-11-24/`; conectados al lienzo 2D y a la vista 3D. Esta compone el render frontal con las capas y el color actuales y lo integra sobre el modelo de escena; el encuadre inicial es frontal y conserva controles para girar. Los archivos del usuario cargados como modelos 3D mantienen su proyección UV/decal. El blanco queda como color inicial y se mantienen las muestras de color. La zona de la gorra termina antes de la visera.
 - **Investigación UI:** Magic UI no devolvió un patrón de personalización pertinente; shadcn no tiene registros configurados; HeroUI ColorSwatchPicker coincide funcionalmente, pero el editor actual ya ofrece esa interacción y migrarla añadiría otra integración sin mejorar estos mockups. Se conservó React/CSS existente y no se añadieron dependencias.
 - **Verificación:** los 11 PNG son 1254×1254 RGBA con canal alfa; `npm run build:checked` y `git diff --check` pasan. Las imágenes son referencias de diseño, no especificaciones de fabricación. No se desplegó.
+
+
+## Vistas compartidas de producción
+
+Coordinación y las áreas de Asesoría, Diseño, Impresión, Sublimación, Corte láser y Taller usan `ProductionQueueViews` para Resumen, Tarjetas, Lista, Tabla, Iconos, Kanban, Día, Semana y Mes. La preferencia se guarda en el navegador y se comparte al navegar entre áreas. El parámetro `view` de la URL tiene prioridad. Los controles permanecen disponibles cuando la cola está vacía.
+
+Para verificar los modos con API simulada ejecuta `node scripts/test-production-design-sync.mjs --views` y agrega `--populated` para probar con trabajos.

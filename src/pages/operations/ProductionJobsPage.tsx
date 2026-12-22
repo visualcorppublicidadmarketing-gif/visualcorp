@@ -16,7 +16,7 @@ import {
   Search,
 } from 'lucide-react';
 import { AppFrame, PageHeading } from '../../app/layout';
-import { ProductionModuleSubTabs } from '../../components/ui/ModuleSubTabs';
+import { ProductionWorkspaceHeader } from '../../components/ui/ProductionWorkspaceHeader';
 import { useAuth } from '../../auth/AuthProvider';
 import { supabase } from '../../lib/supabaseClient';
 import {
@@ -35,7 +35,7 @@ import {
   dayKey,
   emitProductionChanged,
   fetchJobBalanceFlags,
-  getProductionViewMode,
+  getSharedProductionViewMode,
   getWorkOrderDisplayTitle,
   isDateOverdue,
   isStepOpen,
@@ -170,10 +170,7 @@ export function ProductionJobsPage() {
   // Persistencia y modo de vista URL
   const viewModeParam = searchParams.get('view') as ProductionQueueViewMode | null;
   const storageScope = areaConfig ? `area:${areaConfig.slug}` : 'area:unknown';
-  const storedViewMode = useMemo(
-    () => (areaConfig ? getProductionViewMode(storageScope, 'cards') : 'cards'),
-    [areaConfig, storageScope]
-  );
+  const storedViewMode = getSharedProductionViewMode(storageScope);
   const activeViewMode: ProductionQueueViewMode =
     viewModeParam && VALID_VIEW_MODES.has(viewModeParam)
       ? viewModeParam
@@ -684,13 +681,12 @@ export function ProductionJobsPage() {
 
   return (
     <AppFrame area="operations">
-      <main className="production-jobs">
-        <PageHeading
-          eyebrow="OPERACIONES · TRABAJOS"
+      <main className="production-jobs production-workspace">
+        <ProductionWorkspaceHeader
           title={areaConfig.title}
           description={areaConfig.intro}
-          action={
-            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+          actions={
+            <>
               <Link className="button button-outline" to="/operaciones/kiosk">
                 <Radio size={15} /> Kiosk
               </Link>
@@ -706,11 +702,9 @@ export function ProductionJobsPage() {
                 />
                 {refreshing ? 'Actualizando…' : 'Actualizar'}
               </button>
-            </div>
+            </>
           }
         />
-        <ProductionModuleSubTabs />
-
 
         {/* Resumen numérico accesible */}
         <ProductionQueueSummary
@@ -785,39 +779,6 @@ export function ProductionJobsPage() {
           </div>
         )}
 
-        {/* Estado vacío */}
-        {!loading && !loadError && !visibleItems.length && (
-          <div className="pj-empty">
-            <AreaIcon size={24} />
-            <b>
-              {designGroupMissing
-                ? 'Tu perfil aún no tiene un grupo de Diseño asignado'
-                : queueRows.length
-                ? 'No hay trabajos para este filtro'
-                : `No hay trabajos asignados a ${areaConfig.title}`}
-            </b>
-            <p>
-              {designGroupMissing
-                ? 'Pide a coordinación que te agregue a un grupo para recibir aquí los trabajos asignados.'
-                : queueRows.length
-                ? 'Cambia el filtro o busca por cliente, venta o producto.'
-                : 'Los nuevos trabajos aparecerán aquí al confirmar una venta con una ruta de producción configurada.'}
-            </p>
-            {queueRows.length > 0 && (activeFilter !== 'all' || searchQuery) && (
-              <button
-                className="button button-outline"
-                type="button"
-                onClick={() => {
-                  handleFilterChange('all');
-                  handleSearchChange('');
-                }}
-              >
-                Mostrar todos
-              </button>
-            )}
-          </div>
-        )}
-
         {/* Esqueletos durante carga inicial */}
         {loading && !loadError && <ProductionQueueSkeleton />}
 
@@ -834,7 +795,7 @@ export function ProductionJobsPage() {
         )}
 
         {/* Vistas unificadas de cola de producción */}
-        {!loading && !loadError && visibleItems.length > 0 && (
+        {!loading && !loadError && (
           <ProductionQueueViews
             areaSlug={areaConfig.slug}
             areaName={areaConfig.title}
@@ -844,6 +805,36 @@ export function ProductionJobsPage() {
             mode={activeViewMode}
             onModeChange={handleViewModeChange}
             storageScope={storageScope}
+            overviewVariant="compact"
+            emptyState={<div className="pj-empty">
+              <AreaIcon size={24} />
+              <b>
+                {designGroupMissing
+                  ? 'Tu perfil aún no tiene un grupo de Diseño asignado'
+                  : queueRows.length
+                  ? 'No hay trabajos para este filtro'
+                  : `No hay trabajos asignados a ${areaConfig.title}`}
+              </b>
+              <p>
+                {designGroupMissing
+                  ? 'Pide a coordinación que te agregue a un grupo para recibir aquí los trabajos asignados.'
+                  : queueRows.length
+                  ? 'Cambia el filtro o busca por cliente, venta o producto.'
+                  : 'Los nuevos trabajos aparecerán aquí al confirmar una venta con una ruta de producción configurada.'}
+              </p>
+              {queueRows.length > 0 && (activeFilter !== 'all' || searchQuery) && (
+                <button
+                  className="button button-outline"
+                  type="button"
+                  onClick={() => {
+                    handleFilterChange('all');
+                    handleSearchChange('');
+                  }}
+                >
+                  Mostrar todos
+                </button>
+              )}
+            </div>}
             selectedDate={selectedDate}
             onSelectDate={handleSelectDate}
             onOpen={(item) => openJob(item.original)}

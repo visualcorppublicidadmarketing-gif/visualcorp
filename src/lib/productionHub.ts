@@ -922,6 +922,16 @@ export function setProductionViewMode(scope: string, mode: ProductionQueueViewMo
   }
 }
 
+// La preferencia compartida se aplica a Coordinación y a todas las áreas.
+// Conserva la preferencia anterior de cada área hasta que se elija una vista.
+export function getSharedProductionViewMode(scope: string): ProductionQueueViewMode {
+  return getProductionViewMode('shared', getProductionViewMode(scope, 'cards'));
+}
+
+export function setSharedProductionViewMode(mode: ProductionQueueViewMode): void {
+  setProductionViewMode('shared', mode);
+}
+
 export function getGlobalProductionUiPrefs(): GlobalProductionUiPrefs {
   if (typeof window === 'undefined') return {};
   try {
