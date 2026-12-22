@@ -33,14 +33,18 @@ function getFeatures(product: CatalogProduct) {
 }
 
 function getPriceTiers(product: CatalogProduct) {
-  const source = product.tiers || product.priceScales || product.price_scales || [];
+  const normalizedTiers = Array.isArray(product.tiers) && product.tiers.length > 0 ? product.tiers : null;
+  const source = normalizedTiers || product.priceScales || product.price_scales || [];
   if (!Array.isArray(source)) return [];
-  return source.filter((tier: CatalogProduct) => tier && tier.qty != null).map((tier: CatalogProduct) => ({
-    qty: Number(tier.qty),
-    normal: tier.unit_price ?? tier.pvp ?? tier.price,
-    installation: tier.install_unit_price ?? tier.price_inst,
-    corporate: tier.corporate_unit_price ?? tier.price_corp,
-  })).filter((tier: CatalogProduct) => Number.isFinite(tier.qty));
+  return source
+    .filter((tier: CatalogProduct) => tier && (tier.min_qty != null || tier.qty != null))
+    .map((tier: CatalogProduct) => ({
+      qty: Number(tier.min_qty ?? tier.qty),
+      normal: tier.unit_price ?? tier.pvp ?? tier.price,
+      installation: tier.install_unit_price ?? tier.price_inst,
+      corporate: tier.corporate_unit_price ?? tier.price_corp,
+    }))
+    .filter((tier: CatalogProduct) => Number.isFinite(tier.qty));
 }
 
 export function CatalogProductBarcodePreview({ sku }: { sku: string }) {
@@ -91,17 +95,21 @@ export function CatalogProductBarcodePreview({ sku }: { sku: string }) {
   if (!safeSku) return <span className="catalog-barcode-pending" aria-label="Código de barras pendiente: falta el SKU">SKU pendiente</span>;
 
   return <span ref={previewRef} className={`catalog-barcode-mini-preview${barcodeError ? ' has-error' : ''}`} title={barcodeError ? 'Este SKU no se puede representar en Code 128.' : `Code 128 generado automáticamente desde el SKU ${safeSku}`}>
-    <svg ref={barcodeRef} role="img" aria-label={`Código de barras Code 128 generado automáticamente para ${safeSku}`} style={{ visibility: barcodeError ? 'hidden' : undefined }}/>
+    <svg ref={barcodeRef} role={barcodeError ? undefined : 'img'} aria-hidden={barcodeError || undefined} aria-label={barcodeError ? undefined : `Código de barras Code 128 generado automáticamente para ${safeSku}`} style={{ visibility: barcodeError ? 'hidden' : undefined }}/>
     {barcodeError && <span role="img" aria-label={`No se pudo generar Code 128 para ${safeSku}`}>SKU no compatible</span>}
   </span>;
 }
 
 export function CatalogProductCode({ value, showBarcode = false, barcodeValue }: { value: string; showBarcode?: boolean; barcodeValue?: string }) {
   const [copied, setCopied] = useState(false);
+  const timerRef = useRef<number | null>(null);
+  useEffect(() => () => { if (timerRef.current !== null) window.clearTimeout(timerRef.current); }, []);
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(value);
       setCopied(true);
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+      timerRef.current = window.setTimeout(() => setCopied(false), 2000);
     } catch {
       setCopied(false);
     }
@@ -129,6 +137,67 @@ function barcodeSvgMarkup(svg: SVGSVGElement) {
 
 function canvasBlob(canvas: HTMLCanvasElement) {
   return new Promise<Blob>((resolve, reject) => canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error('No se pudo crear la imagen.')), 'image/png'));
+}
+
+export function printProductBarcodeLabel({
+  sku,
+  productName,
+  labelSize = '50x25',
+  copies = 1,
+}: {
+  sku: string;
+  productName: string;
+  labelSize?: '50x25' | '60x30';
+  copies?: number;
+}): { ok: true } | { ok: false; error: string } {
+  const safeSku = String(sku || '').trim();
+  if (!safeSku || safeSku === 'Pendiente') {
+    return { ok: false, error: 'Asigna un SKU para imprimir la etiqueta.' };
+  }
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  try {
+    JsBarcode(svg, safeSku, {
+      format: 'CODE128',
+      width: 1.65,
+      height: 44,
+      displayValue: true,
+      font: 'Arial',
+      fontOptions: 'bold',
+      fontSize: 12,
+      textMargin: 2,
+      margin: 6,
+      marginLeft: 18,
+      marginRight: 18,
+      marginTop: 5,
+      marginBottom: 5,
+      lineColor: '#15131a',
+      background: '#ffffff',
+    });
+  } catch {
+    return { ok: false, error: 'El SKU contiene caracteres que no admite Code 128.' };
+  }
+  const popup = window.open('', '_blank');
+  if (!popup) {
+    return { ok: false, error: 'El navegador bloqueó la ventana de impresión. Permite ventanas emergentes e inténtalo de nuevo.' };
+  }
+  const [width, height] = labelSize.split('x').map(Number);
+  const columns = width === 50 ? 4 : 3;
+  const rowsPerPage = Math.floor(285 / height);
+  const total = Math.max(1, Math.min(100, Number(copies) || 1));
+  const markup = barcodeSvgMarkup(svg);
+  const escapedName = escapeHtml(productName || 'Producto');
+  const escapedSku = escapeHtml(safeSku);
+  const perPage = columns * rowsPerPage;
+  const pages = Array.from({ length: Math.ceil(total / perPage) }, (_, pageIndex) => {
+    const pageLabels = Array.from({ length: Math.min(perPage, total - pageIndex * perPage) }, () => `<article class="label"><div class="name">${escapedName}</div>${markup}<div class="sku">${escapedSku}</div></article>`).join('');
+    return `<main class="sheet${pageIndex === Math.ceil(total / perPage) - 1 ? ' last' : ''}">${pageLabels}</main>`;
+  }).join('');
+  popup.document.open();
+  popup.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Etiquetas ${escapedSku}</title><style>
+      @page{size:A4 portrait;margin:6mm}*{box-sizing:border-box}html,body{margin:0;padding:0;color:#17141c;font-family:Arial,sans-serif}.sheet{display:grid;grid-template-columns:repeat(${columns},${width}mm);grid-auto-rows:${height}mm;justify-content:center;align-content:start;gap:0;break-after:page}.sheet.last{break-after:auto}.label{width:${width}mm;height:${height}mm;padding:1.4mm 1.8mm;border:.15mm solid #ded9e1;display:flex;flex-direction:column;align-items:center;justify-content:center;overflow:hidden}.name{max-width:100%;max-height:3.5mm;overflow:hidden;margin-bottom:.4mm;font-size:6pt;line-height:1.1;text-align:center;white-space:nowrap;text-overflow:ellipsis}.label svg{display:block;width:100%;height:${height - 8}mm;min-height:0}.sku{margin-top:-.2mm;font-size:6.5pt;font-weight:700;letter-spacing:.04em;text-align:center}@media screen{body{padding:10mm;background:#eee}.sheet{margin:0 auto 8mm;width:max-content;background:#fff;box-shadow:0 2mm 8mm #0002}}
+      </style></head><body>${pages}<script>window.addEventListener('load',()=>setTimeout(()=>window.print(),250));</script></body></html>`);
+  popup.document.close();
+  return { ok: true };
 }
 
 function BarcodeLabel({ sku, productName }: { sku: string; productName: string }) {
@@ -211,30 +280,9 @@ function BarcodeLabel({ sku, productName }: { sku: string; productName: string }
   };
 
   const printLabels = () => {
-    const svg = barcodeRef.current;
-    if (!svg || !canGenerate) return;
-    const popup = window.open('', '_blank');
-    if (!popup) {
-      setBarcodeError('El navegador bloqueó la ventana de impresión. Permite ventanas emergentes e inténtalo de nuevo.');
-      return;
-    }
-    const [width, height] = labelSize.split('x').map(Number);
-    const columns = width === 50 ? 4 : 3;
-    const rowsPerPage = Math.floor(285 / height);
-    const total = Math.max(1, Math.min(100, Number(copies) || 1));
-    const markup = barcodeSvgMarkup(svg);
-    const escapedName = escapeHtml(productName);
-    const escapedSku = escapeHtml(safeSku);
-    const perPage = columns * rowsPerPage;
-    const pages = Array.from({ length: Math.ceil(total / perPage) }, (_, pageIndex) => {
-      const pageLabels = Array.from({ length: Math.min(perPage, total - pageIndex * perPage) }, () => `<article class="label"><div class="name">${escapedName}</div>${markup}<div class="sku">${escapedSku}</div></article>`).join('');
-      return `<main class="sheet${pageIndex === Math.ceil(total / perPage) - 1 ? ' last' : ''}">${pageLabels}</main>`;
-    }).join('');
-    popup.document.open();
-    popup.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Etiquetas ${escapedSku}</title><style>
-      @page{size:A4 portrait;margin:6mm}*{box-sizing:border-box}html,body{margin:0;padding:0;color:#17141c;font-family:Arial,sans-serif}.sheet{display:grid;grid-template-columns:repeat(${columns},${width}mm);grid-auto-rows:${height}mm;justify-content:center;align-content:start;gap:0;break-after:page}.sheet.last{break-after:auto}.label{width:${width}mm;height:${height}mm;padding:1.4mm 1.8mm;border:.15mm solid #ded9e1;display:flex;flex-direction:column;align-items:center;justify-content:center;overflow:hidden}.name{max-width:100%;max-height:3.5mm;overflow:hidden;margin-bottom:.4mm;font-size:6pt;line-height:1.1;text-align:center;white-space:nowrap;text-overflow:ellipsis}.label svg{display:block;width:100%;height:${height - 8}mm;min-height:0}.sku{margin-top:-.2mm;font-size:6.5pt;font-weight:700;letter-spacing:.04em;text-align:center}@media screen{body{padding:10mm;background:#eee}.sheet{margin:0 auto 8mm;width:max-content;background:#fff;box-shadow:0 2mm 8mm #0002}}
-      </style></head><body>${pages}<script>window.addEventListener('load',()=>setTimeout(()=>window.print(),250));</script></body></html>`);
-    popup.document.close();
+    if (!canGenerate) return;
+    const result = printProductBarcodeLabel({ sku: safeSku, productName, labelSize, copies });
+    if (result.ok === false) setBarcodeError(result.error);
   };
 
   return <section className="catalog-barcode-section" aria-label="Etiqueta de identificación">
@@ -278,7 +326,7 @@ export function CatalogProductDetailDialog({ product, onClose, onEdit, onDuplica
     ['Corporativo', product.corporatePrice ?? product.price_corp],
   ].filter(([, value]) => value != null && value !== '');
 
-  return <Dialog className="catalog-product-detail-dialog" size="xl" open onOpenChange={(open) => { if (!open) onClose(); }} title={product.name || 'Producto'} description={`${category} · SKU ${sku}`} footer={<div className="catalog-detail-footer-actions">{onDuplicate && <button className="button button-outline" type="button" onClick={onDuplicate}><Copy size={14}/> Duplicar</button>}{onEdit && <button className="button button-dark" type="button" onClick={onEdit}><Pencil size={14}/> Editar producto</button>}<button className="button button-outline" type="button" onClick={onClose}>Cerrar ficha</button></div>}>
+  return <Dialog className="catalog-product-detail-dialog" size="xl" open onOpenChange={(open) => { if (!open) onClose(); }} title={product.name || 'Producto'} description={`${category} — SKU ${sku}`} footer={<div className="catalog-detail-footer-actions">{onDuplicate && <button className="button button-outline" type="button" onClick={onDuplicate}><Copy size={14}/> Duplicar</button>}{onEdit && <button className="button button-dark" type="button" onClick={onEdit}><Pencil size={14}/> Editar producto</button>}<button className="button button-outline" type="button" onClick={onClose}>Cerrar ficha</button></div>}>
     <div className="catalog-detail-layout">
       <section className="catalog-detail-gallery" aria-label={`Galería de ${product.name}`}>
         {images.length ? <>
