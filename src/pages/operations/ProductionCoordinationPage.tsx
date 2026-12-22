@@ -20,10 +20,9 @@ import {
   ExternalLink,
   FolderOpen,
   Layers,
-  MapPin,
   MessageSquare,
   PackageCheck,
-  Printer,
+  Radio,
   RefreshCw,
   Search,
   ShieldAlert,
@@ -720,11 +719,8 @@ export function ProductionCoordinationPage() {
           description="Vista compartida de Diseño, Asesoría, Impresión, Sublimación, Corte láser y Taller. Abre cada ficha para asignar, recibir, revisar calidad o registrar avances sin salir del tablero."
           action={
             <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-              <Link className="button button-dark" to="/operaciones/cartelera-taller">
-                <MapPin size={15} /> Cartelera & Mapa
-              </Link>
               <Link className="button button-outline" to="/operaciones/kiosk">
-                <Printer size={15} /> Terminal Kiosk Taller
+                <Radio size={15} /> Kiosk
               </Link>
               <Link className="button button-outline" to="/operaciones/automatizaciones">
                 <Sparkles size={15} /> Autopilot
@@ -892,7 +888,6 @@ export function ProductionCoordinationPage() {
         {/* Acceso rápido por área y automatizaciones en lote */}
         {!loading && (
           <AreaAutomationBar
-            activeAreaCode="ALL"
             pendingHandoffStepIds={coordAutomationData.pendingHandoffStepIds}
             readyToStartStepIds={coordAutomationData.readyToStartStepIds}
             printedToCompleteSteps={coordAutomationData.printedToCompleteSteps}
