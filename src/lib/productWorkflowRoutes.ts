@@ -1,3 +1,5 @@
+import { recommendProductionRoute } from './productionRouteRules';
+
 export type ProductWorkflowRoute = {
   catalog_product_id: string;
   workflow_code: string;
@@ -97,7 +99,13 @@ export function buildFamilyWorkflowSuggestions(
       }
     }
     const confidence = matchingCount / assignedCount;
-    if (dominantCode && confidence >= minConfidence) {
+    const consistentFamily = matchingCount === assignedCount && members.every((product) => {
+      const explicit = activeRoutes.get(product.id);
+      return explicit
+        ? explicit === dominantCode
+        : recommendProductionRoute(product, options.activeWorkflowCodes)?.workflow_code === dominantCode;
+    });
+    if (dominantCode && confidence >= minConfidence && consistentFamily) {
       suggestions.set(family, {
         family,
         workflow_code: dominantCode,
@@ -131,7 +139,6 @@ export function buildProductWorkflowRecommendations(
       .filter((rule) => rule.active !== false && (!activeCodes || activeCodes.has(rule.workflow_code)))
       .map((rule) => [normalizeText(rule.family_name), rule.workflow_code]),
   );
-  const familySuggestions = buildFamilyWorkflowSuggestions(products, routes, options);
   const recommendations = new Map<string, ProductWorkflowRecommendation>();
 
   for (const product of products) {
@@ -156,228 +163,17 @@ export function buildProductWorkflowRecommendations(
       continue;
     }
 
-    const suggested = familySuggestions.get(family);
-    if (suggested) {
-      recommendations.set(product.id, {
-        workflow_code: suggested.workflow_code,
-        source: 'family',
-        ruleType: 'inferred_family',
-        evidence: suggested,
-      });
-    }
+    // Historical similarity is a suggestion for the route editor only.
+    // POS and quotations use explicit product or family rules.
   }
   return recommendations;
 }
 
-const pickAvailableCode = (candidates: string[], activeWorkflowCodes?: ReadonlySet<string>): string => {
-  if (!activeWorkflowCodes || activeWorkflowCodes.size === 0) return candidates[0] || 'review';
-  for (const code of candidates) {
-    if (activeWorkflowCodes.has(code)) return code;
-  }
-  return activeWorkflowCodes.has('review') ? 'review' : [...activeWorkflowCodes][0] || 'review';
-};
-
-/**
- * Predicts the best production workflow for a catalog product using Visual Corp
- * product families, product names, and calculation mode (m² vs unit).
- */
 export function suggestWorkflowForProduct(
   product: ProductWorkflowProduct,
   activeWorkflowCodes?: ReadonlySet<string>,
 ): ProductAutoSuggestion | null {
-  const familyRaw = productFamilyOf(product);
-  const family = normalizeText(familyRaw);
-  const name = normalizeText(product.name);
-  const isArea = product.mode === 'area' || product.calc_type === 'm2';
-
-  // 1. Diseño puro / Brief
-  if (name.includes('diseno de logotipo') || name.includes('brief de marca')) {
-    return {
-      productId: product.id,
-      workflow_code: pickAvailableCode(['design_only', 'review'], activeWorkflowCodes),
-      reason: 'Servicio de diseño gráfico',
-    };
-  }
-
-  // 2. Hardware / insumos sin personalización
-  if (
-    name.startsWith('ojal ') ||
-    name.startsWith('ojales ') ||
-    name.includes('tubo de cortina') ||
-    name.includes('tubo de hierro') ||
-    name === 'cordon llano' ||
-    name.startsWith('portacredencial')
-  ) {
-    return {
-      productId: product.id,
-      workflow_code: pickAvailableCode(['none'], activeWorkflowCodes),
-      reason: 'Accesorio o insumo de entrega directa',
-    };
-  }
-
-  // 3. Recuerdos o lápidas en acrílico
-  if (name.includes('lapida') || (name.includes('recuerdo') && name.includes('acrilico'))) {
-    return {
-      productId: product.id,
-      workflow_code: pickAvailableCode(['custom_acrylic_memento', 'laser_cut_finish', 'laser'], activeWorkflowCodes),
-      reason: 'Pieza conmemorativa en acrílico con foto/grabado',
-    };
-  }
-
-  // 4. Neón
-  if (name.includes('neon') || family.includes('neon')) {
-    return {
-      productId: product.id,
-      workflow_code: pickAvailableCode(['neon', 'sign'], activeWorkflowCodes),
-      reason: 'Fabricación de neón con corte acrílico y armado',
-    };
-  }
-
-  // 5. Rótulos, letreros luminosos, corpóreos, menuderos LED
-  if (
-    family === 'productos de taller' ||
-    name.includes('rotulo') ||
-    name.includes('letrero luminoso') ||
-    name.includes('lightbox') ||
-    name.includes('corporeo') ||
-    name.includes('menudero') ||
-    name.includes('circulo led') ||
-    name.includes('pancarta')
-  ) {
-    return {
-      productId: product.id,
-      workflow_code: pickAvailableCode(['sign', 'sign_measure', 'print'], activeWorkflowCodes),
-      reason: 'Rótulo o estructura de taller',
-    };
-  }
-
-  // 6. Corte láser (acrílico, MDF, llaveros, sellos)
-  if (
-    name.includes('laser') ||
-    name.includes('llavero acrilico') ||
-    name.includes('acrilico') ||
-    name.includes('mdf') ||
-    name.includes('sello personalizado')
-  ) {
-    const candidates = name.includes('llavero') ? ['laser_cut_finish', 'laser'] : ['laser', 'laser_cut_finish'];
-    return {
-      productId: product.id,
-      workflow_code: pickAvailableCode(candidates, activeWorkflowCodes),
-      reason: 'Corte o grabado láser',
-    };
-  }
-
-  // 7. Imprenta y papelería (tarjetas, volantes, trípticos, calendarios)
-  if (
-    family === 'precios imprenta' ||
-    family === 'imprenta' ||
-    name.includes('tarjeta de presentacion') ||
-    name.includes('tarjeta presentacion') ||
-    name.includes('volante') ||
-    name.includes('triptico') ||
-    name.includes('diptico') ||
-    name.includes('calendario')
-  ) {
-    return {
-      productId: product.id,
-      workflow_code: pickAvailableCode(['printing_press', 'print'], activeWorkflowCodes),
-      reason: 'Producto de imprenta y papelería',
-    };
-  }
-
-  // 8. Troquelado / Electrocut
-  if (name.includes('electrocut') || name.includes('troquelado')) {
-    return {
-      productId: product.id,
-      workflow_code: pickAvailableCode(['troquelado', 'print'], activeWorkflowCodes),
-      reason: 'Impresión y troquelado de vinil',
-    };
-  }
-
-  // 9. Sublimación / DTF / Textil / Promocionales
-  if (
-    family.includes('sublimacion') ||
-    family.includes('dtf') ||
-    family.includes('almohadas') ||
-    family.includes('body recien') ||
-    family.includes('polo bordado') ||
-    family.includes('campana camisetas') ||
-    family.includes('campana promo') ||
-    family.includes('ropa y textiles') ||
-    family.includes('bolso cambrella') ||
-    family.includes('mochila tela') ||
-    family === 'souvenirs' ||
-    family === 'souvenirs y personalizados' ||
-    family === 'credenciales pvc' ||
-    family === 'combos credenciales' ||
-    name.includes('sublim') ||
-    name.includes('dtf') ||
-    name.includes('jarro') ||
-    name.includes('taza') ||
-    name.includes('gorra') ||
-    name.includes('camiseta') ||
-    name.includes('tomatodo') ||
-    name.includes('boligrafo') ||
-    name.includes('lapiz ecologico') ||
-    name.includes('cuaderno personalizado') ||
-    name.includes('pin publicitario') ||
-    name.includes('credencial')
-  ) {
-    return {
-      productId: product.id,
-      workflow_code: pickAvailableCode(['sublimation', 'print'], activeWorkflowCodes),
-      reason: 'Estampado, DTF o sublimación de artículos',
-    };
-  }
-
-  // 10. Displays con lona / vinil (Banner X, Roll Up, Pop Up, Stand)
-  if (
-    family === 'displays importados' ||
-    name.includes('banner') ||
-    name.includes('roll up') ||
-    name.includes('pop up') ||
-    name.includes('stand publicitario')
-  ) {
-    return {
-      productId: product.id,
-      workflow_code: pickAvailableCode(['print', 'none'], activeWorkflowCodes),
-      reason: 'Display con gráfica impresa',
-    };
-  }
-
-  // 11. Impresiones / Sustratos rígidos / Campaña Lonas / Productos por m²
-  if (
-    family === 'impresiones' ||
-    family === 'campana lonas' ||
-    family === 'sustratos rigidos' ||
-    family === 'taller y gran formato' ||
-    isArea ||
-    name.includes('lona') ||
-    name.includes('vinil') ||
-    name.includes('backlight') ||
-    name.includes('lienzo') ||
-    name.includes('microperforado') ||
-    name.includes('cintra') ||
-    name.includes('alucobond') ||
-    name.includes('foamboard')
-  ) {
-    return {
-      productId: product.id,
-      workflow_code: pickAvailableCode(['print'], activeWorkflowCodes),
-      reason: isArea ? 'Producto por m² de gran formato' : 'Impresión o sustrato gráfico',
-    };
-  }
-
-  // 12. Fundas y bolsas genéricas
-  if (family.includes('fundas') || family.includes('boutique') || family.includes('radiografia')) {
-    return {
-      productId: product.id,
-      workflow_code: pickAvailableCode(['printing_press', 'print', 'none'], activeWorkflowCodes),
-      reason: 'Fundas o empaques impresos/comerciales',
-    };
-  }
-
-  return null;
+  return recommendProductionRoute(product, activeWorkflowCodes);
 }
 
 export function buildAutoClassificationPlan(
