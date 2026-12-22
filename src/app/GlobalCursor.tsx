@@ -1,32 +1,87 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation } from 'react-router-dom';
+import { CursorOrbit } from './CursorOrbit';
+import { cursorIntents, type CursorLabelMode, type CursorMode } from './cursorStates';
 import './global-cursor.css';
 
 const desktopMouse = '(any-hover: hover) and (any-pointer: fine) and (prefers-reduced-motion: no-preference) and (forced-colors: none)';
+const modalSelector = typeof CSS !== 'undefined' && CSS.supports('selector(dialog:modal)') ? 'dialog:modal' : null;
+const supportsPopover = typeof CSS !== 'undefined' && CSS.supports('selector(:popover-open)');
 const nativeTargets = [
   'input', 'textarea', 'select', '[contenteditable]:not([contenteditable="false"])',
   'iframe', 'object', 'embed', 'canvas', 'video[controls]', '[role="slider"]',
   '[draggable="true"]', ':disabled', '[aria-disabled="true"]', '[data-native-cursor]',
-  'dialog:modal', ':popover-open',
+  ...(supportsPopover ? [':popover-open'] : []),
+  ...(!modalSelector ? ['dialog[open]'] : []),
 ].join(', ');
 
-function classify(target: Element) {
-  if (target === document.documentElement || target.closest(nativeTargets)) return null;
+const actionSelector = 'button, summary, label[for], [role="button"], [role="tab"], [role="menuitem"], [role="checkbox"], [role="switch"]';
+const actionWords: Array<[RegExp, CursorLabelMode]> = [
+  [/^copiar\b/, 'copy'], [/^descargar\b/, 'download'], [/^editar\b/, 'edit'],
+  [/^(ampliar|expandir)\b/, 'expand'], [/^guardar\b/, 'save'],
+  [/^duplicar\b/, 'duplicate'], [/^(eliminar|borrar)\b/, 'delete'],
+];
+
+function classify(target: Element): CursorMode | null {
+  if (target === document.documentElement || (modalSelector && target.matches(modalSelector)) || target.closest(nativeTargets)) return null;
   const cursor = getComputedStyle(target).cursor;
+  if (cursor === 'copy') return 'copy';
+  if (cursor === 'zoom-in') return 'expand';
   if (cursor !== 'auto' && cursor !== 'default' && cursor !== 'pointer') return null;
-  if (target.closest('a[href], [role="link"]')) return 'link';
-  if (target.closest('button, summary, label[for], [role="button"], [role="tab"], [role="menuitem"], [role="checkbox"], [role="switch"]')) return 'action';
+  const intent = target.closest('[data-cursor-intent]')?.getAttribute('data-cursor-intent');
+  if (intent && cursorIntents.has(intent)) return intent as CursorLabelMode;
+  const media = target.closest('[data-cursor-media]');
+  if (media?.getAttribute('data-cursor-media') === 'video') return 'video';
+  if (media?.getAttribute('data-cursor-media') === 'image') return 'image';
+  const link = target.closest('a[href], [role="link"]');
+  if (link) {
+    if (link.hasAttribute('download')) return 'download';
+    if (link.getAttribute('target') === '_blank') return 'external';
+    return 'link';
+  }
+  const action = target.closest(actionSelector);
+  if (action) {
+    const name = (action.getAttribute('aria-label') || action.getAttribute('title') || action.textContent || '')
+      .trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const match = actionWords.find(([pattern]) => pattern.test(name));
+    if (match) return match[1];
+  }
   if (target.closest('video, [data-cursor-media="video"]')) return 'video';
   if (target.closest('img, picture, [role="img"], [data-cursor-media="image"]')) return 'image';
+  if (action) return 'action';
   return cursor === 'pointer' ? 'action' : 'idle';
 }
 
-export function GlobalCursor() {
+export function GlobalCursor({ orbit = true }: { orbit?: boolean }) {
   const { key } = useLocation();
+  const [portalRoot, setPortalRoot] = useState<HTMLElement>(document.body);
   const cursorRef = useRef<HTMLDivElement>(null);
   const shapeRef = useRef<HTMLSpanElement>(null);
   const pulseRef = useRef<HTMLSpanElement>(null);
+  const burstRef = useRef<SVGSVGElement>(null);
+
+  // Native dialogs occupy the browser's top layer. Move the decorative
+  // portal into the active dialog while it is open.
+  useEffect(() => {
+    if (!modalSelector) return;
+    const syncDialog = (preferred?: HTMLDialogElement) => {
+      const dialogs = [...document.querySelectorAll<HTMLDialogElement>(modalSelector)];
+      setPortalRoot(preferred && dialogs.includes(preferred) ? preferred : dialogs.at(-1) || document.body);
+    };
+    const observer = new MutationObserver(records => {
+      const opened = [...records].reverse().find(record => record.type === 'attributes' &&
+        record.target instanceof HTMLDialogElement && record.target.matches(modalSelector));
+      const changed = opened || records.some(record =>
+        (record.type === 'attributes' && record.target instanceof HTMLDialogElement) ||
+        [...record.addedNodes, ...record.removedNodes].some(node =>
+          node instanceof Element && (node.matches('dialog') || !!node.querySelector('dialog'))));
+      if (changed) syncDialog(opened?.target as HTMLDialogElement | undefined);
+    });
+    observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['open'] });
+    syncDialog();
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     const cursor = cursorRef.current;
@@ -51,6 +106,7 @@ export function GlobalCursor() {
     let stretchX = 0;
     let stretchY = 0;
     let feedback: Animation | undefined;
+    let burst: Animation | undefined;
 
     const releaseTarget = () => {
       target?.removeAttribute('data-vc-cursor-target');
@@ -68,6 +124,7 @@ export function GlobalCursor() {
       releaseTarget();
       cancelAnimationFrame(frame);
       feedback?.cancel();
+      burst?.cancel();
       frame = 0;
       pendingMove = null;
       position = pressed = null;
@@ -196,6 +253,14 @@ export function GlobalCursor() {
           : [{ opacity: 0.85, transform: 'scale(.55)' }, { opacity: 0, transform: 'scale(1.9)' }],
         { duration: secondary ? 440 : 360, easing: 'cubic-bezier(.16,1,.3,1)' },
       );
+      if (burstRef.current && cursor.dataset.mode !== 'idle') {
+        burst?.cancel();
+        burst = burstRef.current.animate(
+          [{ opacity: .95, transform: 'translate(-50%, -50%) scale(.65) rotate(0deg)' },
+            { opacity: 0, transform: `translate(-50%, -50%) scale(${secondary ? 1.65 : 1.35}) rotate(${secondary ? 65 : 25}deg)` }],
+          { duration: 420, easing: 'cubic-bezier(.16,1,.3,1)' },
+        );
+      }
     };
 
     const wheel = (event: WheelEvent) => {
@@ -217,6 +282,7 @@ export function GlobalCursor() {
       schedule();
     };
 
+    document.addEventListener('pointerover', move, listeners);
     document.addEventListener('pointermove', move, listeners);
     document.addEventListener('pointerup', move, listeners);
     document.addEventListener('pointerdown', press, listeners);
@@ -236,16 +302,21 @@ export function GlobalCursor() {
       controller.abort();
       hide();
     };
-  }, [key]);
+  }, [key, portalRoot]);
 
   return createPortal(
-    <div ref={cursorRef} className="vc-global-cursor" aria-hidden="true">
+    <div ref={cursorRef} className="vc-global-cursor" data-orbit={orbit ? 'on' : 'off'} aria-hidden="true">
       <span ref={pulseRef} className="vc-global-cursor__pulse" />
       <span ref={shapeRef} className="vc-global-cursor__shape">
-        <span className="vc-global-cursor__ring" />
+        <span className="vc-global-cursor__ring vc-cursor-brand-ring" />
       </span>
+      <CursorOrbit />
+      <svg ref={burstRef} className="vc-global-cursor__burst" viewBox="0 0 64 64">
+        {Array.from({ length: 12 }, (_, i) =>
+          <path key={i} d="M32 3v5" transform={`rotate(${i * 30} 32 32)`} stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />)}
+      </svg>
       <span className="vc-global-cursor__dot" />
     </div>,
-    document.body,
+    portalRoot,
   );
 }
