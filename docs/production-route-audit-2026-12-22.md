@@ -32,7 +32,7 @@ Las migraciones se aplicaron en Supabase como `complete_obvious_production_route
 
 El asistente propone únicamente procesos identificables, muestra los productos pendientes y evita seleccionar reglas de familia por defecto. Las sugerencias de familia requieren coincidencia de todos sus miembros. POS y cotizaciones usan rutas explícitas de producto o familia, sin convertir coincidencias históricas en rutas efectivas. La pantalla limita la edición a productos del catálogo que admite la clave de ruta. POS muestra material y acabado para los flujos nuevos.
 
-La aplicación web de estos cambios de código está pendiente de publicación. Las migraciones de datos ya están aplicadas.
+Esta primera fase se integró en la publicación del PR 560. La ampliación posterior se documenta en el informe complementario.
 
 ## Fuentes técnicas
 
