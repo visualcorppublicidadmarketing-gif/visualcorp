@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { useWorkspace, formatMoney } from '../app/workspace';
+import { resolveDocumentBrand } from '../lib/documentBrand';
 import './executive-quote-pdf.css';
 import { DocumentImageActions } from './DocumentImageActions';
 
@@ -84,6 +85,10 @@ export interface QuoteData {
   total?: number;
   notes?: string;
   chosen_tier?: string;
+  branch_code?: string;
+  branchCode?: string;
+  branch_name?: string;
+  branchName?: string;
   [key: string]: any;
 }
 
@@ -170,22 +175,33 @@ export function ExecutiveQuotePdfModal({
 
   const activeDoc: QuoteData = useMemo(() => sourceDoc || quoteFromWorkspace || {}, [sourceDoc, quoteFromWorkspace]);
 
-  // Datos fiscales de Visual Corp (configurados en workspace o valores oficiales)
+  // Datos fiscales y marca según la sucursal del documento (Visual Corp / Gigaprint)
+  const docBrand = useMemo(() => {
+    const detailsBranch = Array.isArray(activeDoc.items)
+      ? (activeDoc.items.find((item: any) => item?.document_details?.branch_code) as any)?.document_details?.branch_code
+      : '';
+    return resolveDocumentBrand({
+      branchCode: activeDoc.branch_code || activeDoc.branchCode || detailsBranch || '',
+      branchName: activeDoc.branch_name || activeDoc.branchName || '',
+      settings: data?.settings,
+    });
+  }, [activeDoc.branchCode, activeDoc.branchName, activeDoc.branch_code, activeDoc.branch_name, activeDoc.items, data?.settings]);
+
   const corporateSettings = useMemo(() => {
     const s = data?.settings || {};
     return {
-      brandName: s.name || 'Visual Corp',
-      legalName: s.legalName || s.legal_name || '',
-      ruc: s.ruc || '',
-      address: s.address || 'Av. Jaime Roldós y General Andrade, Milagro, Ecuador',
-      phone: s.contactPhone || '0967872396',
-      whatsapp: s.whatsappSecondary || '0997078212',
-      email: s.email || '',
-      website: s.website || '',
+      brandName: docBrand.brandName,
+      legalName: docBrand.key === 'gigaprint' ? '' : (s.legalName || s.legal_name || ''),
+      ruc: docBrand.key === 'gigaprint' ? '' : (s.ruc || ''),
+      address: docBrand.address,
+      phone: docBrand.phone,
+      whatsapp: docBrand.whatsapp,
+      email: docBrand.email,
+      website: docBrand.website,
       validityDays: Number(activeDoc.validity_days ?? s.quoteValidityDays) || null,
       deliveryTime: activeDoc.delivery_time || s.deliveryTime || '',
     };
-  }, [activeDoc.delivery_time, activeDoc.validity_days, data?.settings]);
+  }, [activeDoc.delivery_time, activeDoc.validity_days, data?.settings, docBrand]);
 
   // Normalización de ítems y cálculo según los valores guardados en el documento.
   const normalizedItems = useMemo(() => {
@@ -342,7 +358,7 @@ export function ExecutiveQuotePdfModal({
   // Acciones: Compartir por WhatsApp
   const handleShareWhatsApp = useCallback(() => {
     const lines = [
-      `*PROFORMA EJECUTIVA VISUAL CORP*`,
+      `*${docBrand.whatsappTitle}*`,
       `*N°:* ${quoteCode || 'Borrador'}`,
       `*Cliente:* ${activeDoc.customer_name || 'Estimado Cliente'}`,
       `*Fecha de emisión:* ${issueDateFormatted}`,
@@ -389,7 +405,7 @@ export function ExecutiveQuotePdfModal({
       lines.push(paymentOptionsUrl);
     }
     lines.push(``);
-    lines.push(`_Visual Corp · Milagro, Guayas, Ecuador_`);
+    lines.push(`_${docBrand.whatsappFooter}_`);
 
     const rawPhone = activeDoc.customer_phone ? String(activeDoc.customer_phone).replace(/\D/g, '') : '';
     const phoneParam = rawPhone ? (rawPhone.startsWith('593') ? rawPhone : `593${rawPhone.replace(/^0/, '')}`) : '';
@@ -409,6 +425,8 @@ export function ExecutiveQuotePdfModal({
     quoteCode,
     verificationUrl,
     paymentOptionsUrl,
+    docBrand.whatsappTitle,
+    docBrand.whatsappFooter,
   ]);
 
   if (!visible || !Array.isArray(activeDoc.items) || activeDoc.items.length === 0) return null;
@@ -424,7 +442,7 @@ export function ExecutiveQuotePdfModal({
         if (e.target === e.currentTarget) handleClose();
       }}
     >
-      <div className="eq-pdf-modal">
+      <div className={`eq-pdf-modal ${docBrand.cssClass}`}>
         {/* ====================================================================
             BARRA DE HERRAMIENTAS SUPERIOR (ESTILO MIDDAY / LINEAR)
             ==================================================================== */}
@@ -455,7 +473,7 @@ export function ExecutiveQuotePdfModal({
 
             <DocumentImageActions
               sheetRef={sheetRef}
-              filename={(variant === 'quote' ? 'Proforma-' : 'Orden-POS-') + (quoteCode || new Date().toISOString().replace(/\D/g, '').slice(0, 14))}
+              filename={(variant === 'quote' ? `Proforma-${docBrand.filePrefix}-` : `Orden-${docBrand.filePrefix}-`) + (quoteCode || new Date().toISOString().replace(/\D/g, '').slice(0, 14))}
               toolbar
             />
 
@@ -495,13 +513,13 @@ export function ExecutiveQuotePdfModal({
             HOJA A4 IMPRESA OFICIAL DE VISUAL CORP
             ==================================================================== */}
         <div className="eq-pdf-sheet-wrapper">
-          <article ref={sheetRef} className={`eq-pdf-sheet is-${variant}`} id="printable-quote-sheet">
+          <article ref={sheetRef} className={`eq-pdf-sheet is-${variant} ${docBrand.cssClass}`} id="printable-quote-sheet">
             <div className="eq-pdf-brand-strip" aria-hidden="true" />
 
-            {/* Cabecera Oficial de Visual Corp */}
+            {/* Cabecera Oficial de la sucursal */}
             <div className="eq-pdf-header">
               <div className="eq-pdf-brand-col">
-                <img className="eq-pdf-wordmark" src="/brand/visualcorp-wordmark.png" alt="Visual Corp · Agencia Creativa" />
+                <img className="eq-pdf-wordmark" src={docBrand.logoLight} alt={docBrand.logoAlt} />
 
                 <div className="eq-pdf-fiscal-info">
                   {corporateSettings.legalName && <span><strong>Razón social:</strong> {corporateSettings.legalName}</span>}
@@ -763,7 +781,7 @@ export function ExecutiveQuotePdfModal({
             {/* Pie de Página Oficial */}
             <footer className="eq-pdf-footer">
               <span>
-                {variant === 'pos' ? 'Vista previa de orden · Confirma la venta desde el POS.' : isPublicQuote ? 'Visual Corp · Proforma comercial' : 'Borrador de proforma · Visual Corp'}
+                {variant === 'pos' ? `Vista previa de orden · ${docBrand.brandName}` : isPublicQuote ? `${docBrand.brandName} · Proforma comercial` : `Borrador de proforma · ${docBrand.brandName}`}
               </span>
               <span>{quoteCode ? `Ref: ${quoteCode}` : variant === 'pos' ? 'Borrador POS' : 'Sin número asignado'}</span>
             </footer>

@@ -44,6 +44,7 @@ import {
   resolveConfiguredTaxRate,
   resolveDepositPercent,
 } from '../../lib/commercialHandoff';
+import { resolveDocumentBrand } from '../../lib/documentBrand';
 import './operations-quote.css';
 
 const MAX_QUOTE_ITEMS = 40;
@@ -440,6 +441,10 @@ export function OperationsQuotePage() {
     [quoteBranches, branchCode],
   );
   const branchName = selectedBranch.name || 'Visual Corp';
+  const currentDocBrand = useMemo(
+    () => resolveDocumentBrand({ branchCode, branchName, settings: data?.settings }),
+    [branchCode, branchName, data?.settings],
+  );
 
   const { links: catalogLinks, recipes: materialRecipes, inventory: commercialInventory, status: stockStatus } =
     useCommercialStock('quotes', selectedBranch.id);
@@ -2370,26 +2375,40 @@ export function OperationsQuotePage() {
                   <button
                     className="operations-quote-detail-link"
                     type="button"
-                    onClick={() => setSelectedQuoteForPdf({
-                      quote_code: document.documentCode || document.quote_code || document.id,
-                      customer_name: document.customerLabel || 'Cliente Visual Corp',
-                      total: document.total ?? document.selected_total ?? 0,
-                      subtotal: document.subtotal ?? document.selected_total ?? document.total ?? 0,
-                      tax: document.tax || 0,
-                      date: document.formattedDate || new Date().toISOString(),
-                      items: document.items || [],
-                    })}
+                    onClick={() => {
+                      const docTotal = Number(isSale ? (document.amount ?? document.total ?? 0) : (document.selected_total ?? docFin?.total ?? document.amount ?? 0)) || 0;
+                      const docSubtotal = Number(docFin?.subtotal ?? document.subtotal ?? docTotal) || 0;
+                      const docTax = Number(docFin?.iva_amount ?? document.tax ?? 0) || 0;
+                      const docBranchCode = document.items?.find?.((item: any) => item?.document_details?.branch_code)?.document_details?.branch_code || branchCode;
+                      setSelectedQuoteForPdf({
+                        quote_code: document.documentCode || document.quote_code || document.id,
+                        customer_name: document.customerLabel || 'Cliente',
+                        branch_code: docBranchCode,
+                        total: docTotal,
+                        subtotal: docSubtotal,
+                        tax: docTax,
+                        tax_applied: docFin ? Boolean(docFin.iva_applied) : docTax > 0,
+                        tax_rate: docFin?.iva_rate ?? effectiveTaxRate,
+                        tax_amount: docTax,
+                        date: document.date || document.created_at || new Date().toISOString(),
+                        created_at: document.date || document.created_at || new Date().toISOString(),
+                        items: document.items || [],
+                      });
+                    }}
                   >
                     <Printer size={12}/> Proforma PDF
                   </button>
                   <button
                     className="operations-quote-detail-link is-receipt"
                     type="button"
-                    onClick={() => setReceiptModalTarget({
-                      id: document.documentCode || document.id,
-                      clientName: document.customerLabel || 'Cliente',
-                      amount: document.total || 0,
-                    })}
+                    onClick={() => {
+                      const docTotal = Number(isSale ? (document.amount ?? document.total ?? 0) : (document.selected_total ?? docFin?.total ?? document.amount ?? 0)) || 0;
+                      setReceiptModalTarget({
+                        id: document.documentCode || document.id,
+                        clientName: document.customerLabel || 'Cliente',
+                        amount: docTotal,
+                      });
+                    }}
                   >
                     <Wallet size={12}/> Comprobante
                   </button>
@@ -2518,6 +2537,8 @@ export function OperationsQuotePage() {
           onClose={() => setIsCurrentPdfOpen(false)}
           quote={{
             status: 'Borrador',
+            branch_code: branchCode,
+            branch_name: branchName,
             customer_name: customer.trim(),
             customer_document: customerDocument.trim(),
             customer_phone: phone.trim(),
@@ -2582,10 +2603,10 @@ export function OperationsQuotePage() {
     </div>
 
     {/* Propuesta comercial con datos financieros y condiciones de la cotización. */}
-    <section className="operations-quote-print-sheet" aria-hidden="true">
+    <section className={`operations-quote-print-sheet ${currentDocBrand.cssClass}`} aria-hidden="true">
       <header className="quote-print-header">
-        <img src="/brand/visualcorp-wordmark.png" alt="Visual Corp" />
-        <div><span>PROPUESTA COMERCIAL</span><b>Preparada el {printIssuedAt}</b><small>Milagro · Ecuador</small></div>
+        <img src={currentDocBrand.logoLight} alt={currentDocBrand.logoAlt} />
+        <div><span>PROPUESTA COMERCIAL</span><b>Preparada el {printIssuedAt}</b><small>{currentDocBrand.brandName} · Milagro, Ecuador</small></div>
       </header>
 
       <section className="quote-print-title">

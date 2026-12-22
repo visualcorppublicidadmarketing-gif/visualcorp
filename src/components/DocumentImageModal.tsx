@@ -1,6 +1,7 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { FileText, Printer, X } from 'lucide-react';
 import { DocumentImageActions } from './DocumentImageActions';
+import { isGigaprintBranch } from '../lib/documentBrand';
 import './executive-quote-pdf.css';
 import './document-image-modal.css';
 
@@ -25,7 +26,7 @@ export function DocumentImageModal({ title, code, children, onClose, brandName =
       onCancel={event => { event.preventDefault(); onClose(); }}
       onKeyDown={event => { if (event.key === 'Escape' || event.key === 'Tab') event.stopPropagation(); }}
       onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
-      <div className="eq-pdf-modal">
+      <div className={`eq-pdf-modal${isGigaprintBranch(undefined, brandName) ? ' is-brand-gigaprint' : ''}`}>
         <header className="eq-pdf-toolbar">
           <div className="eq-pdf-toolbar-info"><FileText size={15} /> {title}</div>
           <div className="eq-pdf-toolbar-actions">
@@ -35,10 +36,14 @@ export function DocumentImageModal({ title, code, children, onClose, brandName =
           </div>
         </header>
         <div className="eq-pdf-sheet-wrapper">
-          <article ref={sheetRef} className="eq-pdf-sheet document-image-sheet">
+          <article ref={sheetRef} className={`eq-pdf-sheet document-image-sheet${isGigaprintBranch(undefined, brandName) ? ' is-brand-gigaprint' : ''}`}>
             <div className="eq-pdf-brand-strip" aria-hidden="true"/>
             <header className="document-image-header">
-              {brandName === "Visual Corp" ? <img className="eq-pdf-wordmark" src="/brand/visualcorp-wordmark.png" alt="Visual Corp"/> : <strong className="document-brand-name">{brandName}</strong>}
+              {isGigaprintBranch(undefined, brandName)
+                ? <img className="eq-pdf-wordmark" src="/brand/gigaprint-wordmark.png" alt="Gigaprint · Tus ideas en grande"/>
+                : brandName === "Visual Corp"
+                  ? <img className="eq-pdf-wordmark" src="/brand/visualcorp-wordmark.png" alt="Visual Corp"/>
+                  : <strong className="document-brand-name">{brandName}</strong>}
               <div><h1>{title}</h1><strong>{code}</strong></div>
             </header>
             {children}

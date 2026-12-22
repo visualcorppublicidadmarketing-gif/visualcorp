@@ -48,6 +48,7 @@ import { POSSaleEditorModal } from './components/POSSaleEditorModal';
 import { canAdminDeleteSales } from '../../lib/adminCashSalesControl';
 import { AdminDeleteRecordModal, type AdminDeleteTarget } from '../../components/AdminDeleteRecordModal';
 import { consumeCommercialHandoff, resolveAutoOptionChoice, resolveDepositPercent } from '../../lib/commercialHandoff';
+import { POSProductionPipelineStrip } from './components/POSProductionPipelineStrip';
 import './pos-fulfillment.css';
 import './checkout-workspace.css';
 import './pos-material-usage.css';
@@ -768,6 +769,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
   const { favoriteIds, toggleFavorite, status: favoriteStorageStatus }=useAdvisorProductFavorites(organizationId, user?.id);
   const productSearchInputRef = useRef<HTMLInputElement>(null);
   const [form,setForm]=useState({total:'',amountPaid:'',method:'Efectivo',customer:'',customerId:'',customerPhone:'',customerEmail:'',customerDocumentReference:'',description:'',productId:'',branchCode:'VIS',quantity:'1',advisorId:'',quoteId:''});
+  const autoBranchAppliedRef=useRef(false);
   const [quoteSearchQuery, setQuoteSearchQuery] = useState('');
   const [quoteSearchLoading,setQuoteSearchLoading]=useState(false);
   const [quoteSearchError,setQuoteSearchError]=useState('');
@@ -1469,8 +1471,16 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
     if(branchesError)throw branchesError;
     setBranchNames(Object.fromEntries((branches||[]).map(branch=>[branch.id,branch.name||branch.code])));
     const activeMemberships=membershipsError?[]:(memberships||[]);
-    const memberBranchIds=activeMemberships.map(membership=>membership.branch_id).filter(Boolean);
+    const memberBranchIds=[...new Set(activeMemberships.map(membership=>membership.branch_id).filter(Boolean))];
     const managerMemberships=membershipsError?[]:(memberships||[]).filter(membership=>['owner','admin','manager'].includes(membership.role));
+    const hasOrgWideAccess=managerMemberships.some(membership=>!membership.branch_id);
+    if(!autoBranchAppliedRef.current&&!hasOrgWideAccess&&memberBranchIds.length===1&&!activeParkedOrderId&&!pendingSaleRecoveryMode&&!cart.length&&!form.quoteId){
+      const assignedBranch=(branches||[]).find(branch=>branch.id===memberBranchIds[0]);
+      if(assignedBranch?.code){
+        autoBranchAppliedRef.current=true;
+        setForm((current)=>current.branchCode===assignedBranch.code?current:{...current,branchCode:assignedBranch.code});
+      }
+    }
     setParkedManagerAccess({all:managerMemberships.some(membership=>!membership.branch_id),branchIds:managerMemberships.map(membership=>membership.branch_id).filter(Boolean)});
     const visible=(orders||[]).filter(order=>order.created_by===user?.id||order.branch_id===selectedBranchId||memberBranchIds.includes(order.branch_id)||managerMemberships.some(membership=>!membership.branch_id));
     setParkedOrders(current=>append?[...current,...visible.filter(order=>!current.some(existing=>existing.id===order.id))]:visible);
@@ -1650,6 +1660,8 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
   const posPreviewDocument:QuoteData={
     id:form.quoteId||undefined,
     quote_code:quotePreview?.quote_code||quotePreview?.code||'',
+    branch_code:form.branchCode,
+    branch_name:branchName,
     status:'Vista previa',
     created_at:quotePreview?.created_at,
     advisor_name:advisorDisplayName,
@@ -2779,7 +2791,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
     if(quoteLines.some(line=>line.catalog_product_id&&trackedAccessoryProductIds.has(line.catalog_product_id)&&!catalogLinks.some(link=>link.active&&link.branch_id===selectedBranchId&&link.catalog_product_id===line.catalog_product_id))){flash('La cotización incluye ojales sin vínculo de inventario en esta sucursal. Corrige el vínculo antes de confirmar para no registrar una venta sin descuento de stock.');return;}
     const quoteLinesTotal=roundMoney(quoteLines.reduce((sum,line)=>sum+line.quantity*line.unit_price,0));
     const quoteExpectedSubtotal=quoteHasFinancial?Number(quoteFinancial.subtotal)||0:total;
-    if(form.quoteId&&quoteLinesTotal!==roundMoney(quoteExpectedSubtotal)){flash(`El subtotal de los conceptos de la cotización (${formatMoney(quoteLinesTotal)}) no coincide con su desglose (${formatMoney(quoteExpectedSubtotal)}). No se registró la venta.`);return;}
+    if(form.quoteId&&Math.abs(quoteLinesTotal-roundMoney(quoteExpectedSubtotal))>0.02){flash(`El subtotal de los conceptos de la cotización (${formatMoney(quoteLinesTotal)}) no coincide con su desglose (${formatMoney(quoteExpectedSubtotal)}). No se registró la venta.`);return;}
     const saleProductLines=saleMaterialLines.filter((line)=>line.catalog_product_id);
     if(saleProductLines.length&&materialRecipesStatus!=='ready'){flash('No se pueden verificar las recetas de materiales de esta sucursal. Reintenta la consulta antes de confirmar la venta.');return;}
     const missingMaterialUsage=saleMaterialLines.flatMap((line)=>materialRecipes.filter((recipe)=>recipe.active&&recipe.branch_id===selectedBranchId&&recipe.catalog_product_id===line.catalog_product_id&&recipe.calculation_mode==='explicit_quantity').filter((recipe)=>{const entry=(materialRequestsByLine[line.line_key]||[]).find((request)=>request.recipeId===recipe.id);const quantity=Number(entry?.quantity);return !Number.isFinite(quantity)||quantity<=0||quantity>1000000;}).map((recipe)=>({line,recipe})));
@@ -3548,6 +3560,15 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
                 })}</div>}
               </section>}
           {!form.quoteId&&cart.length>0&&<section className="pos-discount-editor" aria-labelledby="pos-discount-title"><div className="pos-discount-heading"><div><span className="eyebrow">AJUSTE COMERCIAL</span><h3 id="pos-discount-title">Descuento de la venta</h3></div><div className="pos-discount-heading-actions"><strong>{manualDiscountPercent}%</strong><button className="pos-discount-visibility-toggle" type="button" aria-expanded={discountControlsVisible} aria-controls="pos-discount-controls" aria-label={`${discountControlsVisible?'Ocultar':'Mostrar'} controles de descuento`} onClick={()=>setDiscountControlsVisible(visible=>!visible)}>{discountControlsVisible?'Ocultar':'Mostrar'}<ChevronDown size={13} aria-hidden="true"/></button></div></div><div id="pos-discount-controls" className="pos-discount-controls" hidden={!discountControlsVisible}><div className="pos-discount-slider-row"><label htmlFor="pos-discount-percent">Porcentaje de descuento <span>Hasta 40%</span></label><input id="pos-discount-percent" type="range" min="0" max="40" step="1" value={manualDiscountPercent} onChange={(event)=>setDiscountPercent(event.target.value)} aria-describedby="pos-discount-hint"/><div className="pos-discount-milestones">{[0,5,10,15,20,40].map((value)=><button key={value} type="button" className={manualDiscountPercent===value?'is-active':''} onClick={()=>setDiscountPercent(String(value))}>{value}%</button>)}</div></div>{manualDiscountAmount>0&&<label className="pos-discount-reason" htmlFor="pos-discount-reason">Motivo del descuento <span>Obligatorio · {discountReason.trim().length}/300</span><input id="pos-discount-reason" type="text" maxLength={300} value={discountReason} onChange={(event)=>setDiscountReason(event.target.value)} aria-invalid={!discountReasonValid} placeholder="Ej.: cliente frecuente, volumen acordado"/></label>}<p id="pos-discount-hint" className="pos-discount-hint">El descuento se registra en la venta y requiere un motivo. Las cotizaciones aprobadas conservan su desglose.</p></div></section>}
+          {(form.quoteId||cart.length>0)&&<POSProductionPipelineStrip
+            lines={productionLines}
+            values={productionByLine}
+            recommendedWorkflowByProduct={recommendedWorkflowByProduct}
+            workflowTemplates={workflowTemplates}
+            catalog={data.catalog}
+            mode={commercialMode==='quote'&&!form.quoteId?'quote':'sale'}
+            onAdjustDetails={()=>chooseCheckoutStep('details')}
+          />}
           {(form.quoteId||cart.length>0)&&<POSFinancialBreakdown subtotal={activeSubtotal} lineDiscount={activeLineDiscount} discount={activeDiscount} discountLabel={form.quoteId?'Descuento':'Descuento de la venta'} taxRate={activeTaxRate} taxAmount={activeTaxAmount} total={activeTotal} shipping={activeShipping} taxApplied={activeTaxApplied} taxLabel={activeTaxLabel} className="pos-sidebar-financial"/>}
           {commercialMode==='quote'&&!form.quoteId&&(
             <section className="pos-quote-options-card" aria-label="Condiciones de cotización y proforma">
