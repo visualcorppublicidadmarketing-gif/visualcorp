@@ -1,0 +1,237 @@
+/* Operations home. All rules stay inside the permission-aware home surface. */
+.work-app .unified-dashboard {
+  --desk-ink: var(--vc-ink, #191522);
+  --desk-muted: var(--vc-muted, #514c5d);
+  --desk-line: var(--vc-line, #d7d2df);
+  --desk-surface: var(--vc-surface, #fff);
+  --desk-soft: var(--vc-surface-soft, #f5f3f7);
+  --desk-accent: var(--vc-brand, #a51091);
+  --desk-focus: var(--vc-focus, #a51091);
+  gap: 24px;
+}
+
+.work-app .unified-dashboard .ops-desk-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(260px, .85fr);
+  gap: 20px 32px;
+  position: relative;
+  min-width: 0;
+  padding: clamp(20px, 2.5vw, 32px);
+  border: 1px solid var(--desk-line);
+  border-radius: 16px;
+  background: var(--desk-surface);
+  color: var(--desk-ink);
+  overflow: hidden;
+}
+
+.work-app .unified-dashboard .ops-desk-header::before {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 3px;
+  background: linear-gradient(to right, #a51091 0 22%, #7e1977 22% 31%, #069cdb 31% 39%, transparent 39%);
+  content: "";
+}
+
+.ops-desk-main, .ops-desk-tools, .ops-desk-profiles, .ops-desk-profile-options,
+.ops-desk-actions, .ops-desk-context, .ops-desk-time, .ops-desk-shortcuts,
+.ops-desk-metrics, .ops-desk-metric, .ops-desk-shortcut-copy { min-width: 0; }
+
+.ops-desk-kicker, .ops-desk-context, .ops-desk-time, .ops-desk-actions,
+.ops-desk-profile-options, .ops-desk-profiles, .ops-desk-weather {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.ops-desk-kicker { color: var(--desk-muted); font-size: 13px; font-weight: 600; }
+.ops-desk-mark {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--desk-line);
+  border-radius: 8px;
+  color: var(--desk-accent);
+  background: var(--desk-soft);
+}
+.ops-desk-divider { color: var(--desk-muted); font-weight: 400; }
+.work-app .unified-dashboard .ops-desk-main h1 {
+  margin: 15px 0 6px;
+  color: var(--desk-ink);
+  font-size: clamp(30px, 3.1vw, 43px);
+  line-height: 1.1;
+  letter-spacing: -.045em;
+  font-weight: 700;
+}
+.work-app .unified-dashboard .ops-desk-main p {
+  max-width: 58ch;
+  margin: 0;
+  color: var(--desk-muted);
+  font-size: 15px;
+  line-height: 1.55;
+}
+.ops-desk-context { margin-top: 15px; color: var(--desk-muted); font-size: 13px; }
+.ops-desk-context > span, .ops-desk-weather { display: inline-flex; align-items: center; gap: 6px; }
+.ops-desk-context svg { color: var(--desk-accent); flex: none; }
+.ops-desk-tools { display: grid; align-content: center; gap: 12px; }
+.ops-desk-time { color: var(--desk-muted); font-size: 13px; gap: 4px 10px; }
+.ops-desk-time-value { color: var(--desk-ink); font-size: 19px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.ops-desk-weather { padding-inline-start: 10px; border-inline-start: 1px solid var(--desk-line); gap: 5px; }
+.ops-desk-actions { gap: 8px; }
+.work-app .unified-dashboard :is(.ops-desk-primary,.ops-desk-search,.ops-desk-present,.ops-desk-profile-options button) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 40px;
+  max-width: 100%;
+  padding: 8px 12px;
+  border: 1px solid var(--desk-line);
+  border-radius: 8px;
+  background: var(--desk-surface);
+  color: var(--desk-ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color .15s, border-color .15s, color .15s;
+}
+.work-app .unified-dashboard .ops-desk-actions .ops-desk-primary {
+  border-color: transparent;
+  background: var(--vc-brand-action, #861475);
+  color: #fff;
+}
+.work-app .unified-dashboard .ops-desk-actions .ops-desk-primary:hover { background: var(--vc-brand-action-hover, #701260); }
+.work-app .unified-dashboard :is(.ops-desk-search,.ops-desk-present,.ops-desk-profile-options button):hover {
+  border-color: var(--desk-accent);
+  background: var(--desk-soft);
+}
+.work-app .unified-dashboard .ops-desk-present { border-color: transparent; color: var(--desk-muted); }
+.ops-desk-search kbd { padding: 2px 5px; border: 1px solid var(--desk-line); border-radius: 4px; font-size: 11px; font-weight: 500; }
+.ops-desk-update { display: flex; align-items: center; gap: 7px; color: var(--desk-muted); font-size: 12px; }
+.ops-desk-update > span { width: 7px; height: 7px; border-radius: 50%; background: var(--vc-state-success, #16805d); }
+.ops-desk-update > span.is-warning { background: var(--vc-state-warning, #9a5608); }
+.ops-desk-profiles { grid-column: 1 / -1; padding-top: 15px; border-top: 1px solid var(--desk-line); }
+.ops-desk-profile-label { color: var(--desk-muted); font-size: 13px; font-weight: 600; }
+.work-app .unified-dashboard .ops-desk-profile-options button { min-height: 36px; padding: 6px 10px; font-weight: 500; }
+.work-app .unified-dashboard .ops-desk-profile-options button[aria-pressed="true"] {
+  border-color: var(--desk-accent);
+  background: var(--vc-brand-soft, #f5e6f3);
+  color: var(--desk-accent);
+  font-weight: 650;
+}
+
+.work-app .unified-dashboard .ops-desk-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.work-app .unified-dashboard .ops-desk-metric {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) 18px;
+  align-content: start;
+  align-items: center;
+  gap: 5px 8px;
+  padding: 16px;
+  border: 1px solid var(--desk-line);
+  border-radius: 12px;
+  background: var(--desk-surface);
+  color: var(--desk-ink);
+  text-decoration: none;
+  box-shadow: none;
+  transition: border-color .15s, background-color .15s;
+}
+.work-app .unified-dashboard .ops-desk-metric:first-child { border-top: 3px solid var(--desk-accent); padding-top: 14px; }
+.work-app .unified-dashboard .ops-desk-metric:hover,
+.work-app .unified-dashboard .ops-desk-shortcut:hover { border-color: var(--desk-accent); background: var(--desk-soft); }
+.ops-desk-metric-icon { display: grid; place-items: center; color: var(--desk-accent); }
+.ops-desk-metric-scope { color: var(--desk-muted); font-size: 12px; font-weight: 550; }
+.ops-desk-metric-scope { text-transform: lowercase; }
+.ops-desk-metric-scope::first-letter { text-transform: uppercase; }
+.ops-desk-metric-open { color: var(--desk-muted); }
+.ops-desk-metric-value, .ops-desk-metric-label, .ops-desk-metric-note, .ops-desk-trend { grid-column: 1 / -1; }
+.ops-desk-metric-value { margin-top: 8px; color: var(--desk-ink); font-size: clamp(24px, 2.5vw, 34px); line-height: 1.15; letter-spacing: -.04em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.ops-desk-metric-label { color: var(--desk-ink); font-size: 15px; font-weight: 650; }
+.ops-desk-metric-note { color: var(--desk-muted); font-size: 13px; line-height: 1.4; }
+.ops-desk-trend { display: grid; gap: 6px; margin-top: 8px; padding-top: 10px; border-top: 1px solid var(--desk-line); }
+.ops-desk-trend-heading, .ops-desk-trend-axis { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 5px; color: var(--desk-muted); font-size: 12px; }
+.ops-desk-trend-heading strong { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; }
+.ops-desk-trend-bars { display: flex; align-items: end; gap: 3px; height: 40px; }
+.ops-desk-trend-bars > span { flex: 1; min-width: 0; border-radius: 2px 2px 0 0; background: color-mix(in srgb, var(--desk-muted) 72%, var(--desk-soft)); }
+.ops-desk-trend-bars > span.is-today { background: var(--desk-accent); }
+
+.work-app .unified-dashboard :is(.unified-overview-heading,.dashboard-section-heading) { margin-bottom: 12px; }
+.work-app .unified-dashboard :is(.unified-overview-title,.dashboard-section-heading h2,.unified-priority-panel h2) {
+  color: var(--desk-ink);
+  font-size: clamp(19px, 1.7vw, 24px);
+  font-weight: 680;
+  letter-spacing: -.025em;
+}
+.work-app .unified-dashboard :is(.unified-overview-heading p,.dashboard-section-heading p) { color: var(--desk-muted); font-size: 14px; }
+.work-app .unified-dashboard .unified-priority-panel {
+  border: 1px solid var(--desk-line);
+  border-radius: 12px;
+  background: var(--desk-surface);
+  box-shadow: none;
+}
+.work-app .unified-dashboard .unified-priority-item { background: var(--desk-soft); border-color: var(--desk-line); box-shadow: none; }
+.work-app .unified-dashboard .ops-desk-shortcuts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.work-app .unified-dashboard .ops-desk-shortcut {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) 16px;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 68px;
+  padding: 12px;
+  border: 1px solid var(--desk-line);
+  border-radius: 10px;
+  background: var(--desk-surface);
+  color: var(--desk-ink);
+  text-decoration: none;
+  transition: background-color .15s, border-color .15s;
+}
+.ops-desk-shortcut-icon { color: var(--desk-accent); }
+.ops-desk-shortcut-copy { display: grid; gap: 3px; overflow-wrap: anywhere; }
+.ops-desk-shortcut-copy strong { font-size: 15px; font-weight: 650; }
+.ops-desk-shortcut-copy small, .ops-desk-shortcut > svg { color: var(--desk-muted); font-size: 12px; }
+.work-app .unified-dashboard :is(.ops-desk-header a,.ops-desk-header button,.ops-desk-metric,.ops-desk-shortcut):focus-visible {
+  outline: 3px solid var(--desk-focus);
+  outline-offset: 3px;
+}
+
+@container dashboard-metrics (min-width: 620px) {
+  .work-app .unified-dashboard .ops-desk-metrics:has(> :nth-child(3):last-child) {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  }
+  .work-app .unified-dashboard .ops-desk-metrics:has(> :nth-child(3):last-child) > .ops-desk-metric:first-child {
+    grid-row: span 2;
+    grid-template-rows: auto auto auto auto 1fr;
+  }
+  .ops-desk-metrics:has(> :nth-child(3):last-child) > .ops-desk-metric:first-child .ops-desk-trend {
+    align-self: end;
+  }
+}
+
+@container (max-width: 760px) {
+  .work-app .unified-dashboard .ops-desk-header { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .work-app .unified-dashboard .ops-desk-shortcuts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (max-width: 460px) {
+  .work-app .unified-dashboard .ops-desk-metrics,
+  .work-app .unified-dashboard .ops-desk-shortcuts { grid-template-columns: minmax(0, 1fr); }
+  .work-app .unified-dashboard .ops-desk-header { padding: 18px; }
+  .ops-desk-actions { align-items: stretch; }
+  .ops-desk-profiles { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .ops-desk-profile-options { flex-wrap: nowrap; overflow-x: auto; padding: 3px 3px 7px; scrollbar-width: thin; }
+  .work-app .unified-dashboard .ops-desk-profile-options button { flex: 0 0 auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .work-app .unified-dashboard :is(.ops-desk-primary,.ops-desk-search,.ops-desk-present,.ops-desk-profile-options button,.ops-desk-metric,.ops-desk-shortcut) { transition: none; }
+}

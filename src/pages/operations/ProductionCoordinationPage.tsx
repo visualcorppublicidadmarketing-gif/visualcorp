@@ -27,9 +27,9 @@ import {
   Search,
   ShieldAlert,
   ShieldCheck,
-  Sparkles,
+  Workflow,
 } from 'lucide-react';
-import { AppFrame, PageHeading } from '../../app/layout';
+import { AppFrame } from '../../app/layout';
 import { useAuth } from '../../auth/AuthProvider';
 import { EmptyState } from '../../components/feedback';
 import { ChatterDrawer360 } from '../../components/ui/ChatterDrawer360';
@@ -76,6 +76,7 @@ import {
 import { AreaAutomationBar, useLinkedArtQueue } from './AreaAutomationBar';
 
 import './production-coordination.css';
+import './production-coordination-desk.css';
 
 type CoordinationFilter =
   | 'all'
@@ -162,6 +163,9 @@ export function ProductionCoordinationPage() {
   const [page, setPage] = useState(0);
   const [totalCount, setTotalCount] = useState(0);
   const [serverCounts, setServerCounts] = useState<Record<CoordinationFilter, number>>({ all: 0, attention: 0, blocked: 0, overdue: 0, files: 0, quality: 0, delivery: 0, balance: 0 });
+  const queryKey = JSON.stringify([organizationId, searchQuery, areaFilter, activeFilter]);
+  const [loadedQueryKey, setLoadedQueryKey] = useState<string | null>(null);
+  const hasLoaded = Boolean(organizationId && loadedQueryKey === queryKey);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState('');
@@ -231,6 +235,7 @@ export function ProductionCoordinationPage() {
         );
         setTotalCount(board.total || 0);
         setServerCounts(board.counts);
+        setLoadedQueryKey(JSON.stringify([organizationId, searchQuery, areaFilter, activeFilter]));
         setBalanceUnavailable(board.balance_unavailable);
         setPage(nextPage);
       } catch (cause) {
@@ -534,7 +539,7 @@ export function ProductionCoordinationPage() {
             <span>
               {viewItem.ownerLabel} · {stamp(order.due_at)}
             </span>
-            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+            <div className="pc-order-actions">
               <button
                 type="button"
                 className="button button-outline"
@@ -629,9 +634,9 @@ export function ProductionCoordinationPage() {
               : job.approval_required && job.artwork_review_status !== 'approved'
               ? 'Arte pendiente de revisión'
               : 'Flujo activo'}
-            {job.balance_due ? ' · ⚠ Saldo pendiente' : ''}
+            {job.balance_due ? ' · Saldo pendiente' : ''}
           </span>
-          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+          <div className="pc-order-actions">
             <button
               type="button"
               className="button button-outline"
@@ -685,7 +690,7 @@ export function ProductionCoordinationPage() {
 
   // Los contadores abarcan todos los resultados de búsqueda y área.
   const { attention: attentionCount, quality: qualityCount, delivery: deliveryCount } = serverCounts;
-  const filterCount = (key: CoordinationFilter) => serverCounts[key];
+  const filterCount = (key: CoordinationFilter) => hasLoaded ? serverCounts[key] : '—';
 
   if (!canView) {
     return (
@@ -713,17 +718,27 @@ export function ProductionCoordinationPage() {
   return (
     <AppFrame area="operations">
       <main className="pc-page">
-        <PageHeading
-          eyebrow="OPERACIONES · PRODUCCIÓN"
-          title="Coordinación de trabajos"
-          description="Vista compartida de Diseño, Asesoría, Impresión, Sublimación, Corte láser y Taller. Abre cada ficha para asignar, recibir, revisar calidad o registrar avances sin salir del tablero."
-          action={
-            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+        <header className="pc-desk-heading">
+          <div className="pc-desk-title">
+            <span className="pc-desk-kicker"><Layers size={15} aria-hidden="true" /> Producción</span>
+            <h1>Coordinación de trabajos</h1>
+            <p>Consulta la etapa, el responsable y la entrega de cada trabajo.</p>
+          </div>
+          <button
+            className="button pc-desk-refresh"
+            type="button"
+            onClick={() => void triggerRefresh()}
+            disabled={loading || refreshing}
+          >
+            <RefreshCw size={16} className={loading || refreshing ? 'animate-spin' : ''} />
+            {refreshing ? 'Actualizando…' : 'Actualizar'}
+          </button>
+          <nav className="pc-desk-tools" aria-label="Herramientas de producción">
               <Link className="button button-outline" to="/operaciones/kiosk">
                 <Radio size={15} /> Kiosk
               </Link>
               <Link className="button button-outline" to="/operaciones/automatizaciones">
-                <Sparkles size={15} /> Autopilot
+                <Workflow size={15} /> Autopilot
               </Link>
               <Link className="button button-outline" to="/operaciones/archivos">
                 <FolderOpen size={15} /> Vault de artes
@@ -731,21 +746,8 @@ export function ProductionCoordinationPage() {
               <Link className="button button-outline" to="/seguimiento">
                 <ShieldCheck size={15} /> Portal aprobación
               </Link>
-              <button
-                className="button button-outline"
-                type="button"
-                onClick={() => void triggerRefresh()}
-                disabled={loading || refreshing}
-              >
-                <RefreshCw
-                  size={15}
-                  className={loading || refreshing ? 'animate-spin' : ''}
-                />
-                {refreshing ? 'Actualizando…' : 'Actualizar'}
-              </button>
-            </div>
-          }
-        />
+          </nav>
+        </header>
         <ProductionModuleSubTabs />
 
         {/* Resumen métrico superior */}
@@ -754,25 +756,25 @@ export function ProductionCoordinationPage() {
             <span>
               <ClipboardList size={15} /> En curso
             </span>
-            <b>{serverCounts.all}</b>
+            <b>{filterCount('all')}</b>
           </div>
           <div data-tone="amber">
             <span>
               <AlertTriangle size={15} /> Atención
             </span>
-            <b>{attentionCount}</b>
+            <b>{hasLoaded ? attentionCount : '—'}</b>
           </div>
           <div data-tone="violet">
             <span>
               <ShieldCheck size={15} /> Calidad
             </span>
-            <b>{qualityCount}</b>
+            <b>{hasLoaded ? qualityCount : '—'}</b>
           </div>
           <div data-tone="green">
             <span>
               <CheckCircle2 size={15} /> Listos para entrega
             </span>
-            <b>{deliveryCount}</b>
+            <b>{hasLoaded ? deliveryCount : '—'}</b>
           </div>
         </section>
 
@@ -785,13 +787,14 @@ export function ProductionCoordinationPage() {
 
         {/* Barra de Controles: Búsqueda y Filtro de Área */}
         <section className="pc-controls" aria-label="Filtros de trabajos">
-          <label className="pc-search">
+          <label className="pc-work-search">
             <Search size={15} />
             <input
               type="search"
               value={searchQuery}
               onChange={(e) => handleSearchChange(e.target.value)}
-              placeholder="Buscar referencia, artículo, cliente o etapa"
+              placeholder="Buscar trabajo"
+              title="Busca por referencia, artículo, cliente o etapa"
               aria-label="Buscar trabajo"
             />
           </label>
@@ -828,25 +831,12 @@ export function ProductionCoordinationPage() {
         </div>
 
         {/* Sección de aviso para órdenes heredadas si existen en la vista */}
-        {visibleLegacy.length > 0 && (
+        {hasLoaded && visibleLegacy.length > 0 && (
           <aside
             className="pc-legacy-notice"
             role="note"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '12px',
-              padding: '10px 14px',
-              borderRadius: '10px',
-              background: 'rgba(59, 130, 246, 0.08)',
-              border: '1px solid rgba(59, 130, 246, 0.25)',
-              color: '#1d4ed8',
-              fontSize: '13px',
-              margin: '12px 0',
-            }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <div className="pc-legacy-message">
               <Layers size={16} aria-hidden="true" />
               <span>
                 Convivencia operativa: {visibleLegacy.length}{' '}
@@ -856,7 +846,6 @@ export function ProductionCoordinationPage() {
             </div>
             <Link
               className="button button-outline"
-              style={{ fontSize: '12px', padding: '4px 10px', height: 'auto', whiteSpace: 'nowrap' }}
               to="/operaciones/flujos?tab=production"
             >
               Ver en flujos <ExternalLink size={13} />
@@ -886,7 +875,7 @@ export function ProductionCoordinationPage() {
         )}
 
         {/* Acceso rápido por área y automatizaciones en lote */}
-        {!loading && (
+        {!loading && hasLoaded && (
           <AreaAutomationBar
             pendingHandoffStepIds={coordAutomationData.pendingHandoffStepIds}
             readyToStartStepIds={coordAutomationData.readyToStartStepIds}
@@ -898,9 +887,9 @@ export function ProductionCoordinationPage() {
         )}
 
         {/* Vistas unificadas de cola de producción */}
-        {loading && !queueViewItems.length ? (
+        {loading && (!hasLoaded || !queueViewItems.length) ? (
           <ProductionQueueSkeleton />
-        ) : queueViewItems.length > 0 ? (
+        ) : hasLoaded && queueViewItems.length > 0 ? (
           <ProductionQueueViews
             areaSlug="coordinacion"
             areaName="Coordinación de trabajos"
@@ -910,20 +899,21 @@ export function ProductionCoordinationPage() {
             mode={activeViewMode}
             onModeChange={handleViewModeChange}
             storageScope="coordinacion"
+            overviewVariant="compact"
             selectedDate={selectedDate}
             onSelectDate={handleSelectDate}
             onOpenItem={handleOpenItem}
             onOpen={handleOpenItem}
             renderCard={renderQueueCard}
           />
-        ) : (
+        ) : error || !hasLoaded ? null : (
           <div className="pc-empty">
             No hay coincidencias entre los trabajos cargados para los filtros seleccionados.
           </div>
         )}
 
         {/* Botón Cargar Más */}
-        {jobs.length + legacyOrders.length < totalCount && (
+        {hasLoaded && jobs.length + legacyOrders.length < totalCount && (
           <div className="pc-more">
             <button
               className="button button-outline"
