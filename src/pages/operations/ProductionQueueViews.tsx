@@ -78,6 +78,7 @@ export type ProductionQueueViewItem<T = unknown> = {
 };
 
 export type ProductionQueueViewsProps<T = unknown> = {
+  overviewVariant?: 'default' | 'compact';
   areaSlug?: string;
   areaName: string;
   items: ProductionQueueViewItem<T>[];
@@ -202,6 +203,7 @@ const validMode = (value: string | null): value is ProductionQueueViewMode =>
   MODES.some((mode) => mode.id === value);
 
 const moveSpotlight = (event: ReactPointerEvent<HTMLElement>) => {
+  if (event.currentTarget.closest('.pj-view-overview.is-compact')) return;
   const rect = event.currentTarget.getBoundingClientRect();
   event.currentTarget.style.setProperty('--spotlight-x', `${event.clientX - rect.left}px`);
   event.currentTarget.style.setProperty('--spotlight-y', `${event.clientY - rect.top}px`);
@@ -506,6 +508,7 @@ function DefaultQueueCard<T>({
 }
 
 export function ProductionQueueViews<T>({
+  overviewVariant = 'default',
   areaSlug,
   areaName,
   items,
@@ -701,16 +704,16 @@ export function ProductionQueueViews<T>({
   return (
     <section className="pj-queue-views" aria-label={`Vistas de trabajo de ${areaName}`}>
       <section
-        className="pj-view-overview"
+        className={`pj-view-overview${overviewVariant === 'compact' ? ' is-compact' : ''}`}
         aria-label="Resumen de la cola filtrada"
         aria-busy={loading}
       >
         <div className="pj-view-overview-heading">
-          <span>RESUMEN DE ESTA VISTA</span>
+          <span>{overviewVariant === 'compact' ? 'En esta página' : 'RESUMEN DE ESTA VISTA'}</span>
           <b>
             {items.length} {items.length === 1 ? 'trabajo' : 'trabajos'}
           </b>
-          <small>Los indicadores responden al filtro actual.</small>
+          {overviewVariant !== 'compact' && <small>Los indicadores responden al filtro actual.</small>}
         </div>
         <div className="pj-view-stats">
           <article className="pj-view-stat" onPointerMove={moveSpotlight}>
