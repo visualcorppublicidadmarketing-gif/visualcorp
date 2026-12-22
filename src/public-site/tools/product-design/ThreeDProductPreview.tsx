@@ -12,6 +12,14 @@ import { Camera, Crosshair, Download, Pause, Play, RotateCcw, RotateCw } from 'l
 import { drawSceneBackground, loadCanvasImage } from './canvas-utils';
 import { createMugWrapGeometry, getMugWrapSettings } from './mug-wrap';
 import { BANNER_X_PRINT_ASPECT } from './products';
+import { getProductModelSpec } from './modelRegistry';
+import { applyPbrMapsToMaterial, loadPbrMaterialMaps, loadStudioEnvironment } from './pbrAssets';
+import { applyClothMotionShader, updateClothMotion } from './clothMotion';
+import {
+  buildChannelLetterGroup,
+  DEFAULT_CHANNEL_LETTER_CONFIG,
+  type ChannelLetterConfig,
+} from './channelLetterBuilder';
 import type {
   CameraPreset3D,
   Custom3DModelState,
@@ -44,6 +52,8 @@ type ThreeDProductPreviewProps = {
   onMoveLayer?: (layerId: string, x: number, y: number) => void;
   onExportModel?: () => void;
   exportingModel?: boolean;
+  channelLetterConfig?: ChannelLetterConfig;
+  clothMotionEnabled?: boolean;
 };
 
 type BuiltInModelBundle = {
@@ -70,6 +80,44 @@ const BUILT_IN_BANNER_X_MODEL_URL = '/public-site/models/stand_banner__x_banner.
 // Edge lengths of the front UV panel after applying the source GLB node transforms.
 const BANNER_X_MODEL_PANEL_ASPECT = 0.34674523;
 const BANNER_X_REFERENCE_NOTICE = 'No se pudo cargar el modelo Banner X; se muestra una vista de referencia.';
+
+function createImportedStandardGlbBundle(scene: THREE.Group, product: ProductBase): BuiltInModelBundle {
+  const wrapper = new THREE.Group();
+  const bodyMaterials: THREE.MeshStandardMaterial[] = [];
+  const accentMaterials: THREE.MeshStandardMaterial[] = [];
+  const artMaterials: THREE.MeshStandardMaterial[] = [];
+
+  scene.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return;
+    obj.castShadow = true;
+    obj.receiveShadow = true;
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    mats.forEach((m) => {
+      if (!(m instanceof THREE.MeshStandardMaterial)) return;
+      const lower = `${obj.name} ${m.name}`.toLowerCase();
+      if (lower.includes('printarea') || lower.includes('engrave')) {
+        if (!artMaterials.includes(m)) artMaterials.push(m);
+      } else if (lower.includes('accent') || lower.includes('trim') || lower.includes('hardware') || lower.includes('led_emit')) {
+        if (!accentMaterials.includes(m)) accentMaterials.push(m);
+      } else if (!bodyMaterials.includes(m)) {
+        bodyMaterials.push(m);
+      }
+    });
+  });
+
+  const bounds = new THREE.Box3().setFromObject(scene);
+  if (!bounds.isEmpty()) {
+    const size = bounds.getSize(new THREE.Vector3());
+    const center = bounds.getCenter(new THREE.Vector3());
+    const maxSpan = Math.max(size.x, size.y, size.z, 0.001);
+    const targetSpan = product.model === 'memorial' ? 1.9 : 2.0;
+    const scale = targetSpan / maxSpan;
+    scene.position.set(-center.x * scale, -center.y * scale, -center.z * scale);
+    scene.scale.setScalar(scale);
+  }
+  wrapper.add(scene);
+  return { group: wrapper, bodyMaterials, accentMaterials, artMaterials };
+}
 
 function getFinishParams(finish: ProductFinish) {
   if (finish === 'glossy') return { roughness: 0.16, metalness: 0.08, envMapIntensity: 1.15 };
@@ -654,6 +702,23 @@ function createBuiltInProductModel(product: ProductBase, appearance: ProductAppe
       collarRing.scale.set(1.18, 0.7, 0.9);
     }
 
+    if (product.id === 'camiseta-cuello-v') {
+      const vTrim = new THREE.Shape();
+      vTrim.moveTo(-0.22, 0.78);
+      vTrim.lineTo(0, 0.48);
+      vTrim.lineTo(0.22, 0.78);
+      vTrim.lineTo(0.16, 0.78);
+      vTrim.lineTo(0, 0.56);
+      vTrim.lineTo(-0.16, 0.78);
+      vTrim.closePath();
+      addMesh(group, new THREE.ExtrudeGeometry(vTrim, { depth: 0.025, bevelEnabled: false }), accentMaterial, [0, 0, 0.165]);
+    }
+
+    if (product.id === 'buzo-sin-capucha') {
+      const crewRing = addMesh(group, new THREE.TorusGeometry(0.23, 0.042, 12, 36), accentMaterial, [0, 0.74, 0.03], [Math.PI * 0.48, 0, 0]);
+      crewRing.scale.set(1.12, 0.72, 0.95);
+    }
+
     if (product.id === 'polo') {
       const collar = new THREE.Shape();
       collar.moveTo(-0.28, 0.85);
@@ -672,6 +737,42 @@ function createBuiltInProductModel(product: ProductBase, appearance: ProductAppe
       chestArtworkMesh = addMesh(group, chestArtGeo, createArtMaterial(), [artX, artY + 0.02, 0.242]);
       chestArtworkMesh.renderOrder = 2;
     }
+  } else if (product.model === 'mug' && product.id === 'jarro') {
+    // Tall frosted glass beer mug (jarro cervecero esmerilado) with thick base & sturdy handle.
+    const steinPoints = [
+      new THREE.Vector2(0.001, -0.58),
+      new THREE.Vector2(0.36, -0.58),
+      new THREE.Vector2(0.38, -0.54),
+      new THREE.Vector2(0.385, -0.45),
+      new THREE.Vector2(0.375, -0.38),
+      new THREE.Vector2(0.39, 0.48),
+      new THREE.Vector2(0.38, 0.56),
+      new THREE.Vector2(0.355, 0.565),
+      new THREE.Vector2(0.34, 0.52),
+      new THREE.Vector2(0.335, -0.38),
+      new THREE.Vector2(0.001, -0.42),
+    ];
+    bodyMaterial.transparent = true;
+    bodyMaterial.opacity = 0.78;
+    bodyMaterial.roughness = 0.42;
+    bodyMaterial.metalness = 0.05;
+    addMesh(group, new THREE.LatheGeometry(steinPoints, 96), bodyMaterial);
+    const steinHandle = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0.38, 0.34, 0),
+      new THREE.Vector3(0.56, 0.31, 0),
+      new THREE.Vector3(0.70, 0.14, 0),
+      new THREE.Vector3(0.70, -0.16, 0),
+      new THREE.Vector3(0.56, -0.33, 0),
+      new THREE.Vector3(0.37, -0.34, 0),
+    ]);
+    accentMaterial.transparent = true;
+    accentMaterial.opacity = 0.84;
+    accentMaterial.roughness = 0.36;
+    addMesh(group, new THREE.TubeGeometry(steinHandle, 56, 0.055, 20, false), accentMaterial);
+    const wrapSettings = getMugWrapSettings(product, appearance.warpStrength);
+    const artGeometry = createMugWrapGeometry(wrapSettings, 0.001);
+    chestArtworkMesh = addMesh(group, artGeometry, createArtMaterial(), [0, wrapSettings.centerY, 0]);
+    chestArtworkMesh.renderOrder = 2;
   } else if (product.model === 'mug') {
     // Tall ceramic profile with a rounded lip and a clean inner wall.
     const points = [
@@ -1522,6 +1623,8 @@ export const ThreeDProductPreview = forwardRef<ThreeDPreviewHandle, ThreeDProduc
     onMoveLayer,
     onExportModel,
     exportingModel = false,
+    channelLetterConfig,
+    clothMotionEnabled = true,
   },
   ref,
 ) {
@@ -1553,6 +1656,10 @@ export const ThreeDProductPreview = forwardRef<ThreeDPreviewHandle, ThreeDProduc
   const appearanceRef = useRef(appearance);
   const showPrintGuidesRef = useRef(showPrintGuides);
   const shadowKeyLightRef = useRef<THREE.DirectionalLight | null>(null);
+  const clothMotionEnabledRef = useRef(clothMotionEnabled);
+  const reducedMotionRef = useRef(false);
+  const channelLetterConfigRef = useRef<ChannelLetterConfig>(channelLetterConfig ?? DEFAULT_CHANNEL_LETTER_CONFIG);
+  const startTimeRef = useRef<number>(performance.now());
 
   const [error, setError] = useState('');
   const [loadingCustom, setLoadingCustom] = useState(false);
@@ -1569,6 +1676,8 @@ export const ThreeDProductPreview = forwardRef<ThreeDPreviewHandle, ThreeDProduc
   showPrintGuidesRef.current = showPrintGuides;
   placementModeRef.current = Boolean(customModel?.placementMode);
   autoRotateRef.current = autoRotate;
+  clothMotionEnabledRef.current = clothMotionEnabled;
+  channelLetterConfigRef.current = channelLetterConfig ?? DEFAULT_CHANNEL_LETTER_CONFIG;
 
   useImperativeHandle(ref, () => ({
     async capturePng(transparentBackdrop = false) {
@@ -1580,11 +1689,18 @@ export const ThreeDProductPreview = forwardRef<ThreeDPreviewHandle, ThreeDProduc
 
       const prevBg = scene.background;
       const prevFloorVis = floor ? floor.visible : false;
+      const activeGuideMesh = builtInBundleRef.current?.guideMesh;
+      const prevGuideVis = activeGuideMesh ? activeGuideMesh.visible : false;
       const prevSize = new THREE.Vector2();
       renderer.getSize(prevSize);
       const prevPixelRatio = renderer.getPixelRatio();
 
       try {
+        if (activeGuideMesh) activeGuideMesh.visible = false;
+        const activeSpec = getProductModelSpec(productRef.current.id);
+        if (activeSpec.clothMotionEnabled && builtInBundleRef.current) {
+          updateClothMotion(builtInBundleRef.current.bodyMaterials, 0, false);
+        }
         const exportW = 1600;
         const aspect = Math.max(0.5, prevSize.x / Math.max(1, prevSize.y));
         const exportH = Math.max(800, Math.round(exportW / aspect));
@@ -1612,6 +1728,7 @@ export const ThreeDProductPreview = forwardRef<ThreeDPreviewHandle, ThreeDProduc
       } finally {
         scene.background = prevBg;
         if (floor) floor.visible = prevFloorVis;
+        if (activeGuideMesh) activeGuideMesh.visible = prevGuideVis;
         renderer.setPixelRatio(prevPixelRatio);
         renderer.setSize(prevSize.x, prevSize.y, false);
         camera.aspect = prevSize.x / Math.max(1, prevSize.y);
@@ -1634,6 +1751,7 @@ export const ThreeDProductPreview = forwardRef<ThreeDPreviewHandle, ThreeDProduc
         glbExportingRef.current = true;
         if (guideMesh) guideMesh.visible = false;
         if (artMesh) artMesh.visible = true;
+        updateClothMotion(bundle.bodyMaterials, 0, false);
         bundle.bodyMaterials.forEach((material) => { material.colorWrite = true; material.needsUpdate = true; });
         bundle.accentMaterials.forEach((material) => { material.colorWrite = true; material.needsUpdate = true; });
         bundle.artMaterials.forEach((material) => { material.visible = true; material.needsUpdate = true; });
@@ -1712,13 +1830,29 @@ export const ThreeDProductPreview = forwardRef<ThreeDPreviewHandle, ThreeDProduc
     const scene = new THREE.Scene();
     sceneRef.current = scene;
 
-    // Studio softbox PBR environment
+    // Studio softbox PBR environment (RoomEnvironment immediate, HDRI upgrades smoothly with fallback)
     const pmrem = new THREE.PMREMGenerator(renderer);
     const roomEnv = new RoomEnvironment();
-    const envTarget = pmrem.fromScene(roomEnv, 0.04);
-    scene.environment = envTarget.texture;
+    let currentEnvTarget = pmrem.fromScene(roomEnv, 0.04);
+    scene.environment = currentEnvTarget.texture;
     roomEnv.dispose();
     pmrem.dispose();
+
+    let hdrDisposed = false;
+    let upgradedEnvTex: THREE.Texture | null = null;
+    void loadStudioEnvironment(renderer).then((tex) => {
+      if (hdrDisposed) {
+        tex.dispose();
+        return;
+      }
+      upgradedEnvTex = tex;
+      scene.environment = tex;
+      currentEnvTarget.dispose();
+    });
+
+    if (typeof window !== 'undefined' && window.matchMedia) {
+      reducedMotionRef.current = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    }
 
     const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 80);
     camera.position.set(0, 0.22, 4.1);
@@ -1968,6 +2102,13 @@ export const ThreeDProductPreview = forwardRef<ThreeDPreviewHandle, ThreeDProduc
         const artMesh = bundle?.chestArtworkMesh;
         if (artMesh && artMesh.visible !== !frontPhotoVisible) artMesh.visible = !frontPhotoVisible;
       }
+      const activeBundle = builtInBundleRef.current;
+      const activeSpec = getProductModelSpec(productRef.current.id);
+      if (activeBundle && activeSpec.clothMotionEnabled && !glbExportingRef.current) {
+        const shouldAnimate = clothMotionEnabledRef.current && !reducedMotionRef.current;
+        const elapsedSec = (performance.now() - startTimeRef.current) * 0.001;
+        updateClothMotion(activeBundle.bodyMaterials, elapsedSec, shouldAnimate);
+      }
       renderer.render(scene, camera);
     };
     rafId = window.requestAnimationFrame(tick);
@@ -1980,7 +2121,9 @@ export const ThreeDProductPreview = forwardRef<ThreeDPreviewHandle, ThreeDProduc
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
       renderer.domElement.removeEventListener('pointercancel', onPointerUp);
       controls.dispose();
-      envTarget.dispose();
+      hdrDisposed = true;
+      if (upgradedEnvTex) upgradedEnvTex.dispose();
+      else currentEnvTarget.dispose();
       bgTextureRef.current?.dispose();
       bgTextureRef.current = null;
       artTextureRef.current?.dispose();
@@ -2162,11 +2305,118 @@ export const ThreeDProductPreview = forwardRef<ThreeDPreviewHandle, ThreeDProduc
       return () => { cancelled = true; };
     }
 
+    const modelSpec = getProductModelSpec(product.id);
+
+    const decorateBundleWithPbrAndCloth = (bundle: BuiltInModelBundle) => {
+      if (modelSpec.clothMotionEnabled) {
+        const box = new THREE.Box3().setFromObject(bundle.group);
+        const topY = box.isEmpty() ? 0.85 : box.max.y - (box.max.y - box.min.y) * 0.14;
+        const bottomY = box.isEmpty() ? -0.85 : box.min.y;
+        bundle.bodyMaterials.forEach((mat) => {
+          applyClothMotionShader(mat, { pinTopY: topY, pinBottomY: bottomY, amplitude: 0.014, frequency: 1.35 });
+        });
+      }
+      if (modelSpec.materialPreset !== 'none' && modelSpec.materialPreset !== 'ceramic_glossy' && modelSpec.materialPreset !== 'frosted_glass') {
+        void loadPbrMaterialMaps(modelSpec.materialPreset).then((maps) => {
+          if (cancelled || !maps) return;
+          bundle.bodyMaterials.forEach((mat) => {
+            applyPbrMapsToMaterial(mat, maps, { keepColorMap: true });
+          });
+        });
+      }
+    };
+
+    if (modelSpec.sourceKind === 'channel-letter-procedural' && !product.isCustom3D) {
+      const bodyMats: THREE.MeshStandardMaterial[] = [];
+      const accentMats: THREE.MeshStandardMaterial[] = [];
+      const proceduralLetters = buildChannelLetterGroup(channelLetterConfigRef.current, bodyMats, accentMats);
+      if (proceduralLetters) {
+        const letterBundle: BuiltInModelBundle = {
+          group: proceduralLetters,
+          bodyMaterials: bodyMats,
+          accentMaterials: accentMats,
+          artMaterials: [],
+        };
+        modelRoot.add(letterBundle.group);
+        builtInBundleRef.current = letterBundle;
+        decorateBundleWithPbrAndCloth(letterBundle);
+        const bounds = new THREE.Box3().setFromObject(letterBundle.group);
+        if (floorRef.current && !bounds.isEmpty()) floorRef.current.position.y = bounds.min.y - 0.08;
+        baseDistanceRef.current = 4.6;
+        camera.position.set(0, 0.05, 4.6);
+        controls.target.set(0, 0, 0);
+        controls.update();
+        return () => { cancelled = true; };
+      }
+
+      if (modelSpec.modelUrl) {
+        setLoadingCustom(true);
+        new GLTFLoader().loadAsync(modelSpec.modelUrl)
+          .then((gltf) => {
+            if (cancelled) {
+              disposeObject3D(gltf.scene);
+              return;
+            }
+            const sampleBundle = createImportedStandardGlbBundle(gltf.scene, productRef.current);
+            modelRoot.add(sampleBundle.group);
+            builtInBundleRef.current = sampleBundle;
+            decorateBundleWithPbrAndCloth(sampleBundle);
+            const bounds = new THREE.Box3().setFromObject(sampleBundle.group);
+            if (floorRef.current && !bounds.isEmpty()) floorRef.current.position.y = bounds.min.y - 0.08;
+            baseDistanceRef.current = 4.6;
+            camera.position.set(0, 0.05, 4.6);
+            controls.target.set(0, 0, 0);
+            controls.update();
+            setLoadingCustom(false);
+          })
+          .catch(() => {
+            if (!cancelled) setLoadingCustom(false);
+          });
+        return () => { cancelled = true; };
+      }
+    }
+
+    if (product.model === 'memorial' && modelSpec.modelUrl && !product.isCustom3D) {
+      setLoadingCustom(true);
+      new GLTFLoader().loadAsync(modelSpec.modelUrl)
+        .then((gltf) => {
+          if (cancelled) {
+            disposeObject3D(gltf.scene);
+            return;
+          }
+          const memBundle = createImportedStandardGlbBundle(gltf.scene, productRef.current);
+          modelRoot.add(memBundle.group);
+          builtInBundleRef.current = memBundle;
+          decorateBundleWithPbrAndCloth(memBundle);
+          if (artTextureRef.current) {
+            memBundle.artMaterials.forEach((material) => {
+              material.map = artTextureRef.current;
+              material.needsUpdate = true;
+            });
+          }
+          const bounds = new THREE.Box3().setFromObject(memBundle.group);
+          if (floorRef.current && !bounds.isEmpty()) floorRef.current.position.y = bounds.min.y - 0.01;
+          baseDistanceRef.current = 3.6;
+          camera.position.set(0, 0.08, 3.6);
+          controls.target.set(0, 0, 0);
+          controls.update();
+          setLoadingCustom(false);
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setLoadingCustom(false);
+            setError('No se pudo cargar el modelo conmemorativo.');
+          }
+        });
+      return () => { cancelled = true; };
+    }
+
     if (product.id === 'sudadera' && !product.isCustom3D) {
       setLoadingCustom(true);
       const installHoodieBundle = (bundle: BuiltInModelBundle) => {
         modelRoot.add(bundle.group);
         builtInBundleRef.current = bundle;
+        decorateBundleWithPbrAndCloth(bundle);
         if (artTextureRef.current) {
           bundle.artMaterials.forEach((material) => {
             material.map = artTextureRef.current;
@@ -2217,6 +2467,7 @@ export const ThreeDProductPreview = forwardRef<ThreeDPreviewHandle, ThreeDProduc
     const bundle = createBuiltInProductModel(product, appearance);
     modelRoot.add(bundle.group);
     builtInBundleRef.current = bundle;
+    decorateBundleWithPbrAndCloth(bundle);
 
     if (product.model === 'mug' && floorRef.current) {
       const modelBounds = new THREE.Box3().setFromObject(bundle.group);
@@ -2245,6 +2496,13 @@ export const ThreeDProductPreview = forwardRef<ThreeDPreviewHandle, ThreeDProduc
     product.printArea.width,
     product.printArea.height,
     appearance.warpStrength,
+    channelLetterConfig?.source,
+    channelLetterConfig?.depthMm,
+    channelLetterConfig?.lightMode,
+    channelLetterConfig?.faceColor,
+    channelLetterConfig?.sideColor,
+    channelLetterConfig?.ledColor,
+    channelLetterConfig?.ledIntensity,
     customModel?.url,
     customModel?.format,
   ]);
@@ -2265,7 +2523,7 @@ export const ThreeDProductPreview = forwardRef<ThreeDPreviewHandle, ThreeDProduc
   // A photorealistic frontal render sits over the matching 3D form for the straight-on studio view.
   useEffect(() => {
     const modelRoot = modelRootRef.current;
-    if (!modelRoot || product.isCustom3D || product.id === 'sudadera' || product.id === 'banner-arana' || !frontalMockupUrl || product.model === 'mug') return undefined;
+    if (!modelRoot || product.isCustom3D || product.id === 'sudadera' || product.id === 'banner-arana' || !frontalMockupUrl || product.model === 'mug' || product.model === 'channel-letter' || product.model === 'memorial') return undefined;
 
     let active = true;
     let mockupMesh: THREE.Mesh | null = null;
