@@ -16,6 +16,7 @@ export type FamilyWorkflowRouteRule = {
 export type ProductWorkflowProduct = {
   id: string;
   name?: string | null;
+  description?: string | null;
   sku?: string | null;
   family?: string | null;
   category?: string | null;
