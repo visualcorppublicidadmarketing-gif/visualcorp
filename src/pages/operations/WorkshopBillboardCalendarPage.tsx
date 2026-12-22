@@ -11,8 +11,8 @@ import {
   Search,
   Truck,
 } from 'lucide-react';
-import { AppFrame, PageHeading } from '../../app/layout';
-import { ProductionModuleSubTabs } from '../../components/ui/ModuleSubTabs';
+import { AppFrame } from '../../app/layout';
+import { ProductionWorkspaceHeader } from '../../components/ui/ProductionWorkspaceHeader';
 import { useAuth } from '../../auth/AuthProvider';
 import { LocationEditorModal } from '../../components/workshop/LocationEditorModal';
 import { WorkshopScheduleCalendar } from '../../components/workshop/WorkshopScheduleCalendar';
@@ -349,12 +349,11 @@ export function WorkshopBillboardCalendarPage() {
 
   return (
     <AppFrame area="operations">
-      <main className="wbc-page">
-        <PageHeading
-          eyebrow={schedule.isWorkshopView ? 'OPERACIONES · TALLER' : 'OPERACIONES · ASESORÍA'}
+      <main className="wbc-page production-workspace">
+        <ProductionWorkspaceHeader
           title={title}
           description={description}
-          action={(
+          actions={(
             <div className="ws-page-actions">
               {(schedule.isWorkshopView || canViewSales) && (
                 <Link className="button button-outline" to="/operaciones/coordinacion-trabajos">
@@ -374,8 +373,6 @@ export function WorkshopBillboardCalendarPage() {
             </div>
           )}
         />
-        <ProductionModuleSubTabs />
-
         {sync.isStale && (
           <div className="ws-stale-alert" role="status">
             <div className="ws-stale-alert-text">
@@ -433,7 +430,8 @@ export function WorkshopBillboardCalendarPage() {
               type="search"
               value={searchInput}
               onChange={(e) => handleSearchChange(e.target.value)}
-              placeholder="Buscar trabajo, cliente o dirección"
+              placeholder="Buscar trabajo"
+              title="Busca por trabajo, cliente o dirección"
             />
           </label>
 

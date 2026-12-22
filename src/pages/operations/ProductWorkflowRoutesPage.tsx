@@ -19,13 +19,12 @@ import {
   Save,
   Search,
   Settings2,
-  Sparkles,
   Wrench,
   X,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { AppFrame, PageHeading } from '../../app/layout';
-import { ProductionModuleSubTabs } from '../../components/ui/ModuleSubTabs';
+import { AppFrame } from '../../app/layout';
+import { ProductionWorkspaceHeader } from '../../components/ui/ProductionWorkspaceHeader';
 import { useWorkspace } from '../../app/workspace';
 import { useAuth } from '../../auth/AuthProvider';
 import { supabase } from '../../lib/supabaseClient';
@@ -913,11 +912,11 @@ export function ProductWorkflowRoutesPage() {
 
   return (
     <AppFrame area="operations">
-      <PageHeading
-        eyebrow="PRODUCCIÓN · CENTRO DE RUTAS"
+      <main className="production-workspace production-routes-workspace">
+      <ProductionWorkspaceHeader
         title="Rutas de producción y flujos"
         description="Configura el recorrido automático en taller por familia o producto, y diseña flujos de estaciones en un solo lugar."
-        action={
+        actions={
           <div className="pwr-heading-actions">
             {canManage && templates.length > 0 && (
               <button
@@ -926,7 +925,7 @@ export function ProductWorkflowRoutesPage() {
                 disabled={loading || savingId !== ''}
                 onClick={() => setAutoModalOpen(true)}
               >
-                <Sparkles size={15} /> Auto-clasificar catálogo
+                <Layers3 size={15} /> Auto-clasificar catálogo
               </button>
             )}
             <Link className="button button-outline" to="/operaciones/coordinacion-trabajos">
@@ -938,7 +937,6 @@ export function ProductWorkflowRoutesPage() {
           </div>
         }
       />
-      <ProductionModuleSubTabs />
 
       {/* Hero Overview + Coverage Bar */}
       <section className="pwr-overview" aria-label="Resumen de asignación de rutas">
@@ -1111,7 +1109,7 @@ export function ProductWorkflowRoutesPage() {
                   disabled={loading || savingId !== ''}
                   onClick={() => setAutoModalOpen(true)}
                 >
-                  <Sparkles size={15} /> Sugerir todo automático
+                  <Settings2 size={15} /> Sugerir todo automático
                 </button>
               )}
             </header>
@@ -1123,7 +1121,8 @@ export function ProductWorkflowRoutesPage() {
                 <input
                   value={familyQuery}
                   onChange={(e) => setFamilyQuery(e.target.value)}
-                  placeholder="Buscar familia o categoría (ej. Impresiones, Souvenirs, Sublimación…)"
+                  placeholder="Buscar familia"
+                  title="Busca por familia o categoría"
                 />
                 {familyQuery && (
                   <button
@@ -1369,7 +1368,8 @@ export function ProductWorkflowRoutesPage() {
                     setQuery(e.target.value);
                     setPage(1);
                   }}
-                  placeholder="Buscar producto, SKU, descripción o familia…"
+                  placeholder="Buscar producto o SKU"
+                  title="Busca por producto, SKU, descripción o familia"
                 />
                 {query && (
                   <button
@@ -1524,7 +1524,7 @@ export function ProductWorkflowRoutesPage() {
               <section className="pwr-suggestions" aria-labelledby="pwr-suggestions-title">
                 <div className="pwr-suggestions-heading">
                   <span className="pwr-suggestion-icon">
-                    <Sparkles size={16} />
+                    <Layers3 size={16} />
                   </span>
                   <div>
                     <h3 id="pwr-suggestions-title">Atajos basados en rutas ya confirmadas</h3>
@@ -2050,6 +2050,7 @@ export function ProductWorkflowRoutesPage() {
         saving={savingTemplate}
         onSave={handleSaveTemplate}
       />
+      </main>
     </AppFrame>
   );
 }

@@ -16,7 +16,7 @@ import {
   Search,
 } from 'lucide-react';
 import { AppFrame, PageHeading } from '../../app/layout';
-import { ProductionModuleSubTabs } from '../../components/ui/ModuleSubTabs';
+import { ProductionWorkspaceHeader } from '../../components/ui/ProductionWorkspaceHeader';
 import { useAuth } from '../../auth/AuthProvider';
 import { supabase } from '../../lib/supabaseClient';
 import {
@@ -684,13 +684,12 @@ export function ProductionJobsPage() {
 
   return (
     <AppFrame area="operations">
-      <main className="production-jobs">
-        <PageHeading
-          eyebrow="OPERACIONES · TRABAJOS"
+      <main className="production-jobs production-workspace">
+        <ProductionWorkspaceHeader
           title={areaConfig.title}
           description={areaConfig.intro}
-          action={
-            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+          actions={
+            <>
               <Link className="button button-outline" to="/operaciones/kiosk">
                 <Radio size={15} /> Kiosk
               </Link>
@@ -706,11 +705,9 @@ export function ProductionJobsPage() {
                 />
                 {refreshing ? 'Actualizando…' : 'Actualizar'}
               </button>
-            </div>
+            </>
           }
         />
-        <ProductionModuleSubTabs />
-
 
         {/* Resumen numérico accesible */}
         <ProductionQueueSummary
@@ -844,6 +841,7 @@ export function ProductionJobsPage() {
             mode={activeViewMode}
             onModeChange={handleViewModeChange}
             storageScope={storageScope}
+            overviewVariant="compact"
             selectedDate={selectedDate}
             onSelectDate={handleSelectDate}
             onOpen={(item) => openJob(item.original)}

@@ -203,7 +203,7 @@ const validMode = (value: string | null): value is ProductionQueueViewMode =>
   MODES.some((mode) => mode.id === value);
 
 const moveSpotlight = (event: ReactPointerEvent<HTMLElement>) => {
-  if (event.currentTarget.closest('.pj-view-overview.is-compact')) return;
+  if (event.currentTarget.closest('.production-workspace, .pj-view-overview.is-compact')) return;
   const rect = event.currentTarget.getBoundingClientRect();
   event.currentTarget.style.setProperty('--spotlight-x', `${event.clientX - rect.left}px`);
   event.currentTarget.style.setProperty('--spotlight-y', `${event.clientY - rect.top}px`);
