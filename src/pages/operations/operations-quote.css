@@ -444,3 +444,16 @@
 [data-theme='dark'] .oq-summary-cost-breakdown,.work-app.theme-dark .oq-summary-cost-breakdown{border-color:#383044;background:#211c29}
 [data-theme='dark'] .operations-quote-summary-lines li .oq-summary-item-meta,.work-app.theme-dark .operations-quote-summary-lines li .oq-summary-item-meta{color:#d0c7d9}
 [data-theme='dark'] .operations-quote-summary-lines li>.oq-summary-line-total,.work-app.theme-dark .operations-quote-summary-lines li>.oq-summary-line-total{border-color:#4e3c5d;background:#2a2032;color:#f0dffa}
+
+
+/* Gigaprint branch identity for print sheet */
+.operations-quote-print-sheet.is-brand-gigaprint .quote-print-header {
+  border-bottom: 3px solid #ea580c;
+}
+.operations-quote-print-sheet.is-brand-gigaprint .quote-print-kicker {
+  color: #ea580c;
+}
+.operations-quote-print-sheet.is-brand-gigaprint .quote-print-rate {
+  border-color: #fed7aa;
+  background: #fff7ed;
+}

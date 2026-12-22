@@ -1533,3 +1533,95 @@ dialog.eq-pdf-overlay::backdrop {
 @media (max-width: 580px) {
   .eq-pdf-toolbar-actions .eq-btn[aria-busy] { flex-basis: 28%; }
 }
+
+/* ==============================================================================
+   GIGAPRINT BRANCH IDENTITY (NARANJA #ea580c + LOGO NEGRO SOBRE PAPEL BLANCO)
+   Se aplica a vista previa, impresión, PDF, PNG, JPG y Copiar imagen.
+   ============================================================================== */
+.eq-pdf-modal.is-brand-gigaprint .eq-pdf-doc-badge {
+  background: rgba(234, 88, 12, 0.2);
+  color: #fdba74;
+  border-color: rgba(249, 115, 22, 0.45);
+}
+
+.eq-pdf-modal.is-brand-gigaprint .eq-btn-primary {
+  background: linear-gradient(135deg, #c2410c 0%, #ea580c 100%);
+  border-color: #f97316;
+  color: #ffffff;
+}
+
+.eq-pdf-modal.is-brand-gigaprint .eq-btn-primary:hover {
+  background: linear-gradient(135deg, #9a3412 0%, #c2410c 100%);
+}
+
+.eq-pdf-sheet.is-brand-gigaprint .eq-pdf-brand-strip {
+  background: linear-gradient(90deg, #c2410c 0%, #ea580c 52%, #fb923c 100%);
+}
+
+.eq-pdf-sheet.is-brand-gigaprint .eq-pdf-wordmark {
+  object-fit: contain;
+  object-position: left center;
+}
+
+.eq-pdf-sheet.is-brand-gigaprint .eq-pdf-meta-box {
+  border-color: #fed7aa;
+  background: #fff7ed;
+}
+
+.eq-pdf-sheet.is-brand-gigaprint .eq-pdf-meta-title {
+  color: #9a3412;
+}
+
+.eq-pdf-sheet.is-brand-gigaprint .eq-pdf-card-title svg,
+.eq-pdf-sheet.is-brand-gigaprint .eq-pdf-fin-title svg {
+  color: #ea580c;
+}
+
+.eq-pdf-sheet.is-brand-gigaprint .eq-pdf-table thead th {
+  background: #1c1917;
+  color: #ffffff;
+  border-bottom: 2px solid #ea580c;
+}
+
+.eq-pdf-sheet.is-brand-gigaprint .eq-pdf-item-tag {
+  background: #ffedd5;
+  color: #9a3412;
+}
+
+.eq-pdf-sheet.is-brand-gigaprint .eq-pdf-portal-card > svg {
+  color: #ea580c;
+}
+
+.eq-pdf-sheet.is-brand-gigaprint .eq-pdf-portal-card a {
+  color: #c2410c;
+}
+
+.eq-pdf-sheet.is-brand-gigaprint .eq-pdf-payment-link {
+  border-color: #fed7aa;
+  background: linear-gradient(110deg, #fffaf5, #fff7ed);
+}
+
+.eq-pdf-sheet.is-brand-gigaprint .eq-pdf-financial-card {
+  border-color: #fed7aa;
+  background: #fffaf5;
+}
+
+.eq-pdf-sheet.is-brand-gigaprint .eq-pdf-grand-total {
+  background: linear-gradient(135deg, #c2410c 0%, #ea580c 100%);
+  color: #ffffff;
+}
+
+.eq-pdf-sheet.is-brand-gigaprint .eq-pdf-grand-label,
+.eq-pdf-sheet.is-brand-gigaprint .eq-pdf-grand-amount {
+  color: #ffffff;
+}
+
+.eq-pdf-sheet.is-brand-gigaprint .eq-pdf-split-box {
+  border-color: #fed7aa;
+  background: #ffffff;
+}
+
+.eq-pdf-sheet.is-brand-gigaprint .eq-pdf-footer {
+  border-top-color: #fed7aa;
+}
+

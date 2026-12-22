@@ -1,0 +1,157 @@
+.pos-pipeline-strip {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--pos-line);
+  border-radius: 12px;
+  background: var(--pos-surface-soft);
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.pos-pipeline-strip-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pos-pipeline-strip-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--pos-ink);
+}
+
+.pos-pipeline-strip-title svg {
+  color: var(--pos-info);
+  flex: none;
+}
+
+.pos-pipeline-strip-caption {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--pos-muted);
+}
+
+.pos-pipeline-adjust-btn {
+  border: 1px solid var(--pos-line);
+  border-radius: 8px;
+  background: var(--pos-surface);
+  color: var(--pos-info);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  padding: 4px 8px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+}
+
+.pos-pipeline-adjust-btn:hover {
+  border-color: var(--pos-info);
+  background: color-mix(in srgb, var(--pos-info) 10%, var(--pos-surface));
+}
+
+.pos-pipeline-adjust-btn:focus-visible {
+  outline: 2px solid var(--pos-info);
+  outline-offset: 2px;
+}
+
+.pos-pipeline-chain {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.pos-pipeline-node {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  padding: 2px 8px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--pos-info) 28%, var(--pos-line));
+  background: color-mix(in srgb, var(--pos-info) 10%, var(--pos-surface));
+  color: var(--pos-ink);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.pos-pipeline-node.is-direct {
+  border-color: color-mix(in srgb, var(--pos-success) 32%, var(--pos-line));
+  background: color-mix(in srgb, var(--pos-success) 10%, var(--pos-surface));
+  color: var(--pos-success);
+}
+
+.pos-pipeline-node.is-review {
+  border-color: color-mix(in srgb, var(--pos-warning) 35%, var(--pos-line));
+  background: color-mix(in srgb, var(--pos-warning) 12%, var(--pos-surface));
+  color: var(--pos-warning);
+}
+
+.pos-pipeline-arrow {
+  color: var(--pos-muted);
+  font-size: 11px;
+  line-height: 1;
+}
+
+.pos-pipeline-lines {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding-top: 6px;
+  border-top: 1px solid var(--pos-line);
+}
+
+.pos-pipeline-line-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+  font-size: 11px;
+}
+
+.pos-pipeline-line-name {
+  min-width: 0;
+  flex: 1 1 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--pos-muted);
+}
+
+.pos-pipeline-line-route {
+  color: var(--pos-ink);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.pos-pipeline-line-route.is-auto {
+  color: var(--pos-info);
+}
+
+.pos-pipeline-line-route.is-direct {
+  color: var(--pos-success);
+}
+
+.pos-pipeline-line-route.is-review {
+  color: var(--pos-warning);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pos-pipeline-adjust-btn {
+    transition: none;
+  }
+}
