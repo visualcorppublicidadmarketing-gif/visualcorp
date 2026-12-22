@@ -1,0 +1,24 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { PGlite } from '@electric-sql/pglite';
+const sql=fs.readFileSync(new URL('../supabase/migrations/20261222160000_crm_scope.sql',import.meta.url),'utf8');
+test('restrictive scope defeats permissive legacy SELECT policies',async()=>{
+ const db=new PGlite();
+ await db.exec(`create role authenticated; create schema app_private;
+ create table public.organizations(id uuid primary key,slug text);
+ create table public.public_requests(id integer,organization_id uuid,branch_id uuid);
+ create function app_private.has_visualcorp_access(o uuid,m text,a text,b uuid) returns boolean language sql as $$ select b is null or b::text=current_setting('test.branch',true) $$;
+ insert into organizations values ('10000000-0000-0000-0000-000000000001','visual-corp');
+ insert into public_requests values (1,'10000000-0000-0000-0000-000000000001',null),(2,'10000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000001'),(3,'10000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000002');
+ alter table public_requests enable row level security; grant select on public_requests to authenticated;
+ create policy vc_access_member on public_requests for all to authenticated using (true) with check (true);
+ create policy vc_access_select on public_requests for select to authenticated using (true);`);
+ const helper=sql.match(/create or replace function app_private\.crm_request_access[\s\S]*?\$\$;/)[0];
+ const policy=sql.match(/create policy crm_scope_select[\s\S]*?;/)[0];
+ await db.exec(helper); await db.exec(policy);
+ await db.exec(`set role authenticated; set test.branch='20000000-0000-0000-0000-000000000001';`);
+ const result=await db.query('select id from public_requests order by id');
+ assert.deepEqual(result.rows.map(r=>r.id),[1,2]);
+ await db.close();
+});

@@ -8,7 +8,7 @@
  * convivencia con órdenes heredadas y Chatter 360°.
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -50,7 +50,6 @@ import {
   STEP_STATUS_LABELS,
   currentStage,
   dayKey,
-  fetchJobBalanceFlags,
   getGlobalProductionUiPrefs,
   getProductionViewMode,
   isDateOverdue,
@@ -64,6 +63,7 @@ import {
   stamp,
   todayKey,
   useProductionSync,
+  useDesignQueueUpdates,
 } from '../../lib/productionHub';
 import { ProductionJobDetailSheet } from './ProductionJobDetailSheet';
 import {
@@ -156,16 +156,17 @@ export function ProductionCoordinationPage() {
     viewParam && VALID_VIEW_MODES.has(viewParam) ? viewParam : storedMode;
 
   // Estados de datos
+  const requestVersion = useRef(0);
   const [jobs, setJobs] = useState<ProductionJob[]>([]);
   const [steps, setSteps] = useState<ProductionStep[]>([]);
   const [legacyOrders, setLegacyOrders] = useState<LegacyProductionOrder[]>([]);
   const [page, setPage] = useState(0);
   const [totalCount, setTotalCount] = useState(0);
+  const [serverCounts, setServerCounts] = useState<Record<CoordinationFilter, number>>({ all: 0, attention: 0, blocked: 0, overdue: 0, files: 0, quality: 0, delivery: 0, balance: 0 });
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState('');
   const [balanceUnavailable, setBalanceUnavailable] = useState(false);
-  const [balanceFlags, setBalanceFlags] = useState<Record<string, boolean>>({});
   const artByJobId = useLinkedArtQueue(organizationId, jobs);
 
   // Chatter Drawer
@@ -181,22 +182,28 @@ export function ProductionCoordinationPage() {
   const loadPage = useCallback(
     async (nextPage: number, replace: boolean) => {
       if (!supabase || !organizationId || !canView) return;
+      const request = ++requestVersion.current;
       if (replace) setLoading(true);
       else setLoadingMore(true);
       setError('');
 
       try {
         const from = nextPage * PAGE_SIZE;
-        const boardResult = await supabase.rpc('list_production_coordination_jobs', {
+        const boardResult = await supabase.rpc('list_production_coordination_jobs_filtered', {
           p_organization_id: organizationId,
           p_limit: PAGE_SIZE,
           p_offset: from,
+          p_search: searchQuery,
+          p_area: areaFilter,
+          p_filter: activeFilter,
         });
 
         if (boardResult.error) throw boardResult.error;
 
         const board = (boardResult.data || { total: 0, items: [] }) as {
           total: number;
+          counts: Record<CoordinationFilter, number>;
+          balance_unavailable: boolean;
           items: Array<{
             source: 'job' | 'legacy';
             job?: ProductionJob;
@@ -217,45 +224,34 @@ export function ProductionCoordinationPage() {
           .filter((item) => item.source === 'legacy' && item.order)
           .map((item) => item.order!) as LegacyProductionOrder[];
 
-        // Carga de saldos
-        let newFlags: Record<string, boolean> = {};
-        if (pageJobs.length) {
-          const balanceRes = await fetchJobBalanceFlags(
-            organizationId,
-            pageJobs.map((j) => j.id)
-          );
-          newFlags = balanceRes.flags;
-          setBalanceUnavailable(balanceRes.unavailable);
-        }
-
-        const enrichedJobs = pageJobs.map((job) => ({
-          ...job,
-          balance_due: Boolean(newFlags[job.id]),
-        }));
-
-        setJobs((current) => (replace ? enrichedJobs : [...current, ...enrichedJobs]));
+        if (request !== requestVersion.current) return;
+        setJobs((current) => (replace ? pageJobs : [...current, ...pageJobs]));
         setSteps((current) => (replace ? pageSteps : [...current, ...pageSteps]));
         setLegacyOrders((current) =>
           replace ? pageLegacy : [...current, ...pageLegacy]
         );
-        setBalanceFlags((current) =>
-          replace ? newFlags : { ...current, ...newFlags }
-        );
         setTotalCount(board.total || 0);
+        setServerCounts(board.counts);
+        setBalanceUnavailable(board.balance_unavailable);
         setPage(nextPage);
       } catch (cause) {
+        if (request !== requestVersion.current) return;
         setError(
           cause instanceof Error
             ? cause.message
             : 'No se pudo cargar la coordinación de trabajos.'
         );
       } finally {
-        setLoading(false);
-        setLoadingMore(false);
+        if (request === requestVersion.current) {
+          setLoading(false);
+          setLoadingMore(false);
+        }
       }
     },
-    [canView, organizationId]
+    [canView, organizationId, searchQuery, areaFilter, activeFilter]
   );
+
+  useDesignQueueUpdates(canView ? organizationId : null, () => void loadPage(0, true));
 
   // useProductionSync para revalidación automática
   const { refreshing, isStale, triggerRefresh } = useProductionSync({
@@ -353,89 +349,9 @@ export function ProductionCoordinationPage() {
     });
   }, [jobs, steps]);
 
-  // Filtrado de trabajos modernos
-  const visibleJobs = useMemo(() => {
-    const needle = searchQuery.trim().toLocaleLowerCase('es');
-    return jobItems.filter(({ job, currentStep }) => {
-      if (!job) return false;
-      const stepAreaCode =
-        (currentStep?.area as { code?: string } | undefined)?.code ||
-        currentStep?.area_code ||
-        'ASE';
-
-      if (areaFilter !== 'all' && stepAreaCode !== areaFilter) {
-        return false;
-      }
-
-      const dueAt = currentStep?.due_at || job.fulfillment_due_at || job.due_at;
-      const isLate = isDateOverdue(dueAt);
-
-      if (activeFilter === 'overdue' && !isDateOverdue(dueAt)) return false;
-      if (activeFilter === 'files' && !productionArtworkLabel(job)) return false;
-      if (activeFilter === 'attention') {
-        const requiresAttention =
-          currentStep?.status === 'blocked' || job.material_blocked ||
-          isLate ||
-          (currentStep?.status === 'ready' && !currentStep.assigned_to) ||
-          (job.approval_required && job.artwork_review_status !== 'approved');
-        if (!requiresAttention) return false;
-      } else if (activeFilter === 'blocked') {
-        if (currentStep?.status !== 'blocked' && !job.material_blocked) return false;
-      } else if (activeFilter === 'quality') {
-        const isQuality =
-          job.fulfillment_status === 'quality_check' ||
-          Number(job.lot_summary?.quality_check) > 0;
-        if (!isQuality) return false;
-      } else if (activeFilter === 'delivery') {
-        const isDelivery =
-          ['ready_for_delivery', 'scheduled'].includes(job.fulfillment_status || '') ||
-          Number(job.lot_summary?.ready_for_delivery) > 0 ||
-          Number(job.lot_summary?.scheduled) > 0;
-        if (!isDelivery) return false;
-      } else if (activeFilter === 'balance') {
-        if (!job.balance_due) return false;
-      }
-
-      if (needle) {
-        const searchStr = `${job.sale_code || ''} ${job.customer_name || ''} ${job.title} ${currentStep?.title || ''} ${currentStep?.assigned_name || ''}`.toLocaleLowerCase('es');
-        if (!searchStr.includes(needle)) return false;
-      }
-
-      return true;
-    });
-  }, [areaFilter, activeFilter, jobItems, searchQuery]);
-
-  // Filtrado de órdenes heredadas
-  const visibleLegacy = useMemo(() => {
-    const needle = searchQuery.trim().toLocaleLowerCase('es');
-    return legacyOrders.filter((order) => {
-      if (areaFilter !== 'all' && order.area_code !== areaFilter) return false;
-
-      const isLate = isDateOverdue(order.due_at);
-
-      if (activeFilter === 'blocked' && order.status !== 'blocked') return false;
-      if (activeFilter === 'quality' && order.status !== 'quality_review') return false;
-      if (activeFilter === 'delivery' && order.status !== 'ready') return false;
-      if (
-        activeFilter === 'attention' &&
-        order.status !== 'blocked' &&
-        !isLate &&
-        !(order.status === 'queued' && !order.assigned)
-      ) {
-        return false;
-      }
-      if (activeFilter === 'balance') {
-        return false;
-      }
-
-      if (needle) {
-        const searchStr = `${order.order_code} ${order.title} ${order.next_step || ''} ${order.area_name || ''}`.toLocaleLowerCase('es');
-        if (!searchStr.includes(needle)) return false;
-      }
-
-      return true;
-    });
-  }, [areaFilter, activeFilter, legacyOrders, searchQuery]);
+  // The filtered RPC returns the authoritative result set and counters.
+  const visibleJobs = jobItems;
+  const visibleLegacy = legacyOrders;
 
   // Mapeo unificado a ProductionQueueViewItem para las 7 vistas
   const queueViewItems = useMemo<ProductionQueueViewItem<CoordinationListItem>[]>(() => {
@@ -768,58 +684,9 @@ export function ProductionCoordinationPage() {
     );
   };
 
-  // Conteos de resumen
-  const attentionCount =
-    jobItems.filter(({ job, currentStep }) => {
-      if (!job) return false;
-      const dueAt = currentStep?.due_at || job.fulfillment_due_at || job.due_at;
-      return (
-        currentStep?.status === 'blocked' || job.material_blocked ||
-        isDateOverdue(dueAt) ||
-        (currentStep?.status === 'ready' && !currentStep.assigned_to) ||
-        (job.approval_required && job.artwork_review_status !== 'approved')
-      );
-    }).length +
-    legacyOrders.filter(
-      (order) =>
-        order.status === 'blocked' ||
-        isDateOverdue(order.due_at) ||
-        (order.status === 'queued' && !order.assigned)
-    ).length;
-
-  const qualityCount =
-    jobItems.filter(
-      ({ job }) =>
-        job &&
-        (job.fulfillment_status === 'quality_check' ||
-          Number(job.lot_summary?.quality_check) > 0)
-    ).length +
-    legacyOrders.filter((order) => order.status === 'quality_review').length;
-
-  const deliveryCount =
-    jobItems.filter(
-      ({ job }) =>
-        job &&
-        (['ready_for_delivery', 'scheduled'].includes(job.fulfillment_status || '') ||
-          Number(job.lot_summary?.ready_for_delivery) > 0 ||
-          Number(job.lot_summary?.scheduled) > 0)
-    ).length +
-    legacyOrders.filter((order) => order.status === 'ready').length;
-
-  const blockedCount =
-    jobItems.filter(({ job, currentStep }) => currentStep?.status === 'blocked' || job?.material_blocked).length +
-    legacyOrders.filter((order) => order.status === 'blocked').length;
-
-  const balanceCount = jobItems.filter(({ job }) => job?.balance_due).length;
-
-  const filterCount = (key: CoordinationFilter) => {
-    if (key === 'attention') return attentionCount;
-    if (key === 'blocked') return blockedCount;
-    if (key === 'quality') return qualityCount;
-    if (key === 'delivery') return deliveryCount;
-    if (key === 'balance') return balanceCount;
-    return totalCount;
-  };
+  // Los contadores abarcan todos los resultados de búsqueda y área.
+  const { attention: attentionCount, quality: qualityCount, delivery: deliveryCount } = serverCounts;
+  const filterCount = (key: CoordinationFilter) => serverCounts[key];
 
   if (!canView) {
     return (
@@ -891,7 +758,7 @@ export function ProductionCoordinationPage() {
             <span>
               <ClipboardList size={15} /> En curso
             </span>
-            <b>{totalCount}</b>
+            <b>{serverCounts.all}</b>
           </div>
           <div data-tone="amber">
             <span>

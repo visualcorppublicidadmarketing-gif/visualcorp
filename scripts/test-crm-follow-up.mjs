@@ -140,3 +140,30 @@ test('CRM server workflow preserves public intake, enforces access, and persists
     await db.close();
   }
 });
+
+test('CRM reconciliation keeps customer linking separate from won and enforces edit permissions', async () => {
+  const db = await createTestDatabase();
+  try {
+    await db.exec('create table public.sales(organization_id uuid,central_quote_id uuid,status text)');
+    await db.exec(fs.readFileSync(path.join(migrationFolder, '20261222130000_crm_reconciliation.sql'), 'utf8'));
+    await db.exec(`select set_config('request.jwt.claim.sub','${adviserId}',false); select set_config('test.crm_edit','true',false);`);
+    const result = await db.query(`select public.create_visualcorp_manual_request('Prueba','0991111111','','','','','WhatsApp') as id`);
+    const id = result.rows[0].id;
+    await db.exec(`create policy permissive_update on public.public_requests for update to authenticated using (true) with check (true); set role authenticated`);
+    await assert.rejects(db.query("update public.public_requests set status='won' where id=$1", [id]), /permission denied/);
+    const customer = await db.query('select public.convert_visualcorp_request_to_customer($1) as id', [id]);
+    await db.exec('reset role');
+    const request = await db.query('select status, customer_id from public.public_requests where id=$1', [id]);
+    assert.equal(request.rows[0].status, 'new');
+    assert.equal(request.rows[0].customer_id, customer.rows[0].id);
+    await assert.rejects(db.query(`select public.update_visualcorp_request($1,p_status=>'won')`, [id]), /Ganado se registra/);
+    const quote = await db.query(`select public.create_central_quote_from_request($1,'Prueba','0991111111','[{}]'::jsonb,null,null,null,'normal',null,false,'','',$2) as data`, [customer.rows[0].id,id]);
+    const quoteId = quote.rows[0].data.id;
+    await assert.rejects(db.query("update public.central_quotes set status='converted' where id=$1", [quoteId]), /venta confirmada/);
+    await db.query("insert into public.sales values ($1,$2,'confirmed')", [organizationId,quoteId]);
+    await db.query("update public.central_quotes set status='converted' where id=$1", [quoteId]);
+    await db.exec(`select set_config('test.crm_edit','false',false)`);
+    await assert.rejects(db.query(`select public.link_visualcorp_request_customer($1,$2)`, [id, customer.rows[0].id]), /permiso/);
+    await db.exec('reset role');
+  } finally { await db.close(); }
+});

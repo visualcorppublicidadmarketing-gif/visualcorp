@@ -1001,11 +1001,15 @@ export function useDesignQueueUpdates(organizationId: string | null, onChange: (
     };
     const channel = client.channel(`design-queue:${organizationId}:${crypto.randomUUID()}`)
       .on('postgres_changes', {
-        event: 'UPDATE', schema: 'public', table: 'production_jobs',
+        event: '*', schema: 'public', table: 'production_jobs',
         filter: `organization_id=eq.${organizationId}`,
-      }, payload => {
-        if (payload.new.design_entered_at) schedule();
-      }).subscribe();
+      }, () => schedule())
+      .on('postgres_changes', {
+        event: '*', schema: 'public', table: 'production_job_steps',
+        filter: `organization_id=eq.${organizationId}`,
+      }, () => schedule()).subscribe((status) => {
+        if (status === 'SUBSCRIBED') schedule();
+      });
     return () => {
       window.clearTimeout(timer);
       void client.removeChannel(channel);

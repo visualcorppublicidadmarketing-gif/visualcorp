@@ -1,11 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUpRight, CheckCircle2, PenLine, RefreshCw } from 'lucide-react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { ArrowUpRight, RefreshCw } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../auth/AuthProvider';
 import { supabase } from '../../lib/supabaseClient';
 import { DesignWorkflowPanel } from './DesignWorkflowPanel';
-import { PRODUCTION_CHANGED_EVENT, useDesignQueueUpdates, type DesignWorkflowJob, type ProductionJobEvent } from '../../lib/productionHub';
+import { PRODUCTION_CHANGED_EVENT, currentStage, useDesignQueueUpdates, type DesignWorkflowJob, type ProductionJobEvent } from '../../lib/productionHub';
 import './advisor-jobs.css';
+
+const SharedJobDetail = lazy(() => import('./ProductionJobDetailSheet'));
+
 
 const PAGE_SIZE = 30;
 const timeZone = 'America/Guayaquil';
@@ -37,27 +40,20 @@ type Props = { advisorId: string; advisorName?: string; weekStart: string; weekE
 function textValue(value: unknown) { return typeof value === 'string' ? value.trim() : ''; }
 function displayValue(value: unknown) { return typeof value === 'number' && Number.isFinite(value) ? String(value) : textValue(value); }
 function isClosed(status: string) { return status === 'completed' || status === 'cancelled'; }
-function currentStep(steps: Step[]) {
-  return steps.find(step => step.status === 'in_progress') || steps.find(step => step.status === 'blocked') ||
-    steps.find(step => step.status === 'ready') || steps.find(step => step.status === 'waiting') || steps.at(-1);
-}
-
 export function AdvisorJobsSection({ advisorId, advisorName, weekStart, weekEnd, refreshKey = 0 }: Props) {
   const { organizationId, user, hasPermission } = useAuth();
   const [jobs, setJobs] = useState<Job[]>([]);
   const [stepsByJob, setStepsByJob] = useState<Record<string, Step[]>>({});
   const [eventsByJob, setEventsByJob] = useState<Record<string, ProductionJobEvent[]>>({});
   const [hasMore, setHasMore] = useState(false);
+  const [counts, setCounts] = useState({ active: 0, due: 0, all: 0 });
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState('');
   const [designNotices, setDesignNotices] = useState<Array<{ id: number; job_id: string; message: string }>>([]);
-  const [notice, setNotice] = useState('');
   const [filter, setFilter] = useState<'active' | 'due' | 'all' | 'design'>('active');
-  const [editingId, setEditingId] = useState('');
-  const [description, setDescription] = useState('');
-  const [changeNote, setChangeNote] = useState('');
-  const [savingId, setSavingId] = useState('');
+  const [detailJobId, setDetailJobId] = useState<string | null>(null);
+  const [detailStepId, setDetailStepId] = useState<string | null>(null);
   const requestId = useRef(0);
   const canOpenArea = hasPermission('workshop', 'view');
 
@@ -68,18 +64,29 @@ export function AdvisorJobsSection({ advisorId, advisorName, weekStart, weekEnd,
     if (offset > 0) setLoadingMore(true);
     setError('');
     try {
+      const end = `${weekEnd}T23:59:59.999999-05:00`;
+      const countJobs = () => supabase!.from('production_jobs').select('id', { count: 'exact', head: true })
+        .eq('organization_id', organizationId).eq('advisor_id', advisorId);
       let query = supabase.from('production_jobs')
         .select('id,organization_id,branch_id,sale_id,sale_line_id,advisor_id,workflow_code,sale_code,customer_name,customer_phone,title,specifications,spec_version,status,due_at,created_at,updated_at,design_group_id,design_entered_at,design_status,design_revision')
         .eq('organization_id', organizationId).eq('advisor_id', advisorId);
       if (filter === 'design') {
         query = query.gte('design_entered_at', `${weekStart}T00:00:00-05:00`)
-          .lte('design_entered_at', `${weekEnd}T23:59:59.999999-05:00`);
+          .lte('design_entered_at', end);
+      } else if (filter === 'active' || filter === 'due') {
+        query = query.not('status', 'in', '(completed,cancelled)');
+        if (filter === 'due') query = query.or(`status.eq.needs_review,due_at.lte.${end}`);
       }
-      const { data: page, error: jobsError } = await query
+      const [{ data: page, error: jobsError }, allCount, activeCount, dueCount] = await Promise.all([query
         .order('updated_at', { ascending: false }).order('id', { ascending: false })
-        .range(offset, offset + PAGE_SIZE - 1);
+        .range(offset, offset + PAGE_SIZE - 1), countJobs(),
+        countJobs().not('status', 'in', '(completed,cancelled)'),
+        countJobs().not('status', 'in', '(completed,cancelled)').or(`status.eq.needs_review,due_at.lte.${end}`),
+      ]);
       if (jobsError) throw jobsError;
+      if (allCount.error || activeCount.error || dueCount.error) throw allCount.error || activeCount.error || dueCount.error;
       if (activeRequest !== requestId.current) return;
+      setCounts({ all: allCount.count || 0, active: activeCount.count || 0, due: dueCount.count || 0 });
       const nextJobs = (page || []) as Job[];
       let nextSteps: Step[] = [];
       let nextEvents: ProductionJobEvent[] = [];
@@ -119,7 +126,7 @@ export function AdvisorJobsSection({ advisorId, advisorName, weekStart, weekEnd,
 
   useEffect(() => {
     requestId.current += 1;
-    setEditingId(''); setNotice(''); setError(''); setJobs([]); setStepsByJob({}); setEventsByJob({}); setHasMore(false);
+    setDetailJobId(null); setDetailStepId(null); setCounts({active:0,due:0,all:0}); setError(''); setJobs([]); setStepsByJob({}); setEventsByJob({}); setHasMore(false);
     if (advisorId) void loadJobs();
     return () => { requestId.current += 1; };
   }, [advisorId, loadJobs, refreshKey]);
@@ -157,43 +164,9 @@ export function AdvisorJobsSection({ advisorId, advisorName, weekStart, weekEnd,
     };
   }, [advisorId, loadJobs]);
 
-  const visibleJobs = useMemo(() => jobs.filter(job => {
-    if (filter === 'design') return true;
-    if (filter === 'active') return !isClosed(job.status);
-    if (filter === 'due') return !isClosed(job.status) && (job.status === 'needs_review' || Boolean(job.due_at && dayKey(job.due_at) <= weekEnd));
-    return true;
-  }), [jobs, filter, weekEnd]);
-  const activeCount = jobs.filter(job => !isClosed(job.status)).length;
-  const dueCount = jobs.filter(job => !isClosed(job.status) && (job.status === 'needs_review' || Boolean(job.due_at && dayKey(job.due_at) <= weekEnd))).length;
+  const visibleJobs = jobs;
+  const { active: activeCount, due: dueCount } = counts;
   const thisWeekLabel = `${dayLabel(`${weekStart}T12:00:00-05:00`)} – ${dayLabel(`${weekEnd}T12:00:00-05:00`)}`;
-
-  const startEditing = (job: Job) => {
-    setEditingId(job.id);
-    setDescription(textValue(job.specifications?.description));
-    setChangeNote(''); setError(''); setNotice('');
-  };
-  const saveChange = async (job: Job) => {
-    if (!supabase || savingId || changeNote.trim().length < 3) return;
-    setSavingId(job.id); setError(''); setNotice('');
-    try {
-      const previous = textValue(job.specifications?.description);
-      const next = description.trim();
-      const specifications = next === previous ? null : { ...(job.specifications || {}), description: next };
-      const { error: saveError } = await supabase.rpc('update_production_job', {
-        p_job_id: job.id,
-        p_expected_version: job.spec_version,
-        p_specifications: specifications,
-        p_note: changeNote.trim(),
-      });
-      if (saveError) throw saveError;
-      setNotice(specifications ? 'Se actualizaron los detalles y quedó registrada la nota del cambio.' : 'La nota quedó registrada en el historial del trabajo.');
-      setEditingId(''); setChangeNote('');
-      window.dispatchEvent(new Event('visualcorp:production-changed'));
-      await loadJobs();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'No se pudo guardar el cambio. Actualiza el trabajo y reintenta.');
-    } finally { setSavingId(''); }
-  };
 
   return <section className="panel advisor-jobs" aria-labelledby="advisor-jobs-title">
     <header className="advisor-jobs-head">
@@ -212,26 +185,25 @@ export function AdvisorJobsSection({ advisorId, advisorName, weekStart, weekEnd,
       </li>)}
     </ul>}
     {!advisorId ? <div className="advisor-jobs-empty">Selecciona <b>Por asesora</b> o una caja para consultar sus trabajos.</div> : <>
-      <div className="advisor-jobs-toolbar"><div className="advisor-jobs-filters" role="group" aria-label="Filtrar trabajos"><button type="button" aria-pressed={filter === 'active'} onClick={() => setFilter('active')}>En seguimiento <b>{activeCount}</b></button><button type="button" aria-pressed={filter === 'due'} onClick={() => setFilter('due')}>Por atender <b>{dueCount}</b></button><button type="button" aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>Todos <b>{jobs.length}</b></button></div><button type="button" className="button button-outline" aria-pressed={filter === 'design'} onClick={() => setFilter('design')}>Ingresos de Diseño</button><small>Semana {thisWeekLabel} · Conteos de trabajos cargados</small></div>
+      <div className="advisor-jobs-toolbar"><div className="advisor-jobs-filters" role="group" aria-label="Filtrar trabajos"><button type="button" aria-pressed={filter === 'active'} onClick={() => setFilter('active')}>En seguimiento <b>{activeCount}</b></button><button type="button" aria-pressed={filter === 'due'} onClick={() => setFilter('due')}>Por atender <b>{dueCount}</b></button><button type="button" aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>Todos <b>{counts.all}</b></button></div><button type="button" className="button button-outline" aria-pressed={filter === 'design'} onClick={() => setFilter('design')}>Ingresos de Diseño</button><small>Semana {thisWeekLabel}</small></div>
       {error && <div className="advisor-jobs-alert" role="alert">{error} <button type="button" onClick={() => void loadJobs()}>Actualizar</button></div>}
-      {notice && <div className="advisor-jobs-notice" role="status">{notice}</div>}
       {loading ? <div className="advisor-jobs-empty" role="status">Cargando trabajos del asesor…</div> : !error && visibleJobs.length === 0 ? <div className="advisor-jobs-empty">{jobs.length === 0 ? 'Aún no hay trabajos vinculados a las ventas de esta persona.' : 'No hay trabajos para este filtro.'}</div> : <div className="advisor-jobs-list">{visibleJobs.map(job => {
         const stages = stepsByJob[job.id] || [];
-        const step = currentStep(stages);
+        const step = currentStage(stages);
         const spec = job.specifications || {};
         const completed = stages.filter(item => item.status === 'completed').length;
         const overdue = Boolean(job.due_at && !isClosed(job.status) && dayKey(job.due_at) < dayKey(new Date()));
         const areaSlug = step?.areas?.code ? areaSlugs[step.areas.code.toUpperCase()] : undefined;
-        const canEdit = job.advisor_id === user?.id || hasPermission('workshop', 'edit');
         return <article className="advisor-job" data-status={job.status} key={job.id}>
           <div className="advisor-job-main"><div className="advisor-job-top"><span className="advisor-job-code">{job.sale_code || job.workflow_code || 'Trabajo'}</span><span className="advisor-job-status">{statusLabels[job.status] || job.status}</span>{overdue && <span className="advisor-job-overdue">Plazo vencido</span>}</div><h3>{job.title}</h3><p className="advisor-job-customer">{job.customer_name || 'Cliente pendiente'}{job.customer_phone && <> · <a href={`tel:${job.customer_phone.replace(/[^+\d]/g, '')}`}>{job.customer_phone}</a></>}</p><div className="advisor-job-specs">{displayValue(spec.width_cm) && displayValue(spec.height_cm) && <span>Medidas <b>{displayValue(spec.width_cm)} × {displayValue(spec.height_cm)} cm</b></span>}{textValue(spec.material) && <span>Material <b>{textValue(spec.material)}</b></span>}{textValue(spec.finish) && <span>Acabado <b>{textValue(spec.finish)}</b></span>}{spec.site_visit_required === true && <span>Visita de medidas requerida</span>}{spec.installation_required === true && <span>Incluye instalación</span>}</div>{textValue(spec.description) && <p className="advisor-job-description">{textValue(spec.description)}</p>}</div>
-          <div className="advisor-job-progress"><div><span>Etapa actual</span><b>{step?.title || 'Sin etapas configuradas'}</b><small>{step?.areas?.name || 'Área por asignar'} · {step ? statusLabels[step.status] || step.status : 'Ruta por revisar'}</small></div><div><span>Avance</span><b>{completed} / {stages.length}</b><small>etapas completadas</small></div><div><span>Entrega prevista</span><b className={overdue ? 'is-overdue' : ''}>{dayLabel(job.due_at)}</b></div></div>
-          <div className="advisor-job-actions"><Link className="button button-outline" to={`/operaciones/trabajos/asesoria?trabajo=${encodeURIComponent(job.id)}`}>Ver ficha <ArrowUpRight size={14}/></Link>{canOpenArea && areaSlug && <Link className="advisor-job-area-link" to={`/operaciones/trabajos/${areaSlug}?trabajo=${encodeURIComponent(job.id)}`}>Abrir {step?.areas?.name || 'área'} <ArrowUpRight size={13}/></Link>}{canEdit && !isClosed(job.status) && <button type="button" className="button button-outline" onClick={() => editingId === job.id ? setEditingId('') : startEditing(job)}><PenLine size={14}/>{editingId === job.id ? 'Cerrar edición' : 'Ampliar detalles'}</button>}</div>
+          <div className="advisor-job-progress"><div><span>Etapa actual</span><b>{step?.title || 'Sin etapas configuradas'}</b><small>{step?.areas?.name || 'Área por asignar'} · {step ? statusLabels[step.status] || step.status : 'Ruta por revisar'}</small></div><div><span>Avance</span><b>{completed} / {stages.filter(item => item.status !== 'cancelled').length}</b><small>etapas completadas</small></div><div><span>Entrega prevista</span><b className={overdue ? 'is-overdue' : ''}>{dayLabel(job.due_at)}</b></div></div>
+          <div className="advisor-job-actions"><button type="button" className="button button-outline" onClick={() => { setDetailJobId(job.id); setDetailStepId(null); }}>Ver ficha e instrucciones <ArrowUpRight size={14}/></button>{canOpenArea && areaSlug && <Link className="advisor-job-area-link" to={`/operaciones/trabajos/${areaSlug}?trabajo=${encodeURIComponent(job.id)}`}>Abrir {step?.areas?.name || 'área'} <ArrowUpRight size={13}/></Link>}</div>
           {job.design_entered_at && <DesignWorkflowPanel key={job.id} job={job} events={eventsByJob[job.id] || []} />}
-          {editingId === job.id && <div className="advisor-job-editor"><div><span className="eyebrow">ACTUALIZAR INSTRUCCIONES</span><p>Los cambios se envían al equipo y quedan registrados. Añade una nota que explique qué cambió o qué deben revisar.</p></div><label>Descripción del trabajo<textarea rows={3} maxLength={4000} value={description} onChange={event => setDescription(event.target.value)} placeholder="Objetivo, referencia, ubicación o detalles adicionales"/></label><label>Nota para el historial <span>obligatoria</span><textarea rows={2} maxLength={1000} value={changeNote} onChange={event => setChangeNote(event.target.value)} placeholder="Ej. El cliente cambió la ubicación de instalación"/></label><div className="advisor-job-editor-actions"><button type="button" className="button button-dark" disabled={savingId === job.id || changeNote.trim().length < 3} onClick={() => void saveChange(job)}>{savingId === job.id ? 'Guardando…' : 'Guardar cambio'} <CheckCircle2 size={15}/></button><button type="button" className="button button-outline" onClick={() => setEditingId('')} disabled={savingId === job.id}>Cancelar</button></div></div>}
+
         </article>;
       })}</div>}
       {hasMore && <div className="advisor-jobs-more"><span>Mostrando {jobs.length} trabajos recientes.</span><button type="button" className="button button-outline" disabled={loadingMore || loading} onClick={() => void loadJobs(jobs.length)}>{loadingMore ? 'Cargando…' : 'Cargar más trabajos'}</button></div>}
     </>}
+    {detailJobId && <Suspense fallback={<p role="status">Cargando ficha compartida…</p>}><SharedJobDetail open jobId={detailJobId} stepId={detailStepId} contextAreaCode="ASE" onClose={() => setDetailJobId(null)} onChanged={() => loadJobs(0, true)} onSelectStep={setDetailStepId}/></Suspense>}
   </section>;
 }

@@ -12,6 +12,12 @@ import './crm-page.css';
 
 const stages: Record<string, string> = { new: 'Nuevo', contacted: 'Contactado', quoted: 'Cotizando', won: 'Ganado', lost: 'Perdido', closed: 'Cerrado' };
 const stageKeys = Object.keys(stages);
+const guayaquilDay = (date: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Guayaquil', year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
+const toGuayaquilInput = (value: string) => {
+  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Guayaquil', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(value));
+  const get = (type: string) => parts.find(part => part.type === type)?.value || '';
+  return `${get('year')}-${get('month')}-${get('day')}T${get('hour')}:${get('minute')}`;
+};
 
 function activityDescription(entry: any) {
   const details = entry.details || {};
@@ -39,7 +45,7 @@ function initials(name?: string) {
 function requestFollowUp(item: any) {
   if (!item.follow_up_at) return { action: item.follow_up_action || '', date: 'Sin fecha', overdue: false, missing: true };
   const when = new Date(item.follow_up_at);
-  const overdue = when.getTime() < Date.now() && !['won', 'lost', 'closed'].includes(item.status);
+  const overdue = guayaquilDay(when) < guayaquilDay(new Date()) && !['won', 'lost', 'closed'].includes(item.status);
   return {
     action: item.follow_up_action || 'Acción por definir',
     date: when.toLocaleString('es-EC', { timeZone: 'America/Guayaquil', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }),
@@ -91,6 +97,7 @@ export function CRMInboxPage({ area = 'operations' }: { area?: 'admin' | 'operat
   const [stage, setStage] = useState(saved.stage || 'all');
   const [source, setSource] = useState(saved.source || 'all');
   const [assignee, setAssignee] = useState(saved.assignee || 'all');
+  const [branch, setBranch] = useState(saved.branch || 'all');
   const [from, setFrom] = useState(saved.from || '');
   const [to, setTo] = useState(saved.to || '');
   const [page, setPage] = useState(saved.page || 1);
@@ -105,14 +112,15 @@ export function CRMInboxPage({ area = 'operations' }: { area?: 'admin' | 'operat
   const [followUpAction, setFollowUpAction] = useState('');
   const [followUp, setFollowUp] = useState('');
   const [lostReason, setLostReason] = useState('');
+  const [liveStatus, setLiveStatus] = useState('Conectando actualizaciones…');
 
   useEffect(() => {
     const timer = window.setTimeout(() => setSearch(query), 250);
     return () => window.clearTimeout(timer);
   }, [query]);
   useEffect(() => {
-    try { sessionStorage.setItem('visualcorp-crm-filters', JSON.stringify({ view, query, stage, source, assignee, from, to, page, period })); } catch { /* Storage is optional. */ }
-  }, [view, query, stage, source, assignee, from, to, page, period]);
+    try { sessionStorage.setItem('visualcorp-crm-filters', JSON.stringify({ view, query, stage, source, assignee, branch, from, to, page, period })); } catch { /* Storage is optional. */ }
+  }, [view, query, stage, source, assignee, branch, from, to, page, period]);
 
   const loadInbox = async () => {
     if (!supabaseConfigured || !supabase) { setMode('offline'); return; }
@@ -122,14 +130,28 @@ export function CRMInboxPage({ area = 'operations' }: { area?: 'admin' | 'operat
     try {
       const { data: result, error } = await supabase.rpc('get_visualcorp_crm_inbox', {
         p_view: view, p_search: search, p_stage: stage, p_source: source, p_assignee: assignee,
-        p_from: from || null, p_to: to || null, p_period: period, p_page: page, p_page_size: 25,
+        p_from: from || null, p_to: to || null, p_period: period, p_page: page, p_page_size: 25, p_branch: branch,
       });
       if (error) throw error;
       setData(result || { items: [], total: 0, metrics: {}, assignees: [] }); setMode('ready'); setHasLoaded(true); setErrorMessage('');
     } catch (error: any) { setErrorMessage(error.message || 'No se pudo cargar la bandeja.'); setMode('error'); }
     finally { setRefreshing(false); }
   };
-  useEffect(() => { void loadInbox(); }, [user?.id, canView, view, search, stage, source, assignee, from, to, period, page, retry]);
+  useEffect(() => { void loadInbox(); }, [user?.id, canView, view, search, stage, source, assignee, branch, from, to, period, page, retry]);
+
+  useEffect(() => {
+    if (!supabase || !user || !canView) return;
+    const client = supabase;
+    const channel = client.channel(`crm-inbox-${user.id}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'public_requests' }, () => setRetry(value => value + 1))
+      .subscribe(status => {
+        if (status === 'SUBSCRIBED') { setLiveStatus('Actualizaciones conectadas'); setRetry(value => value + 1); }
+        else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') setLiveStatus('Sin conexión en vivo · actualiza manualmente');
+      });
+    const onFocus = () => setRetry(value => value + 1);
+    window.addEventListener('focus', onFocus);
+    return () => { window.removeEventListener('focus', onFocus); void client.removeChannel(channel); };
+  }, [user?.id, canView]);
 
   const loadDetail = async (id: string) => {
     if (!supabase) return;
@@ -137,7 +159,7 @@ export function CRMInboxPage({ area = 'operations' }: { area?: 'admin' | 'operat
     try {
       const { data: result, error } = await supabase.rpc('get_visualcorp_request_detail', { p_request_id: id });
       if (error) throw error;
-      setDetail(result); setFollowUpAction(result?.follow_up_action || ''); setFollowUp(result?.follow_up_at ? new Date(result.follow_up_at).toISOString().slice(0, 16) : ''); setLostReason(result?.lost_reason || '');
+      setDetail(result); setFollowUpAction(result?.follow_up_action || ''); setFollowUp(result?.follow_up_at ? toGuayaquilInput(result.follow_up_at) : ''); setLostReason(result?.lost_reason || '');
     } catch (error: any) { setDetail(null); await alert({ eyebrow: 'SOLICITUDES Y CRM', title: 'No se abrió la ficha', description: error.message, tone: 'danger' }); setSelectedId(null); }
     finally { setDetailBusy(false); }
   };
@@ -147,6 +169,14 @@ export function CRMInboxPage({ area = 'operations' }: { area?: 'admin' | 'operat
     setDetailBusy(true); const { error } = await supabase.rpc('update_visualcorp_request', { p_request_id: detail.id, ...payload }); setDetailBusy(false);
     if (error) { await alert({ eyebrow: 'SOLICITUDES Y CRM', title: 'No se guardaron los cambios', description: error.message, tone: 'danger' }); return false; }
     await refresh(); if (success) await alert({ eyebrow: 'SOLICITUDES Y CRM', title: success, tone: 'success' }); return true;
+  };
+  const assignBranch = async (branchId: string) => {
+    if (!supabase || !detail?.id) return;
+    setDetailBusy(true);
+    const { error } = await supabase.rpc('assign_visualcorp_request_branch', { p_request_id: detail.id, p_branch_id: branchId || null });
+    setDetailBusy(false);
+    if (error) { await alert({ eyebrow: 'SOLICITUDES Y CRM', title: 'No se asignó la sucursal', description: error.message, tone: 'danger' }); return; }
+    await refresh();
   };
   const createRequest = async (event: React.FormEvent) => {
     event.preventDefault(); if (!supabase) return;
@@ -168,7 +198,7 @@ export function CRMInboxPage({ area = 'operations' }: { area?: 'admin' | 'operat
   const chooseCustomer = async (customerId?: string) => {
     if (!supabase || !detail) return;
     const match = (detail.matches || []).find((candidate: any) => candidate.id === customerId);
-    const accepted = await confirm({ eyebrow: 'CONFIRMAR VÍNCULO', title: match ? `¿Vincular con ${match.name}?` : '¿Crear o encontrar una ficha 360°?', description: match ? `Se vinculará esta solicitud al cliente que coincide por teléfono o correo (${match.phone || match.email}).` : 'Se buscará una ficha con el mismo teléfono o correo. Si no existe, se creará una nueva y esta solicitud pasará a Ganado.', confirmLabel: match ? 'Vincular cliente' : 'Confirmar y continuar', cancelLabel: 'Volver' });
+    const accepted = await confirm({ eyebrow: 'CONFIRMAR VÍNCULO', title: match ? `¿Vincular con ${match.name}?` : '¿Crear o encontrar una ficha 360°?', description: match ? `Se vinculará esta solicitud al cliente que coincide por teléfono o correo (${match.phone || match.email}).` : 'Se buscará una ficha con el mismo teléfono o correo. Si no existe, se creará una nueva. La etapa de la solicitud no cambiará.', confirmLabel: match ? 'Vincular cliente' : 'Confirmar y continuar', cancelLabel: 'Volver' });
     if (!accepted) return;
     const { error } = customerId
       ? await supabase.rpc('link_visualcorp_request_customer', { p_request_id: detail.id, p_customer_id: customerId })
@@ -180,9 +210,9 @@ export function CRMInboxPage({ area = 'operations' }: { area?: 'admin' | 'operat
   const received = Number(data.metrics?.received || 0);
   const won = Number(data.metrics?.won || 0);
   const conversionRate = received ? Math.round((won / received) * 100) : 0;
-  const filtersActive = view !== 'all' || Boolean(search.trim()) || stage !== 'all' || source !== 'all' || assignee !== 'all' || Boolean(from || to);
+  const filtersActive = view !== 'all' || Boolean(search.trim()) || stage !== 'all' || source !== 'all' || assignee !== 'all' || branch !== 'all' || Boolean(from || to);
   const setViewFilter = (next: string) => { setView(next); setStage('all'); setPage(1); };
-  const clearFilters = () => { setView('all'); setQuery(''); setSearch(''); setStage('all'); setSource('all'); setAssignee('all'); setFrom(''); setTo(''); setPage(1); };
+  const clearFilters = () => { setView('all'); setQuery(''); setSearch(''); setStage('all'); setSource('all'); setAssignee('all'); setBranch('all'); setFrom(''); setTo(''); setPage(1); };
   const metricCard = (viewKey: string, metricKey: string, label: string, noteText: string, tone: string, icon: React.ReactNode) => {
     const active = viewKey === 'new' ? view === 'all' && stage === 'new' : view === viewKey;
     const value = mode === 'loading' && !hasLoaded ? null : Number(data.metrics?.[metricKey] || 0);
@@ -214,7 +244,7 @@ export function CRMInboxPage({ area = 'operations' }: { area?: 'admin' | 'operat
       {mode === 'denied' && <p className="crm-data-state is-denied" role="status">Tu perfil no tiene permiso para consultar las solicitudes del CRM.</p>}
 
       <section className="crm-overview" aria-label="Resumen de solicitudes y conversión">
-        <header className="crm-overview-heading"><div><span>Prioridades de atención</span><small>Recuento actualizado con tu acceso</small></div><span className="crm-shared-status"><i/> Datos compartidos</span></header>
+        <header className="crm-overview-heading"><div><span>Prioridades de atención</span><small>Recuento actualizado con tu acceso</small></div><span className="crm-shared-status"><i/> {liveStatus}</span></header>
         <div className="crm-kpi-grid">
           {metricCard('new','new','Nuevos','Por contactar','tone-new',<Users size={17}/>)}
           {metricCard('unassigned','unassigned','Sin asignar','Oportunidades activas','tone-unassigned',<UserRound size={17}/>)}
@@ -241,6 +271,7 @@ export function CRMInboxPage({ area = 'operations' }: { area?: 'admin' | 'operat
           <div className="crm-filters" aria-label="Filtros de solicitudes">
             <label className="crm-filter-select"><span><SlidersHorizontal size={13}/> Etapa</span><select aria-label="Etapa" value={stage} onChange={e=>{setStage(e.target.value);setPage(1)}}><option value="all">Todas las etapas</option>{stageKeys.map(k=><option value={k} key={k}>{stages[k]}</option>)}</select></label>
             <label className="crm-filter-select"><span><Filter size={13}/> Origen</span><select aria-label="Origen" value={source} onChange={e=>{setSource(e.target.value);setPage(1)}}><option value="all">Todos los orígenes</option>{['Sitio web','Cotizador público','WhatsApp','Teléfono','Local'].map(s=><option key={s}>{s}</option>)}</select></label>
+            <label className="crm-filter-select"><span>Sucursal</span><select aria-label="Sucursal" value={branch} onChange={e=>{setBranch(e.target.value);setPage(1)}}><option value="all">Todas</option><option value="unassigned">Sin asignar</option>{(data.branches||[]).map((b:any)=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
             <label className="crm-filter-select"><span><UserRound size={13}/> Responsable</span><select aria-label="Responsable" value={assignee} onChange={e=>{setAssignee(e.target.value);setPage(1)}}><option value="all">Todo el equipo</option><option value="unassigned">Sin asignar</option>{(data.assignees||[]).map((p:any)=><option value={p.id} key={p.id}>{p.name}</option>)}</select></label>
             <label className="crm-date-filter"><span>Desde</span><input type="date" value={from} onChange={e=>{setFrom(e.target.value);setPage(1)}} aria-label="Fecha desde"/></label>
             <label className="crm-date-filter"><span>Hasta</span><input type="date" value={to} onChange={e=>{setTo(e.target.value);setPage(1)}} aria-label="Fecha hasta"/></label>
@@ -266,11 +297,11 @@ export function CRMInboxPage({ area = 'operations' }: { area?: 'admin' | 'operat
           <section className="crm-detail-summary"><div className="crm-detail-summary-main"><span className={`crm-stage-pill stage-${detail.status}`}>{stages[detail.status]}</span><small>{detail.source==='Sitio web'&&detail.request_type==='quote'?'Cotizador público':detail.source} · {formatDate(detail.created_at)}</small></div>{detail.customer_id&&<Link className="button button-outline" to={`/operaciones/clientes?cliente=${encodeURIComponent(detail.customer_id)}`}><Users size={14}/> Ficha 360°</Link>}</section>
           <section className="crm-detail-section"><h3>Contacto</h3><p><b>{detail.name||'Sin nombre'}</b>{detail.company&&` · ${detail.company}`}</p><p className="crm-detail-contact-line">{detail.phone||'Teléfono pendiente'}{detail.email?` · ${detail.email}`:''}</p>{detail.email&&<a className="crm-email-link" href={`mailto:${detail.email}`}><Mail size={14}/> Escribir correo</a>}{detail.message&&<blockquote>{detail.message}</blockquote>}{detail.quote_data?.request&&<details className="crm-quote-details"><summary>Ver especificaciones del cotizador</summary><pre>{JSON.stringify(detail.quote_data.request,null,2)}</pre></details>}</section>
           <section className="crm-detail-section"><h3>Gestión</h3>{canEdit?<>
-            <div className="crm-form-row"><label>Etapa<select value={detail.status} onChange={e=>{const next=e.target.value;if(next==='won'){void chooseCustomer();return}if(next==='lost'){setDetail({...detail,status:'lost'});return}void saveRequest({p_status:next},'Etapa actualizada')}}>{stageKeys.map(k=><option value={k} key={k}>{stages[k]}</option>)}</select></label><label>Responsable<select value={detail.assigned_to||''} onChange={e=>void saveRequest({p_update_assignment:true,p_assigned_to:e.target.value||null},'Responsable actualizado')}><option value="">Sin asignar</option>{(data.assignees||[]).map((p:any)=><option value={p.id} key={p.id}>{p.name}</option>)}</select></label></div>
+            <label>Sucursal<select value={detail.branch_id||''} onChange={e=>void assignBranch(e.target.value)}><option value="">Sin asignar</option>{(data.branches||[]).map((b:any)=><option value={b.id} key={b.id}>{b.name}</option>)}</select></label><div className="crm-form-row"><label>Etapa<select value={detail.status} onChange={e=>{const next=e.target.value;if(next==='won') return;if(next==='lost'){setDetail({...detail,status:'lost'});return}void saveRequest({p_status:next},'Etapa actualizada')}}>{stageKeys.map(k=><option value={k} key={k} disabled={k==='won' && detail.status!=='won'}>{stages[k]}</option>)}</select></label><label>Responsable<select value={detail.assigned_to||''} onChange={e=>void saveRequest({p_update_assignment:true,p_assigned_to:e.target.value||null},'Responsable actualizado')}><option value="">Sin asignar</option>{(data.assignees||[]).map((p:any)=><option value={p.id} key={p.id}>{p.name}</option>)}</select></label></div>
             {detail.status==='lost'&&<div className="crm-inline-action"><label>Motivo de pérdida<input required value={lostReason} onChange={e=>setLostReason(e.target.value)} maxLength={500}/></label><button className="button button-primary" type="button" disabled={!lostReason.trim()} onClick={()=>void saveRequest({p_status:'lost',p_lost_reason:lostReason},'Motivo registrado')}>Guardar motivo</button></div>}
-            <div className="crm-followup-editor"><label>Próxima acción<input value={followUpAction} onChange={e=>setFollowUpAction(e.target.value)} maxLength={180} placeholder="Ej. Llamar para revisar el alcance"/></label><label>Fecha y hora<input type="datetime-local" value={followUp} onChange={e=>setFollowUp(e.target.value)}/></label><small>Completa acción y fecha, o deja ambos vacíos para retirar el seguimiento.</small><button className="button button-primary" type="button" disabled={Boolean(followUpAction.trim())!==Boolean(followUp)||detailBusy} onClick={()=>void saveRequest({p_update_follow_up:true,p_follow_up_action:followUpAction.trim(),p_follow_up_at:followUp?new Date(followUp).toISOString():null},'Próxima acción guardada')}><CalendarClock size={14}/> Guardar próxima acción</button></div>
+            <div className="crm-followup-editor"><label>Próxima acción<input value={followUpAction} onChange={e=>setFollowUpAction(e.target.value)} maxLength={180} placeholder="Ej. Llamar para revisar el alcance"/></label><label>Fecha y hora<input type="datetime-local" value={followUp} onChange={e=>setFollowUp(e.target.value)}/></label><small>Hora de Ecuador continental (Guayaquil). Se considera vencido desde el día siguiente. Completa acción y fecha, o deja ambos vacíos para retirar el seguimiento.</small><button className="button button-primary" type="button" disabled={Boolean(followUpAction.trim())!==Boolean(followUp)||detailBusy} onClick={()=>void saveRequest({p_update_follow_up:true,p_follow_up_action:followUpAction.trim(),p_follow_up_at:followUp?new Date(`${followUp}:00-05:00`).toISOString():null},'Próxima acción guardada')}><CalendarClock size={14}/> Guardar próxima acción</button></div>
           </>:<p>{detail.assigned_name||'Sin asignar'}{detail.follow_up_action?` · ${detail.follow_up_action}`:''}{detail.follow_up_at?` · ${new Date(detail.follow_up_at).toLocaleString('es-EC',{timeZone:'America/Guayaquil'})}`:''}</p>}</section>
-          {canEdit&&detail.status!=='lost'&&(!detail.customer_id)&&<section className="crm-detail-section crm-win-section"><h3>{detail.status==='won'?'Completar ficha de cliente':'Vincular cliente'}</h3><p>Al cerrar como ganada, conecta esta oportunidad con una ficha 360°.</p>{detail.matches?.length>0&&<div className="crm-customer-matches">{detail.matches.map((m:any)=><button type="button" key={m.id} onClick={()=>void chooseCustomer(m.id)}><b>{m.name}</b><small>{m.phone||m.email}</small><span>Vincular</span></button>)}</div>}<button className="button button-outline" type="button" onClick={()=>void chooseCustomer()}>{detail.matches?.length?'Crear o encontrar ficha 360°':detail.status==='won'?'Crear ficha 360°':'Crear ficha 360° y marcar ganada'}</button></section>}
+          {canEdit&&detail.status!=='lost'&&(!detail.customer_id)&&<section className="crm-detail-section crm-win-section"><h3>{detail.status==='won'?'Completar ficha de cliente':'Vincular cliente'}</h3><p>Conecta esta oportunidad con una ficha 360°. Vincular un cliente no confirma una venta.</p>{detail.matches?.length>0&&<div className="crm-customer-matches">{detail.matches.map((m:any)=><button type="button" key={m.id} onClick={()=>void chooseCustomer(m.id)}><b>{m.name}</b><small>{m.phone||m.email}</small><span>Vincular</span></button>)}</div>}<button className="button button-outline" type="button" onClick={()=>void chooseCustomer()}>{detail.matches?.length?'Crear o encontrar ficha 360°':detail.status==='won'?'Crear ficha 360°':'Crear ficha 360°'}</button></section>}
           <section className="crm-detail-section"><h3>Propuestas vinculadas</h3>{detail.quotes?.length?detail.quotes.map((q:any)=><div className="crm-linked-quote" key={q.id}><Link to={`/operaciones/cotizador?quoteId=${q.id}`}><b>{q.quote_code}</b></Link><span>{q.status}</span><small>{formatDate(q.created_at)}</small></div>):<p className="muted-count">Aún no hay cotizaciones vinculadas.</p>}<Link className="button button-outline" to={`/operaciones/cotizador?fromRequest=${encodeURIComponent(detail.id)}`}><FileText size={14}/> Abrir cotizador con esta solicitud</Link></section>
           {canEdit&&<section className="crm-detail-section"><h3>Registrar actividad</h3><label>Nota<input maxLength={2000} value={note} onChange={e=>setNote(e.target.value)} placeholder="Resumen del contacto o acuerdo"/></label><button className="button button-outline" type="button" disabled={!note.trim()} onClick={()=>void saveRequest({p_note:note},'Nota guardada').then(ok=>ok&&setNote(''))}>Guardar nota</button><div className="crm-contact-actions">{whatsappHref(detail.phone,detail.name,detail.service)&&<a className="button button-outline" href={whatsappHref(detail.phone,detail.name,detail.service)} target="_blank" rel="noreferrer"><MessageCircle size={14}/> Abrir WhatsApp</a>}<button className="button button-outline" type="button" onClick={()=>void logContact('WhatsApp')}>Registrar contacto por WhatsApp</button><button className="button button-outline" type="button" onClick={()=>void logContact('Teléfono')}>Registrar llamada</button><button className="button button-outline" type="button" onClick={()=>void logContact('Presencial')}>Registrar visita</button></div></section>}
           <section className="crm-detail-section crm-history-section"><div className="crm-history-heading"><h3>Historial</h3><span>{detail.activity?.length||0} eventos</span></div>{detail.activity?.length?detail.activity.map((entry:any)=><div className="crm-activity" key={entry.id}><i/><div><b>{entry.kind==='created'?'Solicitud creada':entry.kind==='stage'?'Cambio de etapa':entry.kind==='assignment'?'Cambio de responsable':entry.kind==='follow_up'?'Próxima acción':entry.kind==='contact'?`Contacto · ${entry.details.method}`:entry.kind==='customer'?'Ficha de cliente vinculada':'Nota'}</b><p>{activityDescription(entry)}</p><small>{entry.actor} · {new Date(entry.created_at).toLocaleString('es-EC',{timeZone:'America/Guayaquil'})}</small></div></div>):<p className="muted-count">No hay actividad registrada.</p>}</section>
