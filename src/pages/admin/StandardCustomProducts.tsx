@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, ArrowDown, ArrowUp, ClipboardPaste, Copy, EyeOff, FileText, Globe, ImagePlus, PackagePlus, Pencil, Plus, Save, Trash2, Upload, Workflow, X } from 'lucide-react';
+import { toast } from 'sonner';
 import { useAuth } from '../../auth/AuthProvider';
 import { useWorkspace } from '../../app/workspace';
+import { Dialog, useConfirm } from '../../components/ui/OperationalKit';
 import { supabase } from '../../lib/supabaseClient';
 import { findCatalogIdentityCollisions } from '../../public-site/storefrontCatalog';
 import { CatalogProductBarcodePreview, CatalogProductCode, CatalogProductDetailDialog } from './CatalogProductDetailDialog';
@@ -89,12 +91,32 @@ function readPricing(product: any): Pick<ProductDraft, 'price' | 'priceModel' | 
   };
 }
 
-export function StandardCustomProducts({ editable, editablePrices, commercialHealthById = {}, healthFilter = 'all' }: { editable: boolean; editablePrices: boolean; commercialHealthById?: Record<string, string[]>; healthFilter?: CommercialHealthFilter }) {
+export function StandardCustomProducts({
+  editable,
+  editablePrices,
+  commercialHealthById = {},
+  healthFilter = 'all',
+  createTrigger = 0,
+  onCreateTriggered,
+  editProductId = null,
+  onEditTriggered,
+}: {
+  editable: boolean;
+  editablePrices: boolean;
+  commercialHealthById?: Record<string, string[]>;
+  healthFilter?: CommercialHealthFilter;
+  createTrigger?: number;
+  onCreateTriggered?: () => void;
+  editProductId?: string | null;
+  onEditTriggered?: () => void;
+}) {
   const { organizationId, hasPermission } = useAuth();
   const { refreshRemote } = useWorkspace();
+  const confirm = useConfirm();
   const pendingImageUrls = useRef(new Set<string>());
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const editorRef = useRef<HTMLFormElement>(null);
-  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const lastCreateTriggerRef = useRef(0);
   const editorBaselineRef = useRef('');
   const draftDirtyRef = useRef(false);
   const busyRef = useRef(false);
@@ -111,29 +133,13 @@ export function StandardCustomProducts({ editable, editablePrices, commercialHea
   busyRef.current = busy;
   const canManageRoutes = hasPermission('sales', 'edit') && hasPermission('workshop', 'edit');
   useEffect(() => () => { pendingImageUrls.current.forEach((url) => URL.revokeObjectURL(url)); pendingImageUrls.current.clear(); }, []);
-  useEffect(() => {
-    if (!editorOpen) return;
-    previousFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const focusable = () => Array.from(editorRef.current?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex="0"]') || []).filter((node) => !node.hasAttribute('hidden'));
-    window.requestAnimationFrame(() => { const items = focusable(); (items[1] || items[0])?.focus(); });
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') { event.preventDefault(); if (!busyRef.current) closeDraft(); return; }
-      if (event.key !== 'Tab') return;
-      const items = focusable(); if (!items.length) return;
-      const first = items[0]; const last = items[items.length - 1];
-      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
-      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
-    };
-    document.addEventListener('keydown', handleKeyDown);
-    return () => { document.removeEventListener('keydown', handleKeyDown); previousFocusRef.current?.focus(); };
-  }, [editorOpen]);
   const refresh = useCallback(async () => {
     if (!supabase || !organizationId) { setLoadingProducts(false); return; }
     setLoadingProducts(true);
     setProductsLoadError('');
     try {
       const [p, t, r, identities] = await Promise.all([
-        supabase.from('catalog_products').select('id,sku,name,slug,description,category_id,subcategory,calc_type,price,price_scales,is_published,image_url,images,custom_options,features,product_kind,updated_at').eq('organization_id', organizationId).eq('product_kind', 'standard_custom').order('name'),
+        supabase.from('catalog_products').select('id,sku,name,slug,description,category_id,subcategory,calc_type,price,price_inst,price_corp,price_scales,is_published,image_url,images,custom_options,features,product_kind,updated_at').eq('organization_id', organizationId).eq('product_kind', 'standard_custom').order('name'),
         supabase.from('production_workflow_templates').select('code,name,required_fields,steps').eq('organization_id', organizationId).eq('active', true).order('name'),
         supabase.from('catalog_product_workflow_routes').select('catalog_product_id,workflow_code').eq('organization_id', organizationId).eq('active', true),
         supabase.from('catalog_products').select('id,sku,name,slug,description,category_id,subcategory,product_kind,product_type,calc_type,price,price_inst,price_corp,price_scales,custom_options,features,is_published,image_url,images,updated_at').eq('organization_id', organizationId).order('id').limit(5000),
@@ -181,7 +187,7 @@ export function StandardCustomProducts({ editable, editablePrices, commercialHea
   const publishedCount = useMemo(() => products.filter((product) => product.is_published).length, [products]);
   const draftCount = products.length - publishedCount;
 
-  const openEdit = (product?: any) => {
+  const openEdit = useCallback((product?: any) => {
     if (!canEdit && (!product || !canEditPrices)) return;
     setError(''); setNotice(''); setImageMessage('');
     if (!product) { const nextDraft = emptyDraft(); editorBaselineRef.current = draftSignature(nextDraft); setDraft(nextDraft); return; }
@@ -195,7 +201,28 @@ export function StandardCustomProducts({ editable, editablePrices, commercialHea
     };
     editorBaselineRef.current = draftSignature(nextDraft);
     setDraft(nextDraft);
-  };
+  }, [canEdit, canEditPrices, routes]);
+
+  useEffect(() => {
+    if (!canEdit) return;
+    if (!createTrigger) {
+      lastCreateTriggerRef.current = 0;
+      return;
+    }
+    if (createTrigger === lastCreateTriggerRef.current) return;
+    lastCreateTriggerRef.current = createTrigger;
+    openEdit();
+    onCreateTriggered?.();
+  }, [canEdit, createTrigger, openEdit, onCreateTriggered]);
+
+  useEffect(() => {
+    if (!editProductId || loadingProducts) return;
+    const target = products.find((product) => product.id === editProductId);
+    if (target) {
+      openEdit(target);
+      onEditTriggered?.();
+    }
+  }, [editProductId, loadingProducts, products, openEdit, onEditTriggered]);
 
   const duplicateProduct = (product: any) => {
     if (!canEdit) return;
@@ -286,7 +313,7 @@ export function StandardCustomProducts({ editable, editablePrices, commercialHea
     }
     const basePrice = draft.priceModel === 'quantity' ? Number(tiers.find((tier) => tier.qty === 1)?.pvp || draft.price) : Number(draft.price);
     if (isPublished && (pricesChanged || publishing) && !((pricesChanged ? basePrice : Number(original?.price)) > 0)) { setError('Configura una tarifa mayor que cero antes de publicar en la web y el cotizador.'); return; }
-    if (publishing && draft.images.length < 4) { setError('Agrega al menos 4 imágenes de referencia antes de publicar. Puedes guardar el borrador y completar la galería después.'); return; }
+    if (isPublished && canEdit && draft.images.length < 1) { setError('Agrega al menos 1 imagen de referencia antes de publicar (recomendado: 4). Puedes guardar el borrador y completar la galería después.'); return; }
     setBusy(true); setError(''); setNotice('');
     let uploadedPaths: string[] = [];
     let productPersisted = false;
@@ -374,8 +401,10 @@ export function StandardCustomProducts({ editable, editablePrices, commercialHea
       const removedPaths = previous.map((url: string) => url.split('/storage/v1/object/public/' + BUCKET + '/')[1]).filter((path: string | undefined): path is string => Boolean(path)).map(decodeURIComponent).filter((path: string) => !images.some((url) => url.endsWith(path)));
       if (canEdit && removedPaths.length) await supabase.storage.from(BUCKET).remove(removedPaths);
       uploadedPaths = [];
-      setNotice(canEdit ? (isPublished ? 'Producto actualizado y visible en la web y el cotizador.' : 'Borrador guardado. Aún no aparece en canales públicos.') : 'Tarifas del producto guardadas.');
-      closeDraft(true); await refresh(); await refreshRemote();
+      const savedMsg = canEdit ? (isPublished ? 'Producto actualizado y visible en la web y el cotizador.' : 'Borrador guardado. Aún no aparece en canales públicos.') : 'Tarifas del producto guardadas.';
+      setNotice(savedMsg);
+      toast.success(canEdit ? (isPublished ? 'Producto guardado y publicado' : 'Borrador guardado') : 'Tarifas guardadas');
+      void closeDraft(true); await refresh(); await refreshRemote();
     } catch (saveError: any) {
       if (uploadedPaths.length) await supabase.storage.from(BUCKET).remove(uploadedPaths);
       if (productPersisted) {
@@ -387,10 +416,26 @@ export function StandardCustomProducts({ editable, editablePrices, commercialHea
   };
 
   const retireProduct = async (product: any) => {
-    if (!canEdit || !supabase || !organizationId || !window.confirm(`¿Retirar “${product.name}” de la publicación? El registro se conservará para proteger ventas y operaciones anteriores.`)) return;
+    if (!canEdit || !supabase || !organizationId) return;
+    const confirmed = await confirm({
+      title: 'Retirar de publicación',
+      description: `“${product.name}” dejará de aparecer en canales públicos. El registro se conservará para proteger ventas y operaciones anteriores.`,
+      confirmLabel: 'Retirar',
+      cancelLabel: 'Cancelar',
+      tone: 'warning',
+    });
+    if (!confirmed) return;
     const { data, error: retireError } = await supabase.from('catalog_products').update({ is_published: false, updated_at: new Date().toISOString() }).eq('organization_id', organizationId).eq('id', product.id).select('id,updated_at').maybeSingle();
-    if (retireError || !data) { setError(`No se pudo retirar el producto. ${retireError?.message || 'Verifica tus permisos.'}`); return; }
-    setProducts((current) => current.map((row) => row.id === product.id ? { ...row, is_published: false, updated_at: data.updated_at } : row)); setNotice('Producto retirado de publicación. El historial se conserva.'); await refreshRemote();
+    if (retireError || !data) {
+      const msg = `No se pudo retirar el producto. ${retireError?.message || 'Verifica tus permisos.'}`;
+      setError(msg);
+      toast.error(msg);
+      return;
+    }
+    setProducts((current) => current.map((row) => row.id === product.id ? { ...row, is_published: false, updated_at: data.updated_at } : row));
+    setNotice('Producto retirado de publicación. El historial se conserva.');
+    toast.success('Producto retirado de publicación');
+    await refreshRemote();
   };
 
   const saveTemplate = async (event: React.FormEvent) => {
@@ -410,8 +455,17 @@ export function StandardCustomProducts({ editable, editablePrices, commercialHea
     if (removed?.file) { URL.revokeObjectURL(removed.src); pendingImageUrls.current.delete(removed.src); }
     setDraft((current) => current ? { ...current, images: current.images.filter((image) => image.id !== imageId) } : current);
   };
-  const closeDraft = (force = false) => {
-    if (!force && draftDirtyRef.current && !window.confirm('Hay cambios sin guardar. ¿Cerrar y descartarlos?')) return;
+  const closeDraft = async (force = false) => {
+    if (!force && draftDirtyRef.current) {
+      const confirmed = await confirm({
+        title: 'Descartar cambios',
+        description: 'Tienes cambios sin guardar en este producto. Si cierras ahora, se perderán.',
+        confirmLabel: 'Descartar',
+        cancelLabel: 'Seguir editando',
+        tone: 'warning',
+      });
+      if (!confirmed) return;
+    }
     pendingImageUrls.current.forEach((url) => URL.revokeObjectURL(url));
     pendingImageUrls.current.clear();
     editorBaselineRef.current = '';
@@ -428,9 +482,20 @@ export function StandardCustomProducts({ editable, editablePrices, commercialHea
   };
 
   return <section className="standard-products panel" aria-labelledby="standard-products-title">
-    <header className="standard-products-heading"><div><span className="eyebrow">CATÁLOGO · PERSONALIZADOS</span><h2 id="standard-products-title">Productos estándar para venta</h2><p>Crea modelos que se reutilizan al cotizar y vender: precios fijos o por cantidad, especificaciones y opciones que cambian en cada pedido.</p><div className="standard-products-metrics" aria-label="Resumen de productos estándar"><span><b>{loadingProducts || productsLoadError ? '—' : products.length}</b>modelos</span><span><b>{loadingProducts || productsLoadError ? '—' : publishedCount}</b>publicados</span><span><b>{loadingProducts || productsLoadError ? '—' : draftCount}</b>borradores</span></div></div>{canEdit && <button className="button button-dark" type="button" onClick={() => openEdit()}><PackagePlus size={16}/> Nuevo producto</button>}</header>
-    {notice && <p className="standard-products-notice" role="status">{notice}</p>}{error && !draft && <p className="standard-products-error" role="alert">{error}</p>}
-    <div className="standard-products-separation"><b>Catálogo de venta</b><span>Las plantillas aquí no representan existencias físicas ni generan movimientos de stock.</span></div>
+    <header className="standard-products-heading">
+      <div>
+        <h2 id="standard-products-title">Modelos estándar para venta</h2>
+        <p>Plantillas reutilizables al cotizar y vender con precio fijo o escalas por cantidad.</p>
+        <div className="standard-products-metrics" aria-label="Resumen de productos estándar">
+          <span><b>{loadingProducts || productsLoadError ? '—' : products.length}</b>modelos</span>
+          <span><b>{loadingProducts || productsLoadError ? '—' : publishedCount}</b>publicados</span>
+          <span><b>{loadingProducts || productsLoadError ? '—' : draftCount}</b>borradores</span>
+        </div>
+      </div>
+      {canEdit && <button className="button button-dark" type="button" onClick={() => openEdit()}><PackagePlus size={16} strokeWidth={1.6} aria-hidden="true"/> Nuevo producto</button>}
+    </header>
+    {notice && <p className="standard-products-notice" role="status">{notice}</p>}
+    {error && !draft && <p className="standard-products-error" role="alert">{error}</p>}
     <div className="standard-products-filter-bar">
       <div className="standard-products-search">
         <input aria-label="Buscar productos estándar" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar producto estándar por nombre, SKU o categoría…"/>
@@ -498,49 +563,84 @@ export function StandardCustomProducts({ editable, editablePrices, commercialHea
     {canManageRoutes && <details className="standard-workflow-builder"><summary><Plus size={15}/> Crear ruta de producción por áreas</summary><p>Estas etapas se copian al trabajo que se genere desde cada venta; las tareas ya creadas conservan su secuencia.</p><form onSubmit={saveTemplate}><label>Nombre de la ruta<input required minLength={3} maxLength={100} value={templateName} onChange={(event) => setTemplateName(event.target.value)} placeholder="Recuerdo de acrílico personalizado"/></label><div className="standard-workflow-steps">{steps.map((step, index) => <div key={index}><select aria-label={'Área de etapa ' + (index + 1)} value={step.area} onChange={(event) => setSteps((old) => old.map((row, rowIndex) => rowIndex === index ? { ...row, area: event.target.value } : row))}>{AREAS.map((area) => <option key={area.code} value={area.code}>{area.name}</option>)}</select><input aria-label={'Nombre de etapa ' + (index + 1)} value={step.title} maxLength={140} onChange={(event) => setSteps((old) => old.map((row, rowIndex) => rowIndex === index ? { ...row, title: event.target.value } : row))}/><button type="button" aria-label={'Eliminar etapa ' + (index + 1)} disabled={steps.length === 1} onClick={() => setSteps((old) => old.filter((_, rowIndex) => rowIndex !== index))}><Trash2 size={14}/></button></div>)}</div><div className="standard-workflow-actions"><button className="button button-outline" type="button" disabled={steps.length >= 16} onClick={() => setSteps((old) => [...old, { area: 'TAL', title: '' }])}><Plus size={14}/> Añadir etapa</button><button className="button button-dark" type="submit" disabled={busy}><Save size={14}/> Guardar ruta</button></div></form></details>}
 
     <CatalogProductDetailDialog product={detailProduct} onClose={() => setDetailProduct(null)} onEdit={detailProduct?.product_kind === 'standard_custom' && (canEdit || canEditPrices) ? () => { const product = detailProduct; setDetailProduct(null); if (product) openEdit(product); } : undefined} onDuplicate={detailProduct?.product_kind === 'standard_custom' && canEdit ? () => { const product = detailProduct; setDetailProduct(null); if (product) duplicateProduct(product); } : undefined}/>
-    {draft && (canEdit || (draft.id && canEditPrices)) && <div className="standard-product-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) closeDraft(); }}><form ref={editorRef} className="standard-product-editor" role="dialog" aria-modal="true" onSubmit={save} onPaste={paste} aria-labelledby="standard-product-editor-title" aria-describedby="standard-product-editor-description">
-      <header><div><span className="eyebrow">PRODUCTO REUTILIZABLE · SIN STOCK FÍSICO</span><h3 id="standard-product-editor-title">{draft.id ? (canEdit ? 'Editar producto estándar' : 'Editar tarifas del producto') : 'Nuevo producto estándar'}</h3><p id="standard-product-editor-description">Define el modelo base y los datos que podrán cambiar en cada pedido.</p></div><button type="button" aria-label="Cerrar editor de producto" disabled={busy} onClick={() => closeDraft()}><X size={18}/></button></header>
-      {canEdit && <nav className="standard-editor-nav" aria-label="Secciones de la ficha">
-        <button type="button" onClick={() => jumpToSection('standard-identity-fields', 'standard-identity-title')}><span>01</span> Identidad</button>
-        <button type="button" onClick={() => jumpToSection('standard-spec-fields', 'standard-specs-title')}><span>02</span> Detalles</button>
-        <button type="button" onClick={() => jumpToSection('standard-sales-fields', 'standard-sales-title')}><span>03</span> Venta y precio</button>
-        <button type="button" onClick={() => jumpToSection('standard-publication-fields', 'standard-publication-title')}><span>04</span> Producción</button>
-        <button type="button" onClick={() => jumpToSection('standard-gallery', 'standard-gallery-title')}><span>05</span> Galería</button>
-      </nav>}
-      {canEdit && <>
-      <section className="standard-editor-section" id="standard-identity-fields" aria-labelledby="standard-identity-title"><header><span>01</span><div><h4 id="standard-identity-title" tabIndex={-1}>Identidad del producto</h4><p>Nombre, clasificación y código que usarán el catálogo, POS y cotizador.</p></div></header><div className="standard-product-fields">
-        <label>SKU / código de identificación<input readOnly value={draft.sku} placeholder="Se asignará al guardar"/><small>El código queda fijo y sirve como ID en el catálogo, el sitio web, el cotizador y las operaciones.</small>{draft.sku ? <CatalogProductBarcodePreview sku={draft.sku}/> : <small>Al guardar, el catálogo asignará el SKU y generará su código de barras automáticamente.</small>}</label>
-      <label>Nombre del modelo <span className="standard-required-label">Requerido</span><input required maxLength={140} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} placeholder="Lámpara personalizada de acrílico"/></label>
-      {loadingProducts && <p className="standard-products-notice" role="status">Comprobando SKU y nombre en el catálogo…</p>}
-      {catalogIdentityError && <p className="standard-products-error" role="alert">{catalogIdentityError}</p>}
-      {identityCollision && <div className="standard-products-error standard-identity-collision" role="alert" style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, minWidth: 0, overflowWrap: 'anywhere' }}><span style={{ minWidth: 0, flex: '1 1 220px' }}>Ya existe “{identityCollision.record.name}” con el mismo SKU o nombre normalizado. Cambia el nombre antes de guardar.</span><button type="button" className="button button-outline" onClick={() => { setDraft(null); setDetailProduct(identityCollision.record); }}>Abrir ficha existente</button></div>}
-        <label>Categoría<input maxLength={90} value={draft.category} onChange={(event) => setDraft({ ...draft, category: event.target.value })}/></label>
-      </div></section>
-      <section className="standard-editor-section" id="standard-spec-fields" aria-labelledby="standard-specs-title"><header><span>02</span><div><h4 id="standard-specs-title" tabIndex={-1}>Descripción y especificaciones</h4><p>Detalla únicamente opciones y características confirmadas del producto.</p></div></header><div className="standard-product-fields">
-        <label className="wide">Descripción<textarea rows={3} maxLength={1500} value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} placeholder="Lámpara de acrílico cortada a láser con base iluminada…"/></label>
-        <label>Materiales<textarea rows={2} maxLength={800} value={draft.materials} onChange={(event) => setDraft({ ...draft, materials: event.target.value })} placeholder="Acrílico de 3 mm; base de madera"/><small>Separa varios materiales por coma o línea.</small></label>
-        <label>Colores disponibles<textarea rows={2} maxLength={500} value={draft.colors} onChange={(event) => setDraft({ ...draft, colors: event.target.value })} placeholder="Transparente, blanco, negro"/><small>Especifica opciones confirmadas para este modelo.</small></label>
-        <label>Medidas<input maxLength={300} value={draft.dimensions} onChange={(event) => setDraft({ ...draft, dimensions: event.target.value })} placeholder="20 × 15 cm · base de 12 cm"/></label>
-        <label>Personalización por pedido<input maxLength={300} value={draft.personalization} onChange={(event) => setDraft({ ...draft, personalization: event.target.value })} placeholder="Nombres de la pareja para grabar"/><small>Describe qué datos deben cambiar al preparar cada venta.</small></label>
-      </div></section>
-      </>}
-      <section className="standard-editor-section" id="standard-sales-fields" aria-labelledby="standard-sales-title"><header><span>03</span><div><h4 id="standard-sales-title" tabIndex={-1}>Venta y precio</h4><p>Estos valores alimentan los cálculos existentes de cotizador y POS.</p></div></header><div className="standard-product-fields">
-        <label>Tipo de cálculo<select disabled={!canEditPrices} value={draft.calcType} onChange={(event) => setDraft({ ...draft, calcType: event.target.value as ProductDraft['calcType'] })}><option value="unit">Por unidad / cantidad</option><option value="m2">Por m²</option></select></label>
-        <label>Modelo de precio<select disabled={!canEditPrices} value={draft.priceModel} onChange={(event) => setDraft((current) => { if (!current) return current; const priceModel = event.target.value as ProductDraft['priceModel']; const firstPrice = current.priceTiers[0]?.price || current.price; return { ...current, priceModel, price: priceModel === 'fixed' ? (current.price || firstPrice) : current.price, priceTiers: priceModel === 'quantity' && !current.priceTiers[0]?.price ? [{ ...current.priceTiers[0], price: current.price }, ...current.priceTiers.slice(1)] : current.priceTiers }; })}><option value="fixed">Precio fijo</option><option value="quantity">Precio variable por cantidad</option></select><small>Usa el mismo cálculo que ya leen el cotizador y el POS.</small></label>
-        {draft.priceModel === 'fixed' ? <label>Precio fijo {draft.calcType === 'm2' ? 'por m²' : 'por unidad'} · USD<input type="number" min="0" step="0.01" required={draft.published && canEditPrices} disabled={!canEditPrices} value={draft.price} onChange={(event) => setDraft({ ...draft, price: event.target.value })} placeholder="Configura antes de publicar"/><small>Necesitas una tarifa mayor que cero para publicar.</small></label> : <div className="standard-price-tiers wide"><div className="standard-price-tiers-heading"><div><b>Precios por cantidad</b><small>Define el precio que se aplica desde cada cantidad indicada.</small></div><button type="button" className="button button-outline" disabled={!canEditPrices} onClick={() => setDraft((current) => current ? { ...current, priceTiers: [...current.priceTiers, { qty: '', price: '' }] } : current)}><Plus size={14}/> Añadir escala</button></div><div className="standard-price-tier-list">{draft.priceTiers.map((tier, index) => <div className="standard-price-tier-row" key={index}><label>{draft.calcType === 'm2' ? 'Desde m²' : 'Desde unidades'}<input type="number" min={draft.calcType === 'm2' ? '0.01' : '1'} step={draft.calcType === 'm2' ? '0.01' : '1'} required={draft.published && canEditPrices} disabled={!canEditPrices} value={tier.qty} onChange={(event) => updateTier(index, 'qty', event.target.value)}/></label><label>{draft.calcType === 'm2' ? 'Precio por m² · USD' : 'Precio por unidad · USD'}<input type="number" min="0" step="0.01" required={draft.published && canEditPrices} disabled={!canEditPrices} value={tier.price} onChange={(event) => updateTier(index, 'price', event.target.value)}/></label><button type="button" aria-label={'Eliminar escala ' + (index + 1)} disabled={draft.priceTiers.length <= 1 || !canEditPrices} onClick={() => setDraft((current) => current ? { ...current, priceTiers: current.priceTiers.filter((_, rowIndex) => rowIndex !== index) } : current)}><Trash2 size={14}/></button></div>)}</div><p>La primera escala debe empezar en 1. Para cambiar de precio, agrega otra cantidad mínima; el cotizador tomará la escala correspondiente.</p></div>}
-      </div></section>
-      {canEdit && <>
-      <section className="standard-editor-section" id="standard-publication-fields" aria-labelledby="standard-publication-title"><header><span>04</span><div><h4 id="standard-publication-title" tabIndex={-1}>Producción y publicación</h4><p>Define la ruta sugerida y el estado visible del modelo.</p></div></header><div className="standard-product-fields">
-        <label>Ruta predeterminada<select disabled={!canManageRoutes} value={draft.route} onChange={(event) => setDraft({ ...draft, route: event.target.value })}><option value="">Asesoría define la ruta</option>{templates.map((template) => <option key={template.code} value={template.code}>{template.name}</option>)}</select><small>Para asignar rutas necesitas permisos de Ventas y Taller.</small></label>
-        <label className="standard-publish"><input type="checkbox" disabled={!canPublish && !products.some((product) => product.id === draft.id && product.is_published)} checked={draft.published} onChange={(event) => setDraft({ ...draft, published: event.target.checked })}/><span><b>Publicar en sitio web y cotizador</b><small>Al publicarlo, el precio y la descripción estarán disponibles en canales públicos.</small></span></label>
-      </div></section>
-      <div id="standard-gallery" className={`standard-image-drop${draggingImages ? ' is-dragging' : ''}`} tabIndex={0} onPaste={paste} onDragOver={(event) => { event.preventDefault(); if (!busy) setDraggingImages(true); }} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDraggingImages(false); }} onDrop={(event) => { event.preventDefault(); setDraggingImages(false); if (!busy) addFiles(event.dataTransfer.files); }} onClick={() => { if (!busy) document.getElementById('standard-product-file-input')?.click(); }}><ImagePlus size={19}/><b id="standard-gallery-title" tabIndex={-1}>Portada y galería</b><span><ClipboardPaste size={13}/> Pega con Ctrl + V, arrastra o selecciona archivos</span><small className="standard-image-guidance">{draft.images.length}/10 imágenes · Agrega 4 antes de publicar por primera vez.</small><div className="standard-image-actions"><button type="button" className="button button-outline" disabled={busy} onClick={(event) => { event.stopPropagation(); void pasteFromSystemClipboard(); }}><ClipboardPaste size={14}/> Pegar imagen</button><button type="button" className="button button-outline" disabled={busy} onClick={(event) => { event.stopPropagation(); document.getElementById('standard-product-file-input')?.click(); }}><Upload size={14}/> Subir imagen</button></div><input id="standard-product-file-input" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden disabled={busy} onClick={(event) => event.stopPropagation()} onChange={(event) => { if (event.target.files) addFiles(event.target.files); event.currentTarget.value = ''; }}/></div>
-      {imageMessage && <p className="standard-products-notice" role="status">{imageMessage}</p>}
-      <div className="standard-image-grid">{draft.images.map((image, index) => <figure key={image.id} className={index === 0 ? 'is-cover' : ''}><img src={image.src} alt={'Imagen ' + (index + 1)}/><figcaption><span>{index === 0 ? 'Portada' : `Imagen ${index + 1}`}</span><div><button type="button" disabled={busy || index === 0} aria-label={'Mover imagen ' + (index + 1) + ' antes'} title="Mover antes" onClick={() => setDraft((current) => { if (!current || index === 0) return current; const images = [...current.images]; [images[index - 1], images[index]] = [images[index], images[index - 1]]; return { ...current, images }; })}><ArrowUp size={13}/></button><button type="button" disabled={busy || index === draft.images.length - 1} aria-label={'Mover imagen ' + (index + 1) + ' después'} title="Mover después" onClick={() => setDraft((current) => { if (!current || index >= current.images.length - 1) return current; const images = [...current.images]; [images[index], images[index + 1]] = [images[index + 1], images[index]]; return { ...current, images }; })}><ArrowDown size={13}/></button><button type="button" disabled={busy} className={index === 0 ? 'cover' : ''} onClick={() => setDraft((current) => current ? { ...current, images: [image, ...current.images.filter((row) => row.id !== image.id)] } : current)}>{index === 0 ? 'Portada' : 'Elegir portada'}</button><button type="button" disabled={busy} aria-label={'Quitar imagen ' + (index + 1)} onClick={() => removeImage(image.id)}><Trash2 size={13}/></button></div></figcaption></figure>)}</div>
-      </>}
-      {error && <p className="standard-products-error" role="alert">{error}</p>}
-      <footer><span className="standard-editor-footer-note" aria-live="polite"><Upload size={13}/><span>{draft.images.length}/10 imágenes · Se comprimen y guardan en la biblioteca del catálogo.</span></span><button className="button button-dark" type="submit" disabled={busy || loadingProducts || Boolean(identityCollision) || Boolean(catalogIdentityError)}><Save size={15}/>{busy ? 'Guardando…' : !canEdit ? 'Guardar tarifas' : draft.published ? 'Guardar y publicar' : 'Guardar borrador'}</button></footer>
-    </form></div>}
+    <Dialog
+      open={Boolean(draft && (canEdit || (draft.id && canEditPrices)))}
+      onOpenChange={(open) => { if (!open && !busy) void closeDraft(); }}
+      size="xl"
+      busy={busy}
+      closeOnEscape={!busy}
+      closeOnOverlayClick={!busy}
+      className="standard-product-dialog"
+      title={draft?.id ? (canEdit ? 'Editar producto estándar' : 'Editar tarifas del producto') : 'Nuevo producto estándar'}
+      description="Define el modelo base y los datos que podrán cambiar en cada pedido."
+      footer={draft ? (
+        <div className="standard-dialog-footer">
+          <span className="standard-editor-footer-note" aria-live="polite">
+            <Upload size={14} strokeWidth={1.6} aria-hidden="true"/>
+            <span>{draft.images.length}/10 imágenes. Se comprimen y guardan en la biblioteca del catálogo.</span>
+          </span>
+          <button
+            className="button button-dark"
+            type="submit"
+            form="standard-product-editor-form"
+            disabled={busy || loadingProducts || Boolean(identityCollision) || Boolean(catalogIdentityError)}
+          >
+            <Save size={15} strokeWidth={1.6} aria-hidden="true"/>
+            {busy ? 'Guardando…' : !canEdit ? 'Guardar tarifas' : draft.published ? 'Guardar y publicar' : 'Guardar borrador'}
+          </button>
+        </div>
+      ) : undefined}
+    >
+      {draft && (canEdit || (draft.id && canEditPrices)) && (
+        <form ref={editorRef} id="standard-product-editor-form" className="standard-product-editor-body" onSubmit={save} onPaste={paste}>
+          {canEdit && (
+            <nav className="standard-editor-nav" aria-label="Secciones de la ficha">
+              <button type="button" onClick={() => jumpToSection('standard-identity-fields', 'standard-identity-title')}>Identidad</button>
+              <button type="button" onClick={() => jumpToSection('standard-spec-fields', 'standard-specs-title')}>Detalles</button>
+              <button type="button" onClick={() => jumpToSection('standard-sales-fields', 'standard-sales-title')}>Venta y precio</button>
+              <button type="button" onClick={() => jumpToSection('standard-publication-fields', 'standard-publication-title')}>Producción</button>
+              <button type="button" onClick={() => jumpToSection('standard-gallery', 'standard-gallery-title')}>Galería</button>
+            </nav>
+          )}
+          {canEdit && (
+            <>
+              <section className="standard-editor-section" id="standard-identity-fields" aria-labelledby="standard-identity-title"><header><div><h4 id="standard-identity-title" tabIndex={-1}>Identidad del producto</h4><p>Nombre, clasificación y código que usarán el catálogo, POS y cotizador.</p></div></header><div className="standard-product-fields">
+                <label>SKU / código de identificación<input readOnly value={draft.sku} placeholder="Se asignará al guardar"/><small>El código queda fijo y sirve como ID en el catálogo, el sitio web, el cotizador y las operaciones.</small>{draft.sku ? <CatalogProductBarcodePreview sku={draft.sku}/> : <small>Al guardar, el catálogo asignará el SKU y generará su código de barras automáticamente.</small>}</label>
+                <label>Nombre del modelo <span className="standard-required-label">Requerido</span><input required maxLength={140} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} placeholder="Lámpara personalizada de acrílico"/></label>
+                {loadingProducts && <p className="standard-products-notice" role="status">Comprobando SKU y nombre en el catálogo…</p>}
+                {catalogIdentityError && <p className="standard-products-error" role="alert">{catalogIdentityError}</p>}
+                {identityCollision && <div className="standard-products-error standard-identity-collision" role="alert"><span className="standard-identity-collision-text">Ya existe “{identityCollision.record.name}” con el mismo SKU o nombre normalizado. Cambia el nombre antes de guardar.</span><button type="button" className="button button-outline" onClick={() => { setDraft(null); setDetailProduct(identityCollision.record); }}>Abrir ficha existente</button></div>}
+                <label>Categoría<input maxLength={90} value={draft.category} onChange={(event) => setDraft({ ...draft, category: event.target.value })}/></label>
+              </div></section>
+              <section className="standard-editor-section" id="standard-spec-fields" aria-labelledby="standard-specs-title"><header><div><h4 id="standard-specs-title" tabIndex={-1}>Descripción y especificaciones</h4><p>Detalla únicamente opciones y características confirmadas del producto.</p></div></header><div className="standard-product-fields">
+                <label className="wide">Descripción<textarea rows={3} maxLength={1500} value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} placeholder="Lámpara de acrílico cortada a láser con base iluminada…"/></label>
+                <label>Materiales<textarea rows={2} maxLength={800} value={draft.materials} onChange={(event) => setDraft({ ...draft, materials: event.target.value })} placeholder="Acrílico de 3 mm; base de madera"/><small>Separa varios materiales por coma o línea.</small></label>
+                <label>Colores disponibles<textarea rows={2} maxLength={500} value={draft.colors} onChange={(event) => setDraft({ ...draft, colors: event.target.value })} placeholder="Transparente, blanco, negro"/><small>Especifica opciones confirmadas para este modelo.</small></label>
+                <label>Medidas<input maxLength={300} value={draft.dimensions} onChange={(event) => setDraft({ ...draft, dimensions: event.target.value })} placeholder="20 × 15 cm · base de 12 cm"/></label>
+                <label>Personalización por pedido<input maxLength={300} value={draft.personalization} onChange={(event) => setDraft({ ...draft, personalization: event.target.value })} placeholder="Nombres de la pareja para grabar"/><small>Describe qué datos deben cambiar al preparar cada venta.</small></label>
+              </div></section>
+            </>
+          )}
+          <section className="standard-editor-section" id="standard-sales-fields" aria-labelledby="standard-sales-title"><header><div><h4 id="standard-sales-title" tabIndex={-1}>Venta y precio</h4><p>Estos valores alimentan los cálculos existentes de cotizador y POS.</p></div></header><div className="standard-product-fields">
+            <label>Tipo de cálculo<select disabled={!canEditPrices} value={draft.calcType} onChange={(event) => setDraft({ ...draft, calcType: event.target.value as ProductDraft['calcType'] })}><option value="unit">Por unidad / cantidad</option><option value="m2">Por m²</option></select></label>
+            <label>Modelo de precio<select disabled={!canEditPrices} value={draft.priceModel} onChange={(event) => setDraft((current) => { if (!current) return current; const priceModel = event.target.value as ProductDraft['priceModel']; const firstPrice = current.priceTiers[0]?.price || current.price; return { ...current, priceModel, price: priceModel === 'fixed' ? (current.price || firstPrice) : current.price, priceTiers: priceModel === 'quantity' && !current.priceTiers[0]?.price ? [{ ...current.priceTiers[0], price: current.price }, ...current.priceTiers.slice(1)] : current.priceTiers }; })}><option value="fixed">Precio fijo</option><option value="quantity">Precio variable por cantidad</option></select><small>Usa el mismo cálculo que ya leen el cotizador y el POS.</small></label>
+            {draft.priceModel === 'fixed' ? <label>Precio fijo {draft.calcType === 'm2' ? 'por m²' : 'por unidad'} · USD<input type="number" min="0" step="0.01" required={draft.published && canEditPrices} disabled={!canEditPrices} value={draft.price} onChange={(event) => setDraft({ ...draft, price: event.target.value })} placeholder="Configura antes de publicar"/><small>Necesitas una tarifa mayor que cero para publicar.</small></label> : <div className="standard-price-tiers wide"><div className="standard-price-tiers-heading"><div><b>Precios por cantidad</b><small>Define el precio que se aplica desde cada cantidad indicada.</small></div><button type="button" className="button button-outline" disabled={!canEditPrices} onClick={() => setDraft((current) => current ? { ...current, priceTiers: [...current.priceTiers, { qty: '', price: '' }] } : current)}><Plus size={14}/> Añadir escala</button></div><div className="standard-price-tier-list">{draft.priceTiers.map((tier, index) => <div className="standard-price-tier-row" key={index}><label>{draft.calcType === 'm2' ? 'Desde m²' : 'Desde unidades'}<input type="number" min={draft.calcType === 'm2' ? '0.01' : '1'} step={draft.calcType === 'm2' ? '0.01' : '1'} required={draft.published && canEditPrices} disabled={!canEditPrices} value={tier.qty} onChange={(event) => updateTier(index, 'qty', event.target.value)}/></label><label>{draft.calcType === 'm2' ? 'Precio por m² · USD' : 'Precio por unidad · USD'}<input type="number" min="0" step="0.01" required={draft.published && canEditPrices} disabled={!canEditPrices} value={tier.price} onChange={(event) => updateTier(index, 'price', event.target.value)}/></label><button type="button" aria-label={'Eliminar escala ' + (index + 1)} disabled={draft.priceTiers.length <= 1 || !canEditPrices} onClick={() => setDraft((current) => current ? { ...current, priceTiers: current.priceTiers.filter((_, rowIndex) => rowIndex !== index) } : current)}><Trash2 size={14}/></button></div>)}</div><p>La primera escala debe empezar en 1. Para cambiar de precio, agrega otra cantidad mínima; el cotizador tomará la escala correspondiente.</p></div>}
+          </div></section>
+          {canEdit && (
+            <>
+              <section className="standard-editor-section" id="standard-publication-fields" aria-labelledby="standard-publication-title"><header><div><h4 id="standard-publication-title" tabIndex={-1}>Producción y publicación</h4><p>Define la ruta sugerida y el estado visible del modelo.</p></div></header><div className="standard-product-fields">
+                <label>Ruta predeterminada<select disabled={!canManageRoutes} value={draft.route} onChange={(event) => setDraft({ ...draft, route: event.target.value })}><option value="">Asesoría define la ruta</option>{templates.map((template) => <option key={template.code} value={template.code}>{template.name}</option>)}</select><small>Para asignar rutas necesitas permisos de Ventas y Taller.</small></label>
+                <label className="standard-publish"><input type="checkbox" disabled={!canPublish && !products.some((product) => product.id === draft.id && product.is_published)} checked={draft.published} onChange={(event) => setDraft({ ...draft, published: event.target.checked })}/><span><b>Publicar en sitio web y cotizador</b><small>Al publicarlo, el precio y la descripción estarán disponibles en canales públicos.</small></span></label>
+              </div></section>
+              <section id="standard-gallery" className={`standard-image-drop${draggingImages ? ' is-dragging' : ''}`} aria-labelledby="standard-gallery-title" onPaste={paste} onDragOver={(event) => { event.preventDefault(); if (!busy) setDraggingImages(true); }} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDraggingImages(false); }} onDrop={(event) => { event.preventDefault(); setDraggingImages(false); if (!busy) addFiles(event.dataTransfer.files); }}><ImagePlus size={20} strokeWidth={1.6} aria-hidden="true"/><h4 id="standard-gallery-title" tabIndex={-1}>Portada y galería</h4><span><ClipboardPaste size={14} strokeWidth={1.6} aria-hidden="true"/> Pega con Ctrl + V, arrastra o selecciona archivos</span><small className="standard-image-guidance">{draft.images.length}/10 imágenes. Agrega al menos 1 imagen antes de publicar (recomendado: 4).</small><div className="standard-image-actions"><button type="button" className="button button-outline" disabled={busy} onClick={() => void pasteFromSystemClipboard()}><ClipboardPaste size={15} strokeWidth={1.6} aria-hidden="true"/> Pegar imagen</button><button type="button" className="button button-outline" disabled={busy} onClick={() => fileInputRef.current?.click()}><Upload size={15} strokeWidth={1.6} aria-hidden="true"/> Subir imagen</button></div><input ref={fileInputRef} id="standard-product-file-input" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden disabled={busy} onChange={(event) => { if (event.target.files) addFiles(event.target.files); event.currentTarget.value = ''; }}/></section>
+              {imageMessage && <p className="standard-products-notice" role="status">{imageMessage}</p>}
+              <div className="standard-image-grid">{draft.images.map((image, index) => <figure key={image.id} className={index === 0 ? 'is-cover' : ''}><img src={image.src} alt={'Imagen ' + (index + 1)}/><figcaption><span>{index === 0 ? 'Portada' : `Imagen ${index + 1}`}</span><div><button type="button" disabled={busy || index === 0} aria-label={'Mover imagen ' + (index + 1) + ' antes'} title="Mover antes" onClick={() => setDraft((current) => { if (!current || index === 0) return current; const images = [...current.images]; [images[index - 1], images[index]] = [images[index], images[index - 1]]; return { ...current, images }; })}><ArrowUp size={13}/></button><button type="button" disabled={busy || index === draft.images.length - 1} aria-label={'Mover imagen ' + (index + 1) + ' después'} title="Mover después" onClick={() => setDraft((current) => { if (!current || index >= current.images.length - 1) return current; const images = [...current.images]; [images[index], images[index + 1]] = [images[index + 1], images[index]]; return { ...current, images }; })}><ArrowDown size={13}/></button><button type="button" disabled={busy} className={index === 0 ? 'cover' : ''} onClick={() => setDraft((current) => current ? { ...current, images: [image, ...current.images.filter((row) => row.id !== image.id)] } : current)}>{index === 0 ? 'Portada' : 'Elegir portada'}</button><button type="button" disabled={busy} aria-label={'Quitar imagen ' + (index + 1)} onClick={() => removeImage(image.id)}><Trash2 size={13}/></button></div></figcaption></figure>)}</div>
+            </>
+          )}
+          {error && <p className="standard-products-error" role="alert">{error}</p>}
+        </form>
+      )}
+    </Dialog>
   </section>;
 }
 
