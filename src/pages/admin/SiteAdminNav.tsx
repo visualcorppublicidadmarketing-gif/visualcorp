@@ -1,10 +1,11 @@
 import { NavLink } from 'react-router-dom';
-import { ArrowUpRight, BookOpen, BriefcaseBusiness, Image, Newspaper, ShoppingBag } from 'lucide-react';
+import { ArrowUpRight, BookOpen, BriefcaseBusiness, Image, Newspaper, ShoppingBag, WalletCards } from 'lucide-react';
 import './site-admin.css';
 
 const SITE_WEB_TABS = [
   { to: '/admin/tienda', label: 'Tienda', icon: ShoppingBag },
   { to: '/admin/servicios', label: 'Servicios', icon: BriefcaseBusiness },
+  { to: '/admin/pagos', label: 'Pagos', icon: WalletCards },
 ];
 
 const CONTENT_TABS = [
@@ -25,6 +26,7 @@ const publicLinks: Record<string, { to: string; label: string; badge: string }> 
   '/admin/publicaciones': { to: '/publicaciones', label: 'Ver publicaciones', badge: 'Editorial' },
   '/admin/portafolio': { to: '/portafolio', label: 'Ver portafolio', badge: 'Galería' },
   '/admin/contacto': { to: '/#contacto', label: 'Ver contacto', badge: 'Canales' },
+  '/admin/pagos': { to: '/pagos', label: 'Ver pagos públicos', badge: 'Pagos' },
 };
 
 export function SiteAdminNav({ active }: { active: string }) {

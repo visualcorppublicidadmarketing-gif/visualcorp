@@ -1,7 +1,7 @@
 import {
   BookOpen, Boxes, BriefcaseBusiness, Calculator, ChartNoAxesCombined,
   CalendarClock, CalendarDays, ClipboardList, Database, FileText, FolderOpen, Globe2, History, Image, Inbox, LayoutDashboard, Megaphone,
-  Newspaper, Palette, Printer, ShieldCheck, ShoppingBag, ShoppingCart, Sparkles, Tag, Target, Truck, Users, Wallet, Radio, Workflow, MapPin, Monitor, Box, Eraser, Type, Wrench, Lightbulb, Layers3, Shapes, Download, type LucideIcon,
+  Newspaper, Palette, Printer, ShieldCheck, ShoppingBag, ShoppingCart, Sparkles, Tag, Target, Truck, Users, Wallet, WalletCards, Radio, Workflow, MapPin, Monitor, Box, Eraser, Type, Wrench, Lightbulb, Layers3, Shapes, Download, type LucideIcon,
 } from 'lucide-react';
 
 export type AppNavLink = {
@@ -190,6 +190,7 @@ export const workspaceNavigation: AppNavLink[] = [
   { to: '/admin/publicaciones', label: 'Publicaciones', icon: Newspaper, module: 'website', hiddenFromSidebar: true },
   { to: '/admin/portafolio', label: 'Portafolio', icon: Image, module: 'website', hiddenFromSidebar: true },
   { to: '/admin/contacto', label: 'Contacto web', icon: Users, module: 'website', hiddenFromSidebar: true },
+  { to: '/admin/pagos', label: 'Pagos web', icon: WalletCards, module: 'website' },
   { to: '/operaciones/personal', label: 'Personal', icon: Users, module: 'personnel' },
   { to: '/operaciones/equipo/horarios', label: 'Horarios y turnos', icon: CalendarClock, module: 'team_schedule' },
   { to: '/operaciones/manual-aprendizaje', label: 'Manuales y ayuda', icon: BookOpen, module: 'dashboard' },
@@ -208,7 +209,7 @@ export const workspaceNavGroups: AppNavGroup[] = [
   { id: 'catalog', label: 'Catálogo', icon: ShoppingBag, paths: ['/operaciones/catalogo', '/operaciones/servicios'] },
   { id: 'inventory-purchasing', label: 'Inventario y compras', icon: Boxes, paths: ['/operaciones/inventario', '/operaciones/solicitudes-compras', '/operaciones/compras', '/operaciones/equipos'] },
   { id: 'marketing', label: 'Marketing', icon: Megaphone, paths: ['/operaciones/marketing', '/operaciones/marketing/calendario', '/operaciones/marketing/campanas', '/operaciones/marketing/editor'] },
-  { id: 'website', label: 'Sitio Web y Contenido', icon: Globe2, paths: ['/admin/tienda', '/admin/servicios', '/admin/blog', '/admin/publicaciones', '/admin/portafolio', '/admin/sitio', '/admin/contenido', '/admin/contacto'] },
+  { id: 'website', label: 'Sitio Web y Contenido', icon: Globe2, paths: ['/admin/tienda', '/admin/servicios', '/admin/pagos', '/admin/blog', '/admin/publicaciones', '/admin/portafolio', '/admin/sitio', '/admin/contenido', '/admin/contacto'] },
   { id: 'commercial', label: 'Comercial, Equipo y Manuales', icon: BriefcaseBusiness, paths: ['/operaciones/pos', '/operaciones/cotizador', '/operaciones/calculadora-expres', '/operaciones/crm', '/operaciones/clientes', '/operaciones/trabajos/asesoria', '/seguimiento', '/operaciones/personal', '/operaciones/equipo/horarios', '/operaciones/manual-aprendizaje', '/admin/manual-aprendizaje', '/operaciones/equipo', '/operaciones/equipo/biblioteca-ui', '/operaciones/cambios', '/admin/sugerencias', '/admin/respaldo'] },
 ];
 
