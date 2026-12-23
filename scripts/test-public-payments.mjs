@@ -79,6 +79,7 @@ test('DEFAULT_RECEIPT_ADVISORS includes confirmed Visual Corp and Gigaprint What
   const gpPhones = DEFAULT_RECEIPT_ADVISORS.filter((a) => a.brand_scope === 'gigaprint').map((a) => a.phone);
   assert.deepEqual(vcPhones, ['0967872396', '0997078212', '0999430219', '0989260442']);
   assert.deepEqual(gpPhones, ['0993162667', '0959223222']);
+  assert.ok(DEFAULT_RECEIPT_ADVISORS.every((a) => a.is_active === true));
   assert.equal(formatEcuadorPhoneDisplay('0967872396'), '096 787 2396');
   assert.equal(formatEcuadorPhoneDisplay('+593993162667'), '099 316 2667');
 });

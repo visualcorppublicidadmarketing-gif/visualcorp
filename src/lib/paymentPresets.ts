@@ -29,6 +29,7 @@ export interface ReceiptAdvisorContact {
   label: string;
   phone: string;
   brand_scope: PaymentBrandScope;
+  is_active?: boolean;
 }
 
 export interface PaymentPageConfig {
@@ -43,12 +44,12 @@ export interface PaymentPageConfig {
 }
 
 export const DEFAULT_RECEIPT_ADVISORS: ReceiptAdvisorContact[] = [
-  { id: 'vc-1', label: 'Asesora 1', phone: '0967872396', brand_scope: 'visual_corp' },
-  { id: 'vc-2', label: 'Asesora 2', phone: '0997078212', brand_scope: 'visual_corp' },
-  { id: 'vc-3', label: 'Asesora 3', phone: '0999430219', brand_scope: 'visual_corp' },
-  { id: 'vc-4', label: 'Asesora 4', phone: '0989260442', brand_scope: 'visual_corp' },
-  { id: 'gp-1', label: 'Gigaprint · Asesora 1', phone: '0993162667', brand_scope: 'gigaprint' },
-  { id: 'gp-2', label: 'Gigaprint · Asesora 2', phone: '0959223222', brand_scope: 'gigaprint' },
+  { id: 'vc-1', label: 'Asesora 1', phone: '0967872396', brand_scope: 'visual_corp', is_active: true },
+  { id: 'vc-2', label: 'Asesora 2', phone: '0997078212', brand_scope: 'visual_corp', is_active: true },
+  { id: 'vc-3', label: 'Asesora 3', phone: '0999430219', brand_scope: 'visual_corp', is_active: true },
+  { id: 'vc-4', label: 'Asesora 4', phone: '0989260442', brand_scope: 'visual_corp', is_active: true },
+  { id: 'gp-1', label: 'Gigaprint · Asesora 1', phone: '0993162667', brand_scope: 'gigaprint', is_active: true },
+  { id: 'gp-2', label: 'Gigaprint · Asesora 2', phone: '0959223222', brand_scope: 'gigaprint', is_active: true },
 ];
 
 export interface PaymentPreset {

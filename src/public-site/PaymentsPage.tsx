@@ -81,7 +81,9 @@ export function PaymentsPage() {
   const receiptMailUrl = buildReceiptMailtoUrl(config.receiptEmail, activeBrandLabel);
 
   const visibleAdvisors = useMemo(() => {
-    const list = Array.isArray(config.receiptAdvisors) ? config.receiptAdvisors : [];
+    const list = (Array.isArray(config.receiptAdvisors) ? config.receiptAdvisors : []).filter(
+      (advisor) => advisor.is_active !== false,
+    );
     if (brandFilter === 'all') return list;
     return list.filter((advisor) => advisor.brand_scope === 'all' || advisor.brand_scope === brandFilter);
   }, [config.receiptAdvisors, brandFilter]);
@@ -209,6 +211,10 @@ export function PaymentsPage() {
                 onCopyError={handleCopyError}
               />
             ))}
+          </div>
+        ) : methods.length === 0 ? (
+          <div className="vc-payments-empty">
+            <p>Los métodos de pago en línea están temporalmente pausados. Escríbenos por WhatsApp para coordinar tu pago.</p>
           </div>
         ) : (
           <div className="vc-payments-empty">

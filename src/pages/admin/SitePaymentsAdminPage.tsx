@@ -37,6 +37,7 @@ import {
   fetchAdminPaymentsData,
   reorderPaymentMethods,
   savePaymentPageConfig,
+  setPaymentMethodsVisibility,
   uploadPaymentQrImage,
   upsertPaymentMethod,
 } from '../../lib/publicPaymentsRepository';
@@ -83,6 +84,8 @@ export function SitePaymentsAdminPage() {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [bulkBusy, setBulkBusy] = useState(false);
   const [draft, setDraft] = useState<PublicPaymentMethod>(() => createEmptyMethod(0));
   const [showPasteBox, setShowPasteBox] = useState(false);
   const [pasteText, setPasteText] = useState('');
@@ -319,11 +322,78 @@ export function SitePaymentsAdminPage() {
       );
       setMethods((current) => current.map((item) => (item.id === updated.id ? updated : item)));
       if (selectedId === updated.id) setDraft({ ...updated });
-      flash(updated.is_active ? `«${updated.label}» visible en /pagos.` : `«${updated.label}» pausado.`);
+      flash(updated.is_active ? `«${updated.label}» visible en /pagos.` : `«${updated.label}» oculto de /pagos.`);
     } catch (err: any) {
       setError(err?.message || 'No se pudo cambiar la visibilidad.');
     }
   };
+
+  const handleBulkVisibility = async (ids: string[], nextActive: boolean, label: string) => {
+    if (!canEdit || !tableReady || !ids.length) return;
+    setBulkBusy(true);
+    setError('');
+    try {
+      await setPaymentMethodsVisibility(ids, nextActive, organizationId);
+      const idSet = new Set(ids);
+      setMethods((current) =>
+        current.map((item) => (idSet.has(item.id) ? { ...item, is_active: nextActive } : item)),
+      );
+      if (selectedId && idSet.has(selectedId)) {
+        setDraft((d) => ({ ...d, is_active: nextActive }));
+      }
+      setSelectedIds(new Set());
+      flash(
+        nextActive
+          ? `${ids.length} ${label} ahora visibles en /pagos.`
+          : `${ids.length} ${label} ocultos de /pagos (conservados aquí).`,
+      );
+    } catch (err: any) {
+      setError(err?.message || 'No se pudo actualizar la visibilidad.');
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const toggleSelectRow = (id: string) => {
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelectAll = () => {
+    if (selectedIds.size === methods.length) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(methods.map((item) => item.id)));
+    }
+  };
+
+  const visibilityGroups = useMemo(() => {
+    const order: Array<{ kind: PaymentMethodKind; shortLabel: string }> = [
+      { kind: 'qr_wallet', shortLabel: 'Deuna / QR' },
+      { kind: 'bank_transfer', shortLabel: 'Transferencias' },
+      { kind: 'payment_link', shortLabel: 'Links' },
+      { kind: 'cash', shortLabel: 'Efectivo' },
+    ];
+    return order
+      .map(({ kind, shortLabel }) => {
+        const groupItems = methods.filter((m) => m.kind === kind);
+        return {
+          kind,
+          shortLabel,
+          ids: groupItems.map((m) => m.id),
+          count: groupItems.length,
+          hasActive: groupItems.some((m) => m.is_active),
+        };
+      })
+      .filter((group) => group.count > 0);
+  }, [methods]);
+
+  const anyMethodActive = methods.some((m) => m.is_active);
+  const activeMethodCount = methods.filter((m) => m.is_active).length;
 
   const handleMove = async (index: number, direction: -1 | 1) => {
     if (!canEdit || !tableReady) return;
@@ -347,8 +417,13 @@ export function SitePaymentsAdminPage() {
     if (!canEdit || !tableReady) return;
     try {
       await deletePaymentMethod(method.id, organizationId);
+      setMethods((current) => current.filter((item) => item.id !== method.id));
       const remaining = methods.filter((item) => item.id !== method.id);
-      setMethods(remaining);
+      setSelectedIds((current) => {
+        const next = new Set(current);
+        next.delete(method.id);
+        return next;
+      });
       setConfirmDeleteId(null);
       if (selectedId === method.id) {
         if (remaining.length) {
@@ -375,6 +450,7 @@ export function SitePaymentsAdminPage() {
           label: `Asesora ${(c.receiptAdvisors?.length || 0) + 1}`,
           phone: '',
           brand_scope: 'visual_corp',
+          is_active: true,
         },
       ],
     }));
@@ -382,7 +458,7 @@ export function SitePaymentsAdminPage() {
 
   const handleUpdateAdvisor = (
     id: string,
-    patch: Partial<{ label: string; phone: string; brand_scope: PaymentBrandScope }>,
+    patch: Partial<{ label: string; phone: string; brand_scope: PaymentBrandScope; is_active: boolean }>,
   ) => {
     setConfig((c) => ({
       ...c,
@@ -541,9 +617,111 @@ export function SitePaymentsAdminPage() {
 
           <div className="pm-admin-panel">
             <div className="pm-admin-panel-head">
-              <h2>Métodos configurados ({methods.length})</h2>
-              <span className="pm-admin-muted-text">El orden aquí es el que ve el cliente</span>
+              <div>
+                <h2>Métodos configurados ({methods.length})</h2>
+                <span className="pm-admin-muted-text">
+                  {activeMethodCount} visibles · {methods.length - activeMethodCount} ocultos en /pagos
+                </span>
+              </div>
+              {methods.length > 1 && (
+                <button
+                  type="button"
+                  className="pm-admin-link-btn"
+                  onClick={toggleSelectAll}
+                  disabled={!canEdit || !tableReady}
+                >
+                  {selectedIds.size === methods.length ? 'Deseleccionar todos' : 'Seleccionar todos'}
+                </button>
+              )}
             </div>
+
+            {methods.length > 0 && (
+              <div className="pm-admin-vis-bar" aria-label="Acciones rápidas de visibilidad">
+                <span className="pm-admin-vis-label">Visibilidad rápida:</span>
+                <button
+                  type="button"
+                  className={`pm-admin-vis-chip ${anyMethodActive ? '' : 'is-hidden-state'}`}
+                  disabled={!canEdit || !tableReady || bulkBusy}
+                  onClick={() =>
+                    void handleBulkVisibility(
+                      methods.map((m) => m.id),
+                      !anyMethodActive,
+                      methods.length === 1 ? 'método' : 'métodos',
+                    )
+                  }
+                >
+                  {anyMethodActive ? <EyeOff size={13} aria-hidden="true" /> : <Eye size={13} aria-hidden="true" />}
+                  <span>{anyMethodActive ? 'Ocultar todos' : 'Mostrar todos'}</span>
+                </button>
+                {visibilityGroups.map((group) => (
+                  <button
+                    key={group.kind}
+                    type="button"
+                    className={`pm-admin-vis-chip ${group.hasActive ? '' : 'is-hidden-state'}`}
+                    disabled={!canEdit || !tableReady || bulkBusy}
+                    onClick={() =>
+                      void handleBulkVisibility(
+                        group.ids,
+                        !group.hasActive,
+                        group.count === 1 ? `método de ${group.shortLabel}` : `métodos de ${group.shortLabel}`,
+                      )
+                    }
+                  >
+                    {group.hasActive ? <EyeOff size={13} aria-hidden="true" /> : <Eye size={13} aria-hidden="true" />}
+                    <span>
+                      {group.hasActive ? `Ocultar ${group.shortLabel}` : `Mostrar ${group.shortLabel}`} ({group.count})
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {selectedIds.size > 0 && (
+              <div className="pm-admin-selection-bar" role="region" aria-label="Acciones para seleccionados">
+                <strong>
+                  {selectedIds.size} {selectedIds.size === 1 ? 'seleccionado' : 'seleccionados'}
+                </strong>
+                <div className="pm-admin-selection-actions">
+                  <button
+                    type="button"
+                    className="pm-admin-btn"
+                    disabled={!canEdit || !tableReady || bulkBusy}
+                    onClick={() =>
+                      void handleBulkVisibility(
+                        Array.from(selectedIds),
+                        false,
+                        selectedIds.size === 1 ? 'método seleccionado' : 'métodos seleccionados',
+                      )
+                    }
+                  >
+                    <EyeOff size={14} aria-hidden="true" />
+                    <span>Ocultar seleccionados</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="pm-admin-btn"
+                    disabled={!canEdit || !tableReady || bulkBusy}
+                    onClick={() =>
+                      void handleBulkVisibility(
+                        Array.from(selectedIds),
+                        true,
+                        selectedIds.size === 1 ? 'método seleccionado' : 'métodos seleccionados',
+                      )
+                    }
+                  >
+                    <Eye size={14} aria-hidden="true" />
+                    <span>Mostrar seleccionados</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="pm-admin-link-btn"
+                    onClick={() => setSelectedIds(new Set())}
+                  >
+                    Limpiar
+                  </button>
+                </div>
+              </div>
+            )}
 
             {loading ? (
               <p className="pm-admin-muted-text">Cargando métodos de pago...</p>
@@ -553,11 +731,20 @@ export function SitePaymentsAdminPage() {
               <ul className="pm-admin-list">
                 {methods.map((method, index) => {
                   const isSelected = selectedId === method.id;
+                  const isChecked = selectedIds.has(method.id);
                   return (
                     <li
                       key={method.id}
                       className={`pm-admin-row ${isSelected ? 'is-selected' : ''} ${!method.is_active ? 'is-paused' : ''}`}
                     >
+                      <input
+                        type="checkbox"
+                        className="pm-admin-row-check"
+                        checked={isChecked}
+                        onChange={() => toggleSelectRow(method.id)}
+                        disabled={!canEdit || !tableReady}
+                        aria-label={`Seleccionar ${method.label}`}
+                      />
                       <button
                         type="button"
                         className="pm-admin-row-select"
@@ -583,6 +770,18 @@ export function SitePaymentsAdminPage() {
                       <div className="pm-admin-row-actions">
                         <button
                           type="button"
+                          className={`pm-admin-vis-pill ${method.is_active ? 'is-visible' : 'is-hidden'}`}
+                          onClick={() => void handleToggleActive(method)}
+                          disabled={!canEdit || !tableReady}
+                          aria-pressed={method.is_active}
+                          aria-label={method.is_active ? `Ocultar ${method.label} de /pagos` : `Mostrar ${method.label} en /pagos`}
+                          title={method.is_active ? 'Ocultar sin eliminar' : 'Volver a mostrar en /pagos'}
+                        >
+                          {method.is_active ? <Eye size={13} aria-hidden="true" /> : <EyeOff size={13} aria-hidden="true" />}
+                          <span>{method.is_active ? 'Visible' : 'Oculto'}</span>
+                        </button>
+                        <button
+                          type="button"
                           className="pm-admin-icon-btn"
                           onClick={() => void handleMove(index, -1)}
                           disabled={!canEdit || !tableReady || index === 0}
@@ -600,16 +799,6 @@ export function SitePaymentsAdminPage() {
                           title="Bajar"
                         >
                           <ArrowDown size={15} />
-                        </button>
-                        <button
-                          type="button"
-                          className="pm-admin-icon-btn"
-                          onClick={() => void handleToggleActive(method)}
-                          disabled={!canEdit || !tableReady}
-                          aria-label={method.is_active ? `Pausar ${method.label}` : `Activar ${method.label}`}
-                          title={method.is_active ? 'Pausar (ocultar sin borrar)' : 'Activar en /pagos'}
-                        >
-                          {method.is_active ? <Eye size={15} /> : <EyeOff size={15} />}
                         </button>
                         <button
                           type="button"
@@ -678,47 +867,62 @@ export function SitePaymentsAdminPage() {
                   </div>
 
                   <div className="pm-admin-advisors-list">
-                    {(config.receiptAdvisors || []).map((advisor) => (
-                      <div key={advisor.id} className="pm-admin-advisor-row">
-                        <input
-                          type="text"
-                          value={advisor.label}
-                          onChange={(e) => handleUpdateAdvisor(advisor.id, { label: e.target.value })}
-                          placeholder="Nombre o etiqueta"
-                          aria-label="Nombre de la asesora"
-                        />
-                        <input
-                          type="text"
-                          value={advisor.phone}
-                          onChange={(e) => handleUpdateAdvisor(advisor.id, { phone: e.target.value })}
-                          placeholder="0991234567"
-                          aria-label="Número WhatsApp de la asesora"
-                        />
-                        <select
-                          value={advisor.brand_scope}
-                          onChange={(e) =>
-                            handleUpdateAdvisor(advisor.id, {
-                              brand_scope: e.target.value as PaymentBrandScope,
-                            })
-                          }
-                          aria-label="Marca de la asesora"
-                        >
-                          <option value="visual_corp">Visual Corp</option>
-                          <option value="gigaprint">Gigaprint</option>
-                          <option value="all">Ambas</option>
-                        </select>
-                        <button
-                          type="button"
-                          className="pm-admin-icon-btn is-danger"
-                          onClick={() => handleRemoveAdvisor(advisor.id)}
-                          disabled={!canEdit}
-                          aria-label={`Quitar ${advisor.label}`}
-                          title="Quitar"
-                        >
-                          <Trash2 size={15} />
-                        </button>
-                      </div>
-                    ))}
+                    {(config.receiptAdvisors || []).map((advisor) => {
+                      const advisorActive = advisor.is_active !== false;
+                      return (
+                        <div key={advisor.id} className={`pm-admin-advisor-row ${advisorActive ? '' : 'is-hidden'}`}>
+                          <input
+                            type="text"
+                            value={advisor.label}
+                            onChange={(e) => handleUpdateAdvisor(advisor.id, { label: e.target.value })}
+                            placeholder="Nombre o etiqueta"
+                            aria-label="Nombre de la asesora"
+                          />
+                          <input
+                            type="text"
+                            value={advisor.phone}
+                            onChange={(e) => handleUpdateAdvisor(advisor.id, { phone: e.target.value })}
+                            placeholder="0991234567"
+                            aria-label="Número WhatsApp de la asesora"
+                          />
+                          <select
+                            value={advisor.brand_scope}
+                            onChange={(e) =>
+                              handleUpdateAdvisor(advisor.id, {
+                                brand_scope: e.target.value as PaymentBrandScope,
+                              })
+                            }
+                            aria-label="Marca de la asesora"
+                          >
+                            <option value="visual_corp">Visual Corp</option>
+                            <option value="gigaprint">Gigaprint</option>
+                            <option value="all">Ambas</option>
+                          </select>
+                          <button
+                            type="button"
+                            className={`pm-admin-vis-pill ${advisorActive ? 'is-visible' : 'is-hidden'}`}
+                            onClick={() => handleUpdateAdvisor(advisor.id, { is_active: !advisorActive })}
+                            disabled={!canEdit}
+                            aria-pressed={advisorActive}
+                            aria-label={advisorActive ? `Ocultar ${advisor.label}` : `Mostrar ${advisor.label}`}
+                            title={advisorActive ? 'Ocultar sin eliminar' : 'Mostrar en /pagos'}
+                          >
+                            {advisorActive ? <Eye size={13} aria-hidden="true" /> : <EyeOff size={13} aria-hidden="true" />}
+                            <span>{advisorActive ? 'Visible' : 'Oculto'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="pm-admin-icon-btn is-danger"
+                            onClick={() => handleRemoveAdvisor(advisor.id)}
+                            disabled={!canEdit}
+                            aria-label={`Quitar ${advisor.label}`}
+                            title="Quitar"
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
 
