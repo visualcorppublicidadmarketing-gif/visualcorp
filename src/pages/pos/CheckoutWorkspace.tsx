@@ -253,12 +253,23 @@ function getPOSCartLinePresentation(line: any) {
   return { metadata, description: isGeneratedDescription ? '' : description };
 }
 
-const getPOSLinkedVariantStock = (link: any, inventory: any[]) => inventory.find((row) =>
-  row.variantId === link.inventory_variant_id
-  && row.branchId === link.branch_id
-  && row.location === (link.location_code || 'MAIN')
-  && !row.archived
-) || null;
+// Index each immutable stock snapshot once for catalog and availability checks.
+const posStockIndexes = new WeakMap<any[], Map<string, any>>();
+const getPOSStock = (inventory: any[], variantId: string, branchId: string, location: string) => {
+  let index = posStockIndexes.get(inventory);
+  if (!index) {
+    index = new Map();
+    for (const row of inventory) {
+      if (row.archived) continue;
+      const key = JSON.stringify([row.variantId, row.branchId, row.location]);
+      if (!index.has(key)) index.set(key, row);
+    }
+    posStockIndexes.set(inventory, index);
+  }
+  return index.get(JSON.stringify([variantId, branchId, location])) || null;
+};
+const getPOSLinkedVariantStock = (link: any, inventory: any[]) =>
+  getPOSStock(inventory, link.inventory_variant_id, link.branch_id, link.location_code || 'MAIN');
 
 const getPOSLinkedVariantLabel = (link: any, inventory: any[]) => {
   const stock = getPOSLinkedVariantStock(link, inventory);
@@ -367,7 +378,7 @@ const findPOSStockShortages = (lines: any[], catalogLinks: any[], branchId: stri
     }
     const location=linked.location_code||'MAIN';
     const key=`${linked.inventory_variant_id}:${branchId}:${location}`;
-    const stock=inventory.find((row)=>row.variantId===linked.inventory_variant_id&&row.branchId===branchId&&row.location===location&&!row.archived);
+    const stock=getPOSStock(inventory,linked.inventory_variant_id,branchId,location);
     const entry=demandByStock.get(key)||{line,lines:[],linked,stock,location,requested:0};
     entry.lines.push(line);
     entry.requested+=Number(line.quantity)||0;
@@ -413,7 +424,7 @@ const findPOSRecipeShortages = (lines:any[],recipes:any[],branchId:string,invent
   const usedByStock=new Map<string,number>();
   return lines.flatMap((line)=>recipes.filter((recipe)=>recipe.active&&recipe.branch_id===branchId&&recipe.catalog_product_id===line.catalog_product_id).map((recipe)=>{
     const location=recipe.location_code||'MAIN';
-    const stock=inventory.find((row)=>row.variantId===recipe.inventory_variant_id&&row.branchId===branchId&&row.location===location&&!row.archived);
+    const stock=getPOSStock(inventory,recipe.inventory_variant_id,branchId,location);
     const required=calculatePOSRecipeRequirement(line,recipe,stock,materialRequestsByLine);
     if(required.configurationIssue)return {line,recipe,stock,required:null,available:null,kind:'configuration',message:`${stock?.name||'Material'}: ${required.configurationIssue}.`};
     if(required.quantity===null||required.quantity<=0)return null;
