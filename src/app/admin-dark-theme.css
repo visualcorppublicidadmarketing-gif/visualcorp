@@ -521,3 +521,12 @@ body[data-theme='dark'],
 [data-theme='dark'] .sidebar-flyout-title {
   color: #f1f2f8;
 }
+
+.work-app.theme-dark .page-heading .eyebrow,
+.work-app.theme-dark .eyebrow {
+  color: #e5a6ff;
+}
+
+.work-app .main-content > .vc-route-frame {
+  min-height: 78vh;
+}

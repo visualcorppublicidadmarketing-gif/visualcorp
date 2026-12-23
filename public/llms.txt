@@ -1,0 +1,15 @@
+# Visual Corp
+
+> Agencia de publicidad, diseño gráfico, impresión, rotulación y marketing en Milagro, Ecuador.
+
+Visual Corp ofrece soluciones visuales, material promocional, gran formato, sublimación, corte láser y herramientas digitales para marcas y negocios en Ecuador.
+
+## Sitio público
+
+- [Inicio](https://visualcorp-suite.vercel.app/): Portada principal y propuesta de valor de Visual Corp.
+- [Servicios](https://visualcorp-suite.vercel.app/servicios): Impresión, gran formato, rótulos, textil, corte láser y eventos.
+- [Tienda](https://visualcorp-suite.vercel.app/tienda): Catálogo público de productos y promociones.
+- [Cotizador](https://visualcorp-suite.vercel.app/cotizador): Solicitud y configuración de cotizaciones en línea.
+- [Medios de pago](https://visualcorp-suite.vercel.app/pagos): Datos bancarios, Deuna y canales de envío de comprobantes.
+- [Herramientas creativas](https://visualcorp-suite.vercel.app/herramientas): Utilidades web para preparación de diseños y archivos.
+- [Contacto](https://visualcorp-suite.vercel.app/contacto): Canales de atención, dirección en Milagro y formulario de consulta.

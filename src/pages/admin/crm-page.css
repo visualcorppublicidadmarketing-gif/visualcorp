@@ -251,6 +251,8 @@
 .crm-inbox-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; margin-bottom: 13px; }
 .crm-inbox-heading>div:first-child { min-width: 0; }
 .crm-section-kicker { color: #8353c9; font-size: 8px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
+.work-app.theme-dark .crm-section-kicker,
+.work-app.theme-dark .crm-workspace > .page-heading .eyebrow { color: #e5a6ff; }
 .crm-inbox-heading h2 { margin: 4px 0 3px; color: var(--crm-ink); font-size: 17px; letter-spacing: -.035em; }
 .crm-inbox-heading p { margin: 0; color: var(--crm-muted); font-size: 9px; line-height: 1.4; }
 .crm-inbox-header-tools { display: flex; align-items: center; gap: 9px; flex: 0 0 auto; color: var(--crm-muted); font-size: 9px; }

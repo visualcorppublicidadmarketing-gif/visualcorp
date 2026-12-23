@@ -55,6 +55,64 @@ export type AuthContextValue = {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+const AUTH_CACHE_KEY = 'vc-auth-cache-v1';
+const AUTH_CACHE_TTL_MS = 10 * 60 * 1000;
+
+type CachedAccess = {
+  userId: string;
+  organizationId: string | null;
+  roles: string[];
+  profiles: AccessProfile[];
+  permissions: PermissionMap;
+  branchScopes: BranchScope[];
+  hasScopePayload: boolean;
+  designGroups: DesignGroupAccess[];
+  ts: number;
+};
+
+function readActiveStoredUserId(): string | null {
+  try {
+    for (let i = 0; i < window.localStorage.length; i += 1) {
+      const key = window.localStorage.key(i);
+      if (!key || !key.startsWith('sb-') || !key.endsWith('-auth-token')) continue;
+      const raw = window.localStorage.getItem(key);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw);
+      const userId = parsed?.user?.id || parsed?.currentSession?.user?.id || null;
+      if (typeof userId === 'string' && userId) return userId;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function readCachedAccess(): CachedAccess | null {
+  try {
+    if (typeof window === 'undefined' || !supabase) return null;
+    const raw = window.sessionStorage.getItem(AUTH_CACHE_KEY);
+    if (!raw) return null;
+    const cached = JSON.parse(raw) as CachedAccess;
+    if (!cached?.userId || typeof cached.ts !== 'number') return null;
+    if (Date.now() - cached.ts > AUTH_CACHE_TTL_MS) return null;
+    const storedUserId = readActiveStoredUserId();
+    if (!storedUserId || storedUserId !== cached.userId) return null;
+    return cached;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedAccess(payload: CachedAccess | null) {
+  try {
+    if (typeof window === 'undefined') return;
+    if (!payload) window.sessionStorage.removeItem(AUTH_CACHE_KEY);
+    else window.sessionStorage.setItem(AUTH_CACHE_KEY, JSON.stringify(payload));
+  } catch {
+    /* sessionStorage unavailable; continue without cache. */
+  }
+}
+
 const hasExplicitModuleAccess = (module: string) => ['inventory', 'inventory_costs', 'catalog_admin'].includes(module);
 
 function scopeGrantsPermission(scope: BranchScope, module: string, action: string): boolean {
@@ -65,21 +123,22 @@ function scopeGrantsPermission(scope: BranchScope, module: string, action: strin
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [session, setSession] = useState<any>(null);
-  const [roles, setRoles] = useState<string[]>([]);
-  const [profiles, setProfiles] = useState<AccessProfile[]>([]);
-  const [permissions, setPermissions] = useState<PermissionMap>({});
-  const [designGroups, setDesignGroups] = useState<DesignGroupAccess[]>([]);
-  const [branchScopes, setBranchScopes] = useState<BranchScope[]>([]);
-  const [hasScopePayload, setHasScopePayload] = useState(false);
-  const [organizationId, setOrganizationId] = useState<string | null>(null);
+  const initialCache = useMemo(() => readCachedAccess(), []);
+  const [session, setSession] = useState<any>(() => (initialCache ? { user: { id: initialCache.userId } } : null));
+  const [roles, setRoles] = useState<string[]>(() => initialCache?.roles || []);
+  const [profiles, setProfiles] = useState<AccessProfile[]>(() => initialCache?.profiles || []);
+  const [permissions, setPermissions] = useState<PermissionMap>(() => initialCache?.permissions || {});
+  const [designGroups, setDesignGroups] = useState<DesignGroupAccess[]>(() => initialCache?.designGroups || []);
+  const [branchScopes, setBranchScopes] = useState<BranchScope[]>(() => initialCache?.branchScopes || []);
+  const [hasScopePayload, setHasScopePayload] = useState<boolean>(() => Boolean(initialCache?.hasScopePayload));
+  const [organizationId, setOrganizationId] = useState<string | null>(() => initialCache?.organizationId || null);
   const [workAccessOpen, setWorkAccessOpen] = useState(true);
   const [workHours, setWorkHours] = useState<WorkHourEntry[]>([]);
   const [workException, setWorkException] = useState<WorkExceptionEntry>(null);
-  const [loading, setLoading] = useState(Boolean(supabase));
+  const [loading, setLoading] = useState(Boolean(supabase) && !initialCache);
   const [accessError, setAccessError] = useState('');
   const [accessRequestStatus, setAccessRequestStatus] = useState<AccessRequestStatus>('idle');
-  const sessionRef = useRef<any>(null);
+  const sessionRef = useRef<any>(initialCache ? { user: { id: initialCache.userId } } : null);
   const accessRequestRef = useRef(0);
   const inFlightRefreshRef = useRef<{ userId: string; accessToken: string; promise: Promise<void> } | null>(null);
   const lastInvitationClaimAtRef = useRef(0);
@@ -133,6 +192,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     if (!nextSession?.user) {
       inFlightRefreshRef.current = null;
+      writeCachedAccess(null);
       syncManualAccessCookie(null, []);
       resetAccessState(null, true);
       setAccessError('');
@@ -156,6 +216,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const { data, error } = await supabase.rpc('get_my_visualcorp_access');
         if (requestId !== accessRequestRef.current) return;
         if (error) {
+          writeCachedAccess(null);
           syncManualAccessCookie(null, []);
           resetAccessState(null, false);
           setAccessError('No pudimos comprobar tus permisos. Revisa tu conexión e inténtalo de nuevo.');
@@ -205,8 +266,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setHasScopePayload(hasScopes);
         setOrganizationId(access.organization_id || null);
         setAccessError('');
+        writeCachedAccess({
+          userId: nextUserId,
+          organizationId: access.organization_id || null,
+          roles: nextRoles,
+          profiles: assigned,
+          permissions: nextPermissions,
+          branchScopes: nextBranchScopes,
+          hasScopePayload: hasScopes,
+          designGroups: nextDesignGroups,
+          ts: Date.now(),
+        });
       } catch {
         if (requestId === accessRequestRef.current) {
+          writeCachedAccess(null);
           syncManualAccessCookie(null, []);
           resetAccessState(null, false);
           setAccessError('No pudimos comprobar tus permisos. Revisa tu conexión e inténtalo de nuevo.');
@@ -319,7 +392,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const { error } = await supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: `${window.location.origin}${window.location.pathname}` } });
       if (error) throw error;
     },
-    signOut: async () => { if (supabase) await supabase.auth.signOut(); },
+    signOut: async () => {
+      writeCachedAccess(null);
+      if (supabase) await supabase.auth.signOut();
+    },
   }), [
     session,
     roles,

@@ -189,7 +189,7 @@ function PaymentMethodBreakdown({
             type="button"
             className={`op-finance-method-row ${selected ? 'is-selected' : ''}`}
             aria-pressed={selected}
-            aria-label={`${paymentMethodLabel(row.method)}: ${money(row.amount)}, ${row.count} ${row.count === 1 ? 'cobro' : 'cobros'}, ${row.share.toFixed(0)}% de la recaudación`}
+            aria-label={`${paymentMethodLabel(row.method)} ${money(row.amount)} ${row.count ? `${row.count} ${row.count === 1 ? 'cobro' : 'cobros'} ${row.share.toFixed(0)}%` : 'Sin cobros en el periodo'}`}
             onClick={() => onSelect(selected ? 'all' : row.method)}
             style={{ '--method-color': color } as React.CSSProperties}
           >
@@ -1974,13 +1974,12 @@ export function OperationsFinance() {
             {salesFamilyBreakdown.rows.map((item) => {
               const isSelected = familyFilter === item.family.key;
               return (
-                <article
+                <button
+                  type="button"
                   key={item.family.key}
                   className={`op-finance-family-card ${isSelected ? 'is-selected' : ''} ${item.totalAmount > 0 ? 'has-sales' : 'is-empty'}`}
+                  aria-pressed={isSelected}
                   onClick={() => setFamilyFilter(isSelected ? 'all' : item.family.key)}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setFamilyFilter(isSelected ? 'all' : item.family.key); } }}
                   style={{ '--family-color': item.family.color } as React.CSSProperties}
                 >
                   <div className="op-finance-family-card-top">
@@ -2004,7 +2003,7 @@ export function OperationsFinance() {
                     <span>{item.salesCount} {item.salesCount === 1 ? 'pedido' : 'pedidos'}</span>
                     <span>{item.totalUnits.toLocaleString('es-EC')} un.</span>
                   </div>
-                </article>
+                </button>
               );
             })}
           </div>

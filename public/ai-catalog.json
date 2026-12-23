@@ -1,0 +1,50 @@
+{
+  "name": "Visual Corp",
+  "description": "Agencia de publicidad, impresión, rótulos y marketing en Milagro, Ecuador.",
+  "url": "https://visualcorp-suite.vercel.app/",
+  "version": "1.0.0",
+  "resources": [
+    {
+      "name": "Inicio",
+      "description": "Portada pública de Visual Corp.",
+      "url": "https://visualcorp-suite.vercel.app/",
+      "type": "webpage"
+    },
+    {
+      "name": "Servicios",
+      "description": "Familias de servicios de impresión, gran formato, rotulación, textil y corte láser.",
+      "url": "https://visualcorp-suite.vercel.app/servicios",
+      "type": "webpage"
+    },
+    {
+      "name": "Tienda",
+      "description": "Catálogo público de productos y promociones.",
+      "url": "https://visualcorp-suite.vercel.app/tienda",
+      "type": "webpage"
+    },
+    {
+      "name": "Cotizador",
+      "description": "Configurador público de solicitudes de cotización.",
+      "url": "https://visualcorp-suite.vercel.app/cotizador",
+      "type": "tool"
+    },
+    {
+      "name": "Medios de pago",
+      "description": "Cuentas bancarias, Deuna y envío de comprobantes.",
+      "url": "https://visualcorp-suite.vercel.app/pagos",
+      "type": "webpage"
+    },
+    {
+      "name": "Contacto",
+      "description": "Canales oficiales de atención y ubicación en Milagro, Ecuador.",
+      "url": "https://visualcorp-suite.vercel.app/contacto",
+      "type": "webpage"
+    },
+    {
+      "name": "LLMs Guide",
+      "description": "Resumen estructurado del sitio público para asistentes y agentes.",
+      "url": "https://visualcorp-suite.vercel.app/llms.txt",
+      "type": "documentation"
+    }
+  ]
+}

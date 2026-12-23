@@ -656,6 +656,9 @@
 }
 
 .op-finance-family-card {
+  width: 100%;
+  font: inherit;
+  text-align: left;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -1189,6 +1192,25 @@
 
 :is(html[data-theme="dark"], body[data-theme="dark"], .work-app.theme-dark) .op-finance-family-card-footer {
   border-top-color: #2e334a;
+  color: #c2c8d6;
+}
+
+:is(html[data-theme="dark"], body[data-theme="dark"], .work-app.theme-dark) .op-finance-sync.is-live {
+  color: #86efac;
+  background: rgba(16, 185, 129, 0.16);
+  border-color: rgba(134, 239, 172, 0.35);
+}
+
+:is(html[data-theme="dark"], body[data-theme="dark"], .work-app.theme-dark) .op-finance-note,
+:is(html[data-theme="dark"], body[data-theme="dark"], .work-app.theme-dark) .op-finance-cost-note,
+:is(html[data-theme="dark"], body[data-theme="dark"], .work-app.theme-dark) .op-finance-family-share,
+:is(html[data-theme="dark"], body[data-theme="dark"], .work-app.theme-dark) .op-finance-family-desc {
+  color: #c2c8d6;
+}
+
+:is(html[data-theme="dark"], body[data-theme="dark"], .work-app.theme-dark) .op-finance-family-badge {
+  color: color-mix(in srgb, var(--family-color, #38bdf8) 35%, #ffffff) !important;
+  background-color: rgba(255, 255, 255, 0.08) !important;
 }
 
 :is(html[data-theme="dark"], body[data-theme="dark"], .work-app.theme-dark) .op-finance-active-family-banner {
