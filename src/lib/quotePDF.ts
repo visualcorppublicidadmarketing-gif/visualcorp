@@ -1,4 +1,4 @@
-import { jsPDF } from 'jspdf';
+
 
 /**
  * Genera y descarga una proforma comercial oficial en PDF para clientes B2B
@@ -10,7 +10,7 @@ import { jsPDF } from 'jspdf';
  * @param {string} params.deliverySpeed Velocidad de entrega (standard, express, same_day)
  * @param {string} params.notes Notas adicionales del cliente
  */
-export function generateQuotePDF({
+export async function generateQuotePDF({
   client = {},
   items = [],
   totals = {},
@@ -19,6 +19,7 @@ export function generateQuotePDF({
   shippingOption = null,
   notes = ''
 }: { client?: Record<string, any>; items?: Array<Record<string, any>>; totals?: Record<string, any>; folio?: string; deliverySpeed?: string; shippingOption?: { price?: number; name?: string } | null; notes?: string } = {}) {
+  const { jsPDF } = await import('jspdf');
   const doc = new jsPDF({
     orientation: 'portrait',
     unit: 'mm',

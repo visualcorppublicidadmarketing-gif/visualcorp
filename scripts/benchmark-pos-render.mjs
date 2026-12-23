@@ -9,7 +9,7 @@ const webPort = 5197;
 const owner = '20000000-0000-0000-0000-000000000001';
 const org = '10000000-0000-0000-0000-000000000001';
 const products = Array.from({length:187}, (_, i) => ({
-  id:'p'+i, sku:'P'+i, name:'Producto '+i, category:'Familia '+i%32, price:10, calc_type:'unit'
+  id:'p'+i, sku:'P'+i, name:'Producto '+i, category:'Familia '+i%32, price:10, calc_type:'unit', image:'/images/calculator/lona_banner.png'
 }));
 const server = createServer((req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -48,11 +48,24 @@ try {
     access_token:'mock-owner-jwt',refresh_token:'mock-refresh',expires_in:3600,expires_at:4102444800,
     token_type:'bearer',user:{id:owner,email:'owner@example.test',aud:'authenticated',role:'authenticated',user_metadata:{full_name:'Dirección'}}
   })), {owner});
+  await context.addInitScript(() => {
+    window.__posLayoutShifts = [];
+    new PerformanceObserver(list => {
+      for (const entry of list.getEntries()) if (!entry.hadRecentInput) window.__posLayoutShifts.push({value:entry.value, sources:entry.sources?.map(source => ({node:source.node?.nodeName, className:source.node?.className, previous:source.previousRect.toJSON(), current:source.currentRect.toJSON()}))});
+    }).observe({type:'layout-shift', buffered:true});
+  });
   const page = await context.newPage();
+  const requested = [];
+  page.on('request', request => requested.push(request.url()));
   await page.routeWebSocket(/realtime\/v1\/websocket/, ws => ws.onMessage(() => {}));
   await page.goto('http://127.0.0.1:'+webPort+'/operaciones/pos');
   await page.getByRole('heading',{name:'Agrega los productos'}).waitFor({timeout:30000});
   await page.waitForTimeout(1200);
+  const preview = page.locator('img.pos-product-image').first();
+  await preview.waitFor({timeout:10000});
+  if (!(await preview.getAttribute('src'))?.includes('/pos-thumbnails/')) throw new Error('POS preview did not use a thumbnail');
+  if (requested.some(url => url.includes('/images/calculator/lona_banner.png'))) throw new Error('Original image requested on initial POS load');
+  console.log('Initial layout shifts (synthetic)', JSON.stringify(await page.evaluate(() => window.__posLayoutShifts)));
   const cdp = await context.newCDPSession(page);
   await cdp.send('Performance.enable');
   const metrics = async () => Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(x => [x.name,x.value]));

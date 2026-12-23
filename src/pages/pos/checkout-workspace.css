@@ -613,7 +613,7 @@
   font-size: 10px;
   font-weight: 750;
   cursor: pointer;
-  transition: all .14s ease;
+  transition: border-color .14s ease, background-color .14s ease, color .14s ease;
 }
 
 .pos-branch-pill:hover {
@@ -1227,7 +1227,7 @@
   font-weight: 800;
   white-space: nowrap;
   cursor: pointer;
-  transition: all 0.14s ease;
+  transition: border-color .14s ease, background-color .14s ease, color .14s ease;
 }
 .pos-tile-quick-add:hover {
   background: color-mix(in srgb, var(--pos-accent) 18%, var(--pos-surface));
@@ -1427,7 +1427,7 @@
   font-weight: 750;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
-  transition: all 0.14s ease;
+  transition: border-color .14s ease, background-color .14s ease, color .14s ease;
 }
 .pos-denomination-pill:hover {
   border-color: var(--pos-accent);
@@ -1562,7 +1562,7 @@
   background: color-mix(in srgb, var(--pos-accent) 9%, var(--pos-surface));
   color: var(--pos-accent-strong);
   cursor: pointer;
-  transition: all 0.14s ease;
+  transition: border-color .14s ease, background-color .14s ease, color .14s ease;
 }
 .pos-cashier-quick-chip:hover {
   background: var(--pos-accent-action);
@@ -2660,4 +2660,43 @@
   gap: 6px;
   font-size: 12px;
   color: var(--pos-ink);
+}
+
+/* The counter is used continuously. Opaque surfaces avoid repeated backdrop
+   sampling while the pointer moves or the catalog scrolls. */
+.work-app.pos-performance .main-content :is(.panel, .stat-card, .operation-card),
+.work-app.pos-performance :is(.topbar, .sidebar-workspace) {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+.work-app.pos-performance .main-content .pos-workspace-shell .panel {
+  background-color: var(--pos-surface) !important;
+}
+
+/* Keep the cashier area stable while the shift status arrives. */
+.work-app.pos-performance .pos-cashier-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+}
+.work-app.pos-performance .pos-cashier-actions {
+  grid-column: 2 / -1;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  margin-left: 0;
+}
+.work-app.pos-performance .pos-quick-cash-drawer {
+  grid-column: 1 / -1;
+}
+
+/* Maintain readable text on the POS surfaces in both themes. */
+.work-app.pos-performance .pos-workspace-shell .eyebrow {
+  color: var(--pos-accent-strong);
+}
+.work-app.pos-performance .pos-workspace-shell .pos-step-caption {
+  color: var(--pos-muted);
+}
+.work-app.pos-performance .pos-workspace-shell .sale-row > strong {
+  color: var(--pos-ink) !important;
 }
