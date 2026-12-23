@@ -2102,3 +2102,191 @@
 @media (prefers-reduced-motion: reduce) {
   .pos-order-summary, .pos-order-summary > * { transition: none !important; }
 }
+
+
+/* ============================================================================
+   PHASE 1 — CONTEXT BAR, READINESS BANNER, QUICK SCAN & PRICE EXPLANATION
+   ============================================================================ */
+.pos-context-bar {
+  display: grid;
+  gap: 8px;
+  padding: 10px 14px;
+  border: 1px solid var(--pos-line);
+  border-radius: 12px;
+  background: var(--pos-surface);
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.pos-context-bar.is-quote {
+  border-color: color-mix(in srgb, var(--pos-info) 38%, var(--pos-line));
+}
+
+.pos-context-bar-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+
+.pos-context-chip-group,
+.pos-context-bar-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pos-context-mode-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #ffffff;
+  background: var(--pos-accent-action);
+  white-space: nowrap;
+}
+
+.pos-context-mode-pill.is-quote {
+  background: var(--pos-info);
+}
+
+.pos-context-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--pos-muted);
+  white-space: nowrap;
+}
+
+.pos-context-total {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--pos-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.pos-context-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--pos-line);
+  border-radius: 8px;
+  background: var(--pos-surface-soft);
+  color: var(--pos-ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.pos-context-toggle:hover {
+  border-color: var(--pos-accent);
+  background: color-mix(in srgb, var(--pos-accent) 8%, var(--pos-surface));
+}
+
+.pos-context-toggle:focus-visible {
+  outline: 2px solid var(--pos-accent);
+  outline-offset: 2px;
+}
+
+.pos-context-bar-details {
+  padding-top: 8px;
+  border-top: 1px solid var(--pos-line);
+  min-width: 0;
+}
+
+.pos-context-bar-details[hidden] {
+  display: none !important;
+}
+
+.pos-readiness-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--pos-warning) 40%, var(--pos-line));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--pos-warning) 10%, var(--pos-surface));
+  color: var(--pos-ink);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.pos-readiness-banner.is-checking {
+  border-color: color-mix(in srgb, var(--pos-info) 35%, var(--pos-line));
+  background: color-mix(in srgb, var(--pos-info) 8%, var(--pos-surface));
+  color: var(--pos-info);
+}
+
+.pos-quick-scan-toggle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--pos-line);
+  border-radius: 8px;
+  background: var(--pos-surface-soft);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--pos-ink);
+  cursor: pointer;
+}
+
+.pos-quick-scan-toggle small {
+  color: var(--pos-muted);
+  font-weight: 400;
+}
+
+.pos-price-explanation {
+  display: grid;
+  gap: 3px;
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--pos-info) 25%, var(--pos-line));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--pos-info) 6%, var(--pos-surface));
+  font-size: 12px;
+  color: var(--pos-ink);
+}
+
+.pos-price-explanation-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 500;
+}
+
+.pos-price-explanation-main svg {
+  color: var(--pos-info);
+  flex: none;
+}
+
+.pos-price-explanation-tier {
+  color: var(--pos-info);
+  font-weight: 500;
+}
+
+.pos-price-explanation-note {
+  color: var(--pos-warning);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pos-context-toggle {
+    transition: none;
+  }
+}
