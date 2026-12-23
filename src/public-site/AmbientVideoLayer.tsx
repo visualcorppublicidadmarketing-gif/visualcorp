@@ -39,7 +39,7 @@ export function AmbientVideoLayer({
   const containerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const prefersReducedMotion = useReducedMotion();
-  const mediaReady = useDeferredMedia();
+  const mediaReady = useDeferredMedia(containerRef);
   const [motionAllowed, setMotionAllowed] = useState(true);
   const [videoReady, setVideoReady] = useState(false);
   const [videoFailed, setVideoFailed] = useState(false);

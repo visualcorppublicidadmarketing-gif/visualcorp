@@ -1,25 +1,34 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type RefObject } from 'react';
 
-// Keep decorative video downloads behind the initial page load and rendering.
-export function useDeferredMedia() {
+// Decorative media starts after user interaction or a quiet period. Secondary
+// videos also wait until their container approaches the viewport.
+export function useDeferredMedia(container?: RefObject<HTMLElement | null>) {
   const [ready, setReady] = useState(false);
   useEffect(() => {
-    let idle = 0;
-    let timer = 0;
-    const schedule = () => {
-      if (typeof window.requestIdleCallback === 'function') {
-        idle = window.requestIdleCallback(() => setReady(true), { timeout: 2000 });
-      } else {
-        timer = window.setTimeout(() => setReady(true), 250);
-      }
+    let intent = false;
+    let visible = !container || typeof IntersectionObserver === 'undefined';
+    const start = () => {
+      if (intent && visible) setReady(true);
     };
-    if (document.readyState === 'complete') schedule();
-    else window.addEventListener('load', schedule, { once: true });
+    const onIntent = () => { intent = true; start(); };
+    const timer = window.setTimeout(onIntent, 8000);
+    const events = ['scroll', 'pointerdown', 'keydown', 'touchstart'] as const;
+    events.forEach(event => window.addEventListener(event, onIntent, { passive: true }));
+    let observer: IntersectionObserver | undefined;
+    if (container?.current && !visible) {
+      observer = new IntersectionObserver(entries => {
+        visible = entries.some(entry => entry.isIntersecting);
+        start();
+      }, { rootMargin: '150px' });
+      observer.observe(container.current);
+    } else if (container && !container.current) {
+      visible = true;
+    }
     return () => {
-      window.removeEventListener('load', schedule);
-      if (idle) window.cancelIdleCallback(idle);
-      if (timer) window.clearTimeout(timer);
+      window.clearTimeout(timer);
+      events.forEach(event => window.removeEventListener(event, onIntent));
+      observer?.disconnect();
     };
-  }, []);
+  }, [container]);
   return ready;
 }
