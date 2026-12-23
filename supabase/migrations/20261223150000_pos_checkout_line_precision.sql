@@ -2,12 +2,32 @@
 -- during POS checkout so 3 x $5.00 + $1.00 finishing (= 3 x 5.33333333) stores $16.00,
 -- not $15.99. Purely additive widening; existing rows remain unchanged.
 
+drop trigger if exists sale_lines_physical_catalog_integer_quantity on public.sale_lines;
+drop trigger if exists sale_lines_capture_inventory_cost on public.sale_lines;
+
 alter table public.sale_lines
   alter column quantity type numeric(14,4),
   alter column fulfilled_quantity type numeric(14,4),
   alter column backordered_quantity type numeric(14,4),
   alter column returned_quantity type numeric(14,4),
   alter column unit_price type numeric(18,8);
+
+do $$
+begin
+  if to_regprocedure('app_private.enforce_physical_catalog_integer_quantity()') is not null then
+    create trigger sale_lines_physical_catalog_integer_quantity
+      before insert or update of organization_id, catalog_product_id, quantity
+      on public.sale_lines
+      for each row execute function app_private.enforce_physical_catalog_integer_quantity();
+  end if;
+  if to_regprocedure('app_private.capture_sale_line_cost_snapshot()') is not null then
+    create trigger sale_lines_capture_inventory_cost
+      after insert or update of fulfilled_quantity
+      on public.sale_lines
+      for each row execute function app_private.capture_sale_line_cost_snapshot();
+  end if;
+end;
+$$;
 
 CREATE OR REPLACE FUNCTION public.create_pos_sale_idempotent(
   p_idempotency_key text,
