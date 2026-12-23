@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -6,14 +6,19 @@ import {
   BadgeDollarSign,
   Building2,
   Calendar,
+  Check,
+  ClipboardPaste,
   Clock3,
+  Copy,
   FileText,
   Filter,
   MessageCircle,
   Percent,
   PhoneCall,
   Plus,
+  QrCode,
   Search,
+  Share2,
   ShoppingBag,
   Sparkles,
   TrendingUp,
@@ -22,6 +27,12 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
+import {
+  buildCustomerRegistrationUrl,
+  buildCustomerShareWhatsAppUrl,
+  parseCustomerWhatsAppSnippet,
+  type CustomerBrandKey,
+} from '../lib/customerIntake';
 import { withCommercialBalances } from '../lib/commercialBalances';
 import { CustomerIntelligencePanel } from '../pages/admin/CustomerIntelligencePanel';
 import { computeCustomerIntelligence } from '../pages/admin/customerIntelligenceModel';
@@ -249,7 +260,19 @@ export function CustomerBook() {
   >('all');
   const [customerTypeFilter, setCustomerTypeFilter] = useState('all');
   const [sortBy, setSortBy] = useState<'recent' | 'ltv' | 'purchases' | 'balance' | 'name'>('recent');
-  const [showAddForm, setShowAddForm] = useState(false);
+  const [showAddForm, setShowAddForm] = useState(() => searchParams.get('nuevo') === '1');
+  const [showSharePanel, setShowSharePanel] = useState(false);
+  const [shareBrand, setShareBrand] = useState<CustomerBrandKey>('visualcorp');
+  const [shareAdvisor, setShareAdvisor] = useState(() => {
+    const raw = user?.user_metadata?.full_name || user?.user_metadata?.name || '';
+    if (typeof raw === 'string' && raw.trim()) return raw.trim();
+    const email = typeof user?.email === 'string' ? user.email.split('@')[0] : '';
+    return email || '';
+  });
+  const [shareQrDataUrl, setShareQrDataUrl] = useState('');
+  const [shareCopied, setShareCopied] = useState(false);
+  const [showSmartPaste, setShowSmartPaste] = useState(false);
+  const [smartPasteText, setSmartPasteText] = useState('');
   const [remoteCustomers, setRemoteCustomers] = useState<Customer[] | null>(null);
   const [orgSales, setOrgSales] = useState<any[]>([]);
   const [orgQuotes, setOrgQuotes] = useState<any[]>([]);
@@ -807,6 +830,66 @@ export function CustomerBook() {
 
   const whatsappHref = selectedCustomer ? buildWhatsAppHref(selectedCustomer.phone, selectedCustomer.name) : null;
 
+  const registrationUrl = useMemo(() => {
+    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://visualcorp-suite.vercel.app';
+    return buildCustomerRegistrationUrl({ origin, brand: shareBrand, advisor: shareAdvisor });
+  }, [shareBrand, shareAdvisor]);
+
+  const shareWhatsAppHref = useMemo(
+    () => buildCustomerShareWhatsAppUrl({ registrationUrl, brand: shareBrand, advisor: shareAdvisor }),
+    [registrationUrl, shareBrand, shareAdvisor],
+  );
+
+  useEffect(() => {
+    if (!showSharePanel) return;
+    let active = true;
+    void import('qrcode').then((mod) => {
+      const qr = (mod as unknown as { default?: typeof mod }).default ?? mod;
+      return qr.toDataURL(registrationUrl, { width: 240, margin: 2, color: { dark: '#18141f', light: '#ffffff' } });
+    }).then((dataUrl) => {
+      if (active) setShareQrDataUrl(dataUrl);
+    }).catch(() => {
+      if (active) setShareQrDataUrl('');
+    });
+    return () => { active = false; };
+  }, [showSharePanel, registrationUrl]);
+
+  const copyRegistrationLink = async () => {
+    try {
+      await navigator.clipboard.writeText(registrationUrl);
+      setShareCopied(true);
+      flash('Enlace de registro copiado. Ya puedes pegarlo en WhatsApp.');
+      window.setTimeout(() => setShareCopied(false), 2200);
+    } catch {
+      flash('No se pudo copiar automáticamente; selecciona el enlace para copiarlo.');
+    }
+  };
+
+  const applySmartPaste = () => {
+    const parsed = parseCustomerWhatsAppSnippet(smartPasteText);
+    if (!Object.keys(parsed).length) {
+      flash('No se reconocieron datos de cliente en el texto pegado.');
+      return;
+    }
+    setForm((current) => ({
+      ...current,
+      name: parsed.name || current.name,
+      phone: parsed.phone || current.phone,
+      email: parsed.email || current.email,
+      documentReference: parsed.documentReference || current.documentReference,
+      company: parsed.company || current.company,
+      city: parsed.city || current.city,
+      location: {
+        ...current.location,
+        address: parsed.address || current.location.address,
+        mapsUrl: parsed.mapsUrl || current.location.mapsUrl,
+      },
+    }));
+    setSmartPasteText('');
+    setShowSmartPaste(false);
+    flash('Datos detectados desde WhatsApp. Revisa y guarda el cliente.');
+  };
+
   return (
     <div className="customer-book">
       <div className="page-heading">
@@ -823,6 +906,15 @@ export function CustomerBook() {
           <Link className="button button-outline" to="/operaciones/crm">
             <Sparkles size={15} /> Embudo de Solicitudes
           </Link>
+          {!selectedCustomer && (
+            <button
+              type="button"
+              className="button button-outline"
+              onClick={() => setShowSharePanel((open) => !open)}
+            >
+              <Share2 size={15} /> Compartir formulario
+            </button>
+          )}
           {!selectedCustomer && canEdit && (
             <button type="button" className="button button-dark" onClick={() => setShowAddForm((open) => !open)}>
               {showAddForm ? <X size={15} /> : <Plus size={16} />} {showAddForm ? 'Cerrar' : 'Agregar cliente'}
@@ -831,6 +923,86 @@ export function CustomerBook() {
         </div>
       </div>
       <ModuleSubTabs tabs={CRM_SUB_TABS} ariaLabel="Gestión comercial y clientes" />
+
+      {!selectedCustomer && showSharePanel && (
+        <section className="panel customer-share-panel" aria-labelledby="customer-share-title">
+          <div className="customer-share-main">
+            <div className="customer-share-head">
+              <div>
+                <h2 id="customer-share-title">Enviar formulario de autoregistro</h2>
+                <p>Comparte este enlace por WhatsApp o muestra el QR en mostrador. Los datos llegan directo a este directorio sin duplicarse.</p>
+              </div>
+              <button
+                type="button"
+                className="icon-button"
+                aria-label="Cerrar panel para compartir"
+                onClick={() => setShowSharePanel(false)}
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="customer-share-controls">
+              <div className="customer-share-brand-toggle" role="group" aria-label="Marca del enlace">
+                <button
+                  type="button"
+                  className={shareBrand === 'visualcorp' ? 'is-active' : ''}
+                  aria-pressed={shareBrand === 'visualcorp'}
+                  onClick={() => setShareBrand('visualcorp')}
+                >
+                  Visual Corp
+                </button>
+                <button
+                  type="button"
+                  className={shareBrand === 'gigaprint' ? 'is-active is-gigaprint' : ''}
+                  aria-pressed={shareBrand === 'gigaprint'}
+                  onClick={() => setShareBrand('gigaprint')}
+                >
+                  Gigaprint
+                </button>
+              </div>
+
+              <label className="customer-share-advisor">
+                <span>Nombre de asesora (opcional)</span>
+                <input
+                  type="text"
+                  value={shareAdvisor}
+                  onChange={(e) => setShareAdvisor(e.target.value)}
+                  placeholder="Ej. Ana"
+                />
+              </label>
+            </div>
+
+            <div className="customer-share-url-row">
+              <input type="text" readOnly value={registrationUrl} aria-label="Enlace público de registro" />
+              <button type="button" className="button button-outline" onClick={() => void copyRegistrationLink()}>
+                {shareCopied ? <Check size={15} /> : <Copy size={15} />}
+                <span>{shareCopied ? 'Copiado' : 'Copiar'}</span>
+              </button>
+              <a
+                className="button customer-share-wa-btn"
+                href={shareWhatsAppHref}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <MessageCircle size={15} />
+                <span>Enviar por WhatsApp</span>
+              </a>
+            </div>
+          </div>
+
+          <div className="customer-share-qr">
+            {shareQrDataUrl ? (
+              <img src={shareQrDataUrl} alt={`Código QR de registro para ${shareBrand === 'gigaprint' ? 'Gigaprint' : 'Visual Corp'}`} />
+            ) : (
+              <div className="customer-share-qr-placeholder">
+                <QrCode size={24} aria-hidden="true" />
+              </div>
+            )}
+            <span>Escanear en mostrador</span>
+          </div>
+        </section>
+      )}
 
       {selectedCustomer ? (
         <>
@@ -1423,8 +1595,40 @@ export function CustomerBook() {
                   <h2>Datos de contacto</h2>
                   <p>Guarda primero lo esencial; puedes completar la ficha después.</p>
                 </div>
-                <UserRoundPlus size={19} />
+                <div className="customer-add-head-tools">
+                  <button
+                    type="button"
+                    className="button button-outline"
+                    onClick={() => setShowSmartPaste((open) => !open)}
+                  >
+                    <ClipboardPaste size={15} />
+                    <span>Pegar datos de WhatsApp</span>
+                  </button>
+                  <UserRoundPlus size={19} aria-hidden="true" />
+                </div>
               </div>
+              {showSmartPaste && (
+                <div className="customer-smart-paste">
+                  <label htmlFor="customer-smart-paste-input">
+                    Pega el mensaje del cliente y detectamos nombre, RUC/cédula, teléfono, correo, dirección y pin de Maps:
+                  </label>
+                  <textarea
+                    id="customer-smart-paste-input"
+                    rows={3}
+                    value={smartPasteText}
+                    onChange={(e) => setSmartPasteText(e.target.value)}
+                    placeholder={'Ej.\nNombre: Comercial Sol\nRUC: 0993383283001\nTel: 0991234567\nCorreo: facturas@sol.ec'}
+                  />
+                  <div className="customer-smart-paste-actions">
+                    <button type="button" className="button button-dark" onClick={applySmartPaste}>
+                      Detectar datos
+                    </button>
+                    <button type="button" className="button button-outline" onClick={() => setShowSmartPaste(false)}>
+                      Cancelar
+                    </button>
+                  </div>
+                </div>
+              )}
               <div className="customer-add-primary-fields">
                 <label>
                   Nombre o razón social *
