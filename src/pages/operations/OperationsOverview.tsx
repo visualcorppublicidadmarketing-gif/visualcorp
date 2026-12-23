@@ -5,6 +5,7 @@ import { NumberTicker } from '../../components/magicui/NumberTicker';
 import { SpotlightLayer, clearSpotlight, updateSpotlight } from '../../components/ui/MagicComponents';
 import { MyDayInboxPanel } from './MyDayInboxPanel';
 import { ExecutiveBriefPanel } from './ExecutiveBriefPanel';
+import { ProductionEfficiencyPanel } from './ProductionEfficiencyPanel';
 import './operations-overview.css';
 
 export type OperationsFlowTab = 'cash' | 'returns' | 'transfers' | 'production' | 'quotes';
@@ -126,6 +127,7 @@ export function OperationsOverview({ metrics, items, branches, hasData, onOpenFl
           queueItems={items}
           onOpenQueueItem={(tab, id) => onOpenFlow(tab as OperationsQueueTab, id)}
         />
+        <ProductionEfficiencyPanel items={items} />
       </>
     )}
 
