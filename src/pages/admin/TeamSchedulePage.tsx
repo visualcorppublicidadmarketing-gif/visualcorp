@@ -5,6 +5,7 @@ import { PageHeading } from '../../app/layout';
 import { useAuth } from '../../auth/AuthProvider';
 import { supabase } from '../../lib/supabaseClient';
 import { Calendar, DatePicker, dateFromKey, dateToKey } from '../../components/ui/Calendar';
+import { TeamIntelligenceStrip } from '../../components/suite/TeamIntelligenceStrip';
 import './team-schedule.css';
 
 type WorkHour = { organization_id: string; weekday: number; is_open: boolean; opens_at: string | null; closes_at: string | null };
@@ -291,7 +292,8 @@ export function TeamSchedulePage() {
       <article><Users size={19}/><span><b>Turno personal asignado</b><small>{activeShiftPeople} de {staff.length} personas activas</small></span></article>
       <article><CalendarClock size={19}/><span><b>{exceptions.length} excepciones</b><small>Fechas con horario especial o cierre</small></span></article>
       <article><RotateCcw size={19}/><span><b>{activeRotations} turnos de área</b><small>Tareas que rotan entre personas</small></span></article>
-    </div>    {notice && <p className="team-schedule-notice" role="status"><Check size={16}/>{notice}</p>}
+    </div>
+    <TeamIntelligenceStrip />    {notice && <p className="team-schedule-notice" role="status"><Check size={16}/>{notice}</p>}
     {error && <p className="team-schedule-error" role="alert">{error} <button type="button" onClick={() => void load()}>Reintentar</button></p>}
     {loading ? <p role="status">Cargando horarios…</p> : <>
       <section className="team-schedule-panel" aria-labelledby="team-hours-title">

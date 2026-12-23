@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useWorkspace, formatMoney, formatDate } from '../app/workspace';
+import { PublicChannelStrip } from '../components/suite/PublicChannelStrip';
 import {
   Search,
   Check,
@@ -1363,6 +1364,7 @@ export function ClientOrderPortalPage() {
       ==================================================================== */}
       <main className="vc-portal-main-content">
         <div className="vc-portal-container">
+          <PublicChannelStrip order={activeOrder} />
           {!activeOrder ? (
             /* Estado No Encontrado */
             <div className="vc-portal-empty-card">

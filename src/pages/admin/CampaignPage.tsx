@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { AppFrame, PageHeading } from '../../app/layout';
 import { useAuth } from '../../auth/AuthProvider';
+import { MarketingIntelligenceStrip } from '../../components/suite/MarketingIntelligenceStrip';
 import { AnimatedList } from '../../components/ui/MagicComponents';
 import { ContextMenu, type ContextMenuAction } from '../../components/ui/ContextMenu';
 import { SelectDropdown } from '../../components/ui/SelectDropdown';
@@ -824,6 +825,7 @@ export function CampaignPage({ area = 'admin', initialSection }: { area?: 'admin
         <div className="vc-content-hero-copy"><span className="vc-content-brand"><span><Sparkles size={14}/></span> VISUAL CONTENT STUDIO <i>·</i> ESPACIO CENTRAL</span><h2>Flujo editorial y producción</h2><p>Supervisión de publicaciones, calendario multicanal y piezas aprobadas en tiempo real.</p></div>
         <div className="vc-content-hero-stat"><span><Megaphone size={15}/></span><strong>{data.posts.length}</strong><small>registros centralizados</small></div>
       </section>
+      <MarketingIntelligenceStrip />
 
       {!supabase && <div className="vc-content-alert"><AlertCircle size={18}/><div><b>Falta conectar la suite a su base de datos</b><span>La biblioteca migrada está en Supabase; configura la conexión del entorno para cargarla.</span></div></div>}
       {!organizationId && supabase && !loading && <div className="vc-content-alert"><AlertCircle size={18}/><div><b>Tu cuenta aún no tiene una organización activa</b><span>Solicita que administración vincule tu perfil de acceso de Visual Corp.</span></div></div>}
