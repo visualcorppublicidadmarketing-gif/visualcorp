@@ -11,5 +11,6 @@ Visual Corp ofrece soluciones visuales, material promocional, gran formato, subl
 - [Tienda](https://visualcorp-suite.vercel.app/tienda): Catálogo público de productos y promociones.
 - [Cotizador](https://visualcorp-suite.vercel.app/cotizador): Solicitud y configuración de cotizaciones en línea.
 - [Medios de pago](https://visualcorp-suite.vercel.app/pagos): Datos bancarios, Deuna y canales de envío de comprobantes.
+- [Registro de clientes](https://visualcorp-suite.vercel.app/registro-cliente): Formulario público para registrar datos de facturación y contacto.
 - [Herramientas creativas](https://visualcorp-suite.vercel.app/herramientas): Utilidades web para preparación de diseños y archivos.
 - [Contacto](https://visualcorp-suite.vercel.app/contacto): Canales de atención, dirección en Milagro y formulario de consulta.

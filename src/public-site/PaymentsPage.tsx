@@ -313,9 +313,14 @@ export function PaymentsPage() {
               <p>{activeAddress}</p>
             </div>
           </div>
-          <Link className="vc-payment-help-link" to="/contacto">
-            Ver contacto
-          </Link>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+            <Link className="vc-payment-help-link" to="/registro-cliente">
+              Registrar datos de facturación
+            </Link>
+            <Link className="vc-payment-help-link" to="/contacto">
+              Ver contacto
+            </Link>
+          </div>
         </aside>
       </div>
     </div>
