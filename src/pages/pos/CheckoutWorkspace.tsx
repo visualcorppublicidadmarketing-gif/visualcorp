@@ -51,7 +51,22 @@ import { consumeCommercialHandoff, resolveAutoOptionChoice, resolveDepositPercen
 import { POSProductionPipelineStrip } from './components/POSProductionPipelineStrip';
 import { POSCounterContextBar } from './components/POSCounterContextBar';
 import { POSPriceExplanation } from './components/POSPriceExplanation';
+import { POSWorkTemplatesBar } from './components/POSWorkTemplatesBar';
+import { POSQuoteScenarioCompare } from './components/POSQuoteScenarioCompare';
+import { POSRollYieldCard } from './components/POSRollYieldCard';
+import { POSCounterContinuityPanel } from './components/POSCounterContinuityPanel';
 import { getPOSCounterNextAction, type POSCounterIssue } from '../../lib/posCounterReadiness';
+import {
+  deletePOSWorkTemplate,
+  loadPOSWorkTemplates,
+  resolvePOSWorkTemplate,
+  savePOSWorkTemplate,
+  type POSWorkTemplate,
+} from '../../lib/posWorkTemplates';
+import { createPOSSiblingLine } from '../../lib/posSiblingLines';
+import { buildPOSLineProductionSummary } from '../../lib/posLineProductionSummary';
+import { summarizePOSArtworkPreflight } from '../../lib/posArtworkPreflight';
+import { groupParkedOrdersByBranch } from '../../lib/posParkedBoard';
 import { resolvePOSScanIntent } from '../../lib/posScanIntent';
 import { buildPOSAttemptContentSignature, claimPOSAttemptLock, createPOSTabId, releasePOSAttemptLock } from '../../lib/posSaleAttemptCoordination';
 import './pos-fulfillment.css';
@@ -1545,6 +1560,15 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
   const canEditPOSSales = Boolean(selectedBranchId && hasPermission('sales', 'edit', selectedBranchId));
   const [quickScanEnabled, setQuickScanEnabled] = useState(false);
   const posTabIdRef = useRef<string>(createPOSTabId());
+  const templateScopeKey = `${organizationId || 'sin-org'}:${user?.id || 'sin-user'}`;
+  const [workTemplates, setWorkTemplates] = useState<POSWorkTemplate[]>([]);
+  useEffect(() => { setWorkTemplates(loadPOSWorkTemplates(templateScopeKey)); }, [templateScopeKey]);
+  const artworkPreflightSummary = useMemo(
+    () => summarizePOSArtworkPreflight({ assets: saleAssets, cartLines: cart }),
+    [saleAssets, cart],
+  );
+  const canViewPOSCosts = hasPermission('finance', 'view') || roles.some((role) => ['owner', 'admin', 'manager'].includes(role));
+  const canDeliverPOS = Boolean(selectedBranchId && (hasPermission('production', 'edit', selectedBranchId) || hasPermission('sales', 'edit', selectedBranchId)));
   const { links: catalogLinks, recipes: materialRecipes, inventory: commercialInventory, status: catalogLinkStatus } =
     useCommercialStock(activeCommercialModule, selectedBranchId, materialRecipesReload);
   const materialRecipesStatus = catalogLinkStatus;
@@ -1828,6 +1852,10 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
       return haystack.includes(query);
     });
   },[parkedOrders,parkedSearchQuery,centralQuotes,branchNames]);
+  const parkedBranchGroups = useMemo(
+    () => groupParkedOrdersByBranch(filteredParkedOrders, branchNames),
+    [filteredParkedOrders, branchNames],
+  );
   const filteredRecentSales=salesToday;
   const missingCartAccessoryLink=cart.some(line=>trackedAccessoryProductIds.has(line.productId)&&!catalogLinks.some(link=>link.active&&link.branch_id===selectedBranchId&&link.catalog_product_id===line.productId));
   const saleAssetsNotDurable=saleAssets.length>0&&saleAssetsRecoveryStatus!=='ready';
@@ -1949,6 +1977,51 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
     };
     setCart((current)=>[...current,copy]);
     flash(`Se duplicó “${line.name}” en el carrito. Puedes editar su medida o tarifa.`);
+  };
+  const createSiblingCartLine=(line:any)=>{
+    const product=data.catalog.find((item:any)=>item.id===line.productId);
+    const newKey=globalThis.crypto?.randomUUID?.()||`line-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const sibling=createPOSSiblingLine(line,product,{newKey,nameSuffix:line.mode==='area'?'Otra medida':'Variante'});
+    setCart((current)=>[...current,sibling]);
+    flash(`Se creó una línea hermana independiente para “${line.name}”.`);
+  };
+  const handleSaveCurrentTemplate=(name:string)=>{
+    if(!selectedCartProduct)return;
+    const id=globalThis.crypto?.randomUUID?.()||`tpl-${Date.now()}`;
+    const next=savePOSWorkTemplate(templateScopeKey,{
+      id,
+      name,
+      productId:selectedCartProduct.id,
+      mode:cartMode,
+      quantity:Math.max(1,Math.round(cartQuantityNumber||1)),
+      widthCm:cartMode==='area'?cartWidthNumber:null,
+      heightCm:cartMode==='area'?cartHeightNumber:null,
+      tier:cartPriceTier,
+      optionChoice:cartOptionChoice,
+      finishing:cartFinishing,
+    });
+    setWorkTemplates(next);
+    flash(`Plantilla “${name}” guardada en este navegador.`);
+  };
+  const handleApplyWorkTemplate=(template:POSWorkTemplate)=>{
+    const resolved=resolvePOSWorkTemplate(template,data.catalog||[]);
+    if(resolved.status==='missing_product'){flash(resolved.reason);return;}
+    chooseCartProduct(resolved.product);
+    setCartMode(template.mode);
+    setCartQuantity(String(template.quantity));
+    if(template.mode==='area'&&template.widthCm&&template.heightCm){
+      setCartWidthCm(String(template.widthCm));
+      setCartHeightCm(String(template.heightCm));
+    }
+    setCartPriceTier(template.tier);
+    setCartOptionChoice(template.optionChoice||'');
+    if(template.finishing){
+      setCartFinishing(sanitizeCommercialFinishing(template.finishing));
+    }
+    flash(resolved.status==='ready'?`Plantilla “${template.name}” cargada con tarifa actual.`:resolved.reason);
+  };
+  const handleDeleteWorkTemplate=(templateId:string)=>{
+    setWorkTemplates(deletePOSWorkTemplate(templateScopeKey,templateId));
   };
   const chooseCartProduct=(product)=>{
     const links=catalogLinks.filter((link)=>link.active&&link.branch_id===selectedBranchId&&link.catalog_product_id===product.id);
@@ -3597,6 +3670,33 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
               unit={cartCalculation.unit}
               customUnitPriceApplied={hasCustomAgreedPrice}
             />}
+            <POSWorkTemplatesBar
+              templates={workTemplates}
+              canSaveCurrent={Boolean(selectedCartProduct)}
+              onSaveCurrent={handleSaveCurrentTemplate}
+              onApplyTemplate={handleApplyWorkTemplate}
+              onDeleteTemplate={handleDeleteWorkTemplate}
+            />
+            {cartMode==='area'&&cartWidthNumber>0&&cartHeightNumber>0&&(
+              <POSRollYieldCard
+                pieceWidthCm={cartWidthNumber}
+                pieceHeightCm={cartHeightNumber}
+                quantity={Math.max(1,Math.round(cartQuantityNumber||1))}
+              />
+            )}
+            {selectedCartProduct&&(
+              <POSQuoteScenarioCompare
+                product={selectedCartProduct}
+                mode={cartMode}
+                baseQuantity={Math.max(1,Math.round(cartQuantityNumber||1))}
+                baseWidthCm={cartMode==='area'?cartWidthNumber:undefined}
+                baseHeightCm={cartMode==='area'?cartHeightNumber:undefined}
+                tier={cartPriceTier}
+                optionChoice={cartOptionChoice}
+                lockedAcceptedQuote={Boolean(form.quoteId)}
+                onApplyScenario={(scenario)=>{setCartQuantity(String(scenario.quantity));flash(`Cantidad actualizada a ${scenario.quantity} desde el comparador.`);}}
+              />
+            )}
             {selectedCartProduct&&cartCalculation&&<div className="pos-calculation-total"><span>{cartMode==='area'?`${cartAreaPerPiece.toFixed(4)} m² por pieza × ${cartQuantityNumber} · ${cartCalculation.billedQuantity.toFixed(4)} m² en total`:`${cartQuantityNumber} ${selectedCartProduct.unit||'unidades'} · tarifa por ${selectedCartProduct.unit||'unidad'}`}</span><strong>{formatMoney(cartCalculation.total+cartFinishingEstimate.total)}</strong></div>}
             <div className="pos-builder-action-row">
               <button className="button button-outline pos-add-item" type="button" onClick={addCartLine} disabled={Boolean(selectedCartProduct&&!cartPriceAvailable)||Boolean(invalidMeasurementStockLink)}><Plus size={15}/> Agregar al carrito</button>
@@ -3615,7 +3715,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
           <POSMaterialUsage lines={saleMaterialLines} recipes={materialRecipes} inventory={commercialInventory} branchId={selectedBranchId} values={materialRequestsByLine} status={materialRecipesStatus} onChange={updateMaterialRequest} onRetry={()=>setMaterialRecipesReload((value)=>value+1)}/>
         <POSProductionDetails lines={productionLines} values={productionByLine} routeByProduct={recommendedWorkflowByProduct} routeSourceByProduct={workflowSourceByProduct} templates={workflowTemplates} routeStatus={workflowRouteStatus} onChange={(lineKey,value)=>setProductionByLine((current)=>({...current,[lineKey]:value}))}/>
         <section className="pos-fulfillment-fields" aria-labelledby="pos-fulfillment-title"><div><span className="eyebrow">ENTREGA Y PRODUCCIÓN</span><h3 id="pos-fulfillment-title">Fechas y ubicación del pedido</h3><p>Se guardan con la venta para que Finanzas y Producción consulten la misma información.</p></div><label className="pos-install-toggle"><input type="checkbox" checked={fulfillment.installationRequired} onChange={(event)=>{const required=event.target.checked;setFulfillment((current)=>({...current,installationRequired:required}));setSelectedWorkAreas((current)=>required?[...new Set([...current,'install'])]:current.filter((area)=>area!=='install'));}}/> Requiere instalación</label>{fulfillment.installationRequired&&<><label>Ubicación de instalación<input value={fulfillment.installationAddress} onChange={(event)=>setFulfillment({...fulfillment,installationAddress:event.target.value})} placeholder="Dirección o referencia"/></label><div className="pos-location-tools"><button type="button" className="button button-outline" onClick={()=>setShowLocationPicker(true)}>Ubicar en Google Maps</button>{fulfillment.latitude&&fulfillment.longitude&&<span>Pin guardado · {fulfillment.latitude}, {fulfillment.longitude}</span>}</div><GoogleMapsPreview url={mapLink} address={fulfillment.installationAddress} coordinates={fulfillment.latitude&&fulfillment.longitude?`${fulfillment.latitude},${fulfillment.longitude}`:""}/><div className="pos-cart-inputs"><label>Latitud (opcional)<input inputMode="decimal" value={fulfillment.latitude} onChange={(event)=>setFulfillment({...fulfillment,latitude:event.target.value})} placeholder="-2.1234567"/></label><label>Longitud (opcional)<input inputMode="decimal" value={fulfillment.longitude} onChange={(event)=>setFulfillment({...fulfillment,longitude:event.target.value})} placeholder="-79.1234567"/></label></div><label>Instalación estimada<input type="datetime-local" value={fulfillment.installationAt} onChange={(event)=>setFulfillment({...fulfillment,installationAt:event.target.value})}/></label></>}<label>Fecha de entrega<input type="datetime-local" value={fulfillment.deliveryAt} onChange={(event)=>setFulfillment({...fulfillment,deliveryAt:event.target.value})}/></label></section>{showLocationPicker&&<div className="pos-map-backdrop" role="presentation" onMouseDown={(event)=>{if(event.target===event.currentTarget)setShowLocationPicker(false);}}><section className="pos-map-dialog" role="dialog" aria-modal="true" aria-labelledby="pos-map-title"><div className="panel-heading"><div><span className="eyebrow">UBICACIÓN DEL PEDIDO</span><h2 id="pos-map-title">Selecciona el lugar</h2></div><button className="icon-button" type="button" aria-label="Cerrar mapa" onClick={()=>setShowLocationPicker(false)}><X size={17}/></button></div><p>Abre Google Maps para buscar el sitio o colocar un pin. Puedes pegar el enlace compartido tal como lo copiaste, sin escribir https://.</p><label>Dirección o referencia<input value={fulfillment.installationAddress} onChange={(event)=>setFulfillment({...fulfillment,installationAddress:event.target.value})} placeholder="Busca la dirección o el sitio"/></label><label>Enlace compartido de Google Maps<input type="text" inputMode="url" autoCapitalize="off" autoCorrect="off" value={mapLink} onChange={(event)=>{setMapLink(event.target.value);const point=coordinatesFromMapLink(event.target.value);if(point)setFulfillment(current=>({...current,...point}));}} placeholder="maps.app.goo.gl/… o google.com/maps/…"/></label><GoogleMapsPreview url={mapLink} address={fulfillment.installationAddress} coordinates={fulfillment.latitude&&fulfillment.longitude?`${fulfillment.latitude},${fulfillment.longitude}`:""}/><div className="pos-map-coordinates"><label>Latitud<input inputMode="decimal" value={fulfillment.latitude} onChange={(event)=>setFulfillment({...fulfillment,latitude:event.target.value})}/></label><label>Longitud<input inputMode="decimal" value={fulfillment.longitude} onChange={(event)=>setFulfillment({...fulfillment,longitude:event.target.value})}/></label></div><div className="pos-submit-actions"><a className="button button-outline" href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(fulfillment.latitude&&fulfillment.longitude?`${fulfillment.latitude},${fulfillment.longitude}`:fulfillment.installationAddress||'Milagro, Ecuador')}`} target="_blank" rel="noreferrer">Abrir Google Maps</a><button className="button button-dark" type="button" onClick={()=>setShowLocationPicker(false)}>Guardar ubicación</button></div></section></div>}
-        <label>Notas internas<textarea rows={2} value={form.description} onChange={(event)=>setForm({...form,description:event.target.value})} placeholder="Detalles acordados para esta orden"/></label><section className="panel"><div className="panel-heading"><div><span className="eyebrow">BRIEF DEL TRABAJO</span><h3>Descripción e indicaciones</h3></div></div><Suspense fallback={<div className="muted" role="status">Cargando editor…</div>}><RichTextEditor label="Descripción enriquecida" value={clientBriefHtml} onChange={setClientBriefHtml} minHeight={150} placeholder="Describe el diseño, materiales, ubicación, acabados o solicitudes del cliente…"/></Suspense></section>{form.quoteId&&<CommercialAssetsGallery kind="quote" documentId={form.quoteId}/>}{saleAssetsRecoveryNotice&&<UiNotice tone={saleAssetsRecoveryStatus==='error'?'warning':'info'} title={saleAssetsRecoveryStatus==='error'?'Adjuntos conservados localmente':'Adjuntos recuperados'}><p>{saleAssetsRecoveryNotice}</p></UiNotice>}{saleAssetsRecoveryStatus==='loading'?<UiNotice tone="info" title="Recuperando adjuntos"><p>Estoy comprobando los archivos guardados antes de habilitar otra venta.</p></UiNotice>:<CommercialAssetsEditor value={saleAssets} onChange={handleSaleAssetsChange} label="Fotos del sitio, referencias y diseños"/>}
+        <label>Notas internas<textarea rows={2} value={form.description} onChange={(event)=>setForm({...form,description:event.target.value})} placeholder="Detalles acordados para esta orden"/></label><section className="panel"><div className="panel-heading"><div><span className="eyebrow">BRIEF DEL TRABAJO</span><h3>Descripción e indicaciones</h3></div></div><Suspense fallback={<div className="muted" role="status">Cargando editor…</div>}><RichTextEditor label="Descripción enriquecida" value={clientBriefHtml} onChange={setClientBriefHtml} minHeight={150} placeholder="Describe el diseño, materiales, ubicación, acabados o solicitudes del cliente…"/></Suspense></section>{form.quoteId&&<CommercialAssetsGallery kind="quote" documentId={form.quoteId}/>}{saleAssetsRecoveryNotice&&<UiNotice tone={saleAssetsRecoveryStatus==='error'?'warning':'info'} title={saleAssetsRecoveryStatus==='error'?'Adjuntos conservados localmente':'Adjuntos recuperados'}><p>{saleAssetsRecoveryNotice}</p></UiNotice>}<div id="pos-assets-section" className={`pos-artwork-preflight-badge${artworkPreflightSummary.readyForProduction?' is-ready':' is-pending'}`} role="status"><strong>{artworkPreflightSummary.revisionLabel}</strong><span>{artworkPreflightSummary.latestFileName||artworkPreflightSummary.nextStepLabel}</span></div>{saleAssetsRecoveryStatus==='loading'?<UiNotice tone="info" title="Recuperando adjuntos"><p>Estoy comprobando los archivos guardados antes de habilitar otra venta.</p></UiNotice>:<CommercialAssetsEditor value={saleAssets} onChange={handleSaleAssetsChange} label="Fotos del sitio, referencias y diseños"/>}
           <div className="pos-step-actions"><button className="button button-outline" type="button" onClick={()=>setCheckoutStep('order')}>Volver al pedido</button><button className="button button-dark" type="button" onClick={continueToPayment}>Revisar y cobrar <ChevronRight size={15}/></button></div>
         </section>}
         {checkoutStep==='payment'&&<section className="pos-checkout-review" aria-label="Revisión antes de confirmar">
@@ -3682,6 +3782,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
                       onRemove={()=>{setCart(current=>current.filter(item=>item.key!==line.key));setMaterialRequestsByLine(current=>{const next={...current};delete next[line.key];return next;});}}
                       onSave={(nextLine)=>{setCart(current=>current.map(item=>item.key===line.key?{...nextLine,inventoryVariantId:line.inventoryVariantId}:item));if(nextLine.pricingTier==='instalacion'){setFulfillment(current=>({...current,installationRequired:true}));setSelectedWorkAreas(current=>[...new Set([...current,'install'])]);}}}
                     />
+                    {(()=>{const prodSummary=buildPOSLineProductionSummary(line,{routeLabel:routeName,hasArtFile:saleAssets.length>0,requiresArt:Boolean(line.finishing?.designService&&line.finishing.designService!=='ready'),requiredDate:fulfillment.deliveryAt?new Date(fulfillment.deliveryAt).toLocaleDateString('es-EC'):null});return <div className="pos-line-prod-row"><div className="pos-line-prod-chips">{prodSummary.chips.map((chip)=><span key={chip.code} className={`pos-line-prod-chip is-${chip.tone}`}>{chip.label}</span>)}</div><button type="button" className="pos-inline-link-btn" onClick={()=>createSiblingCartLine(line)}>+ Otra medida</button></div>;})()}
                     {lineVariantLinks.length>1&&<label className="pos-inventory-variant-select" style={{display:'grid',gap:'.35rem',minWidth:0,maxWidth:'100%'}}>Variante de inventario
                       <select style={{width:'100%',minWidth:0,maxWidth:'100%'}} value={lineVariantLinks.some((link)=>link.inventory_variant_id===line.inventoryVariantId)?line.inventoryVariantId:''} onChange={(event)=>setCart(current=>current.map(item=>item.key===line.key?{...item,inventoryVariantId:event.target.value}:item))}>
                         <option value="">Selecciona talla, color o variante</option>
@@ -3788,10 +3889,20 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
       <section className="panel pos-parked-panel">
         <div className="panel-heading"><div><span className="eyebrow">ÓRDENES RECUPERABLES</span><h2>En espera</h2></div><span className="muted-count">{filteredParkedOrders.length} visibles</span></div>
         <div className="pos-parked-toolbar"><div className="search-input"><Search size={14}/><input type="search" value={parkedSearchQuery} onChange={(event)=>setParkedSearchQuery(event.target.value)} placeholder="Buscar cliente, cotización o sucursal…" aria-label="Buscar órdenes en espera"/></div></div>
-        {parkedOrders.length===0?<EmptyState icon={ClipboardList} title="No hay órdenes en espera" text="Guarda aquí un carrito o cotización para continuarla desde una sucursal. No reserva existencias."/>:filteredParkedOrders.length===0?<div className="pos-sales-state">No hay órdenes que coincidan con la búsqueda.</div>:<div className="activity-list">{filteredParkedOrders.map(order=>{const payload=order.payload||{};const quote=centralQuotes.find((candidate:any)=>candidate.id===payload.form?.quoteId);const customerName=payload.form?.customer||quote?.customer_name||'Sin cliente';const orderIsOpen=activeParkedOrderId===order.id;const canManageOrderBranch=parkedManagerAccess.all||parkedManagerAccess.branchIds.includes(order.branch_id);const canDeleteOrder=order.created_by===user?.id||canManageOrderBranch;return <article className="sale-activity pos-parked-card" key={order.id}><div className="sale-row"><span className="sale-icon"><ClipboardList size={17}/></span><span><b>{customerName}</b><small>{branchNames[order.branch_id]||'Sucursal'} · Actualizada {new Date(order.updated_at||order.created_at).toLocaleString('es-EC',{dateStyle:'short',timeStyle:'short'})}</small></span><strong>{formatMoney(order.total)}</strong></div><div className="sale-payment-summary"><span>{payload.cart?.length|| (payload.form?.quoteId?'Cotización aprobada':'')} artículo(s)</span><span>Guardada por <b>{order.created_by===user?.id?'ti':'el equipo'}</b></span></div><div className="pos-parked-actions">{orderIsOpen?<span className="pos-parked-open-badge">Abierta en el POS · guarda cambios desde el formulario</span>:<button className="button button-outline" type="button" disabled={Boolean(deletingParkedOrderId)} onClick={()=>resumeParkedOrder(order)}>Recuperar orden</button>}{canDeleteOrder&&!orderIsOpen&&<button className="button button-outline pos-parked-delete" type="button" disabled={Boolean(deletingParkedOrderId)} aria-label={`Eliminar orden de ${customerName}`} onClick={()=>deleteParkedOrder(order)}><Trash2 size={14} aria-hidden="true"/>{deletingParkedOrderId===order.id?'Eliminando…':'Eliminar orden'}</button>}</div></article>;})}</div>}
+        {parkedOrders.length===0?<EmptyState icon={ClipboardList} title="No hay órdenes en espera" text="Guarda aquí un carrito o cotización para continuarla desde una sucursal. No reserva existencias."/>:filteredParkedOrders.length===0?<div className="pos-sales-state">No hay órdenes que coincidan con la búsqueda.</div>:<div className="pos-parked-groups">{parkedBranchGroups.map((group)=><div className="pos-parked-branch-group" key={group.branchId}><div className="pos-parked-branch-head"><strong>{group.branchName}</strong><span className="tabular-num">{group.orders.length} en espera · {formatMoney(group.totalAmount)}</span></div><div className="activity-list">{group.orders.map(order=>{const payload=order.payload||{};const quote=centralQuotes.find((candidate:any)=>candidate.id===payload.form?.quoteId);const customerName=payload.form?.customer||quote?.customer_name||'Sin cliente';const orderIsOpen=activeParkedOrderId===order.id;const canManageOrderBranch=parkedManagerAccess.all||parkedManagerAccess.branchIds.includes(order.branch_id);const canDeleteOrder=order.created_by===user?.id||canManageOrderBranch;return <article className="sale-activity pos-parked-card" key={order.id}><div className="sale-row"><span className="sale-icon"><ClipboardList size={17}/></span><span><b>{customerName}</b><small>{branchNames[order.branch_id]||'Sucursal'} · Actualizada {new Date(order.updated_at||order.created_at).toLocaleString('es-EC',{dateStyle:'short',timeStyle:'short'})}</small></span><strong>{formatMoney(order.total)}</strong></div><div className="sale-payment-summary"><span>{payload.cart?.length|| (payload.form?.quoteId?'Cotización aprobada':'')} artículo(s)</span><span>Guardada por <b>{order.created_by===user?.id?'ti':'el equipo'}</b></span></div><div className="pos-parked-actions">{orderIsOpen?<span className="pos-parked-open-badge">Abierta en el POS · guarda cambios desde el formulario</span>:<button className="button button-outline" type="button" disabled={Boolean(deletingParkedOrderId)} onClick={()=>resumeParkedOrder(order)}>Recuperar orden</button>}{canDeleteOrder&&!orderIsOpen&&<button className="button button-outline pos-parked-delete" type="button" disabled={Boolean(deletingParkedOrderId)} aria-label={`Eliminar orden de ${customerName}`} onClick={()=>deleteParkedOrder(order)}><Trash2 size={14} aria-hidden="true"/>{deletingParkedOrderId===order.id?'Eliminando…':'Eliminar orden'}</button>}</div></article>;})}</div></div>)}</div>}
         {parkedOrdersHasMore&&<div className="pos-recent-pagination"><span>Se cargaron {parkedOrders.length} órdenes accesibles</span><button type="button" className="button button-outline" onClick={()=>void refreshParkedOrders(true)}>Cargar más órdenes</button></div>}
       </section>
       <section className="panel pos-recent-panel"><div className="panel-heading"><div><span className="eyebrow">HISTORIAL Y SALDOS · {branchName}</span><h2>Ventas confirmadas</h2></div><span className="muted-count">{posSalesStatus==='ready'?`${posSalesSummary.totalCount} registros`:posSalesStatus==='loading'?'Consultando…':posSalesStatus==='restricted'?'Acceso limitado':'Error de consulta'}</span></div>
+        <POSCounterContinuityPanel
+          sales={salesToday}
+          catalogProducts={data.catalog||[]}
+          branchId={selectedBranchId}
+          favoriteIds={Array.from(favoriteIds)}
+          canDeliver={canDeliverPOS}
+          canViewCosts={canViewPOSCosts}
+          onCollectBalance={(sale)=>toggleBalancePayment(sale)}
+          onPinFavorite={(productId)=>toggleFavorite(productId)}
+        />
         <div className="pos-recent-toolbar">
           <div className="search-input pos-recent-search"><Search size={14}/><input type="search" value={recentSalesQuery} onChange={(e)=>{setRecentSalesQuery(e.target.value);setPosSalesPage(0);}} placeholder="Buscar cliente, código VEN, nota o producto…" aria-label="Buscar ventas de la sucursal"/></div>
           <label className="pos-recent-period"><span>Periodo</span><select value={recentSalesPeriod} onChange={(event)=>{setRecentSalesPeriod(event.target.value as typeof recentSalesPeriod);setPosSalesPage(0);}}><option value="today">Hoy</option><option value="7">Últimos 7 días</option><option value="30">Últimos 30 días</option><option value="90">Últimos 90 días</option><option value="all">Todo el historial</option></select></label>
