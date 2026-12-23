@@ -1,13 +1,3 @@
-@property --vc-scrollbar-angle {
-  syntax: "<angle>";
-  inherits: true;
-  initial-value: 0deg;
-}
-
-@keyframes vc-scrollbar-gradient {
-  to { --vc-scrollbar-angle: 360deg; }
-}
-
 /* A restrained Visual Corp spectrum for desktop vertical scrollbars.
    Keep the browser's native scrolling, dimensions and drag behavior. */
 @media (min-width: 1024px) and (hover: hover) and (pointer: fine) {
@@ -59,9 +49,8 @@
       --vc-scrollbar-hover-glow: rgb(98 200 240 / 42%);
     }
 
-    @media (prefers-reduced-motion: no-preference) {
-      :root { animation: vc-scrollbar-gradient 5s linear infinite; }
-    }
+    /* A static angle avoids invalidating inherited styles on every animation frame. */
+    :root { --vc-scrollbar-angle: 135deg; }
 
     /* Theme every vertical rail in Chromium/WebKit; direction selectors leave
        horizontal carousels and table rails alone. */
