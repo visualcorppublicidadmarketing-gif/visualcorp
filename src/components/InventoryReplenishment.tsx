@@ -1,18 +1,18 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowUpRight, CircleAlert, ClipboardCheck, CircleHelp, Download, ListFilter, PackageCheck, Search } from 'lucide-react';
 import { compareInventoryPriority, formatInventoryQuantity, getInventoryBalance, getInventoryPriority, getInventoryStatus, inventoryReplenishmentCsv, inventoryReplenishmentReason, inventoryStatusTone, matchesInventorySearch } from '../lib/inventoryModel';
 import type { InventoryEntry, InventoryPriority } from '../lib/inventoryModel';
 import './inventory-control.css';
 
 type Filter = 'attention' | 'all' | InventoryPriority;
-type Props = { items: InventoryEntry[]; onInspect: (item: InventoryEntry) => void; onCounts: () => void; onAssign: (item: InventoryEntry) => void };
+type Props = { items: InventoryEntry[]; canAssign?: boolean; onInspect: (item: InventoryEntry) => void; onCounts: () => void; onAssign: (item: InventoryEntry) => void };
 const priorityFilters: Array<{ key: Filter; label: string }> = [
   { key: 'attention', label: 'Requieren revisión' }, { key: 'all', label: 'Todos los registros' },
   { key: 'unavailable', label: 'Sin disponible' }, { key: 'below', label: 'Bajo mínimo' },
   { key: 'minimum', label: 'En el mínimo' }, { key: 'minimum_unconfigured', label: 'Mínimo pendiente' }, { key: 'unverified', label: 'Por verificar' }, { key: 'healthy', label: 'Sobre el mínimo' },
 ];
 
-export function InventoryReplenishment({ items, onInspect, onCounts, onAssign }: Props) {
+export function InventoryReplenishment({ items, canAssign = false, onInspect, onCounts, onAssign }: Props) {
   const [query, setQuery] = useState('');
   const [branch, setBranch] = useState('');
   const [area, setArea] = useState('');
@@ -21,6 +21,12 @@ export function InventoryReplenishment({ items, onInspect, onCounts, onAssign }:
   const activeItems = useMemo(() => items.filter(item => !item.archived), [items]);
   const branches = useMemo(() => [...new Set(activeItems.map(item => item.branch).filter(Boolean))].sort(), [activeItems]);
   const areas = useMemo(() => [...new Set(activeItems.map(item => item.area).filter(Boolean))].sort(), [activeItems]);
+  useEffect(() => {
+    if (branch && !branches.includes(branch)) setBranch('');
+  }, [branch, branches]);
+  useEffect(() => {
+    if (area && !areas.includes(area)) setArea('');
+  }, [area, areas]);
   const scoped = useMemo(() => activeItems.filter(item => (!branch || item.branch === branch) && (!area || item.area === area) && matchesInventorySearch(item, query)), [activeItems, branch, area, query]);
   const totals = useMemo(() => {
     const counts: Record<InventoryPriority, number> = { unavailable: 0, below: 0, minimum: 0, minimum_unconfigured: 0, unverified: 0, healthy: 0 };
@@ -53,7 +59,7 @@ export function InventoryReplenishment({ items, onInspect, onCounts, onAssign }:
         return <article key={item.id} className={`inventory-replenishment-row is-${getInventoryPriority(item)}`}>
           <div className="inventory-replenishment-identity"><span className={`inventory-status ${inventoryStatusTone(item)}`}>{getInventoryStatus(item)}</span><button type="button" onClick={() => onInspect(item)}>{item.name}<ArrowUpRight size={15}/></button><small>{item.variant || 'Variante base'} · {item.variantSku || item.sku || 'Sin SKU'}</small><small>{item.branch} · {item.area} · {item.location || 'Sin ubicación'}</small></div>
           <dl className="inventory-replenishment-quantities"><div><dt>Físico</dt><dd>{formatInventoryQuantity(balance.physical, item.unit)}</dd></div><div><dt>Reservado</dt><dd>{formatInventoryQuantity(balance.reserved, item.unit)}</dd></div><div className="is-available"><dt>Disponible</dt><dd>{formatInventoryQuantity(balance.available, item.unit)}</dd></div><div><dt>Mínimo de ficha</dt><dd>{formatInventoryQuantity(balance.minimum, item.unit)}</dd></div></dl>
-          <div className="inventory-replenishment-decision"><div><span>Falta para llegar al mínimo</span><b>{balance.toMinimum === null ? 'Pendiente de verificar' : formatInventoryQuantity(balance.toMinimum, item.unit)}</b><p>{inventoryReplenishmentReason(item)}</p></div><button className="button button-outline" type="button" onClick={() => item.branchId ? onInspect(item) : onAssign(item)}>{item.branchId ? 'Ver detalle' : 'Asignar sucursal'}<ArrowUpRight size={14}/></button></div>
+          <div className="inventory-replenishment-decision"><div><span>Falta para llegar al mínimo</span><b>{balance.toMinimum === null ? 'Pendiente de verificar' : formatInventoryQuantity(balance.toMinimum, item.unit)}</b><p>{inventoryReplenishmentReason(item)}</p></div>{(item.branchId || canAssign) && <button className="button button-outline" type="button" onClick={() => item.branchId ? onInspect(item) : onAssign(item)}>{item.branchId ? 'Ver detalle' : 'Asignar sucursal'}<ArrowUpRight size={14}/></button>}</div>
         </article>;
       })}
       {!filtered.length && <div className="inventory-control-empty"><PackageCheck size={28}/><h4>{activeItems.length ? 'Sin registros para esta selección' : 'Aún no hay artículos activos'}</h4><p>{activeItems.length ? 'Puedes ampliar el alcance o mostrar todos los registros.' : 'Añade artículos y confirma sus cantidades físicas para iniciar el control.'}</p>{activeItems.length > 0 && <button type="button" className="button button-outline" onClick={reset}>Restablecer vista</button>}</div>}

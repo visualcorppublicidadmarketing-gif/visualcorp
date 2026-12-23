@@ -23,6 +23,8 @@ export function InventoryItemDetail({ item, organizationId, userId, canManage, c
   const [request, setRequest] = useState(0);
   const historyAvailable = Boolean(supabase && organizationId && item.variantId && item.branchId);
   const balance = getInventoryBalance(item);
+  const identityKey = `${organizationId ?? ''}:${item.variantId ?? ''}:${item.branchId ?? ''}:${item.location ?? 'MAIN'}`;
+  const prevIdentityRef = useRef(identityKey);
   useLayoutEffect(() => {
     const dialog = dialogRef.current;
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -36,6 +38,15 @@ export function InventoryItemDetail({ item, organizationId, userId, canManage, c
     };
   }, []);
   useEffect(() => {
+    if (prevIdentityRef.current !== identityKey) {
+      prevIdentityRef.current = identityKey;
+      setRows([]);
+      setHasMore(false);
+      if (cursor !== null) {
+        setCursor(null);
+        return;
+      }
+    }
     if (!supabase || !organizationId || !item.variantId || !item.branchId) { setLoading(false); return; }
     const controller = new AbortController();
     let active = true;

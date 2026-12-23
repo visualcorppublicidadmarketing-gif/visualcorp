@@ -111,12 +111,27 @@ export function InventoryCmykBatchModal({
       : []),
   ];
 
+  const editableBranchIdsKey = editableBranches.map((branch) => branch.id).join('|');
+
   useEffect(() => {
-    if (open) {
-      setChannelFeedback([]);
-      setRetryBlocked(false);
-    }
+    if (!open) return;
+    setChannelFeedback([]);
+    setRetryBlocked(false);
   }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    setBranchId((current) =>
+      current && editableBranches.some((branch) => branch.id === current)
+        ? current
+        : (editableBranches[0]?.id || ''),
+    );
+  }, [open, editableBranchIdsKey]);
+
+  useEffect(() => {
+    if (!open) return;
+    setTargetPrinter(defaultPrinter || '');
+  }, [open, defaultPrinter]);
 
   const handleApplyPreset = (preset: typeof INK_PRESETS[0]) => {
     setBrandName(preset.label);
@@ -234,7 +249,10 @@ export function InventoryCmykBatchModal({
           .toUpperCase()
           .replace(/[^A-Z0-9]/g, '')
           .slice(0, 6);
-        const sku = `VC-TIN-${cleanPrefix}-${col.code}-${Date.now().toString(36).slice(-3).toUpperCase()}`;
+        const skuSuffix = (globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2, 8))
+          .slice(0, 6)
+          .toUpperCase();
+        const sku = `VC-TIN-${cleanPrefix}-${col.code}-${skuSuffix}`;
 
         const { data: item, error: itemError } = await supabase
           .from('inventory_items')

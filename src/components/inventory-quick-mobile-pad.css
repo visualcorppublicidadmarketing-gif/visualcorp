@@ -1,35 +1,49 @@
 .inventory-express-picker {
   display: grid;
-  gap: .65rem;
+  gap: 12px;
   min-width: 0;
   max-width: 100%;
 }
 
 .vc-dialog .inventory-express-picker {
-  --express-surface: var(--vc-surface-raised, var(--vc-surface, #fff));
-  --express-soft: var(--vc-surface-soft, #fcfbfe);
-  --express-ink: var(--vc-ink, #191522);
-  --express-muted: var(--vc-muted, #5e566b);
-  --express-line: var(--vc-line, #e5e0ea);
-  --express-focus: var(--vc-focus, #a51091);
-  --express-brand: var(--vc-brand-action, #a51091);
-  --express-brand-hover: var(--vc-brand-action-hover, #7e1977);
+  --express-surface: var(--vc-surface-raised, var(--vc-surface, #ffffff));
+  --express-soft: #f6f7f9;
+  --express-ink: #181a1f;
+  --express-muted: #5c616b;
+  --express-line: #e2e4e8;
+  --express-focus: #8f1c7e;
+  --express-brand: #8f1c7e;
+  --express-brand-hover: #721664;
   color: var(--express-ink);
   color-scheme: inherit;
+}
+
+[data-theme='dark'] .vc-dialog .inventory-express-picker,
+.work-app.theme-dark .vc-dialog .inventory-express-picker,
+.vc-dialog.theme-dark .inventory-express-picker,
+html[data-theme='dark'] .vc-dialog .inventory-express-picker {
+  --express-surface: #1b1d22;
+  --express-soft: #22252b;
+  --express-ink: #f1f3f5;
+  --express-muted: #a3a9b3;
+  --express-line: #323640;
+  --express-focus: #d88ad0;
+  --express-brand: #8f1c7e;
+  --express-brand-hover: #721664;
 }
 
 .inventory-express-modes {
   display: flex;
   flex-wrap: wrap;
-  gap: .5rem;
+  gap: 8px;
 }
 
 .vc-dialog .inventory-express-picker label {
   display: grid;
-  gap: .3rem;
+  gap: 4px;
   min-width: 0;
-  color: var(--express-muted, #5e566b);
-  font-size: .78rem;
+  color: var(--express-muted, #5c616b);
+  font-size: 12px;
   font-weight: 650;
 }
 
@@ -38,24 +52,24 @@
   width: 100%;
   min-width: 0;
   min-height: 44px;
-  padding: .6rem .75rem;
-  border: 1px solid var(--express-line, #e5e0ea);
+  padding: 8px 12px;
+  border: 1px solid var(--express-line, #e2e4e8);
   border-radius: 12px;
-  background: var(--express-surface, #fff);
-  color: var(--express-ink, #191522);
+  background: var(--express-surface, #ffffff);
+  color: var(--express-ink, #181a1f);
   color-scheme: inherit;
-  font-size: 1rem;
+  font-size: 16px;
 }
 
 .vc-dialog .inventory-express-picker input::placeholder {
-  color: var(--express-muted, #5e566b);
+  color: var(--express-muted, #5c616b);
   opacity: 1;
 }
 
 .vc-dialog .inventory-express-picker input:focus-visible {
-  border-color: var(--express-focus, #a51091);
-  outline: 3px solid color-mix(in srgb, var(--express-focus, #a51091) 24%, transparent);
-  outline-offset: 1px;
+  border-color: var(--express-focus, #8f1c7e);
+  outline: 2px solid var(--express-focus, #8f1c7e);
+  outline-offset: 2px;
 }
 
 .inventory-express-picker .button {
@@ -65,56 +79,56 @@
 }
 
 .vc-dialog .inventory-express-picker .button-outline {
-  border-color: var(--express-line, #e5e0ea);
-  background: var(--express-surface, #fff);
-  color: var(--express-ink, #191522);
+  border-color: var(--express-line, #e2e4e8);
+  background: var(--express-surface, #ffffff);
+  color: var(--express-ink, #181a1f);
 }
 
 .vc-dialog .inventory-express-picker .button-outline:hover:not(:disabled) {
-  border-color: var(--express-focus, #a51091);
-  background: var(--express-soft, #fcfbfe);
+  border-color: var(--express-focus, #8f1c7e);
+  background: var(--express-soft, #f6f7f9);
 }
 
 .vc-dialog .inventory-express-modes .button-dark {
-  border-color: var(--express-brand, #a51091);
-  background: var(--express-brand, #a51091);
-  color: #fff;
+  border-color: var(--express-brand, #8f1c7e);
+  background: var(--express-brand, #8f1c7e);
+  color: #ffffff;
 }
 
 .vc-dialog .inventory-express-modes .button-dark:hover:not(:disabled) {
-  border-color: var(--express-brand-hover, #7e1977);
-  background: var(--express-brand-hover, #7e1977);
-  color: #fff;
+  border-color: var(--express-brand-hover, #721664);
+  background: var(--express-brand-hover, #721664);
+  color: #ffffff;
 }
 
 .vc-dialog .inventory-express-picker .inventory-express-result {
   display: grid;
-  grid-template-columns: 54px minmax(0, 1fr);
+  grid-template-columns: 52px minmax(0, 1fr);
   align-items: center;
   justify-items: stretch;
   box-sizing: border-box;
-  gap: .25rem .7rem;
+  gap: 4px 12px;
   width: 100%;
   max-width: 100%;
   min-height: 68px;
-  padding: .55rem .65rem;
-  border-radius: 14px;
-  border-color: var(--express-line, #e5e0ea);
-  background: var(--express-surface, #fff);
-  color: var(--express-ink, #191522);
+  padding: 8px 12px;
+  border-radius: 12px;
+  border-color: var(--express-line, #e2e4e8);
+  background: var(--express-surface, #ffffff);
+  color: var(--express-ink, #181a1f);
   text-align: start;
   white-space: normal;
   overflow-wrap: anywhere;
 }
 
 .vc-dialog .inventory-express-picker .inventory-express-result:hover:not(:disabled) {
-  border-color: var(--express-focus, #a51091);
-  background: var(--express-soft, #fcfbfe);
+  border-color: var(--express-focus, #8f1c7e);
+  background: var(--express-soft, #f6f7f9);
 }
 
 .inventory-express-result-content {
   display: grid;
-  gap: .2rem;
+  gap: 4px;
   min-width: 0;
   text-align: start;
 }
@@ -128,20 +142,20 @@
 }
 
 .inventory-express-result-title {
-  color: var(--express-ink, #191522);
-  font-size: .92rem;
+  color: var(--express-ink, #181a1f);
+  font-size: 15px;
   line-height: 1.3;
 }
 
 .inventory-express-result-meta,
 .inventory-express-result-balance {
-  color: var(--express-muted, #5e566b);
-  font-size: .76rem;
+  color: var(--express-muted, #5c616b);
+  font-size: 12px;
   line-height: 1.35;
 }
 
 .inventory-express-result-balance {
-  color: var(--express-ink, #191522);
+  color: var(--express-ink, #181a1f);
   font-weight: 650;
 }
 
@@ -150,14 +164,14 @@
   place-items: center;
   grid-row: 1;
   box-sizing: border-box;
-  width: 54px;
+  width: 52px;
   max-width: 100%;
   aspect-ratio: 1;
   min-width: 0;
   overflow: hidden;
-  border: 1px solid var(--express-line, #e5e0ea);
+  border: 1px solid var(--express-line, #e2e4e8);
   border-radius: 12px;
-  background: var(--express-soft, #fcfbfe);
+  background: var(--express-soft, #f6f7f9);
 }
 
 .inventory-express-thumb > img {
@@ -165,52 +179,60 @@
   box-sizing: border-box;
   width: 100%;
   height: 100%;
-  padding: 3px;
+  padding: 4px;
   object-fit: contain;
 }
 
 .inventory-express-thumb-empty {
   display: grid;
   justify-items: center;
-  gap: 2px;
-  color: var(--express-muted, #5e566b);
+  gap: 4px;
+  color: var(--express-muted, #5c616b);
 }
 
 .inventory-express-thumb-empty small {
-  font-size: 8px;
-  line-height: 1;
+  font-size: 11px;
+  line-height: 1.1;
 }
 
 .inventory-express-empty {
-  margin: .15rem 0;
-  color: var(--express-muted, #5e566b);
-  font-size: .9rem;
+  margin: 4px 0;
+  color: var(--express-muted, #5c616b);
+  font-size: 14px;
   line-height: 1.45;
 }
 
 .vc-dialog .inventory-express-picker .inventory-express-result:focus-visible {
-  outline: 3px solid var(--express-focus, #a51091);
+  outline: 2px solid var(--express-focus, #8f1c7e);
   outline-offset: 2px;
+}
+
+@media (max-width: 600px) {
+  .vc-dialog .inventory-express-picker input,
+  .vc-dialog .inventory-express-picker select,
+  .vc-dialog .inventory-express-picker textarea {
+    font-size: 16px;
+  }
 }
 
 @media (max-width: 390px) {
   .vc-dialog .inventory-express-picker .inventory-express-result {
     grid-template-columns: 48px minmax(0, 1fr);
-    gap: .25rem .55rem;
-    padding: .5rem;
+    gap: 4px 8px;
+    padding: 8px;
   }
 
   .inventory-express-thumb {
     width: 48px;
-    border-radius: 10px;
+    border-radius: 8px;
   }
 
   .inventory-express-result-title {
-    font-size: .87rem;
+    font-size: 14px;
   }
 
   .inventory-express-result-meta,
   .inventory-express-result-balance {
-    font-size: .72rem;
+    font-size: 11.5px;
   }
 }

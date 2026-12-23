@@ -7,11 +7,20 @@ export function InventoryMaterialCatalogSetup({ canEdit, onDone, onMessage }: { 
   const prepare = async () => {
     if (!canEdit || !supabase || busy) return;
     setBusy(true);
-    const { data, error } = await supabase.rpc('seed_visualcorp_material_variant_catalog');
-    setBusy(false);
-    if (error) { onMessage(`No se pudo cargar el catálogo de materiales: ${error.message}`); return; }
-    await onDone();
-    onMessage(`Catálogo listo: ${data?.items ?? 8} artículos maestros, con sus variantes y referencias visuales. No se crearon existencias físicas.`);
+    try {
+      const { data, error } = await supabase.rpc('seed_visualcorp_material_variant_catalog');
+      if (error) {
+        onMessage(`No se pudo cargar el catálogo de materiales: ${error.message}`);
+        return;
+      }
+      await onDone();
+      onMessage(`Catálogo listo: ${data?.items ?? 8} artículos maestros, con sus variantes y referencias visuales. No se crearon existencias físicas.`);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String((error as { message?: string })?.message || 'Error inesperado.');
+      onMessage(`No se pudo cargar el catálogo de materiales: ${message}`);
+    } finally {
+      setBusy(false);
+    }
   };
 
   return <div className="inventory-material-catalog panel">

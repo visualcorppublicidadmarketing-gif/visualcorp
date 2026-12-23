@@ -73,7 +73,7 @@ export function InventoryLocations({ id, hidden, canManage, catalogLinks = [] })
 
   const saveLocation = async (event) => {
     event.preventDefault();
-    if (!editableBranches.some(row => row.id === draft.branchId) || !supabase || !organizationId || !user) return;
+    if (busy || !editableBranches.some(row => row.id === draft.branchId) || !supabase || !organizationId || !user) return;
     const code = draft.code.trim().toUpperCase();
     if (!/^[A-Z0-9][A-Z0-9._-]{0,39}$/.test(code)) {
       flash('Usa un código breve sin espacios; puedes separar palabras con guion.');
@@ -81,57 +81,72 @@ export function InventoryLocations({ id, hidden, canManage, catalogLinks = [] })
     }
     if (!draft.name.trim() || !draft.branchId) return;
     setBusy(true);
-    const { error } = await supabase.from('inventory_locations').insert({
-      organization_id: organizationId,
-      branch_id: draft.branchId,
-      parent_id: draft.parentId || null,
-      code,
-      name: draft.name.trim(),
-      location_type: draft.type,
-      created_by: user.id,
-    });
-    setBusy(false);
-    if (error) {
-      flash(error.code === '23505' ? `El código ${code} ya existe en esta sucursal.` : `No se pudo guardar la ubicación: ${error.message}`);
-      return;
+    try {
+      const { error } = await supabase.from('inventory_locations').insert({
+        organization_id: organizationId,
+        branch_id: draft.branchId,
+        parent_id: draft.parentId || null,
+        code,
+        name: draft.name.trim(),
+        location_type: draft.type,
+        created_by: user.id,
+      });
+      if (error) {
+        flash(error.code === '23505' ? `El código ${code} ya existe en esta sucursal.` : `No se pudo guardar la ubicación: ${error.message}`);
+        return;
+      }
+      await refreshRemote();
+      setDraft((current) => ({ ...blankDraft, branchId: current.branchId }));
+      flash(`Ubicación ${code} registrada. No se añadió ni modificó stock.`);
+    } finally {
+      setBusy(false);
     }
-    await refreshRemote();
-    setDraft((current) => ({ ...blankDraft, branchId: current.branchId }));
-    flash(`Ubicación ${code} registrada. No se añadió ni modificó stock.`);
   };
 
   const setLocationActive = async (location, active) => {
-    if (!canEditBranch(location.branchId) || location.isSystem || !supabase) return;
-    if (!active) {
-      const hasStock = (data.inventory || []).some((item) => item.branchId === location.branchId && item.location === location.code && !item.archived && Number(item.quantity) > 0);
-      const hasCatalogLink = catalogLinks.some((link) => link.active && link.branch_id === location.branchId && link.location_code === location.code);
-      if (hasStock || hasCatalogLink) {
-        flash(hasStock ? 'No se puede archivar: aún hay stock contado en esa ubicación.' : 'No se puede archivar: un producto de venta todavía usa esta ubicación.');
-        return;
+    if (busy || !canEditBranch(location.branchId) || location.isSystem || !supabase) return;
+    setBusy(true);
+    try {
+      if (!active) {
+        const hasActiveChildren = (data.inventoryLocations || []).some(
+          (child) => child.active !== false && child.parentId === location.id
+        );
+        if (hasActiveChildren) {
+          flash('No se puede archivar: esta ubicación tiene sububicaciones activas.');
+          return;
+        }
+        const hasStock = (data.inventory || []).some((item) => item.branchId === location.branchId && item.location === location.code && !item.archived && Number(item.quantity) > 0);
+        const hasCatalogLink = catalogLinks.some((link) => link.active && link.branch_id === location.branchId && link.location_code === location.code);
+        if (hasStock || hasCatalogLink) {
+          flash(hasStock ? 'No se puede archivar: aún hay stock contado en esa ubicación.' : 'No se puede archivar: un producto de venta todavía usa esta ubicación.');
+          return;
+        }
+        const accepted = await confirm({
+          eyebrow: 'BODEGA Y UBICACIONES',
+          title: `¿Archivar la ubicación ${location.code} · ${location.name}?`,
+          description: 'La ubicación dejará de aparecer como opción en nuevos conteos, compras y movimientos.',
+          tone: 'warning',
+          confirmLabel: 'Archivar ubicación',
+          cancelLabel: 'Cancelar',
+          summaryItems: [
+            { label: 'Código', value: location.code },
+            { label: 'Nombre', value: location.name },
+            { label: 'Sucursal', value: location.branch || 'Sucursal asignada' },
+          ],
+          consequences: [
+            'Se conserva íntegro el historial de conteos, compras y movimientos registrados.',
+            'Puedes reactivar esta ubicación cuando vuelva a utilizarse.',
+          ],
+        });
+        if (!accepted) return;
       }
-      const accepted = await confirm({
-        eyebrow: 'BODEGA Y UBICACIONES',
-        title: `¿Archivar la ubicación ${location.code} · ${location.name}?`,
-        description: 'La ubicación dejará de aparecer como opción en nuevos conteos, compras y movimientos.',
-        tone: 'warning',
-        confirmLabel: 'Archivar ubicación',
-        cancelLabel: 'Cancelar',
-        summaryItems: [
-          { label: 'Código', value: location.code },
-          { label: 'Nombre', value: location.name },
-          { label: 'Sucursal', value: location.branch || 'Sucursal asignada' },
-        ],
-        consequences: [
-          'Se conserva íntegro el historial de conteos, compras y movimientos registrados.',
-          'Puedes reactivar esta ubicación cuando vuelva a utilizarse.',
-        ],
-      });
-      if (!accepted) return;
+      const { error } = await supabase.from('inventory_locations').update({ active, updated_at: new Date().toISOString() }).eq('id', location.id).eq('organization_id', organizationId);
+      if (error) { flash(`No se pudo actualizar la ubicación: ${error.message}`); return; }
+      await refreshRemote();
+      flash(active ? 'Ubicación reactivada.' : 'Ubicación archivada; el historial se conserva.');
+    } finally {
+      setBusy(false);
     }
-    const { error } = await supabase.from('inventory_locations').update({ active, updated_at: new Date().toISOString() }).eq('id', location.id).eq('organization_id', organizationId);
-    if (error) { flash(`No se pudo actualizar la ubicación: ${error.message}`); return; }
-    await refreshRemote();
-    flash(active ? 'Ubicación reactivada.' : 'Ubicación archivada; el historial se conserva.');
   };
 
   const parentOptions = locations.filter((location) => location.active && location.branchId === draft.branchId);
@@ -217,6 +232,7 @@ export function InventoryLocations({ id, hidden, canManage, catalogLinks = [] })
               <button
                 className="button button-quiet"
                 type="button"
+                disabled={busy}
                 onClick={() => setLocationActive(location, !location.active)}
                 aria-label={location.active ? `Archivar ${location.code}` : `Reactivar ${location.code}`}
               >

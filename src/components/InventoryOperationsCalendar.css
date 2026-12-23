@@ -1,10 +1,15 @@
 .inventory-operations-calendar {
-  --calendar-ink: #302b39;
-  --calendar-muted: #7e7787;
-  --calendar-line: #e8e3ed;
-  --calendar-accent: #73418a;
+  --calendar-ink: #181a1f;
+  --calendar-muted: #5c616b;
+  --calendar-line: #dfe2e7;
+  --calendar-surface: #ffffff;
+  --calendar-surface-soft: #f6f7f9;
+  --calendar-accent: #8f1c7e;
+  --calendar-accent-hover: #721664;
+  --calendar-accent-text: #8f1c7e;
+  --calendar-accent-soft: #f7ecf5;
   display: grid;
-  gap: 14px;
+  gap: 12px;
   min-width: 0;
 }
 
@@ -20,85 +25,84 @@
 .inventory-calendar-heading {
   justify-content: space-between;
   gap: 16px;
-  padding: 2px 1px;
+  padding: 4px 0;
 }
 
 .inventory-calendar-heading h2 {
   margin: 4px 0;
   color: var(--calendar-ink);
   font-size: 20px;
-  letter-spacing: -.035em;
+  letter-spacing: -.03em;
 }
 
 .inventory-calendar-heading p {
   max-width: 680px;
   margin: 0;
   color: var(--calendar-muted);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.5;
 }
 
-.inventory-calendar-heading>.button,
-.inventory-calendar-heading-actions>.button {
-  min-height: 39px;
+.inventory-calendar-heading > .button,
+.inventory-calendar-heading-actions > .button {
+  min-height: 40px;
   flex: none;
 }
 
 .inventory-calendar-toolbar {
   display: grid;
-  grid-template-columns: auto minmax(0, auto) minmax(130px, 1fr);
+  grid-template-columns: auto minmax(0, auto) minmax(0, 1fr);
   align-items: center;
   gap: 12px;
   padding: 12px;
   border: 1px solid var(--calendar-line);
-  border-radius: 13px;
-  background: linear-gradient(120deg, #fff, #fcf9fd);
-  box-shadow: 0 5px 16px #241d3107;
+  border-radius: 12px;
+  background: var(--calendar-surface);
 }
 
 .inventory-calendar-view-switch {
-  gap: 3px;
+  gap: 4px;
   padding: 4px;
-  border: 1px solid #e9e4ed;
-  border-radius: 10px;
-  background: #f7f4f9;
+  border: 1px solid var(--calendar-line);
+  border-radius: 8px;
+  background: var(--calendar-surface-soft);
 }
 
 .inventory-calendar-view-switch button {
-  min-height: 34px;
+  min-height: 36px;
   padding: 0 12px;
   border: 0;
-  border-radius: 7px;
+  border-radius: 8px;
   background: transparent;
-  color: #716979;
+  color: var(--calendar-muted);
   font: inherit;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 650;
   cursor: pointer;
 }
 
 .inventory-calendar-view-switch button[aria-pressed="true"] {
-  background: #fff;
-  color: #542963;
-  box-shadow: 0 2px 7px #271c3214;
+  background: var(--calendar-surface);
+  color: var(--calendar-accent-text);
+  border: 1px solid var(--calendar-line);
 }
 
 .inventory-calendar-date-tools {
-  gap: 6px;
+  gap: 8px;
   justify-content: flex-end;
 }
 
 .inventory-calendar-date-tools .ok-date-trigger {
   min-height: 36px;
   border-color: var(--calendar-line);
-  border-radius: 9px;
+  border-radius: 8px;
   font-size: 11px;
 }
 
-.inventory-calendar-date-tools>.button {
+.inventory-calendar-date-tools > .button {
   min-height: 36px;
-  padding-inline: 11px;
-  font-size: 10px;
+  padding-inline: 12px;
+  font-size: 11px;
 }
 
 .inventory-calendar-nav {
@@ -107,23 +111,23 @@
   width: 36px;
   height: 36px;
   border: 1px solid var(--calendar-line);
-  border-radius: 9px;
-  background: #fff;
-  color: #665a70;
+  border-radius: 8px;
+  background: var(--calendar-surface);
+  color: var(--calendar-muted);
   cursor: pointer;
-  transition: background-color .15s ease, border-color .15s ease;
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease;
 }
 
 .inventory-calendar-nav:hover {
-  border-color: #d7c4df;
-  background: #faf5fc;
-  color: var(--calendar-accent);
+  border-color: var(--calendar-accent-text);
+  background: var(--calendar-accent-soft);
+  color: var(--calendar-accent-text);
 }
 
 .inventory-calendar-period {
   overflow: hidden;
   margin: 0;
-  color: #51485a;
+  color: var(--calendar-ink);
   font-size: 13px;
   text-align: right;
   text-overflow: ellipsis;
@@ -133,28 +137,28 @@
 
 .inventory-calendar-filters {
   display: grid;
-  grid-template-columns: repeat(5, minmax(130px, 1fr)) auto;
+  grid-template-columns: repeat(5, minmax(0, 1fr)) auto;
   align-items: end;
-  gap: 9px;
+  gap: 8px;
   padding: 12px;
   border: 1px solid var(--calendar-line);
   border-radius: 12px;
-  background: #fff;
+  background: var(--calendar-surface);
 }
 
 .inventory-calendar-filters label,
 .inventory-calendar-field,
 .inventory-calendar-reschedule label {
   display: grid;
-  gap: 5px;
+  gap: 4px;
   min-width: 0;
-  color: #756d7d;
-  font-size: 10px;
+  color: var(--calendar-muted);
+  font-size: 11px;
   font-weight: 650;
 }
 
-.inventory-calendar-filters label>span {
-  padding-left: 2px;
+.inventory-calendar-filters label > span {
+  padding-left: 4px;
 }
 
 .inventory-calendar-filters select,
@@ -162,29 +166,29 @@
 .inventory-calendar-field textarea,
 .inventory-calendar-reschedule select {
   width: 100%;
-  min-height: 38px;
-  padding: 8px 10px;
-  border: 1px solid #e6e0e9;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid var(--calendar-line);
   border-radius: 8px;
-  background: #fff;
-  color: #403946;
+  background: var(--calendar-surface);
+  color: var(--calendar-ink);
   font: inherit;
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .inventory-calendar-filters select:focus-visible,
 .inventory-calendar-field select:focus-visible,
 .inventory-calendar-field textarea:focus-visible,
 .inventory-calendar-reschedule select:focus-visible {
-  outline: 2px solid #a978bb;
+  outline: 2px solid var(--calendar-accent-text);
   outline-offset: 2px;
 }
 
 .inventory-calendar-result-count {
   align-self: center;
-  padding: 0 5px;
+  padding: 0 4px;
   color: var(--calendar-muted);
-  font-size: 10px;
+  font-size: 11px;
   white-space: nowrap;
 }
 
@@ -200,32 +204,32 @@
   align-items: center;
   gap: 12px;
   min-width: 160px;
-  padding: 10px 12px;
-  border: 1px solid #ebe6ef;
-  border-radius: 10px;
-  background: linear-gradient(120deg, #fff, #fcf9fd);
+  padding: 12px;
+  border: 1px solid var(--calendar-line);
+  border-radius: 12px;
+  background: var(--calendar-surface);
 }
 
-.inventory-calendar-summary article>span {
-  color: #77707f;
-  font-size: 10px;
+.inventory-calendar-summary article > span {
+  color: var(--calendar-muted);
+  font-size: 11px;
 }
 
-.inventory-calendar-summary article>b {
+.inventory-calendar-summary article > b {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  color: #45384b;
+  gap: 4px;
+  color: var(--calendar-ink);
   font-size: 16px;
   font-variant-numeric: tabular-nums;
 }
 
 .inventory-calendar-summary article.is-overdue {
-  border-color: #f1d7d0;
-  background: #fff9f7;
+  border-color: #e4a39d;
+  background: #fff8f7;
 }
 
-.inventory-calendar-summary article.is-overdue>b {
+.inventory-calendar-summary article.is-overdue > b {
   color: #ad473e;
 }
 
@@ -233,12 +237,12 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 10px 12px;
+  padding: 12px;
   border: 1px solid #efd4cf;
-  border-radius: 9px;
+  border-radius: 8px;
   background: #fff8f6;
   color: #99483f;
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .inventory-calendar-alert span {
@@ -258,15 +262,15 @@
 .inventory-calendar-loading {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   color: var(--calendar-muted);
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .inventory-calendar-spinner {
-  width: 15px;
-  height: 15px;
-  border: 2px solid #e7deeb;
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--calendar-line);
   border-top-color: var(--calendar-accent);
   border-radius: 50%;
   animation: inventory-calendar-spin .7s linear infinite;
@@ -279,26 +283,26 @@
 .inventory-calendar-empty {
   display: grid;
   justify-items: center;
-  gap: 7px;
-  padding: 28px 15px;
-  border: 1px dashed #e5dce9;
+  gap: 8px;
+  padding: 28px 16px;
+  border: 1px dashed var(--calendar-line);
   border-radius: 12px;
-  background: #fdfbfd;
+  background: var(--calendar-surface-soft);
   color: var(--calendar-muted);
   text-align: center;
 }
 
-.inventory-calendar-empty>svg {
-  color: #8b5a9d;
+.inventory-calendar-empty > svg {
+  color: var(--calendar-accent-text);
 }
 
-.inventory-calendar-empty>b {
-  color: #51445a;
-  font-size: 12px;
+.inventory-calendar-empty > b {
+  color: var(--calendar-ink);
+  font-size: 13px;
 }
 
-.inventory-calendar-empty>span {
-  font-size: 10px;
+.inventory-calendar-empty > span {
+  font-size: 11px;
   line-height: 1.45;
 }
 
@@ -308,8 +312,7 @@
   overflow: hidden;
   border: 1px solid var(--calendar-line);
   border-radius: 12px;
-  background: #fff;
-  box-shadow: 0 5px 18px #27203808;
+  background: var(--calendar-surface);
 }
 
 .inventory-calendar-weekdays,
@@ -321,19 +324,19 @@
 
 .inventory-calendar-weekdays {
   border-bottom: 1px solid var(--calendar-line);
-  background: #faf8fb;
+  background: var(--calendar-surface-soft);
 }
 
-.inventory-calendar-weekdays>span {
-  padding: 9px 10px;
-  color: #746b7c;
-  font-size: 10px;
+.inventory-calendar-weekdays > span {
+  padding: 8px 12px;
+  color: var(--calendar-muted);
+  font-size: 11px;
   font-weight: 750;
   text-transform: capitalize;
 }
 
-.inventory-calendar-weekdays>span+span {
-  border-left: 1px solid #eeeaf1;
+.inventory-calendar-weekdays > span + span {
+  border-left: 1px solid var(--calendar-line);
 }
 
 .inventory-calendar-month-grid {
@@ -348,87 +351,93 @@
 .inventory-calendar-day {
   min-width: 0;
   overflow: hidden;
-  padding: 7px;
-  border-right: 1px solid #eeeaf1;
-  border-bottom: 1px solid #eeeaf1;
-  background: #fff;
-  transition: background-color .14s ease;
+  padding: 8px;
+  border-right: 1px solid var(--calendar-line);
+  border-bottom: 1px solid var(--calendar-line);
+  background: var(--calendar-surface);
+  transition: background-color .15s ease;
 }
 
-.inventory-calendar-month-grid>.inventory-calendar-day:nth-child(7n),
-.inventory-calendar-week-grid>.inventory-calendar-day:nth-child(7n) {
+.inventory-calendar-month-grid > .inventory-calendar-day:nth-child(7n),
+.inventory-calendar-week-grid > .inventory-calendar-day:nth-child(7n) {
   border-right: 0;
 }
 
 .inventory-calendar-day.is-outside {
-  background: #fcfbfd;
+  background: var(--calendar-surface-soft);
 }
 
 .inventory-calendar-day.is-outside .inventory-calendar-day-select {
-  color: #aaa4b0;
+  color: var(--calendar-muted);
+  opacity: .75;
 }
 
 .inventory-calendar-day.is-today {
-  background: linear-gradient(155deg, #fff, #fbf6fd);
+  background: var(--calendar-accent-soft);
 }
 
 .inventory-calendar-day.is-selected {
-  box-shadow: inset 0 0 0 2px #bb91c9;
-  background: #fcf8fe;
+  box-shadow: inset 0 0 0 2px var(--calendar-accent);
+  background: var(--calendar-accent-soft);
 }
 
 .inventory-calendar-day-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 5px;
-  min-height: 25px;
-  margin-bottom: 5px;
+  gap: 4px;
+  min-height: 28px;
+  margin-bottom: 4px;
 }
 
 .inventory-calendar-day-select {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  min-width: 25px;
-  min-height: 25px;
-  padding: 3px 6px;
+  gap: 8px;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 4px 8px;
   border: 0;
-  border-radius: 7px;
+  border-radius: 8px;
   background: transparent;
-  color: #4c4454;
+  color: var(--calendar-ink);
   font: inherit;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 750;
   cursor: pointer;
 }
 
-.inventory-calendar-day-select:hover,
-.inventory-calendar-day-select:focus-visible {
-  outline: 0;
-  background: #f1e8f5;
-  color: #663676;
+.inventory-calendar-day-select:hover {
+  background: var(--calendar-accent-soft);
+  color: var(--calendar-accent-text);
 }
 
-.inventory-calendar-day.is-today .inventory-calendar-day-select>span {
+.inventory-calendar-day-select:focus-visible {
+  background: var(--calendar-accent-soft);
+  color: var(--calendar-accent-text);
+  outline: 2px solid var(--calendar-accent-text);
+  outline-offset: 2px;
+}
+
+.inventory-calendar-day.is-today .inventory-calendar-day-select > span {
   display: grid;
   place-items: center;
-  width: 25px;
-  height: 25px;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
-  background: #80509a;
-  color: #fff;
+  background: var(--calendar-accent);
+  color: #ffffff;
 }
 
-.inventory-calendar-day-select>small {
-  color: #8b668f;
-  font-size: 9px;
+.inventory-calendar-day-select > small {
+  color: var(--calendar-muted);
+  font-size: 11px;
   font-weight: 700;
 }
 
 .inventory-calendar-weekday {
-  color: #8c8491;
-  font-size: 9px;
+  color: var(--calendar-muted);
+  font-size: 11px;
   font-weight: 700;
   text-transform: capitalize;
 }
@@ -439,34 +448,44 @@
   min-width: 0;
 }
 
+/* Status meaning via 1px border + ::before dot + icon + badge (no edge stripe) */
 .inventory-calendar-event {
+  --event-dot-color: #8f1c7e;
   display: flex;
   align-items: flex-start;
-  gap: 5px;
+  gap: 6px;
   width: 100%;
   min-width: 0;
-  padding: 5px 6px;
-  border: 1px solid #e9e2ee;
-  border-left: 3px solid #8e5aa1;
-  border-radius: 7px;
-  background: #fbf8fd;
-  color: #483e50;
+  padding: 6px 8px;
+  border: 1px solid var(--calendar-line);
+  border-radius: 8px;
+  background: var(--calendar-surface-soft);
+  color: var(--calendar-ink);
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition: transform .14s ease, box-shadow .14s ease;
+  transition: background-color .15s ease, border-color .15s ease;
+}
+
+.inventory-calendar-event::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: 0 0 6px;
+  margin-top: 4px;
+  background: var(--event-dot-color);
 }
 
 .inventory-calendar-event:hover {
-  z-index: 1;
-  transform: translateY(-1px);
-  box-shadow: 0 5px 11px #32223b12;
+  border-color: var(--calendar-accent-text);
+  background: var(--calendar-accent-soft);
 }
 
 .inventory-calendar-event-icon {
   flex: none;
   margin-top: 1px;
-  color: #805092;
+  color: var(--event-dot-color);
 }
 
 .inventory-calendar-event-copy {
@@ -475,43 +494,46 @@
   min-width: 0;
 }
 
-.inventory-calendar-event-copy>b {
+.inventory-calendar-event-copy > b {
   overflow: hidden;
   color: inherit;
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 700;
-  line-height: 1.25;
+  line-height: 1.3;
   text-overflow: ellipsis;
 }
 
-.inventory-calendar-event-copy>small {
+.inventory-calendar-event-copy > small {
   display: -webkit-box;
   overflow: hidden;
-  color: #7e7485;
-  font-size: 8px;
+  color: var(--calendar-muted);
+  font-size: 11px;
   line-height: 1.3;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
 
 .inventory-calendar-event.event-count_session {
-  border-left-color: #428c6a;
+  --event-dot-color: #2f7d5b;
+  border-color: #bfe0d1;
   background: #f3faf6;
 }
 
 .inventory-calendar-event.event-movement {
-  border-left-color: #5482b6;
+  --event-dot-color: #3a6ea5;
+  border-color: #c5d9ee;
   background: #f4f8fc;
 }
 
 .inventory-calendar-event.event-purchase_receipt {
-  border-left-color: #b58432;
+  --event-dot-color: #b58432;
+  border-color: #e9d7b3;
   background: #fffaf1;
 }
 
 .inventory-calendar-event.status-overdue {
-  border-color: #f0d1cb;
-  border-left-color: #c44b41;
+  --event-dot-color: #c44b41;
+  border-color: #f0c2ba;
   background: #fff7f5;
 }
 
@@ -520,73 +542,61 @@
   color: #bd493e;
 }
 
-.inventory-calendar-overflow {
-  padding: 3px 5px;
-  border: 0;
-  background: transparent;
-  color: #795286;
-  font: inherit;
-  font-size: 8px;
-  font-weight: 700;
-  text-align: left;
-  cursor: pointer;
-}
-
 .inventory-calendar-agenda {
   display: grid;
   gap: 0;
-  padding: 13px;
+  padding: 12px;
 }
 
 .inventory-operations-calendar:not([data-view="agenda"]) .inventory-calendar-agenda {
   display: none;
 }
 
-.inventory-calendar-agenda>h3,
-.inventory-calendar-mobile-agenda>h3 {
+.inventory-calendar-agenda > h3,
+.inventory-calendar-mobile-agenda > h3 {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   margin: 0 0 8px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid #eeeaf1;
-  color: #493a50;
-  font-size: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--calendar-line);
+  color: var(--calendar-ink);
+  font-size: 13px;
   text-transform: capitalize;
 }
 
-.inventory-calendar-agenda>h3>svg,
-.inventory-calendar-mobile-agenda>h3>svg {
-  color: #87519b;
+.inventory-calendar-agenda > h3 > svg,
+.inventory-calendar-mobile-agenda > h3 > svg {
+  color: var(--calendar-accent-text);
 }
 
-.inventory-calendar-agenda>h3>small,
-.inventory-calendar-mobile-agenda>h3>small {
+.inventory-calendar-agenda > h3 > small,
+.inventory-calendar-mobile-agenda > h3 > small {
   margin-left: auto;
   color: var(--calendar-muted);
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 500;
 }
 
 .inventory-calendar-agenda .inventory-calendar-event {
-  padding: 9px 10px;
+  padding: 8px 12px;
 }
 
-.inventory-calendar-agenda .inventory-calendar-event-copy>b,
-.inventory-calendar-mobile-agenda .inventory-calendar-event-copy>b {
-  font-size: 10px;
+.inventory-calendar-agenda .inventory-calendar-event-copy > b,
+.inventory-calendar-mobile-agenda .inventory-calendar-event-copy > b {
+  font-size: 12px;
 }
 
-.inventory-calendar-agenda .inventory-calendar-event-copy>small,
-.inventory-calendar-mobile-agenda .inventory-calendar-event-copy>small {
-  font-size: 9px;
+.inventory-calendar-agenda .inventory-calendar-event-copy > small,
+.inventory-calendar-mobile-agenda .inventory-calendar-event-copy > small {
+  font-size: 11px;
 }
 
 .inventory-calendar-agenda-empty,
-.inventory-calendar-mobile-agenda>p {
-  padding: 14px 7px;
+.inventory-calendar-mobile-agenda > p {
+  padding: 16px 8px;
   color: var(--calendar-muted);
-  font-size: 10px;
+  font-size: 12px;
   text-align: center;
 }
 
@@ -596,15 +606,17 @@
 
 .inventory-calendar-rule {
   display: flex;
-  align-items: flex-start;
-  gap: 7px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
   margin: 0;
-  padding: 9px 11px;
-  border: 1px solid #eee5d6;
-  border-radius: 9px;
+  padding: 8px 12px;
+  border: 1px solid #e6dcc8;
+  border-radius: 8px;
   background: #fffbf4;
-  color: #80652d;
-  font-size: 9px;
+  color: #705824;
+  font-size: 11px;
   line-height: 1.45;
 }
 
@@ -626,9 +638,9 @@
 .inventory-calendar-field .ok-date-trigger {
   justify-content: flex-start;
   min-height: 40px;
-  border-color: #e5dfe9;
-  border-radius: 9px;
-  font-size: 11px;
+  border-color: var(--calendar-line);
+  border-radius: 8px;
+  font-size: 12px;
 }
 
 .inventory-calendar-field:has(textarea),
@@ -638,29 +650,29 @@
 }
 
 .inventory-calendar-field textarea {
-  min-height: 74px;
+  min-height: 76px;
   resize: vertical;
 }
 
 .inventory-calendar-line-picker {
   min-width: 0;
   margin: 0;
-  padding: 9px;
-  border: 1px solid #e7e1eb;
-  border-radius: 9px;
+  padding: 8px;
+  border: 1px solid #dfe2e7;
+  border-radius: 8px;
 }
 
 .inventory-calendar-line-picker legend {
   padding: 0 4px;
-  color: #5b4b63;
-  font-size: 10px;
+  color: #4b5059;
+  font-size: 11px;
   font-weight: 700;
 }
 
-.inventory-calendar-line-picker>div {
+.inventory-calendar-line-picker > div {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 5px;
+  gap: 4px;
   max-height: 220px;
   overflow: auto;
 }
@@ -668,26 +680,26 @@
 .inventory-calendar-line-picker label {
   display: flex;
   align-items: flex-start;
-  gap: 7px;
+  gap: 8px;
   min-width: 0;
-  padding: 7px;
-  border-radius: 7px;
-  background: #faf8fb;
-  color: #554d5a;
-  font-size: 9px;
+  padding: 8px;
+  border-radius: 8px;
+  background: #f6f7f9;
+  color: #323640;
+  font-size: 11px;
   cursor: pointer;
 }
 
 .inventory-calendar-line-picker input {
   flex: none;
   margin: 2px 0 0;
-  accent-color: #79478e;
+  accent-color: #8f1c7e;
 }
 
-.inventory-calendar-line-picker label>span {
+.inventory-calendar-line-picker label > span {
   display: grid;
   min-width: 0;
-  gap: 3px;
+  gap: 4px;
 }
 
 .inventory-calendar-line-picker label b,
@@ -698,103 +710,103 @@
 }
 
 .inventory-calendar-line-picker label small {
-  color: #8b8290;
-  font-size: 8px;
+  color: #5c616b;
+  font-size: 11px;
 }
 
 .inventory-calendar-scope-preview {
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  padding: 10px;
-  border: 1px solid #e8dcec;
-  border-radius: 9px;
-  background: #fbf6fc;
-  color: #79508a;
+  padding: 12px;
+  border: 1px solid #e4cee1;
+  border-radius: 8px;
+  background: #f7ecf5;
+  color: #8f1c7e;
 }
 
-.inventory-calendar-scope-preview>span {
+.inventory-calendar-scope-preview > span {
   display: grid;
-  gap: 3px;
+  gap: 4px;
 }
 
 .inventory-calendar-scope-preview b {
-  color: #493651;
-  font-size: 10px;
+  color: #181a1f;
+  font-size: 12px;
 }
 
 .inventory-calendar-scope-preview small {
-  color: #796e80;
-  font-size: 9px;
+  color: #5c616b;
+  font-size: 11px;
   line-height: 1.4;
 }
 
 .inventory-calendar-detail {
   display: grid;
-  gap: 10px;
+  gap: 12px;
 }
 
 .inventory-calendar-detail-status {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
-.inventory-calendar-detail-status>span,
-.inventory-calendar-detail-status>b {
+.inventory-calendar-detail-status > span,
+.inventory-calendar-detail-status > b {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   padding: 4px 8px;
-  border: 1px solid #e8e1eb;
+  border: 1px solid #dfe2e7;
   border-radius: 99px;
-  background: #f8f5fa;
-  color: #695872;
-  font-size: 9px;
+  background: #f6f7f9;
+  color: #4b5059;
+  font-size: 11px;
   text-transform: capitalize;
 }
 
-.inventory-calendar-detail-status>b {
+.inventory-calendar-detail-status > b {
   border-color: #f0d5cf;
   background: #fff5f2;
   color: #ac473d;
 }
 
-.inventory-calendar-detail>h3 {
+.inventory-calendar-detail > h3 {
   margin: 0;
-  color: #352d3c;
-  font-size: 15px;
+  color: #181a1f;
+  font-size: 16px;
 }
 
-.inventory-calendar-detail>p {
+.inventory-calendar-detail > p {
   margin: 0;
-  color: #766d7d;
-  font-size: 10px;
+  color: #5c616b;
+  font-size: 12px;
   line-height: 1.5;
 }
 
 .inventory-calendar-detail-facts {
   display: flex;
   flex-wrap: wrap;
-  gap: 7px;
+  gap: 8px;
 }
 
-.inventory-calendar-detail-facts>span {
+.inventory-calendar-detail-facts > span {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 6px 8px;
-  border: 1px solid #eee9f1;
+  gap: 4px;
+  padding: 4px 8px;
+  border: 1px solid #dfe2e7;
   border-radius: 8px;
-  background: #fcfbfd;
-  color: #5d5464;
-  font-size: 9px;
+  background: #f6f7f9;
+  color: #323640;
+  font-size: 11px;
 }
 
 .inventory-calendar-detail-facts svg {
   flex: none;
-  color: #805191;
+  color: #8f1c7e;
 }
 
 .inventory-calendar-count-results {
@@ -805,13 +817,13 @@
 
 .inventory-calendar-count-results h4 {
   margin: 0;
-  color: #554b5d;
+  color: #323640;
   font-size: 12px;
 }
 
 .inventory-calendar-count-list {
   display: grid;
-  gap: 7px;
+  gap: 8px;
   max-height: 280px;
   overflow: auto;
   overscroll-behavior: contain;
@@ -821,11 +833,11 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
-  gap: 7px 12px;
-  padding: 9px 10px;
-  border: 1px solid #eee8f0;
+  gap: 8px 12px;
+  padding: 8px 12px;
+  border: 1px solid #dfe2e7;
   border-radius: 8px;
-  background: #fcfbfd;
+  background: #f6f7f9;
 }
 
 .inventory-calendar-count-list article b,
@@ -835,52 +847,52 @@
 }
 
 .inventory-calendar-count-list article b {
-  color: #423b49;
-  font-size: 11px;
+  color: #181a1f;
+  font-size: 12px;
 }
 
 .inventory-calendar-count-list article small,
 .inventory-calendar-count-list article span {
-  color: #79717f;
-  font-size: 10px;
+  color: #5c616b;
+  font-size: 11px;
 }
 
 .inventory-calendar-count-list article strong {
-  color: #605368;
-  font-size: 10px;
+  color: #323640;
+  font-size: 11px;
   white-space: nowrap;
 }
 
-.inventory-calendar-count-list article strong.is-short { color: #964b3f; }
-.inventory-calendar-count-list article strong.is-over { color: #75458a; }
-.inventory-calendar-count-list article strong.is-match { color: #3f7350; }
+.inventory-calendar-count-list article strong.is-short { color: #b91c1c; }
+.inventory-calendar-count-list article strong.is-over { color: #8f1c7e; }
+.inventory-calendar-count-list article strong.is-match { color: #15803d; }
 
 .inventory-calendar-detail .inventory-calendar-note {
-  padding: 9px;
+  padding: 8px 12px;
   border-radius: 8px;
-  background: #f8f6fa;
-  color: #62586a;
+  background: #f6f7f9;
+  color: #4b5059;
 }
 
 .inventory-calendar-detail-actions {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 7px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
-.inventory-calendar-detail-actions>span {
+.inventory-calendar-detail-actions > span {
   margin-right: auto;
   color: #80514a;
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .inventory-calendar-detail-actions .button,
 .inventory-calendar-reschedule .button {
   min-height: 36px;
-  padding-inline: 11px;
-  font-size: 10px;
+  padding-inline: 12px;
+  font-size: 11px;
 }
 
 .inventory-calendar-detail-actions .button-danger,
@@ -894,121 +906,121 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: end;
-  gap: 9px;
-  padding: 10px;
-  border: 1px solid #e9e1ec;
-  border-radius: 9px;
-  background: #fcfafd;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid #dfe2e7;
+  border-radius: 8px;
+  background: #f6f7f9;
 }
 
 .inventory-calendar-reschedule .ok-date-trigger {
-  min-height: 38px;
-  border-color: #e5dfe9;
+  min-height: 40px;
+  border-color: #dfe2e7;
   border-radius: 8px;
-  font-size: 10px;
+  font-size: 11px;
 }
 
-.inventory-calendar-reschedule>.button {
+.inventory-calendar-reschedule > .button {
   grid-column: 1 / -1;
   justify-self: end;
 }
 
 .inventory-calendar-audit {
   display: grid;
-  gap: 6px;
-  padding-top: 3px;
+  gap: 8px;
+  padding-top: 4px;
 }
 
 .inventory-calendar-audit h4 {
-  margin: 0 0 2px;
-  color: #5b5062;
-  font-size: 10px;
+  margin: 0 0 4px;
+  color: #323640;
+  font-size: 11px;
 }
 
-.inventory-calendar-audit>article {
+.inventory-calendar-audit > article {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: 3px 9px;
-  padding: 7px 8px;
-  border-radius: 7px;
-  background: #faf8fb;
+  gap: 4px 8px;
+  padding: 8px;
+  border-radius: 8px;
+  background: #f6f7f9;
 }
 
-.inventory-calendar-audit>article>span {
-  color: #57495e;
-  font-size: 9px;
+.inventory-calendar-audit > article > span {
+  color: #323640;
+  font-size: 11px;
   font-weight: 700;
   text-transform: capitalize;
 }
 
 .inventory-calendar-audit time,
-.inventory-calendar-audit>article>small,
-.inventory-calendar-audit>p {
-  color: #89818e;
-  font-size: 8px;
+.inventory-calendar-audit > article > small,
+.inventory-calendar-audit > p {
+  color: #5c616b;
+  font-size: 11px;
 }
 
-.inventory-calendar-audit>article>small {
+.inventory-calendar-audit > article > small {
   grid-column: 1 / -1;
   line-height: 1.4;
 }
 
-.inventory-calendar-audit>p {
+.inventory-calendar-audit > p {
   margin: 0;
 }
 
 .inventory-calendar-receipt-lines {
   display: grid;
-  gap: 6px;
+  gap: 8px;
 }
 
 .inventory-calendar-receipt-lines article {
   display: grid;
   gap: 4px;
-  padding: 8px 9px;
-  border: 1px solid #eee8f0;
+  padding: 8px 12px;
+  border: 1px solid #dfe2e7;
   border-radius: 8px;
-  background: #fcfbfd;
+  background: #f6f7f9;
 }
 
 .inventory-calendar-receipt-lines b {
-  color: #4c4352;
-  font-size: 10px;
+  color: #181a1f;
+  font-size: 12px;
 }
 
 .inventory-calendar-receipt-lines small {
-  color: #7e7484;
-  font-size: 9px;
+  color: #5c616b;
+  font-size: 11px;
   line-height: 1.4;
 }
 
 .inventory-calendar-location-note {
-  padding: 8px;
-  border-radius: 7px;
+  padding: 8px 12px;
+  border-radius: 8px;
   background: #fffaf1;
-  color: #80652d !important;
+  color: #705824 !important;
 }
 
-.inventory-operations-calendar .ok-dialog:has(.inventory-calendar-form) {
+/* Portaled dialog sizing: .ok-dialog is outside .inventory-operations-calendar */
+.ok-dialog:has(.inventory-calendar-form) {
   width: min(720px, calc(100vw - 32px));
 }
 
-.inventory-operations-calendar .ok-dialog:has(.inventory-calendar-form)>.ok-dialog-content,
-.inventory-operations-calendar .ok-dialog:has(.inventory-calendar-detail)>.ok-dialog-content {
+.ok-dialog:has(.inventory-calendar-form) > .ok-dialog-content,
+.ok-dialog:has(.inventory-calendar-detail) > .ok-dialog-content {
   display: grid;
   gap: 12px;
 }
 
-.inventory-operations-calendar .ok-dialog:has(.inventory-calendar-form) footer {
+.ok-dialog:has(.inventory-calendar-form) footer {
   gap: 8px;
 }
 
 .inventory-calendar-event:focus-visible,
-.inventory-calendar-day-select:focus-visible,
 .inventory-calendar-overflow:focus-visible,
 .inventory-calendar-nav:focus-visible,
 .inventory-calendar-view-switch button:focus-visible {
-  outline: 2px solid #9d6bb0;
+  outline: 2px solid var(--calendar-accent-text);
   outline-offset: 2px;
 }
 
@@ -1021,7 +1033,7 @@
     text-align: left;
   }
   .inventory-calendar-filters {
-    grid-template-columns: repeat(3, minmax(130px, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .inventory-calendar-result-count {
     grid-column: 1 / -1;
@@ -1042,15 +1054,15 @@
   .inventory-calendar-heading h2 {
     font-size: 18px;
   }
-  .inventory-calendar-heading>.button {
+  .inventory-calendar-heading > .button {
     min-height: 36px;
-    padding-inline: 10px;
-    font-size: 10px;
+    padding-inline: 12px;
+    font-size: 11px;
   }
   .inventory-calendar-toolbar {
     grid-template-columns: minmax(0, 1fr);
-    gap: 9px;
-    padding: 10px;
+    gap: 8px;
+    padding: 12px;
   }
   .inventory-calendar-view-switch {
     width: 100%;
@@ -1075,16 +1087,16 @@
   }
   .inventory-calendar-filters {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 7px;
-    padding: 9px;
+    gap: 8px;
+    padding: 8px;
   }
   .inventory-calendar-filters label {
     min-width: 0;
   }
   .inventory-calendar-filters select {
     min-width: 0;
-    padding-inline: 7px;
-    font-size: 10px;
+    padding-inline: 8px;
+    font-size: 12px;
   }
   .inventory-calendar-summary {
     display: grid;
@@ -1092,7 +1104,7 @@
   }
   .inventory-calendar-summary article {
     min-width: 0;
-    padding: 9px;
+    padding: 8px;
   }
   .inventory-calendar-month,
   .inventory-calendar-week {
@@ -1100,17 +1112,17 @@
   }
   .inventory-calendar-mobile-agenda {
     display: grid;
-    gap: 5px;
-    padding: 11px;
+    gap: 4px;
+    padding: 12px;
     border: 1px solid var(--calendar-line);
-    border-radius: 11px;
-    background: #fff;
+    border-radius: 12px;
+    background: var(--calendar-surface);
   }
   .inventory-operations-calendar[data-view="agenda"] .inventory-calendar-mobile-agenda {
     display: none;
   }
   .inventory-calendar-mobile-agenda .inventory-calendar-event {
-    padding: 9px;
+    padding: 8px 12px;
   }
   .inventory-calendar-form {
     grid-template-columns: 1fr;
@@ -1120,7 +1132,7 @@
   .inventory-calendar-scope-preview {
     grid-column: auto;
   }
-  .inventory-calendar-line-picker>div {
+  .inventory-calendar-line-picker > div {
     grid-template-columns: 1fr;
   }
   .inventory-calendar-detail-actions {
@@ -1131,11 +1143,23 @@
   }
 }
 
+@media (max-width: 600px) {
+  .inventory-operations-calendar .inventory-calendar-filters select,
+  .inventory-calendar-filters select,
+  .ok-dialog .inventory-calendar-day-search input,
+  .inventory-calendar-day-search input,
+  .inventory-calendar-field select,
+  .inventory-calendar-field textarea,
+  .inventory-calendar-reschedule select {
+    font-size: 16px;
+  }
+}
+
 @media (max-width: 450px) {
   .inventory-calendar-heading {
     flex-direction: column;
   }
-  .inventory-calendar-heading>.button {
+  .inventory-calendar-heading > .button {
     width: 100%;
   }
   .inventory-calendar-date-tools {
@@ -1145,19 +1169,19 @@
     padding-inline: 8px;
   }
   .inventory-calendar-nav {
-    width: 33px;
+    width: 36px;
     height: 36px;
   }
-  .inventory-calendar-summary article>span {
-    font-size: 9px;
+  .inventory-calendar-summary article > span {
+    font-size: 11px;
   }
-  .inventory-calendar-summary article>b {
-    font-size: 14px;
+  .inventory-calendar-summary article > b {
+    font-size: 15px;
   }
   .inventory-calendar-reschedule {
     grid-template-columns: 1fr;
   }
-  .inventory-calendar-reschedule>.button {
+  .inventory-calendar-reschedule > .button {
     grid-column: auto;
     justify-self: stretch;
   }
@@ -1172,9 +1196,6 @@
   .inventory-calendar-event {
     transition: none;
   }
-  .inventory-calendar-event:hover {
-    transform: none;
-  }
 }
 
 /* =========================================================================
@@ -1187,33 +1208,31 @@
   align-items: center;
   gap: 12px;
   min-width: 170px;
-  padding: 12px 14px;
-  border: 1px solid #e8e3ed;
+  padding: 12px;
+  border: 1px solid var(--calendar-line);
   border-radius: 12px;
-  background: linear-gradient(135deg, #ffffff, #faf7fc);
-  box-shadow: 0 2px 6px rgba(37, 27, 49, 0.04);
+  background: var(--calendar-surface);
   cursor: pointer;
-  transition: all 0.16s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 
 .inventory-summary-card:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 6px 16px rgba(37, 27, 49, 0.08) !important;
-  border-color: #d1b8db !important;
+  border-color: var(--calendar-accent-text) !important;
+  background: var(--calendar-surface-soft) !important;
 }
 
 .inventory-summary-card.is-active {
-  border-color: #a51091 !important;
-  background: #fbf5fc !important;
-  box-shadow: 0 0 0 2px rgba(165, 16, 145, 0.18) !important;
+  border-color: var(--calendar-accent) !important;
+  background: var(--calendar-accent-soft) !important;
+  box-shadow: inset 0 0 0 1px var(--calendar-accent) !important;
 }
 
 .inventory-summary-icon {
   display: grid;
   place-items: center;
-  width: 38px;
-  height: 38px;
-  border-radius: 10px;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
   flex-shrink: 0;
 }
 
@@ -1221,7 +1240,7 @@
   display: block;
   font-size: 11px;
   font-weight: 550;
-  color: #72687a;
+  color: var(--calendar-muted);
   line-height: 1.25;
 }
 
@@ -1229,46 +1248,48 @@
   display: block;
   font-size: 20px;
   font-weight: 750;
-  color: #2b2233;
+  color: var(--calendar-ink);
   line-height: 1.2;
 }
 
 .inventory-summary-card.is-overdue {
-  border-color: #fca5a5 !important;
-  background: linear-gradient(135deg, #fff5f5, #ffffff) !important;
+  border-color: #e4a39d !important;
+  background: #fff7f7 !important;
 }
 
 .inventory-summary-card.is-overdue div b {
   color: #b91c1c !important;
 }
 
-/* Distinción visual para entradas / salidas en celdas de calendario */
+/* Distinción visual para entradas / salidas en celdas de calendario (1px border + dot + icon + badge) */
 .inventory-calendar-event.is-entry {
-  border-left-color: #10b981;
+  --event-dot-color: #10b981;
+  border-color: #a7f3d0;
   background: #f0fdf4;
   color: #065f46;
 }
 .inventory-calendar-event.is-entry .inventory-calendar-event-icon {
-  color: #10b981 !important;
+  color: #059669 !important;
 }
 
 .inventory-calendar-event.is-exit {
-  border-left-color: #f59e0b;
+  --event-dot-color: #d97706;
+  border-color: #fde68a;
   background: #fffbeb;
   color: #92400e;
 }
 .inventory-calendar-event.is-exit .inventory-calendar-event-icon {
-  color: #f59e0b !important;
+  color: #d97706 !important;
 }
 
 .inventory-calendar-event-badge {
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 700;
-  padding: 1px 5px;
+  padding: 2px 6px;
   border-radius: 4px;
   margin-left: auto;
   flex-shrink: 0;
-  letter-spacing: -0.01em;
+  letter-spacing: normal;
 }
 .inventory-calendar-event-badge.badge-entry {
   background: #dcfce7;
@@ -1286,29 +1307,29 @@
   justify-content: center;
   gap: 4px;
   padding: 4px 8px;
-  border: 1px solid #dfd6e6;
-  border-radius: 6px;
-  background: #faf6fc;
-  color: #743a8c;
+  border: 1px solid var(--calendar-line);
+  border-radius: 8px;
+  background: var(--calendar-surface-soft);
+  color: var(--calendar-accent-text);
   font: inherit;
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 700;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
   width: 100%;
-  margin-top: 2px;
+  margin-top: 4px;
 }
 .inventory-calendar-overflow:hover {
-  background: #f3e5f8;
-  border-color: #c4a0d6;
-  color: #55186d;
+  background: var(--calendar-accent-soft);
+  border-color: var(--calendar-accent);
+  color: var(--calendar-accent-hover);
 }
 
 /* Modal de Desglose / Resumen del Día */
 .inventory-calendar-day-modal-content {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
   min-width: 0;
 }
 
@@ -1316,49 +1337,52 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
 }
 
 .day-pill {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 5px 11px;
-  border: 1px solid #e2dce8;
+  gap: 4px;
+  padding: 6px 12px;
+  border: 1px solid #dfe2e7;
   border-radius: 9999px;
   background: #ffffff;
-  color: #5b5266;
-  font-size: 11.5px;
+  color: #4b5059;
+  font-size: 12px;
   font-weight: 600;
   cursor: pointer;
-  transition: all 0.14s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 .day-pill:hover {
-  background: #fbf8fc;
-  border-color: #cfc2da;
-  color: #2b2233;
+  background: #f6f7f9;
+  border-color: #c5cad3;
+  color: #181a1f;
 }
 .day-pill.is-active {
-  background: #793fa0;
-  border-color: #793fa0;
+  background: #8f1c7e;
+  border-color: #8f1c7e;
   color: #ffffff;
-  box-shadow: 0 2px 8px rgba(121, 63, 160, 0.25);
 }
 .day-pill.in.is-active {
   background: #059669;
   border-color: #059669;
+  color: #ffffff;
 }
 .day-pill.out.is-active {
-  background: #d97706;
-  border-color: #d97706;
+  background: #b45309;
+  border-color: #b45309;
+  color: #ffffff;
 }
 .day-pill.count.is-active {
-  background: #6d28d9;
-  border-color: #6d28d9;
+  background: #8f1c7e;
+  border-color: #8f1c7e;
+  color: #ffffff;
 }
 .day-pill.receipt.is-active {
-  background: #0284c7;
-  border-color: #0284c7;
+  background: #0369a1;
+  border-color: #0369a1;
+  color: #ffffff;
 }
 
 .inventory-calendar-day-search {
@@ -1366,25 +1390,32 @@
   align-items: center;
   gap: 8px;
   padding: 8px 12px;
-  border: 1px solid #dfd9e6;
-  border-radius: 10px;
+  border: 1px solid #dfe2e7;
+  border-radius: 8px;
   background: #ffffff;
-  color: #72687a;
+  color: #5c616b;
 }
+
+.inventory-calendar-day-search:focus-within {
+  border-color: #8f1c7e;
+  outline: 2px solid #8f1c7e;
+  outline-offset: 2px;
+}
+
 .inventory-calendar-day-search input {
   border: none;
   outline: none;
   background: transparent;
   font-size: 13px;
-  color: #2b2233;
+  color: #181a1f;
   width: 100%;
 }
 .inventory-calendar-day-search button {
   background: none;
   border: none;
-  color: #743a8c;
+  color: #8f1c7e;
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 650;
   cursor: pointer;
 }
 
@@ -1397,47 +1428,57 @@
   padding-right: 4px;
 }
 
+/* Status meaning via 1px border + ::before dot + icon + delta/text (no edge stripe) */
 .inventory-calendar-day-card {
+  --day-dot-color: #8f1c7e;
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 10px 14px;
-  border: 1px solid #e7e2ee;
-  border-left: 4px solid #8e5aa1;
-  border-radius: 10px;
+  padding: 12px;
+  border: 1px solid #dfe2e7;
+  border-radius: 12px;
   background: #ffffff;
-  transition: all 0.14s ease;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.inventory-calendar-day-card::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: 0 0 8px;
+  background: var(--day-dot-color);
 }
 .inventory-calendar-day-card:hover {
-  box-shadow: 0 4px 14px rgba(45, 30, 55, 0.08);
-  border-color: #cfc2da;
+  border-color: #8f1c7e;
 }
 .inventory-calendar-day-card.is-entry {
-  border-left-color: #10b981;
-  background: #fcfdfc;
+  --day-dot-color: #10b981;
+  border-color: #bfe6d4;
+  background: #f9fefb;
 }
 .inventory-calendar-day-card.is-exit {
-  border-left-color: #f59e0b;
-  background: #fdfdfc;
+  --day-dot-color: #d97706;
+  border-color: #f3dfb0;
+  background: #fffdf7;
 }
 .inventory-calendar-day-card.event-count_task {
-  border-left-color: #7c3aed;
+  --day-dot-color: #8f1c7e;
 }
 .inventory-calendar-day-card.event-count_session {
-  border-left-color: #0d9488;
+  --day-dot-color: #0d9488;
 }
 .inventory-calendar-day-card.event-purchase_receipt {
-  border-left-color: #0284c7;
+  --day-dot-color: #0369a1;
 }
 
 .day-card-icon {
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
+  width: 36px;
+  height: 36px;
   border-radius: 8px;
-  background: #f7f4f9;
-  color: #793fa0;
+  background: #f2f4f7;
+  color: #8f1c7e;
   flex-shrink: 0;
 }
 .inventory-calendar-day-card.is-entry .day-card-icon {
@@ -1446,13 +1487,21 @@
 }
 .inventory-calendar-day-card.is-exit .day-card-icon {
   background: #fffbeb;
-  color: #d97706;
+  color: #b45309;
+}
+.inventory-calendar-day-card.event-count_session .day-card-icon {
+  background: #f0fdfa;
+  color: #0d9488;
+}
+.inventory-calendar-day-card.event-purchase_receipt .day-card-icon {
+  background: #f0f9ff;
+  color: #0369a1;
 }
 
 .day-card-info {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
   flex: 1;
   min-width: 0;
 }
@@ -1460,30 +1509,30 @@
 .day-card-header {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 
 .day-card-type-badge {
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: #743a8c;
+  text-transform: none;
+  letter-spacing: normal;
+  color: #8f1c7e;
 }
 .day-card-overdue-badge {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  font-size: 10px;
+  gap: 4px;
+  font-size: 11px;
   font-weight: 700;
-  color: #dc2626;
+  color: #b91c1c;
   background: #fee2e2;
-  padding: 1px 6px;
+  padding: 2px 6px;
   border-radius: 4px;
 }
 .day-card-time {
-  font-size: 10.5px;
-  color: #8c8296;
+  font-size: 11px;
+  color: #5c616b;
   margin-left: auto;
 }
 
@@ -1491,7 +1540,7 @@
   margin: 0;
   font-size: 13px;
   font-weight: 650;
-  color: #2b2233;
+  color: #181a1f;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1500,15 +1549,15 @@
 .day-card-detail {
   margin: 0;
   font-size: 11px;
-  color: #6f657a;
-  line-height: 1.3;
+  color: #5c616b;
+  line-height: 1.35;
 }
 
 .day-card-delta {
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 750;
-  padding: 3px 8px;
-  border-radius: 6px;
+  padding: 4px 8px;
+  border-radius: 8px;
   white-space: nowrap;
   flex-shrink: 0;
 }
@@ -1523,7 +1572,7 @@
 
 .day-card-action-btn {
   min-height: 32px !important;
-  padding: 0 10px !important;
+  padding: 0 12px !important;
   font-size: 11.5px !important;
   white-space: nowrap !important;
   flex-shrink: 0 !important;
@@ -1532,10 +1581,10 @@
 .inventory-calendar-day-empty {
   text-align: center;
   padding: 32px 16px;
-  color: #8c8296;
+  color: #5c616b;
   font-size: 13px;
-  border: 1px dashed #e2dce8;
-  border-radius: 10px;
+  border: 1px dashed #dfe2e7;
+  border-radius: 12px;
 }
 
 .inventory-calendar-day-modal-footer {
@@ -1543,281 +1592,11 @@
   align-items: center;
   justify-content: space-between;
   width: 100%;
-  gap: 10px;
-}
-
-
-/* =========================================================================
-   Calendario Operativo de Inventario en Modo Oscuro (Visual Corp Admin)
-   ========================================================================= */
-
-[data-theme='dark'] .inventory-operations-calendar,
-.work-app.theme-dark .inventory-operations-calendar {
-  --calendar-ink: #f1ecf7;
-  --calendar-muted: #a69bb8;
-  --calendar-line: #2d263b;
-  --calendar-accent: #c084fc;
-}
-
-[data-theme='dark'] .inventory-calendar-heading h2,
-.work-app.theme-dark .inventory-calendar-heading h2 {
-  color: #ffffff !important;
-}
-
-[data-theme='dark'] .inventory-calendar-heading p,
-.work-app.theme-dark .inventory-calendar-heading p {
-  color: #a89eb6 !important;
-}
-
-[data-theme='dark'] .inventory-calendar-toolbar,
-.work-app.theme-dark .inventory-calendar-toolbar {
-  background: #171422 !important;
-  border-color: #2b253a !important;
-  color: #f1ecf7;
-  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.3) !important;
-}
-
-[data-theme='dark'] .inventory-calendar-view-switch,
-.work-app.theme-dark .inventory-calendar-view-switch {
-  background: #1f1a2d !important;
-  border-color: #2d263b !important;
-}
-
-[data-theme='dark'] .inventory-calendar-view-switch button,
-.work-app.theme-dark .inventory-calendar-view-switch button {
-  color: #b1a6c2 !important;
-}
-
-[data-theme='dark'] .inventory-calendar-view-switch button[aria-pressed="true"],
-.work-app.theme-dark .inventory-calendar-view-switch button[aria-pressed="true"] {
-  background: #2f2542 !important;
-  color: #ffffff !important;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4) !important;
-}
-
-[data-theme='dark'] .inventory-calendar-nav,
-.work-app.theme-dark .inventory-calendar-nav {
-  background: #1a1626 !important;
-  border-color: #2e263d !important;
-  color: #d6cee2 !important;
-}
-
-[data-theme='dark'] .inventory-calendar-nav:hover,
-.work-app.theme-dark .inventory-calendar-nav:hover {
-  background: #251e36 !important;
-  border-color: #793fa0 !important;
-  color: #ffffff !important;
-}
-
-[data-theme='dark'] .inventory-calendar-period,
-.work-app.theme-dark .inventory-calendar-period {
-  color: #f1ecf7 !important;
-}
-
-[data-theme='dark'] .inventory-calendar-filters,
-.work-app.theme-dark .inventory-calendar-filters {
-  background: #171422 !important;
-  border-color: #2b253a !important;
-}
-
-[data-theme='dark'] .inventory-calendar-filters label,
-.work-app.theme-dark .inventory-calendar-filters label {
-  color: #c4bad4 !important;
-}
-
-[data-theme='dark'] .inventory-calendar-filters select,
-.work-app.theme-dark .inventory-calendar-filters select {
-  background: #13101d !important;
-  border-color: #2f2742 !important;
-  color: #ffffff !important;
-}
-
-[data-theme='dark'] .inventory-calendar-result-count,
-.work-app.theme-dark .inventory-calendar-result-count {
-  color: #9f93b2 !important;
-}
-
-/* Tarjetas KPI de Resumen */
-[data-theme='dark'] .inventory-summary-card,
-.work-app.theme-dark .inventory-summary-card {
-  background: #1a1626 !important;
-  border-color: #2e263d !important;
-  color: #f1ecf7 !important;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3) !important;
-}
-
-[data-theme='dark'] .inventory-summary-card:hover,
-.work-app.theme-dark .inventory-summary-card:hover {
-  background: #201b2f !important;
-  border-color: #793fa0 !important;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45) !important;
-}
-
-[data-theme='dark'] .inventory-summary-card.is-active,
-.work-app.theme-dark .inventory-summary-card.is-active {
-  border-color: #9333ea !important;
-  background: #271d36 !important;
-  box-shadow: 0 0 0 2px rgba(165, 16, 145, 0.35) !important;
-}
-
-[data-theme='dark'] .inventory-summary-card div span,
-.work-app.theme-dark .inventory-summary-card div span {
-  color: #a89eb6 !important;
-}
-
-[data-theme='dark'] .inventory-summary-card div b,
-.work-app.theme-dark .inventory-summary-card div b {
-  color: #ffffff !important;
-}
-
-/* Contenedor del Mes y Grilla */
-[data-theme='dark'] .inventory-calendar-month,
-[data-theme='dark'] .inventory-calendar-week,
-[data-theme='dark'] .inventory-calendar-agenda,
-.work-app.theme-dark .inventory-calendar-month,
-.work-app.theme-dark .inventory-calendar-week,
-.work-app.theme-dark .inventory-calendar-agenda {
-  background: #14111f !important;
-  border-color: #282138 !important;
-  box-shadow: 0 5px 18px rgba(0, 0, 0, 0.35) !important;
-}
-
-[data-theme='dark'] .inventory-calendar-weekdays,
-.work-app.theme-dark .inventory-calendar-weekdays {
-  background: #181424 !important;
-  border-bottom: 1px solid #282138 !important;
-}
-
-[data-theme='dark'] .inventory-calendar-weekdays > span,
-.work-app.theme-dark .inventory-calendar-weekdays > span {
-  color: #c4bad4 !important;
-}
-
-[data-theme='dark'] .inventory-calendar-weekdays > span + span,
-.work-app.theme-dark .inventory-calendar-weekdays > span + span {
-  border-left-color: #282138 !important;
-}
-
-[data-theme='dark'] .inventory-calendar-day,
-.work-app.theme-dark .inventory-calendar-day {
-  background: #14111f !important;
-  border-right-color: #241e33 !important;
-  border-bottom-color: #241e33 !important;
-  color: #f1ecf7 !important;
-}
-
-[data-theme='dark'] .inventory-calendar-day.is-outside,
-.work-app.theme-dark .inventory-calendar-day.is-outside {
-  background: #0f0d17 !important;
-}
-
-[data-theme='dark'] .inventory-calendar-day.is-outside .inventory-calendar-day-select,
-.work-app.theme-dark .inventory-calendar-day.is-outside .inventory-calendar-day-select {
-  color: #5d546b !important;
-}
-
-[data-theme='dark'] .inventory-calendar-day.is-today,
-.work-app.theme-dark .inventory-calendar-day.is-today {
-  background: linear-gradient(155deg, #1d172c, #14111f) !important;
-  border-color: #793fa0 !important;
-}
-
-[data-theme='dark'] .inventory-calendar-day.is-selected,
-.work-app.theme-dark .inventory-calendar-day.is-selected {
-  background: #231b34 !important;
-  box-shadow: inset 0 0 0 2px #9333ea !important;
-}
-
-/* Píldoras de Eventos en Modo Oscuro */
-[data-theme='dark'] .inventory-calendar-event.is-entry,
-.work-app.theme-dark .inventory-calendar-event.is-entry {
-  background: rgba(16, 185, 129, 0.16) !important;
-  border-left-color: #10b981 !important;
-  color: #34d399 !important;
-}
-
-[data-theme='dark'] .inventory-calendar-event.is-entry .inventory-calendar-event-title,
-.work-app.theme-dark .inventory-calendar-event.is-entry .inventory-calendar-event-title {
-  color: #a7f3d0 !important;
-}
-
-[data-theme='dark'] .inventory-calendar-event-badge.badge-entry,
-.work-app.theme-dark .inventory-calendar-event-badge.badge-entry {
-  background: rgba(16, 185, 129, 0.28) !important;
-  color: #6ee7b7 !important;
-}
-
-[data-theme='dark'] .inventory-calendar-event.is-exit,
-.work-app.theme-dark .inventory-calendar-event.is-exit {
-  background: rgba(245, 158, 11, 0.16) !important;
-  border-left-color: #f59e0b !important;
-  color: #fbbf24 !important;
-}
-
-[data-theme='dark'] .inventory-calendar-event.is-exit .inventory-calendar-event-title,
-.work-app.theme-dark .inventory-calendar-event.is-exit .inventory-calendar-event-title {
-  color: #fde68a !important;
-}
-
-[data-theme='dark'] .inventory-calendar-event-badge.badge-exit,
-.work-app.theme-dark .inventory-calendar-event-badge.badge-exit {
-  background: rgba(245, 158, 11, 0.28) !important;
-  color: #fcd34d !important;
-}
-
-[data-theme='dark'] .inventory-calendar-overflow,
-.work-app.theme-dark .inventory-calendar-overflow {
-  background: #1c172a !important;
-  border-color: #312845 !important;
-  color: #d6b8f0 !important;
-}
-
-[data-theme='dark'] .inventory-calendar-overflow:hover,
-.work-app.theme-dark .inventory-calendar-overflow:hover {
-  background: #281f3b !important;
-  border-color: #793fa0 !important;
-  color: #ffffff !important;
-}
-
-/* Modal de Detalle del Día */
-[data-theme='dark'] .inventory-calendar-day-search,
-.work-app.theme-dark .inventory-calendar-day-search {
-  background: #14111e !important;
-  border-color: #2b243b !important;
-  color: #f1ecf7 !important;
-}
-
-[data-theme='dark'] .inventory-calendar-day-search input,
-.work-app.theme-dark .inventory-calendar-day-search input {
-  color: #ffffff !important;
-}
-
-[data-theme='dark'] .day-pill,
-.work-app.theme-dark .day-pill {
-  background: #1a1626 !important;
-  border-color: #2e263d !important;
-  color: #c4bad4 !important;
-}
-
-[data-theme='dark'] .inventory-calendar-day-card,
-.work-app.theme-dark .inventory-calendar-day-card {
-  background: #181425 !important;
-  border-color: #2c243c !important;
-  color: #f1ecf7 !important;
-}
-
-[data-theme='dark'] .inventory-calendar-day-card .day-card-title,
-.work-app.theme-dark .inventory-calendar-day-card .day-card-title {
-  color: #ffffff !important;
-}
-
-[data-theme='dark'] .inventory-calendar-day-card .day-card-detail,
-.work-app.theme-dark .inventory-calendar-day-card .day-card-detail {
-  color: #a89eb6 !important;
+  gap: 12px;
 }
 
 /* =========================================================================
-   Paso 5c: Calendar Clear CTA, Overdue Emphasis, Week Strip & Dark Mode
+   Paso 5c: Calendar Clear CTA, Overdue Emphasis, Week Strip & Layout Safety
    ========================================================================= */
 
 .inventory-calendar-panel,
@@ -1841,14 +1620,14 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  min-height: 38px;
+  gap: 8px;
+  min-height: 40px;
   padding: 0 12px;
   border: 1px solid #e4c6cb;
-  border-radius: 10px;
+  border-radius: 8px;
   background: #fff5f6;
   color: #9f1239;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
@@ -1862,34 +1641,26 @@
 
 .inventory-calendar-day.has-overdue {
   border-color: #e5a3b0;
-  background: linear-gradient(180deg, rgba(225, 29, 72, 0.05) 0%, transparent 52px);
+  background: #fff9fa;
 }
 
 .inventory-calendar-day-overdue {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   padding: 2px 6px;
   border-radius: 999px;
   background: #ffe4e8;
   color: #be123c;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   line-height: 1.2;
-}
-
-.inventory-calendar-rule {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 10px;
 }
 
 .inventory-calendar-overdue-jump {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   padding: 6px 12px;
   border: 1px solid #f43f5e;
   border-radius: 999px;
@@ -1910,7 +1681,7 @@
 .inventory-calendar-week-strip {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 6px;
+  gap: 8px;
   width: 100%;
   min-width: 0;
   max-width: 100%;
@@ -1925,14 +1696,14 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
+  gap: 4px;
   min-width: 0;
   min-height: 52px;
-  padding: 6px 4px;
-  border: 1px solid #e3dae8;
-  border-radius: 10px;
-  background: #ffffff;
-  color: #3a3147;
+  padding: 8px 4px;
+  border: 1px solid var(--calendar-line);
+  border-radius: 8px;
+  background: var(--calendar-surface);
+  color: var(--calendar-ink);
   font-size: 12px;
   font-weight: 600;
   line-height: 1.2;
@@ -1941,28 +1712,27 @@
 }
 
 .inventory-week-strip-btn:hover {
-  border-color: #c83ab2;
-  background: #faf2fc;
+  border-color: var(--calendar-accent);
+  background: var(--calendar-accent-soft);
 }
 
 .inventory-week-strip-btn.is-today {
-  border-color: #a51091;
-  background: #faf2fc;
-  color: #820c72;
+  border-color: var(--calendar-accent);
+  background: var(--calendar-accent-soft);
+  color: var(--calendar-accent-text);
 }
 
 .inventory-week-strip-btn.is-selected {
-  border-color: #a51091;
-  background: linear-gradient(135deg, #a51091 0%, #c83ab2 100%);
+  border-color: var(--calendar-accent);
+  background: var(--calendar-accent);
   color: #ffffff;
-  box-shadow: 0 4px 12px rgba(165, 16, 145, 0.25);
 }
 
 .inventory-week-strip-btn.has-overdue::after {
   content: '';
   position: absolute;
-  top: 5px;
-  right: 5px;
+  top: 4px;
+  right: 4px;
   width: 6px;
   height: 6px;
   border-radius: 999px;
@@ -1977,13 +1747,19 @@
 .inventory-calendar-clear:focus-visible,
 .inventory-week-strip-btn:focus-visible,
 .inventory-calendar-overdue-jump:focus-visible {
-  outline: 2px solid #a51091;
+  outline: 2px solid var(--calendar-accent-text);
   outline-offset: 2px;
 }
 
 @media (max-width: 540px) {
   .inventory-calendar-week-strip {
-    grid-template-columns: repeat(7, minmax(42px, 1fr));
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 4px;
+  }
+
+  .inventory-week-strip-btn {
+    padding: 6px 2px;
+    font-size: 11px;
   }
 }
 
@@ -1996,102 +1772,1068 @@
   }
 }
 
+/* =========================================================================
+   Calendario Operativo de Inventario en Modo Oscuro (Neutral Graphite + #8f1c7e)
+   ========================================================================= */
+
+[data-theme='dark'] .inventory-operations-calendar,
+.work-app.theme-dark .inventory-operations-calendar,
+.vc-dialog.theme-dark .inventory-operations-calendar,
+html[data-theme='dark'] .inventory-operations-calendar {
+  --calendar-ink: #f1f3f5;
+  --calendar-muted: #a3a9b3;
+  --calendar-line: #2f333c;
+  --calendar-surface: #1b1d22;
+  --calendar-surface-soft: #22252b;
+  --calendar-accent: #8f1c7e;
+  --calendar-accent-hover: #721664;
+  --calendar-accent-text: #d88ad0;
+  --calendar-accent-soft: #2d1b2b;
+}
+
+[data-theme='dark'] .inventory-calendar-heading h2,
+.work-app.theme-dark .inventory-calendar-heading h2,
+.vc-dialog.theme-dark .inventory-calendar-heading h2,
+html[data-theme='dark'] .inventory-calendar-heading h2 {
+  color: #f1f3f5 !important;
+}
+
+[data-theme='dark'] .inventory-calendar-heading p,
+.work-app.theme-dark .inventory-calendar-heading p,
+.vc-dialog.theme-dark .inventory-calendar-heading p,
+html[data-theme='dark'] .inventory-calendar-heading p {
+  color: #a3a9b3 !important;
+}
+
+[data-theme='dark'] .inventory-calendar-toolbar,
+.work-app.theme-dark .inventory-calendar-toolbar,
+.vc-dialog.theme-dark .inventory-calendar-toolbar,
+html[data-theme='dark'] .inventory-calendar-toolbar {
+  background: #1b1d22 !important;
+  border-color: #2f333c !important;
+  color: #f1f3f5;
+}
+
+[data-theme='dark'] .inventory-calendar-view-switch,
+.work-app.theme-dark .inventory-calendar-view-switch,
+.vc-dialog.theme-dark .inventory-calendar-view-switch,
+html[data-theme='dark'] .inventory-calendar-view-switch {
+  background: #14161a !important;
+  border-color: #2f333c !important;
+}
+
+[data-theme='dark'] .inventory-calendar-view-switch button,
+.work-app.theme-dark .inventory-calendar-view-switch button,
+.vc-dialog.theme-dark .inventory-calendar-view-switch button,
+html[data-theme='dark'] .inventory-calendar-view-switch button {
+  color: #a3a9b3 !important;
+}
+
+[data-theme='dark'] .inventory-calendar-view-switch button[aria-pressed="true"],
+.work-app.theme-dark .inventory-calendar-view-switch button[aria-pressed="true"],
+.vc-dialog.theme-dark .inventory-calendar-view-switch button[aria-pressed="true"],
+html[data-theme='dark'] .inventory-calendar-view-switch button[aria-pressed="true"] {
+  background: #242830 !important;
+  border: 1px solid #3a3f4a !important;
+  color: #ffffff !important;
+}
+
+[data-theme='dark'] .inventory-calendar-nav,
+.work-app.theme-dark .inventory-calendar-nav,
+.vc-dialog.theme-dark .inventory-calendar-nav,
+html[data-theme='dark'] .inventory-calendar-nav {
+  background: #22252b !important;
+  border-color: #2f333c !important;
+  color: #d0d5dd !important;
+}
+
+[data-theme='dark'] .inventory-calendar-nav:hover,
+.work-app.theme-dark .inventory-calendar-nav:hover,
+.vc-dialog.theme-dark .inventory-calendar-nav:hover,
+html[data-theme='dark'] .inventory-calendar-nav:hover {
+  background: #2d1b2b !important;
+  border-color: #8f1c7e !important;
+  color: #ffffff !important;
+}
+
+[data-theme='dark'] .inventory-calendar-period,
+.work-app.theme-dark .inventory-calendar-period,
+.vc-dialog.theme-dark .inventory-calendar-period,
+html[data-theme='dark'] .inventory-calendar-period {
+  color: #f1f3f5 !important;
+}
+
+[data-theme='dark'] .inventory-calendar-filters,
+.work-app.theme-dark .inventory-calendar-filters,
+.vc-dialog.theme-dark .inventory-calendar-filters,
+html[data-theme='dark'] .inventory-calendar-filters {
+  background: #1b1d22 !important;
+  border-color: #2f333c !important;
+}
+
+[data-theme='dark'] .inventory-calendar-filters label,
+.work-app.theme-dark .inventory-calendar-filters label,
+.vc-dialog.theme-dark .inventory-calendar-filters label,
+html[data-theme='dark'] .inventory-calendar-filters label {
+  color: #c2c7d0 !important;
+}
+
+[data-theme='dark'] .inventory-calendar-filters select,
+.work-app.theme-dark .inventory-calendar-filters select,
+.vc-dialog.theme-dark .inventory-calendar-filters select,
+html[data-theme='dark'] .inventory-calendar-filters select {
+  background: #14161a !important;
+  border-color: #2f333c !important;
+  color: #f1f3f5 !important;
+}
+
+[data-theme='dark'] .inventory-calendar-result-count,
+.work-app.theme-dark .inventory-calendar-result-count,
+.vc-dialog.theme-dark .inventory-calendar-result-count,
+html[data-theme='dark'] .inventory-calendar-result-count {
+  color: #a3a9b3 !important;
+}
+
+/* Tarjetas KPI de Resumen */
+[data-theme='dark'] .inventory-summary-card,
+.work-app.theme-dark .inventory-summary-card,
+.vc-dialog.theme-dark .inventory-summary-card,
+html[data-theme='dark'] .inventory-summary-card {
+  background: #1b1d22 !important;
+  border-color: #2f333c !important;
+  color: #f1f3f5 !important;
+}
+
+[data-theme='dark'] .inventory-summary-card:hover,
+.work-app.theme-dark .inventory-summary-card:hover,
+.vc-dialog.theme-dark .inventory-summary-card:hover,
+html[data-theme='dark'] .inventory-summary-card:hover {
+  background: #22252b !important;
+  border-color: #8f1c7e !important;
+}
+
+[data-theme='dark'] .inventory-summary-card.is-active,
+.work-app.theme-dark .inventory-summary-card.is-active,
+.vc-dialog.theme-dark .inventory-summary-card.is-active,
+html[data-theme='dark'] .inventory-summary-card.is-active {
+  border-color: #8f1c7e !important;
+  background: #2d1b2b !important;
+  box-shadow: inset 0 0 0 1px #8f1c7e !important;
+}
+
+[data-theme='dark'] .inventory-summary-card div span,
+.work-app.theme-dark .inventory-summary-card div span,
+.vc-dialog.theme-dark .inventory-summary-card div span,
+html[data-theme='dark'] .inventory-summary-card div span {
+  color: #a3a9b3 !important;
+}
+
+[data-theme='dark'] .inventory-summary-card div b,
+.work-app.theme-dark .inventory-summary-card div b,
+.vc-dialog.theme-dark .inventory-summary-card div b,
+html[data-theme='dark'] .inventory-summary-card div b {
+  color: #ffffff !important;
+}
+
+[data-theme='dark'] .inventory-summary-card.is-overdue,
+.work-app.theme-dark .inventory-summary-card.is-overdue,
+.vc-dialog.theme-dark .inventory-summary-card.is-overdue,
+html[data-theme='dark'] .inventory-summary-card.is-overdue {
+  border-color: #7f2c2c !important;
+  background: #2a191b !important;
+}
+
+[data-theme='dark'] .inventory-summary-card.is-overdue div b,
+.work-app.theme-dark .inventory-summary-card.is-overdue div b,
+.vc-dialog.theme-dark .inventory-summary-card.is-overdue div b,
+html[data-theme='dark'] .inventory-summary-card.is-overdue div b {
+  color: #fda4af !important;
+}
+
+/* Contenedor del Mes y Grilla */
+[data-theme='dark'] .inventory-calendar-month,
+[data-theme='dark'] .inventory-calendar-week,
+[data-theme='dark'] .inventory-calendar-agenda,
+.work-app.theme-dark .inventory-calendar-month,
+.work-app.theme-dark .inventory-calendar-week,
+.work-app.theme-dark .inventory-calendar-agenda,
+.vc-dialog.theme-dark .inventory-calendar-month,
+.vc-dialog.theme-dark .inventory-calendar-week,
+.vc-dialog.theme-dark .inventory-calendar-agenda,
+html[data-theme='dark'] .inventory-calendar-month,
+html[data-theme='dark'] .inventory-calendar-week,
+html[data-theme='dark'] .inventory-calendar-agenda {
+  background: #14161a !important;
+  border-color: #2f333c !important;
+}
+
+[data-theme='dark'] .inventory-calendar-weekdays,
+.work-app.theme-dark .inventory-calendar-weekdays,
+.vc-dialog.theme-dark .inventory-calendar-weekdays,
+html[data-theme='dark'] .inventory-calendar-weekdays {
+  background: #1b1d22 !important;
+  border-bottom: 1px solid #2f333c !important;
+}
+
+[data-theme='dark'] .inventory-calendar-weekdays > span,
+.work-app.theme-dark .inventory-calendar-weekdays > span,
+.vc-dialog.theme-dark .inventory-calendar-weekdays > span,
+html[data-theme='dark'] .inventory-calendar-weekdays > span {
+  color: #c2c7d0 !important;
+}
+
+[data-theme='dark'] .inventory-calendar-weekdays > span + span,
+.work-app.theme-dark .inventory-calendar-weekdays > span + span,
+.vc-dialog.theme-dark .inventory-calendar-weekdays > span + span,
+html[data-theme='dark'] .inventory-calendar-weekdays > span + span {
+  border-left-color: #2f333c !important;
+}
+
+[data-theme='dark'] .inventory-calendar-day,
+.work-app.theme-dark .inventory-calendar-day,
+.vc-dialog.theme-dark .inventory-calendar-day,
+html[data-theme='dark'] .inventory-calendar-day {
+  background: #14161a !important;
+  border-right-color: #262a32 !important;
+  border-bottom-color: #262a32 !important;
+  color: #f1f3f5 !important;
+}
+
+[data-theme='dark'] .inventory-calendar-day.is-outside,
+.work-app.theme-dark .inventory-calendar-day.is-outside,
+.vc-dialog.theme-dark .inventory-calendar-day.is-outside,
+html[data-theme='dark'] .inventory-calendar-day.is-outside {
+  background: #101215 !important;
+}
+
+[data-theme='dark'] .inventory-calendar-day.is-outside .inventory-calendar-day-select,
+.work-app.theme-dark .inventory-calendar-day.is-outside .inventory-calendar-day-select,
+.vc-dialog.theme-dark .inventory-calendar-day.is-outside .inventory-calendar-day-select,
+html[data-theme='dark'] .inventory-calendar-day.is-outside .inventory-calendar-day-select {
+  color: #6b7280 !important;
+}
+
+[data-theme='dark'] .inventory-calendar-day.is-today,
+.work-app.theme-dark .inventory-calendar-day.is-today,
+.vc-dialog.theme-dark .inventory-calendar-day.is-today,
+html[data-theme='dark'] .inventory-calendar-day.is-today {
+  background: #241923 !important;
+  border-color: #8f1c7e !important;
+}
+
+[data-theme='dark'] .inventory-calendar-day.is-selected,
+.work-app.theme-dark .inventory-calendar-day.is-selected,
+.vc-dialog.theme-dark .inventory-calendar-day.is-selected,
+html[data-theme='dark'] .inventory-calendar-day.is-selected {
+  background: #2d1b2b !important;
+  box-shadow: inset 0 0 0 2px #8f1c7e !important;
+}
+
+[data-theme='dark'] .inventory-calendar-day-select,
+.work-app.theme-dark .inventory-calendar-day-select,
+.vc-dialog.theme-dark .inventory-calendar-day-select,
+html[data-theme='dark'] .inventory-calendar-day-select {
+  color: #f1f3f5;
+}
+
+[data-theme='dark'] .inventory-calendar-day-select:hover,
+[data-theme='dark'] .inventory-calendar-day-select:focus-visible,
+.work-app.theme-dark .inventory-calendar-day-select:hover,
+.work-app.theme-dark .inventory-calendar-day-select:focus-visible,
+.vc-dialog.theme-dark .inventory-calendar-day-select:hover,
+.vc-dialog.theme-dark .inventory-calendar-day-select:focus-visible,
+html[data-theme='dark'] .inventory-calendar-day-select:hover,
+html[data-theme='dark'] .inventory-calendar-day-select:focus-visible {
+  background: #2d1b2b;
+  color: #d88ad0;
+  outline-color: #d88ad0;
+}
+
+/* Píldoras de Eventos en Modo Oscuro */
+[data-theme='dark'] .inventory-calendar-event,
+.work-app.theme-dark .inventory-calendar-event,
+.vc-dialog.theme-dark .inventory-calendar-event,
+html[data-theme='dark'] .inventory-calendar-event {
+  background: #1b1d22;
+  border-color: #2f333c;
+  color: #f1f3f5;
+}
+
+[data-theme='dark'] .inventory-calendar-event.event-count_session,
+.work-app.theme-dark .inventory-calendar-event.event-count_session,
+.vc-dialog.theme-dark .inventory-calendar-event.event-count_session,
+html[data-theme='dark'] .inventory-calendar-event.event-count_session {
+  --event-dot-color: #34d399;
+  background: #152822;
+  border-color: #235342;
+}
+
+[data-theme='dark'] .inventory-calendar-event.event-movement,
+.work-app.theme-dark .inventory-calendar-event.event-movement,
+.vc-dialog.theme-dark .inventory-calendar-event.event-movement,
+html[data-theme='dark'] .inventory-calendar-event.event-movement {
+  --event-dot-color: #60a5fa;
+  background: #182330;
+  border-color: #2b4563;
+}
+
+[data-theme='dark'] .inventory-calendar-event.event-purchase_receipt,
+.work-app.theme-dark .inventory-calendar-event.event-purchase_receipt,
+.vc-dialog.theme-dark .inventory-calendar-event.event-purchase_receipt,
+html[data-theme='dark'] .inventory-calendar-event.event-purchase_receipt {
+  --event-dot-color: #fbbf24;
+  background: #292216;
+  border-color: #5c4820;
+}
+
+[data-theme='dark'] .inventory-calendar-event.is-entry,
+.work-app.theme-dark .inventory-calendar-event.is-entry,
+.vc-dialog.theme-dark .inventory-calendar-event.is-entry,
+html[data-theme='dark'] .inventory-calendar-event.is-entry {
+  --event-dot-color: #34d399;
+  background: #142a22 !important;
+  border-color: #225e49 !important;
+  color: #6ee7b7 !important;
+}
+
+[data-theme='dark'] .inventory-calendar-event.is-entry .inventory-calendar-event-icon,
+.work-app.theme-dark .inventory-calendar-event.is-entry .inventory-calendar-event-icon,
+.vc-dialog.theme-dark .inventory-calendar-event.is-entry .inventory-calendar-event-icon,
+html[data-theme='dark'] .inventory-calendar-event.is-entry .inventory-calendar-event-icon {
+  color: #34d399 !important;
+}
+
+[data-theme='dark'] .inventory-calendar-event.is-entry .inventory-calendar-event-title,
+.work-app.theme-dark .inventory-calendar-event.is-entry .inventory-calendar-event-title,
+.vc-dialog.theme-dark .inventory-calendar-event.is-entry .inventory-calendar-event-title,
+html[data-theme='dark'] .inventory-calendar-event.is-entry .inventory-calendar-event-title {
+  color: #a7f3d0 !important;
+}
+
+[data-theme='dark'] .inventory-calendar-event-badge.badge-entry,
+.work-app.theme-dark .inventory-calendar-event-badge.badge-entry,
+.vc-dialog.theme-dark .inventory-calendar-event-badge.badge-entry,
+html[data-theme='dark'] .inventory-calendar-event-badge.badge-entry {
+  background: #1a3d2f !important;
+  color: #6ee7b7 !important;
+}
+
+[data-theme='dark'] .inventory-calendar-event.is-exit,
+.work-app.theme-dark .inventory-calendar-event.is-exit,
+.vc-dialog.theme-dark .inventory-calendar-event.is-exit,
+html[data-theme='dark'] .inventory-calendar-event.is-exit {
+  --event-dot-color: #fbbf24;
+  background: #2b2214 !important;
+  border-color: #6b4e1b !important;
+  color: #fcd34d !important;
+}
+
+[data-theme='dark'] .inventory-calendar-event.is-exit .inventory-calendar-event-icon,
+.work-app.theme-dark .inventory-calendar-event.is-exit .inventory-calendar-event-icon,
+.vc-dialog.theme-dark .inventory-calendar-event.is-exit .inventory-calendar-event-icon,
+html[data-theme='dark'] .inventory-calendar-event.is-exit .inventory-calendar-event-icon {
+  color: #fbbf24 !important;
+}
+
+[data-theme='dark'] .inventory-calendar-event.is-exit .inventory-calendar-event-title,
+.work-app.theme-dark .inventory-calendar-event.is-exit .inventory-calendar-event-title,
+.vc-dialog.theme-dark .inventory-calendar-event.is-exit .inventory-calendar-event-title,
+html[data-theme='dark'] .inventory-calendar-event.is-exit .inventory-calendar-event-title {
+  color: #fde68a !important;
+}
+
+[data-theme='dark'] .inventory-calendar-event-badge.badge-exit,
+.work-app.theme-dark .inventory-calendar-event-badge.badge-exit,
+.vc-dialog.theme-dark .inventory-calendar-event-badge.badge-exit,
+html[data-theme='dark'] .inventory-calendar-event-badge.badge-exit {
+  background: #423012 !important;
+  color: #fcd34d !important;
+}
+
+[data-theme='dark'] .inventory-calendar-event-copy > small,
+.work-app.theme-dark .inventory-calendar-event-copy > small,
+.vc-dialog.theme-dark .inventory-calendar-event-copy > small,
+html[data-theme='dark'] .inventory-calendar-event-copy > small {
+  color: #a3a9b3;
+}
+
+[data-theme='dark'] .inventory-calendar-overflow,
+.work-app.theme-dark .inventory-calendar-overflow,
+.vc-dialog.theme-dark .inventory-calendar-overflow,
+html[data-theme='dark'] .inventory-calendar-overflow {
+  background: #22252b !important;
+  border-color: #2f333c !important;
+  color: #d88ad0 !important;
+}
+
+[data-theme='dark'] .inventory-calendar-overflow:hover,
+.work-app.theme-dark .inventory-calendar-overflow:hover,
+.vc-dialog.theme-dark .inventory-calendar-overflow:hover,
+html[data-theme='dark'] .inventory-calendar-overflow:hover {
+  background: #2d1b2b !important;
+  border-color: #8f1c7e !important;
+  color: #ffffff !important;
+}
+
+/* Modal de Detalle del Día & Contenido Portaled en Modo Oscuro */
+[data-theme='dark'] .inventory-calendar-day-search,
+.work-app.theme-dark .inventory-calendar-day-search,
+.vc-dialog.theme-dark .inventory-calendar-day-search,
+html[data-theme='dark'] .inventory-calendar-day-search {
+  background: #14161a !important;
+  border-color: #2f333c !important;
+  color: #f1f3f5 !important;
+}
+
+[data-theme='dark'] .inventory-calendar-day-search:focus-within,
+.work-app.theme-dark .inventory-calendar-day-search:focus-within,
+.vc-dialog.theme-dark .inventory-calendar-day-search:focus-within,
+html[data-theme='dark'] .inventory-calendar-day-search:focus-within {
+  border-color: #d88ad0 !important;
+  outline: 2px solid #d88ad0 !important;
+  outline-offset: 2px;
+}
+
+[data-theme='dark'] .inventory-calendar-day-search input,
+.work-app.theme-dark .inventory-calendar-day-search input,
+.vc-dialog.theme-dark .inventory-calendar-day-search input,
+html[data-theme='dark'] .inventory-calendar-day-search input {
+  color: #ffffff !important;
+}
+
+[data-theme='dark'] .inventory-calendar-day-search button,
+.work-app.theme-dark .inventory-calendar-day-search button,
+.vc-dialog.theme-dark .inventory-calendar-day-search button,
+html[data-theme='dark'] .inventory-calendar-day-search button {
+  color: #d88ad0 !important;
+}
+
+[data-theme='dark'] .day-pill,
+.work-app.theme-dark .day-pill,
+.vc-dialog.theme-dark .day-pill,
+html[data-theme='dark'] .day-pill {
+  background: #1b1d22;
+  border-color: #2f333c;
+  color: #c2c7d0;
+}
+
+[data-theme='dark'] .day-pill:hover,
+.work-app.theme-dark .day-pill:hover,
+.vc-dialog.theme-dark .day-pill:hover,
+html[data-theme='dark'] .day-pill:hover {
+  background: #22252b;
+  border-color: #464c59;
+  color: #ffffff;
+}
+
+[data-theme='dark'] .day-pill.is-active,
+.work-app.theme-dark .day-pill.is-active,
+.vc-dialog.theme-dark .day-pill.is-active,
+html[data-theme='dark'] .day-pill.is-active {
+  background: #8f1c7e !important;
+  border-color: #8f1c7e !important;
+  color: #ffffff !important;
+}
+
+[data-theme='dark'] .day-pill.in.is-active,
+.work-app.theme-dark .day-pill.in.is-active,
+.vc-dialog.theme-dark .day-pill.in.is-active,
+html[data-theme='dark'] .day-pill.in.is-active {
+  background: #059669 !important;
+  border-color: #059669 !important;
+  color: #ffffff !important;
+}
+
+[data-theme='dark'] .day-pill.out.is-active,
+.work-app.theme-dark .day-pill.out.is-active,
+.vc-dialog.theme-dark .day-pill.out.is-active,
+html[data-theme='dark'] .day-pill.out.is-active {
+  background: #b45309 !important;
+  border-color: #b45309 !important;
+  color: #ffffff !important;
+}
+
+[data-theme='dark'] .day-pill.count.is-active,
+.work-app.theme-dark .day-pill.count.is-active,
+.vc-dialog.theme-dark .day-pill.count.is-active,
+html[data-theme='dark'] .day-pill.count.is-active {
+  background: #8f1c7e !important;
+  border-color: #8f1c7e !important;
+  color: #ffffff !important;
+}
+
+[data-theme='dark'] .day-pill.receipt.is-active,
+.work-app.theme-dark .day-pill.receipt.is-active,
+.vc-dialog.theme-dark .day-pill.receipt.is-active,
+html[data-theme='dark'] .day-pill.receipt.is-active {
+  background: #0369a1 !important;
+  border-color: #0369a1 !important;
+  color: #ffffff !important;
+}
+
+[data-theme='dark'] .inventory-calendar-day-card,
+.work-app.theme-dark .inventory-calendar-day-card,
+.vc-dialog.theme-dark .inventory-calendar-day-card,
+html[data-theme='dark'] .inventory-calendar-day-card {
+  background: #1b1d22 !important;
+  border-color: #2f333c !important;
+  color: #f1f3f5 !important;
+}
+
+[data-theme='dark'] .inventory-calendar-day-card.is-entry,
+.work-app.theme-dark .inventory-calendar-day-card.is-entry,
+.vc-dialog.theme-dark .inventory-calendar-day-card.is-entry,
+html[data-theme='dark'] .inventory-calendar-day-card.is-entry {
+  border-color: #225e49 !important;
+  background: #16221e !important;
+}
+
+[data-theme='dark'] .inventory-calendar-day-card.is-exit,
+.work-app.theme-dark .inventory-calendar-day-card.is-exit,
+.vc-dialog.theme-dark .inventory-calendar-day-card.is-exit,
+html[data-theme='dark'] .inventory-calendar-day-card.is-exit {
+  border-color: #6b4e1b !important;
+  background: #231e15 !important;
+}
+
+[data-theme='dark'] .inventory-calendar-day-card:hover,
+.work-app.theme-dark .inventory-calendar-day-card:hover,
+.vc-dialog.theme-dark .inventory-calendar-day-card:hover,
+html[data-theme='dark'] .inventory-calendar-day-card:hover {
+  border-color: #8f1c7e !important;
+}
+
+[data-theme='dark'] .day-card-icon,
+.work-app.theme-dark .day-card-icon,
+.vc-dialog.theme-dark .day-card-icon,
+html[data-theme='dark'] .day-card-icon {
+  background: #22252b;
+  color: #d88ad0;
+}
+
+[data-theme='dark'] .inventory-calendar-day-card.is-entry .day-card-icon,
+.work-app.theme-dark .inventory-calendar-day-card.is-entry .day-card-icon,
+.vc-dialog.theme-dark .inventory-calendar-day-card.is-entry .day-card-icon,
+html[data-theme='dark'] .inventory-calendar-day-card.is-entry .day-card-icon {
+  background: #153528;
+  color: #6ee7b7;
+}
+
+[data-theme='dark'] .inventory-calendar-day-card.is-exit .day-card-icon,
+.work-app.theme-dark .inventory-calendar-day-card.is-exit .day-card-icon,
+.vc-dialog.theme-dark .inventory-calendar-day-card.is-exit .day-card-icon,
+html[data-theme='dark'] .inventory-calendar-day-card.is-exit .day-card-icon {
+  background: #3b2a10;
+  color: #fcd34d;
+}
+
+[data-theme='dark'] .inventory-calendar-day-card.event-count_session .day-card-icon,
+.work-app.theme-dark .inventory-calendar-day-card.event-count_session .day-card-icon,
+.vc-dialog.theme-dark .inventory-calendar-day-card.event-count_session .day-card-icon,
+html[data-theme='dark'] .inventory-calendar-day-card.event-count_session .day-card-icon {
+  background: #16332f;
+  color: #5eead4;
+}
+
+[data-theme='dark'] .inventory-calendar-day-card.event-purchase_receipt .day-card-icon,
+.work-app.theme-dark .inventory-calendar-day-card.event-purchase_receipt .day-card-icon,
+.vc-dialog.theme-dark .inventory-calendar-day-card.event-purchase_receipt .day-card-icon,
+html[data-theme='dark'] .inventory-calendar-day-card.event-purchase_receipt .day-card-icon {
+  background: #162d3d;
+  color: #7dd3fc;
+}
+
+[data-theme='dark'] .day-card-type-badge,
+.work-app.theme-dark .day-card-type-badge,
+.vc-dialog.theme-dark .day-card-type-badge,
+html[data-theme='dark'] .day-card-type-badge {
+  color: #d88ad0;
+}
+
+[data-theme='dark'] .day-card-overdue-badge,
+.work-app.theme-dark .day-card-overdue-badge,
+.vc-dialog.theme-dark .day-card-overdue-badge,
+html[data-theme='dark'] .day-card-overdue-badge {
+  background: #451a1a;
+  color: #fecaca;
+}
+
+[data-theme='dark'] .day-card-time,
+.work-app.theme-dark .day-card-time,
+.vc-dialog.theme-dark .day-card-time,
+html[data-theme='dark'] .day-card-time {
+  color: #a3a9b3;
+}
+
+[data-theme='dark'] .day-card-delta.is-entry,
+.work-app.theme-dark .day-card-delta.is-entry,
+.vc-dialog.theme-dark .day-card-delta.is-entry,
+html[data-theme='dark'] .day-card-delta.is-entry {
+  background: #153528;
+  color: #6ee7b7;
+}
+
+[data-theme='dark'] .day-card-delta.is-exit,
+.work-app.theme-dark .day-card-delta.is-exit,
+.vc-dialog.theme-dark .day-card-delta.is-exit,
+html[data-theme='dark'] .day-card-delta.is-exit {
+  background: #3b2a10;
+  color: #fcd34d;
+}
+
+[data-theme='dark'] .inventory-calendar-day-card .day-card-title,
+.work-app.theme-dark .inventory-calendar-day-card .day-card-title,
+.vc-dialog.theme-dark .inventory-calendar-day-card .day-card-title,
+html[data-theme='dark'] .inventory-calendar-day-card .day-card-title {
+  color: #ffffff !important;
+}
+
+[data-theme='dark'] .inventory-calendar-day-card .day-card-detail,
+.work-app.theme-dark .inventory-calendar-day-card .day-card-detail,
+.vc-dialog.theme-dark .inventory-calendar-day-card .day-card-detail,
+html[data-theme='dark'] .inventory-calendar-day-card .day-card-detail {
+  color: #a3a9b3 !important;
+}
+
+[data-theme='dark'] .inventory-calendar-day-empty,
+.work-app.theme-dark .inventory-calendar-day-empty,
+.vc-dialog.theme-dark .inventory-calendar-day-empty,
+html[data-theme='dark'] .inventory-calendar-day-empty {
+  border-color: #2f333c;
+  color: #a3a9b3;
+}
+
+/* Portaled Form & Detail Dialog Content Dark Parity */
+[data-theme='dark'] .inventory-calendar-field,
+[data-theme='dark'] .inventory-calendar-reschedule label,
+.work-app.theme-dark .inventory-calendar-field,
+.work-app.theme-dark .inventory-calendar-reschedule label,
+.vc-dialog.theme-dark .inventory-calendar-field,
+.vc-dialog.theme-dark .inventory-calendar-reschedule label,
+html[data-theme='dark'] .inventory-calendar-field,
+html[data-theme='dark'] .inventory-calendar-reschedule label {
+  color: #c2c7d0;
+}
+
+[data-theme='dark'] .inventory-calendar-field select,
+[data-theme='dark'] .inventory-calendar-field textarea,
+[data-theme='dark'] .inventory-calendar-reschedule select,
+.work-app.theme-dark .inventory-calendar-field select,
+.work-app.theme-dark .inventory-calendar-field textarea,
+.work-app.theme-dark .inventory-calendar-reschedule select,
+.vc-dialog.theme-dark .inventory-calendar-field select,
+.vc-dialog.theme-dark .inventory-calendar-field textarea,
+.vc-dialog.theme-dark .inventory-calendar-reschedule select,
+html[data-theme='dark'] .inventory-calendar-field select,
+html[data-theme='dark'] .inventory-calendar-field textarea,
+html[data-theme='dark'] .inventory-calendar-reschedule select {
+  background: #14161a;
+  border-color: #2f333c;
+  color: #f1f3f5;
+}
+
+[data-theme='dark'] .inventory-calendar-field .ok-date-trigger,
+[data-theme='dark'] .inventory-calendar-reschedule .ok-date-trigger,
+.work-app.theme-dark .inventory-calendar-field .ok-date-trigger,
+.work-app.theme-dark .inventory-calendar-reschedule .ok-date-trigger,
+.vc-dialog.theme-dark .inventory-calendar-field .ok-date-trigger,
+.vc-dialog.theme-dark .inventory-calendar-reschedule .ok-date-trigger,
+html[data-theme='dark'] .inventory-calendar-field .ok-date-trigger,
+html[data-theme='dark'] .inventory-calendar-reschedule .ok-date-trigger {
+  border-color: #2f333c;
+  background: #14161a;
+  color: #f1f3f5;
+}
+
+[data-theme='dark'] .inventory-calendar-line-picker,
+.work-app.theme-dark .inventory-calendar-line-picker,
+.vc-dialog.theme-dark .inventory-calendar-line-picker,
+html[data-theme='dark'] .inventory-calendar-line-picker {
+  border-color: #2f333c;
+  background: #14161a;
+}
+
+[data-theme='dark'] .inventory-calendar-line-picker legend,
+.work-app.theme-dark .inventory-calendar-line-picker legend,
+.vc-dialog.theme-dark .inventory-calendar-line-picker legend,
+html[data-theme='dark'] .inventory-calendar-line-picker legend {
+  color: #c2c7d0;
+}
+
+[data-theme='dark'] .inventory-calendar-line-picker label,
+.work-app.theme-dark .inventory-calendar-line-picker label,
+.vc-dialog.theme-dark .inventory-calendar-line-picker label,
+html[data-theme='dark'] .inventory-calendar-line-picker label {
+  background: #1b1d22;
+  color: #f1f3f5;
+}
+
+[data-theme='dark'] .inventory-calendar-line-picker label small,
+.work-app.theme-dark .inventory-calendar-line-picker label small,
+.vc-dialog.theme-dark .inventory-calendar-line-picker label small,
+html[data-theme='dark'] .inventory-calendar-line-picker label small {
+  color: #a3a9b3;
+}
+
+[data-theme='dark'] .inventory-calendar-scope-preview,
+.work-app.theme-dark .inventory-calendar-scope-preview,
+.vc-dialog.theme-dark .inventory-calendar-scope-preview,
+html[data-theme='dark'] .inventory-calendar-scope-preview {
+  border-color: #5b2554;
+  background: #241923;
+  color: #d88ad0;
+}
+
+[data-theme='dark'] .inventory-calendar-scope-preview b,
+.work-app.theme-dark .inventory-calendar-scope-preview b,
+.vc-dialog.theme-dark .inventory-calendar-scope-preview b,
+html[data-theme='dark'] .inventory-calendar-scope-preview b {
+  color: #f1f3f5;
+}
+
+[data-theme='dark'] .inventory-calendar-scope-preview small,
+.work-app.theme-dark .inventory-calendar-scope-preview small,
+.vc-dialog.theme-dark .inventory-calendar-scope-preview small,
+html[data-theme='dark'] .inventory-calendar-scope-preview small {
+  color: #c2c7d0;
+}
+
+[data-theme='dark'] .inventory-calendar-detail-status > span,
+.work-app.theme-dark .inventory-calendar-detail-status > span,
+.vc-dialog.theme-dark .inventory-calendar-detail-status > span,
+html[data-theme='dark'] .inventory-calendar-detail-status > span {
+  border-color: #2f333c;
+  background: #22252b;
+  color: #c2c7d0;
+}
+
+[data-theme='dark'] .inventory-calendar-detail-status > b,
+.work-app.theme-dark .inventory-calendar-detail-status > b,
+.vc-dialog.theme-dark .inventory-calendar-detail-status > b,
+html[data-theme='dark'] .inventory-calendar-detail-status > b {
+  border-color: #7f2c2c;
+  background: #3a1a1c;
+  color: #fecaca;
+}
+
+[data-theme='dark'] .inventory-calendar-detail h3,
+.work-app.theme-dark .inventory-calendar-detail h3,
+.vc-dialog.theme-dark .inventory-calendar-detail h3,
+html[data-theme='dark'] .inventory-calendar-detail h3 {
+  color: #f1f3f5;
+}
+
+[data-theme='dark'] .inventory-calendar-detail p,
+.work-app.theme-dark .inventory-calendar-detail p,
+.vc-dialog.theme-dark .inventory-calendar-detail p,
+html[data-theme='dark'] .inventory-calendar-detail p {
+  color: #a3a9b3;
+}
+
+[data-theme='dark'] .inventory-calendar-detail-facts > span,
+.work-app.theme-dark .inventory-calendar-detail-facts > span,
+.vc-dialog.theme-dark .inventory-calendar-detail-facts > span,
+html[data-theme='dark'] .inventory-calendar-detail-facts > span {
+  border-color: #2f333c;
+  background: #22252b;
+  color: #d0d5dd;
+}
+
+[data-theme='dark'] .inventory-calendar-detail-facts svg,
+.work-app.theme-dark .inventory-calendar-detail-facts svg,
+.vc-dialog.theme-dark .inventory-calendar-detail-facts svg,
+html[data-theme='dark'] .inventory-calendar-detail-facts svg {
+  color: #d88ad0;
+}
+
+[data-theme='dark'] .inventory-calendar-count-results h4,
+.work-app.theme-dark .inventory-calendar-count-results h4,
+.vc-dialog.theme-dark .inventory-calendar-count-results h4,
+html[data-theme='dark'] .inventory-calendar-count-results h4 {
+  color: #f1f3f5;
+}
+
+[data-theme='dark'] .inventory-calendar-count-list article,
+.work-app.theme-dark .inventory-calendar-count-list article,
+.vc-dialog.theme-dark .inventory-calendar-count-list article,
+html[data-theme='dark'] .inventory-calendar-count-list article {
+  border-color: #2f333c;
+  background: #1b1d22;
+}
+
+[data-theme='dark'] .inventory-calendar-count-list article b,
+.work-app.theme-dark .inventory-calendar-count-list article b,
+.vc-dialog.theme-dark .inventory-calendar-count-list article b,
+html[data-theme='dark'] .inventory-calendar-count-list article b {
+  color: #f1f3f5;
+}
+
+[data-theme='dark'] .inventory-calendar-count-list article small,
+[data-theme='dark'] .inventory-calendar-count-list article span,
+.work-app.theme-dark .inventory-calendar-count-list article small,
+.work-app.theme-dark .inventory-calendar-count-list article span,
+.vc-dialog.theme-dark .inventory-calendar-count-list article small,
+.vc-dialog.theme-dark .inventory-calendar-count-list article span,
+html[data-theme='dark'] .inventory-calendar-count-list article small,
+html[data-theme='dark'] .inventory-calendar-count-list article span {
+  color: #a3a9b3;
+}
+
+[data-theme='dark'] .inventory-calendar-count-list article strong,
+.work-app.theme-dark .inventory-calendar-count-list article strong,
+.vc-dialog.theme-dark .inventory-calendar-count-list article strong,
+html[data-theme='dark'] .inventory-calendar-count-list article strong {
+  color: #e5e7eb;
+}
+
+[data-theme='dark'] .inventory-calendar-count-list article strong.is-short,
+.work-app.theme-dark .inventory-calendar-count-list article strong.is-short,
+.vc-dialog.theme-dark .inventory-calendar-count-list article strong.is-short,
+html[data-theme='dark'] .inventory-calendar-count-list article strong.is-short { color: #fca5a5; }
+
+[data-theme='dark'] .inventory-calendar-count-list article strong.is-over,
+.work-app.theme-dark .inventory-calendar-count-list article strong.is-over,
+.vc-dialog.theme-dark .inventory-calendar-count-list article strong.is-over,
+html[data-theme='dark'] .inventory-calendar-count-list article strong.is-over { color: #d88ad0; }
+
+[data-theme='dark'] .inventory-calendar-count-list article strong.is-match,
+.work-app.theme-dark .inventory-calendar-count-list article strong.is-match,
+.vc-dialog.theme-dark .inventory-calendar-count-list article strong.is-match,
+html[data-theme='dark'] .inventory-calendar-count-list article strong.is-match { color: #86efac; }
+
+[data-theme='dark'] .inventory-calendar-detail .inventory-calendar-note,
+[data-theme='dark'] .inventory-calendar-note,
+.work-app.theme-dark .inventory-calendar-detail .inventory-calendar-note,
+.work-app.theme-dark .inventory-calendar-note,
+.vc-dialog.theme-dark .inventory-calendar-detail .inventory-calendar-note,
+.vc-dialog.theme-dark .inventory-calendar-note,
+html[data-theme='dark'] .inventory-calendar-detail .inventory-calendar-note,
+html[data-theme='dark'] .inventory-calendar-note {
+  background: #22252b;
+  color: #d0d5dd;
+}
+
+[data-theme='dark'] .inventory-calendar-detail-actions > span,
+.work-app.theme-dark .inventory-calendar-detail-actions > span,
+.vc-dialog.theme-dark .inventory-calendar-detail-actions > span,
+html[data-theme='dark'] .inventory-calendar-detail-actions > span {
+  color: #fca5a5;
+}
+
+[data-theme='dark'] .inventory-calendar-detail-actions .button-danger,
+[data-theme='dark'] .inventory-calendar-reschedule .button-danger,
+.work-app.theme-dark .inventory-calendar-detail-actions .button-danger,
+.work-app.theme-dark .inventory-calendar-reschedule .button-danger,
+.vc-dialog.theme-dark .inventory-calendar-detail-actions .button-danger,
+.vc-dialog.theme-dark .inventory-calendar-reschedule .button-danger,
+html[data-theme='dark'] .inventory-calendar-detail-actions .button-danger,
+html[data-theme='dark'] .inventory-calendar-reschedule .button-danger {
+  border-color: #7f2c2c;
+  background: #2d181a;
+  color: #fecaca;
+}
+
+[data-theme='dark'] .inventory-calendar-reschedule,
+.work-app.theme-dark .inventory-calendar-reschedule,
+.vc-dialog.theme-dark .inventory-calendar-reschedule,
+html[data-theme='dark'] .inventory-calendar-reschedule {
+  border-color: #2f333c;
+  background: #1b1d22;
+}
+
+[data-theme='dark'] .inventory-calendar-audit h4,
+.work-app.theme-dark .inventory-calendar-audit h4,
+.vc-dialog.theme-dark .inventory-calendar-audit h4,
+html[data-theme='dark'] .inventory-calendar-audit h4 {
+  color: #d0d5dd;
+}
+
+[data-theme='dark'] .inventory-calendar-audit > article,
+.work-app.theme-dark .inventory-calendar-audit > article,
+.vc-dialog.theme-dark .inventory-calendar-audit > article,
+html[data-theme='dark'] .inventory-calendar-audit > article {
+  background: #22252b;
+}
+
+[data-theme='dark'] .inventory-calendar-audit > article > span,
+.work-app.theme-dark .inventory-calendar-audit > article > span,
+.vc-dialog.theme-dark .inventory-calendar-audit > article > span,
+html[data-theme='dark'] .inventory-calendar-audit > article > span {
+  color: #f1f3f5;
+}
+
+[data-theme='dark'] .inventory-calendar-audit time,
+[data-theme='dark'] .inventory-calendar-audit > article > small,
+[data-theme='dark'] .inventory-calendar-audit > p,
+.work-app.theme-dark .inventory-calendar-audit time,
+.work-app.theme-dark .inventory-calendar-audit > article > small,
+.work-app.theme-dark .inventory-calendar-audit > p,
+.vc-dialog.theme-dark .inventory-calendar-audit time,
+.vc-dialog.theme-dark .inventory-calendar-audit > article > small,
+.vc-dialog.theme-dark .inventory-calendar-audit > p,
+html[data-theme='dark'] .inventory-calendar-audit time,
+html[data-theme='dark'] .inventory-calendar-audit > article > small,
+html[data-theme='dark'] .inventory-calendar-audit > p {
+  color: #a3a9b3;
+}
+
+[data-theme='dark'] .inventory-calendar-receipt-lines article,
+.work-app.theme-dark .inventory-calendar-receipt-lines article,
+.vc-dialog.theme-dark .inventory-calendar-receipt-lines article,
+html[data-theme='dark'] .inventory-calendar-receipt-lines article {
+  border-color: #2f333c;
+  background: #1b1d22;
+}
+
+[data-theme='dark'] .inventory-calendar-receipt-lines b,
+.work-app.theme-dark .inventory-calendar-receipt-lines b,
+.vc-dialog.theme-dark .inventory-calendar-receipt-lines b,
+html[data-theme='dark'] .inventory-calendar-receipt-lines b {
+  color: #f1f3f5;
+}
+
+[data-theme='dark'] .inventory-calendar-receipt-lines small,
+.work-app.theme-dark .inventory-calendar-receipt-lines small,
+.vc-dialog.theme-dark .inventory-calendar-receipt-lines small,
+html[data-theme='dark'] .inventory-calendar-receipt-lines small {
+  color: #a3a9b3;
+}
+
+[data-theme='dark'] .inventory-calendar-location-note,
+.work-app.theme-dark .inventory-calendar-location-note,
+.vc-dialog.theme-dark .inventory-calendar-location-note,
+html[data-theme='dark'] .inventory-calendar-location-note {
+  background: #2b2316;
+  color: #f6d58e !important;
+}
+
 [data-theme='dark'] .inventory-calendar-clear,
-.work-app.theme-dark .inventory-calendar-clear {
+.work-app.theme-dark .inventory-calendar-clear,
+.vc-dialog.theme-dark .inventory-calendar-clear,
+html[data-theme='dark'] .inventory-calendar-clear {
   border-color: #6b2938;
   background: #2f1921;
   color: #fda4af;
 }
 
 [data-theme='dark'] .inventory-calendar-clear:hover,
-.work-app.theme-dark .inventory-calendar-clear:hover {
+.work-app.theme-dark .inventory-calendar-clear:hover,
+.vc-dialog.theme-dark .inventory-calendar-clear:hover,
+html[data-theme='dark'] .inventory-calendar-clear:hover {
   border-color: #f43f5e;
   background: #3f1d28;
 }
 
 [data-theme='dark'] .inventory-calendar-day.has-overdue,
-.work-app.theme-dark .inventory-calendar-day.has-overdue {
+.work-app.theme-dark .inventory-calendar-day.has-overdue,
+.vc-dialog.theme-dark .inventory-calendar-day.has-overdue,
+html[data-theme='dark'] .inventory-calendar-day.has-overdue {
   border-color: #882940;
-  background: linear-gradient(180deg, rgba(225, 29, 72, 0.14) 0%, transparent 56px);
+  background: #251519;
 }
 
 [data-theme='dark'] .inventory-calendar-day-overdue,
-.work-app.theme-dark .inventory-calendar-day-overdue {
+.work-app.theme-dark .inventory-calendar-day-overdue,
+.vc-dialog.theme-dark .inventory-calendar-day-overdue,
+html[data-theme='dark'] .inventory-calendar-day-overdue {
   background: rgba(225, 29, 72, 0.24);
   color: #fda4af;
 }
 
 [data-theme='dark'] .inventory-calendar-event.status-overdue,
-.work-app.theme-dark .inventory-calendar-event.status-overdue {
+.work-app.theme-dark .inventory-calendar-event.status-overdue,
+.vc-dialog.theme-dark .inventory-calendar-event.status-overdue,
+html[data-theme='dark'] .inventory-calendar-event.status-overdue {
+  --event-dot-color: #fda4af;
   border-color: #9f1239;
-  background: rgba(159, 18, 57, 0.24);
+  background: #2b141b;
   color: #fecdd3;
 }
 
 [data-theme='dark'] .inventory-calendar-overdue-jump,
-.work-app.theme-dark .inventory-calendar-overdue-jump {
+.work-app.theme-dark .inventory-calendar-overdue-jump,
+.vc-dialog.theme-dark .inventory-calendar-overdue-jump,
+html[data-theme='dark'] .inventory-calendar-overdue-jump {
   border-color: #be123c;
   background: #351824;
   color: #fda4af;
 }
 
 [data-theme='dark'] .inventory-calendar-overdue-jump:hover,
-.work-app.theme-dark .inventory-calendar-overdue-jump:hover {
+.work-app.theme-dark .inventory-calendar-overdue-jump:hover,
+.vc-dialog.theme-dark .inventory-calendar-overdue-jump:hover,
+html[data-theme='dark'] .inventory-calendar-overdue-jump:hover {
   border-color: #f43f5e;
   background: #471d2e;
 }
 
 [data-theme='dark'] .inventory-week-strip-btn,
-.work-app.theme-dark .inventory-week-strip-btn {
-  border-color: #352d48;
-  background: #1b1728;
-  color: #ded7ec;
+.work-app.theme-dark .inventory-week-strip-btn,
+.vc-dialog.theme-dark .inventory-week-strip-btn,
+html[data-theme='dark'] .inventory-week-strip-btn {
+  border-color: #2f333c;
+  background: #1b1d22;
+  color: #e5e7eb;
 }
 
 [data-theme='dark'] .inventory-week-strip-btn:hover,
-.work-app.theme-dark .inventory-week-strip-btn:hover {
-  border-color: #da4bc4;
-  background: #29203d;
+.work-app.theme-dark .inventory-week-strip-btn:hover,
+.vc-dialog.theme-dark .inventory-week-strip-btn:hover,
+html[data-theme='dark'] .inventory-week-strip-btn:hover {
+  border-color: #d88ad0;
+  background: #2d1b2b;
 }
 
 [data-theme='dark'] .inventory-week-strip-btn.is-today,
-.work-app.theme-dark .inventory-week-strip-btn.is-today {
-  border-color: #da4bc4;
-  background: #2b1d3d;
-  color: #f5b8f5;
+.work-app.theme-dark .inventory-week-strip-btn.is-today,
+.vc-dialog.theme-dark .inventory-week-strip-btn.is-today,
+html[data-theme='dark'] .inventory-week-strip-btn.is-today {
+  border-color: #d88ad0;
+  background: #2d1b2b;
+  color: #f5c6ef;
 }
 
 [data-theme='dark'] .inventory-week-strip-btn.is-selected,
-.work-app.theme-dark .inventory-week-strip-btn.is-selected {
-  border-color: #da4bc4;
-  background: linear-gradient(135deg, #b81ca3 0%, #da4bc4 100%);
+.work-app.theme-dark .inventory-week-strip-btn.is-selected,
+.vc-dialog.theme-dark .inventory-week-strip-btn.is-selected,
+html[data-theme='dark'] .inventory-week-strip-btn.is-selected {
+  border-color: #8f1c7e;
+  background: #8f1c7e;
   color: #ffffff;
 }
 
 [data-theme='dark'] .inventory-calendar-mobile-agenda,
-.work-app.theme-dark .inventory-calendar-mobile-agenda {
-  border-color: #2f2842;
-  background: #151220;
-  color: #efeaf8;
+.work-app.theme-dark .inventory-calendar-mobile-agenda,
+.vc-dialog.theme-dark .inventory-calendar-mobile-agenda,
+html[data-theme='dark'] .inventory-calendar-mobile-agenda {
+  border-color: #2f333c;
+  background: #14161a;
+  color: #f1f3f5;
 }
 
 [data-theme='dark'] .inventory-calendar-empty,
-.work-app.theme-dark .inventory-calendar-empty {
-  border-color: #342c47;
-  background: #181425;
-  color: #bfb6cf;
+.work-app.theme-dark .inventory-calendar-empty,
+.vc-dialog.theme-dark .inventory-calendar-empty,
+html[data-theme='dark'] .inventory-calendar-empty {
+  border-color: #2f333c;
+  background: #1b1d22;
+  color: #a3a9b3;
 }
 
 [data-theme='dark'] .inventory-calendar-alert,
-.work-app.theme-dark .inventory-calendar-alert {
+.work-app.theme-dark .inventory-calendar-alert,
+.vc-dialog.theme-dark .inventory-calendar-alert,
+html[data-theme='dark'] .inventory-calendar-alert {
   border-color: #6b542e;
   background: #261e12;
   color: #f6d58e;
 }
 
 [data-theme='dark'] .inventory-calendar-rule,
-.work-app.theme-dark .inventory-calendar-rule {
-  border-color: #352d48;
-  background: #1a1627;
-  color: #d6cfe4;
+.work-app.theme-dark .inventory-calendar-rule,
+.vc-dialog.theme-dark .inventory-calendar-rule,
+html[data-theme='dark'] .inventory-calendar-rule {
+  border-color: #2f333c;
+  background: #1b1d22;
+  color: #d0d5dd;
 }
