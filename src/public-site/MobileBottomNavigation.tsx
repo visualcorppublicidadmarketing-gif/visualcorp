@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Gamepad2, ArrowUpRight, BriefcaseBusiness, Compass, CreditCard, FileText, Home, Layers3, MapPin, PackageSearch, ShoppingBag, Sparkles, Tags, Wrench, X } from 'lucide-react';
+import { Gamepad2, ArrowUpRight, BriefcaseBusiness, Compass, CreditCard, FileText, Home, Layers3, MapPin, PackageSearch, ShoppingBag, Sparkles, Tags, UserPlus, Wrench, X } from 'lucide-react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { Drawer } from 'vaul';
 
@@ -16,6 +16,7 @@ const routeLabels: Record<string, string> = {
   '/tienda': 'Tienda',
   '/tienda/promociones': 'Promociones y sorteos',
   '/pagos': 'Medios de pago',
+  '/registro-cliente': 'Registro de clientes',
   '/seguimiento': 'Seguimiento de pedido',
 };
 
@@ -32,6 +33,7 @@ const routeIcons: Record<string, typeof Compass> = {
   '/tienda': ShoppingBag,
   '/tienda/promociones': Tags,
   '/pagos': CreditCard,
+  '/registro-cliente': UserPlus,
   '/seguimiento': PackageSearch,
 };
 

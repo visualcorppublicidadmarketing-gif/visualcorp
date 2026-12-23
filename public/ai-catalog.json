@@ -35,6 +35,12 @@
       "type": "webpage"
     },
     {
+      "name": "Registro de clientes",
+      "description": "Formulario público para registrar datos de facturación y contacto.",
+      "url": "https://visualcorp-suite.vercel.app/registro-cliente",
+      "type": "tool"
+    },
+    {
       "name": "Contacto",
       "description": "Canales oficiales de atención y ubicación en Milagro, Ecuador.",
       "url": "https://visualcorp-suite.vercel.app/contacto",
