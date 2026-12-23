@@ -23,9 +23,10 @@ import { calculatePOSPaymentBreakdown, clearPendingPOSBalancePayment, createPOSB
 import { prefillPrimaryPaymentAmount, selectPOSQuickAccessItems } from '../../lib/posQuickSale';
 import { clearProductCartHandoff, readProductCartHandoff, productCartScope } from '../../lib/productCartHandoff';
 import { preparePOSPublicRequestLines } from '../../lib/posPublicRequest';
-import { CommercialDocumentDetails, type CommercialDocumentKind } from '../../components/CommercialDocumentDetails';
+import type { CommercialDocumentKind } from '../../components/CommercialDocumentDetails';
 import { Dialog, Kbd, Sheet, useConfirm, usePrompt } from '../../components/ui/OperationalKit';
-import { LabelStudio, type LabelOrderPayload } from '../../features/tools/label-studio/LabelStudio';
+import type { LabelOrderPayload } from '../../features/tools/label-studio/LabelStudio';
+import { getPOSThumbnail } from '../../lib/posThumbnails';
 import { UiBadge, UiNotice } from '../../components/ui/DesignSystemPrimitives';
 import { useTheme } from '../../app/ThemeProvider';
 import { CommercialAssetsEditor } from '../../components/commercial/CommercialAssetsEditor';
@@ -41,12 +42,15 @@ import { POSCheckoutSteps, type POSCheckoutStep } from './components/POSCheckout
 import { POSProductSearch, type POSStockSemanticMeta } from './components/POSProductSearch';
 import { POSMeasurementControls } from './components';
 import type { QuoteData } from '../../components/ExecutiveQuotePdfModal';
+const LabelStudio = lazy(() => import('../../features/tools/label-studio/LabelStudio').then(module => ({ default: module.LabelStudio })));
+const CommercialDocumentDetails = lazy(() => import('../../components/CommercialDocumentDetails').then(module => ({ default: module.CommercialDocumentDetails })));
+const POSSaleEditorModal = lazy(() => import('./components/POSSaleEditorModal').then(module => ({ default: module.POSSaleEditorModal })));
 const ExecutiveQuotePdfModal = lazy(() => import('../../components/ExecutiveQuotePdfModal').then((module) => ({ default: module.ExecutiveQuotePdfModal })));
 import { AdvisorProductFavoriteButton } from '../../components/AdvisorProductFavoriteButton';
 import { useAdvisorProductFavorites } from '../../hooks/useAdvisorProductFavorites';
 import { buildOperationalQuoteWhatsAppMessage, buildPOSWhatsAppMessage, copyTextToClipboard } from '../../lib/whatsapp';
 import { getProductionDetails, isProductionWorkflowCode, POSProductionDetails, type ProductionDetailsValue, type ProductionLine, type ProductionWorkflowCode } from './POSProductionDetails';
-import { POSSaleEditorModal } from './components/POSSaleEditorModal';
+
 import { canAdminDeleteSales } from '../../lib/adminCashSalesControl';
 import { AdminDeleteRecordModal, type AdminDeleteTarget } from '../../components/AdminDeleteRecordModal';
 import { consumeCommercialHandoff, resolveAutoOptionChoice, resolveDepositPercent } from '../../lib/commercialHandoff';
@@ -446,7 +450,7 @@ function POSProductVisual({ src, alt = '', className = '', iconSize = 17 }: { sr
   const [failed, setFailed] = useState(false);
   useEffect(() => setFailed(false), [src]);
   if (!src || failed) return <span className={`pos-line-placeholder ${className}`.trim()} aria-hidden="true"><Boxes size={iconSize}/></span>;
-  return <img className={className} src={src} alt={alt} loading="lazy" onError={() => setFailed(true)}/>;
+  return <img className={className} src={getPOSThumbnail(src)} alt={alt} loading="lazy" decoding="async" onError={() => setFailed(true)}/>;
 }
 
 function POSCartLineEditor({
@@ -4022,11 +4026,11 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
          />
        </Suspense></POSOptionalPanel>
      )}
-    <Sheet open={Boolean(detailTarget)} onOpenChange={(open)=>{if(!open)setDetailTarget(null);}} title={detailTarget ? `Ficha completa · ${detailTarget.code}` : 'Ficha completa'} description="Productos, imágenes, valores y pagos registrados en esta compra.">{detailTarget&&<CommercialDocumentDetails kind={detailTarget.kind} documentId={detailTarget.id} onAmended={()=>{void refreshPOSDaySales();void refreshRemote();}} onDeleted={(msg)=>{setDetailTarget(null);void refreshPOSDaySales();void refreshRemote();flash(msg);}}/>}</Sheet>
-    <POSSaleEditorModal open={Boolean(editingSaleId)} saleId={editingSaleId} organizationId={organizationId} branchName={branchName} onSaved={()=>{void refreshPOSDaySales();void refreshRemote();flash('Venta modificada exitosamente.');}} onDeleted={(msg)=>{setEditingSaleId(null);void refreshPOSDaySales();void refreshRemote();flash(msg);}} onClose={()=>setEditingSaleId(null)}/>
+    <Sheet open={Boolean(detailTarget)} onOpenChange={(open)=>{if(!open)setDetailTarget(null);}} title={detailTarget ? `Ficha completa · ${detailTarget.code}` : 'Ficha completa'} description="Productos, imágenes, valores y pagos registrados en esta compra.">{detailTarget&&<Suspense fallback={<p role="status">Cargando ficha…</p>}><CommercialDocumentDetails kind={detailTarget.kind} documentId={detailTarget.id} onAmended={()=>{void refreshPOSDaySales();void refreshRemote();}} onDeleted={(msg)=>{setDetailTarget(null);void refreshPOSDaySales();void refreshRemote();flash(msg);}}/></Suspense>}</Sheet>
+    {editingSaleId&&<Suspense fallback={<p role="status">Cargando editor…</p>}><POSSaleEditorModal open={Boolean(editingSaleId)} saleId={editingSaleId} organizationId={organizationId} branchName={branchName} onSaved={()=>{void refreshPOSDaySales();void refreshRemote();flash('Venta modificada exitosamente.');}} onDeleted={(msg)=>{setEditingSaleId(null);void refreshPOSDaySales();void refreshRemote();flash(msg);}} onClose={()=>setEditingSaleId(null)}/></Suspense>}
     <AdminDeleteRecordModal open={Boolean(adminDeleteTarget)} onOpenChange={(open)=>{if(!open)setAdminDeleteTarget(null);}} target={adminDeleteTarget} onDeleted={(msg)=>{void refreshPOSDaySales();void refreshRemote();flash(msg);}}/>
     <Dialog open={showLabelStudio} onOpenChange={setShowLabelStudio} size="xl" title="Calculadora de etiquetas y trazo SignMaster" description="Calcula planchas 90×90 o medidas personalizadas y agrega directo al carrito POS.">
-      <LabelStudio mode="internal" integrationMode="pos" onApplyCalculation={handleAddLabelsToCart}/>
+      {showLabelStudio&&<Suspense fallback={<p role="status">Cargando calculadora…</p>}><LabelStudio mode="internal" integrationMode="pos" onApplyCalculation={handleAddLabelsToCart}/></Suspense>}
     </Dialog>
     </div>
   </AppFrame>;

@@ -405,8 +405,9 @@ export function SmartQuotePage() {
     artworkName: artwork?.name || null
   }] : [];
 
-  const handleDownloadPDF = () => {
-    generateQuotePDF({
+  const handleDownloadPDF = async () => {
+    try {
+    await generateQuotePDF({
       client: {
         name: 'Cliente Cotizador Web',
         city: 'Milagro / Guayas',
@@ -421,6 +422,9 @@ export function SmartQuotePage() {
       deliverySpeed,
       shippingOption: activeShipping
     });
+    } catch {
+      window.alert('No se pudo generar el PDF. Intenta nuevamente.');
+    }
   };
 
   return (

@@ -10,7 +10,7 @@ export function AdminCommandPalette({ items }: Props) {
     <button
       type="button"
       className="admin-command-trigger"
-      aria-label={`Buscar en Visual Corp Suite (${items.length} secciones disponibles)`}
+      aria-label={`Buscar en la Suite (${items.length} secciones disponibles)`}
       aria-haspopup="dialog"
       aria-keyshortcuts="Control+K Meta+K"
       onClick={requestGlobalCommandPaletteOpen}
