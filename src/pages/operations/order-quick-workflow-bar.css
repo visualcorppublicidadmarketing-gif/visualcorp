@@ -1,0 +1,150 @@
+.order-qwb {
+  display: grid;
+  gap: 10px;
+  padding: 12px 16px;
+  margin-bottom: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+  color: var(--ink);
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.order-qwb-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.order-qwb-preflight {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.order-qwb-preflight.is-ok {
+  color: #047857;
+}
+
+.order-qwb-preflight.is-warn {
+  color: #b45309;
+}
+
+.order-qwb-preflight > div {
+  display: grid;
+  gap: 2px;
+}
+
+.order-qwb-preflight b {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.order-qwb-preflight small {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.order-qwb-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.order-qwb-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.order-qwb-btn:hover {
+  border-color: var(--orange);
+  background: color-mix(in srgb, var(--orange) 6%, var(--paper));
+}
+
+.order-qwb-btn:focus-visible,
+.order-qwb-draft-tabs button:focus-visible {
+  outline: 2px solid var(--orange);
+  outline-offset: 2px;
+}
+
+.order-qwb-draft {
+  display: grid;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.order-qwb-draft-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.order-qwb-draft-tabs button {
+  min-height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.order-qwb-draft-tabs button.is-active {
+  border-color: var(--orange);
+  background: color-mix(in srgb, var(--orange) 10%, var(--paper));
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.order-qwb-draft-text {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  color: var(--ink);
+}
+
+.order-qwb-draft-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.order-qwb-draft-foot small {
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .order-qwb-btn {
+    transition: none;
+  }
+}

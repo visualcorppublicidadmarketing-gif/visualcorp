@@ -10,6 +10,7 @@
 import { DesignSaleBrief } from './DesignSaleBrief';
 import { OrderCommandHeader } from './OrderCommandHeader';
 import { JobReadinessAndProfitPanel } from './JobReadinessAndProfitPanel';
+import { OrderQuickWorkflowBar } from './OrderQuickWorkflowBar';
 import { resolveOrderCommandSummary, type OrderDesignStatus, type OrderSectionId } from './orderNextActionModel';
 import { DesignWorkflowPanel } from './DesignWorkflowPanel';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
@@ -1323,6 +1324,17 @@ export function ProductionJobDetailSheet({
               <JobReadinessAndProfitPanel
                 materialName={typeof job.specifications?.material === 'string' ? job.specifications.material : null}
                 canViewCosts={auth.hasPermission('inventory_costs', 'view_costs')}
+              />
+              <OrderQuickWorkflowBar
+                jobId={job.id}
+                orderCode={job.sale_code || job.workflow_code || job.id.slice(0, 8)}
+                customerName={job.customer_name}
+                hasFile={Boolean(job.artwork_reference)}
+                widthCm={typeof job.specifications?.width_cm === 'number' ? job.specifications.width_cm : Number(job.specifications?.width_cm || 0) || null}
+                heightCm={typeof job.specifications?.height_cm === 'number' ? job.specifications.height_cm : Number(job.specifications?.height_cm || 0) || null}
+                revision={job.artwork_revision || job.design_revision || job.spec_version || 1}
+                approvalRequired={Boolean(job.approval_required)}
+                approvalStatus={job.artwork_review_status || null}
               />
               {job.design_entered_at && (contextAreaCode === 'DIS' || contextAreaCode === 'ASE') && (
                 <DesignSaleBrief key={job.id} jobId={job.id} refresh={refreshRevision} />
