@@ -48,6 +48,7 @@ import { OperationsFinanceControls } from './OperationsFinanceControls';
 import { FleetConsumablesAndCostPanel } from '../../features/tools/printer-remote/FleetConsumablesAndCostPanel';
 import { FinanceSalesInsights } from './FinanceSalesInsights';
 import { PermanentReceivablesPanel } from './PermanentReceivablesPanel';
+import { FinanceControlPanel } from './FinanceControlPanel';
 import { FinanceCashRegisters } from './FinanceCashRegisters';
 import { AdvisorFinance } from './AdvisorFinance';
 import { netSaleAmount } from './financeSales';
@@ -2185,6 +2186,32 @@ export function OperationsFinance() {
           </>}
           <p className="op-finance-cost-note">La cifra es un flujo de efectivo basado en registros, no utilidad contable. No incluye obligaciones pendientes, descuentos de nómina ni movimientos entre cajas. Los gastos generales no se distribuyen entre sucursales.</p>
         </section>}
+        <FinanceControlPanel
+          systemTransfers={payments
+            .filter((p: any) => String(p.method || '').toLowerCase().includes('transfer'))
+            .map((p: any) => {
+              const sale = salesById.get(p.sale_id);
+              return {
+                id: String(p.id),
+                saleCode: sale?.sale_code || String(p.sale_id || '').slice(0, 8),
+                date: String(p.created_at || '').slice(0, 10),
+                reference: String(p.reference || ''),
+                amountCents: Math.round(Number(p.amount || 0) * 100),
+              };
+            })}
+          discrepancyRecords={salesMatchingTeamAndBranch.map((sale: any) => {
+            const ret = returnsBySale.get(sale.id) || { returnedValue: 0, settledRefund: 0 };
+            const adjusted = Math.max(0, Number(sale.total || 0) - Number(ret.returnedValue || 0));
+            const collected = Number(paymentsBySale.get(sale.id) || 0) - Number(ret.settledRefund || 0);
+            return {
+              saleId: String(sale.id),
+              saleCode: sale.sale_code || String(sale.id).slice(0, 8),
+              customerName: sale.customers?.full_name || 'Cliente sin identificar',
+              saleTotalCents: Math.round(adjusted * 100),
+              collectedNetCents: Math.round(collected * 100),
+            };
+          })}
+        />
         <OperationsFinanceControls month={month} branch={branch} realtimeRefreshKey={realtimeRevision.expenses} />
       </>
     )}
