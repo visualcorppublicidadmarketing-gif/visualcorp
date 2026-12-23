@@ -1310,6 +1310,10 @@
   background: color-mix(in srgb, var(--vc-brand, #a51091) 12%, var(--admin-glass-card));
 }
 
+.work-app.theme-dark .unified-dashboard .unified-priority-count {
+  color: #f1f5f9;
+}
+
 @container (min-width: 1080px) {
   .work-app .dashboard-overview-layout {
     grid-template-columns: minmax(0, 1.55fr) minmax(320px, .9fr);

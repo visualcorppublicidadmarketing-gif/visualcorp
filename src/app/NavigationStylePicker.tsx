@@ -38,7 +38,7 @@ export function NavigationStylePicker({ value, isCollapsed, onSave }: Navigation
       <button
         type="button"
         className={'nav-style-picker-trigger' + (isCollapsed ? ' is-compact' : '')}
-        aria-label="Configurar el panel"
+        aria-label={isCollapsed ? 'Configurar el panel' : undefined}
         aria-haspopup="dialog"
         onClick={() => setIsOpen(true)}
         title="Configuración del panel"

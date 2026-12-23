@@ -70,7 +70,7 @@
 .advisor-finance-week>a{margin-left:0}
 .advisor-finance-week>a:hover{text-decoration:underline;text-underline-offset:3px}
 
-.advisor-week-stats{grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:0}
+.advisor-week-stats{grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:0;min-height:148px}
 .advisor-week-dashboard .stat-card{position:relative;overflow:hidden;min-height:148px;padding:20px;border:1px solid var(--week-border);border-radius:17px;background:var(--week-panel);box-shadow:0 12px 30px #1315230b}
 .advisor-week-dashboard .stat-card::after{content:"";position:absolute;right:-21px;bottom:-48px;width:118px;height:118px;border:1px solid currentColor;border-radius:50%;opacity:.08;pointer-events:none}
 .advisor-week-dashboard .stat-card:first-child{border-color:#665ca0;background:linear-gradient(135deg,#273567 0%,#303365 56%,#5b347b 100%);color:#fff}

@@ -716,8 +716,7 @@ export function UnifiedHome() {
                   ? `${noteValue} ${noteValue === 1 ? 'artículo en' : 'artículos en'} nivel mínimo`
                   : note;
             const trendMax = trend ? Math.max(0, ...trend.points.map((point) => point.value)) : 0;
-            const trendAccessibleLabel = trend ? metricTrendAccessibleLabel(trend, Boolean(money)) : '';
-            return <Link key={module} className={`ops-desk-metric metric-${tone}`} to={to} aria-label={`${label}: ${typeof value === 'number' ? value : value}. ${detail}. ${trendAccessibleLabel} Abrir módulo`}>
+            return <Link key={module} className={`ops-desk-metric metric-${tone}`} to={to}>
               <span className="ops-desk-metric-icon"><Icon size={18} aria-hidden="true"/></span><span className="ops-desk-metric-scope">{error ? 'Sin actualizar' : scope}</span><span className="ops-desk-metric-open" aria-hidden="true"><ArrowUpRight size={16}/></span>
               <strong className="ops-desk-metric-value">{displayValue}</strong><span className="ops-desk-metric-label">{label}</span><small className="ops-desk-metric-note">{detail}</small>
               {trend && <span className="ops-desk-trend">

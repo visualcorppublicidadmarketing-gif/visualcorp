@@ -129,6 +129,7 @@
   gap: 12px;
 }
 .work-app .unified-dashboard .ops-desk-metric {
+  min-height: 132px;
   display: grid;
   grid-template-columns: 22px minmax(0, 1fr) 18px;
   align-content: start;

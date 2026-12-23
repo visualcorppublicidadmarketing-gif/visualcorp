@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { BrowserRouter, Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { GlobalCursor } from './app/GlobalCursor';
 import { ArrowDownRight, ArrowUpRight, BadgeCheck, Boxes, BriefcaseBusiness, CalendarDays, ChartNoAxesCombined, Check, ChevronRight, CircleHelp, ClipboardList, Database, FileText, Globe2, History, Image, LayoutDashboard, LogOut, Megaphone, Menu, Package, Palette, Plus, Search, Settings2, ShoppingBag, ShoppingCart, Truck, Users, Wallet, X } from 'lucide-react';
@@ -158,6 +158,16 @@ const publicRoutes = [
 
 function AppRouter() {
   const location=useLocation();
+  useEffect(() => {
+    const canonicalUrl = `${window.location.origin}${location.pathname}`;
+    let link = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+    if (!link) {
+      link = document.createElement('link');
+      link.setAttribute('rel', 'canonical');
+      document.head.appendChild(link);
+    }
+    link.setAttribute('href', canonicalUrl);
+  }, [location.pathname]);
   if(location.pathname==='/publico') return <Navigate to="/" replace/>;
   return <AppErrorBoundary resetKey={`${location.pathname}${location.search}`}><Suspense fallback={<RouteLoadingFallback />}><Routes>
     <Route path="/juego" element={<PrismaRush/>}/>
