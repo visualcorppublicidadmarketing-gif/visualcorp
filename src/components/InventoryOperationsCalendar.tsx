@@ -152,7 +152,7 @@ export function InventoryOperationsCalendar({
       const dates = monthGrid(focusDate);
       return { start: dates[0], end: dates[41] };
     }
-    if (view === 'week') {
+    if (view === 'week' || view === 'agenda') {
       const start = startOfWeek(focusDate);
       return { start, end: shiftDate(start, 6) };
     }
@@ -395,8 +395,8 @@ export function InventoryOperationsCalendar({
     : selectedEvent?.type === 'count_task' ? selectedEvent.raw.branch_id : '';
   useEffect(() => {
     let active = true;
-    if (!organizationId || !selectedAssigneeBranch
-      || (!showCreate && !(selectedEvent?.type === 'count_task' && rescheduleMode))) {
+    if (!supabase || !organizationId || !selectedAssigneeBranch
+      || (!showCreate && selectedEvent?.type !== 'count_task')) {
       setAssignees([]);
       return undefined;
     }
@@ -410,7 +410,7 @@ export function InventoryOperationsCalendar({
       } else setAssignees(data || []);
     });
     return () => { active = false; };
-  }, [organizationId, selectedAssigneeBranch, showCreate, selectedEvent?.id, rescheduleMode, onNotice]);
+  }, [organizationId, selectedAssigneeBranch, showCreate, selectedEvent?.id, selectedEvent?.type, onNotice]);
   useEffect(() => {
     let active = true;
     if (!selectedEvent || selectedEvent.type !== 'count_task' || !organizationId) {

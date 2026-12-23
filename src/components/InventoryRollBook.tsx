@@ -160,10 +160,12 @@ export function InventoryRollBook({
     );
     const groupKey = String(rollGroupId || '').trim().toLowerCase();
     if (!groupKey) {
-      return candidates.filter((item) =>
-        /lona|vinil|papel|rollo|bobina|microperforado|banner|esmerilado|arenado/i.test(
-          `${item.name} ${item.category} ${item.itemType} ${(item.tags || []).join(' ')}`
-        )
+      return candidates.filter(
+        (item) =>
+          item.customFields?.inventory_model === 'roll' &&
+          /lona|vinil|papel|rollo|bobina|microperforado|banner|esmerilado|arenado/i.test(
+            `${item.name} ${item.category} ${item.itemType} ${(item.tags || []).join(' ')}`
+          )
       );
     }
     return candidates.filter((item) => {
@@ -371,14 +373,17 @@ export function InventoryRollBook({
   }, [targetFormBranch, ensureBranchLocations]);
 
   useEffect(() => {
-    if (!activeLocations.length) return;
-    setForm((current) => ({
-      ...current,
-      location: activeLocations.some((loc) => loc.code === current.location)
+    if (!activeLocations.length) {
+      setForm((current) => (current.location === 'MAIN' ? current : { ...current, location: 'MAIN' }));
+      return;
+    }
+    setForm((current) => {
+      const nextLocation = activeLocations.some((loc) => loc.code === current.location)
         ? current.location
-        : activeLocations.find((l) => l.code === 'MAIN')?.code || activeLocations[0]?.code || 'MAIN',
-    }));
-  }, [activeLocations]);
+        : activeLocations.find((l) => l.code === 'MAIN')?.code || activeLocations[0]?.code || 'MAIN';
+      return current.location === nextLocation ? current : { ...current, location: nextLocation };
+    });
+  }, [targetFormBranch, activeLocations]);
 
   useEffect(() => {
     if (branchId !== 'all') {
@@ -446,13 +451,13 @@ export function InventoryRollBook({
         if (stateFilter === 'activos' && exhausted) return false;
         if (
           stateFilter === 'bajo' &&
-          (roll.status === 'agotado' || metrics.percent === null || metrics.percent > LOW_ROLL_PERCENT)
+          (exhausted || metrics.percent === null || metrics.percent > LOW_ROLL_PERCENT)
         ) {
           return false;
         }
         if (stateFilter === 'estimado' && !roll.remaining_is_estimate) return false;
         if (stateFilter === 'bodega' && roll.roll_state !== 'bodega') return false;
-        if (stateFilter === 'machine' && roll.roll_state !== 'machine') return false;
+        if (stateFilter === 'machine' && (roll.roll_state !== 'machine' || exhausted)) return false;
 
         const needle = search.trim().toLowerCase();
         return (
@@ -466,8 +471,8 @@ export function InventoryRollBook({
   );
 
   const lowRolls = scopedRolls.filter((roll) => {
-    if (roll.status === 'agotado') return false;
     const metrics = computeRollMetrics(roll);
+    if (roll.status === 'agotado' || metrics.remainingM <= 0) return false;
     return metrics.percent !== null && metrics.percent <= LOW_ROLL_PERCENT;
   });
   const exhaustedCount = scopedRolls.filter(
@@ -1104,8 +1109,12 @@ export function InventoryRollBook({
               <strong>
                 <RollLiveMetric
                   value={
-                    scopedRolls.filter((roll) => roll.roll_state === 'machine' && roll.status !== 'agotado')
-                      .length
+                    scopedRolls.filter(
+                      (roll) =>
+                        roll.roll_state === 'machine' &&
+                        roll.status !== 'agotado' &&
+                        computeRollMetrics(roll).remainingM > 0
+                    ).length
                   }
                   format="integer"
                 />
@@ -1258,7 +1267,7 @@ export function InventoryRollBook({
               [
                 ['activos', 'Activos', scopedRolls.length - exhaustedCount],
                 ['todos', 'Todos', scopedRolls.length],
-                ['machine', 'En máquina', scopedRolls.filter((r) => r.roll_state === 'machine' && r.status !== 'agotado').length],
+                ['machine', 'En máquina', scopedRolls.filter((r) => r.roll_state === 'machine' && r.status !== 'agotado' && computeRollMetrics(r).remainingM > 0).length],
                 ['bodega', 'En bodega', scopedRolls.filter((r) => r.roll_state === 'bodega').length],
                 ['estimado', 'Por confirmar', estimatedCount],
                 ['bajo', 'Bajo mínimo', lowRolls.length],

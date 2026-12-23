@@ -544,10 +544,23 @@ export function InventoryLiveInkMonitor({
       }
     }
 
-    // Incluir cualquier variante vinculada aunque no haya coincidido con la heurística
+    // Incluir cualquier variante vinculada aunque no haya coincidido con la heurística (incluyendo variantes sin sucursal)
     const existingLinkedIds = new Set(inks.map((i) => i.variant_id).filter(Boolean));
     for (const item of inventoryItems) {
       if (!item.archived && item.branchId === currentBranchId && item.variantId && existingLinkedIds.has(item.variantId) && !map.has(item.variantId)) {
+        map.set(item.variantId, {
+          variantId: item.variantId,
+          name: item.name,
+          variant: item.variant || '',
+          sku: item.sku || '',
+          quantity: Number(item.quantity ?? item.availableQuantity ?? 0),
+          unit: item.unit || 'botella',
+          category: item.category || 'Tintas',
+        });
+      }
+    }
+    for (const item of inventoryItems) {
+      if (!item.archived && item.branchId == null && item.variantId && existingLinkedIds.has(item.variantId) && !map.has(item.variantId)) {
         map.set(item.variantId, {
           variantId: item.variantId,
           name: item.name,
@@ -569,7 +582,9 @@ export function InventoryLiveInkMonitor({
     const foundInOptions = inkInventoryOptions.find((v) => v.variantId === variantId);
     if (foundInOptions) return foundInOptions;
 
-    const foundInAll = inventoryItems.find((item: any) => !item.archived && item.branchId === currentBranchId && item.variantId === variantId);
+    const foundInAll =
+      inventoryItems.find((item: any) => !item.archived && item.branchId === currentBranchId && item.variantId === variantId) ||
+      inventoryItems.find((item: any) => !item.archived && item.branchId == null && item.variantId === variantId);
     if (foundInAll) {
       return {
         variantId,
@@ -656,14 +671,14 @@ export function InventoryLiveInkMonitor({
     });
   };
 
-  const loadInks = async () => {
+  const loadInks = async (): Promise<ActiveInk[] | null> => {
     const revision = ++loadRevision.current;
     setLoading(true);
     try {
       if (!supabase || !organizationId) {
         setInks(INITIAL_DEMO_INKS);
         setLoadError('');
-        return;
+        return INITIAL_DEMO_INKS;
       }
 
       const { data, error } = await supabase
@@ -673,17 +688,19 @@ export function InventoryLiveInkMonitor({
         .order('machine_name', { ascending: true })
         .order('color_code', { ascending: true });
 
-      if (revision !== loadRevision.current) return;
+      if (revision !== loadRevision.current) return null;
       if (error) throw error;
 
       const active = (data as ActiveInk[]).filter((ink) => !ink.archived_at);
       setInks(active);
       setLoadedOrganization(organizationId);
       setLoadError('');
+      return active;
     } catch (error: any) {
-      if (revision !== loadRevision.current) return;
+      if (revision !== loadRevision.current) return null;
       setInks([]);
       setLoadError(`No se pudieron cargar las tintas. ${error.message}`);
+      return null;
     } finally {
       if (revision === loadRevision.current) setLoading(false);
     }
@@ -1014,8 +1031,9 @@ export function InventoryLiveInkMonitor({
       return;
     }
 
-    const keptIds = new Set(editForm.channels.map((channel) => channel.id));
-    const removedIds = inks.filter((ink) => ink.machine_name === editPrinterTarget && !keptIds.has(ink.id))
+    const keptIds = new Set(editForm.channels.map((channel) => channel.id).filter(Boolean));
+    const removedIds = allInks
+      .filter((ink) => ink.branch_id === editForm.branchId && ink.machine_name === editPrinterTarget && !keptIds.has(ink.id))
       .map((ink) => ink.id);
     setPrinterSaving(true);
     try {
@@ -1051,7 +1069,9 @@ export function InventoryLiveInkMonitor({
 
   const handleArchivePrinter = async () => {
     if (!canEdit || !supabase || !deletePrinterTarget || printerSaving) return;
-    const channels = inks.filter((ink) => ink.machine_name === deletePrinterTarget);
+    const channels = allInks.filter(
+      (ink) => ink.branch_id === currentBranchId && ink.machine_name === deletePrinterTarget
+    );
     setPrinterSaving(true);
     try {
       const { error } = await supabase.rpc('save_live_ink_printer', {
@@ -1335,9 +1355,10 @@ export function InventoryLiveInkMonitor({
             <button
               type="button"
               className={`chip-danger ${colorFilter === 'peligro' ? 'is-active' : ''}`}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
               onClick={() => setColorFilter(colorFilter === 'peligro' ? 'todos' : 'peligro')}
             >
-              ⚠️ Bajo, crítico o terminado ({attentionCount})
+              <AlertTriangle size={13} aria-hidden="true" /> Bajo, crítico o terminado ({attentionCount})
             </button>
           )}
         </div>
@@ -1421,10 +1442,10 @@ export function InventoryLiveInkMonitor({
                             const val = e.target.value as any;
                             setMachineStatusMap((prev) => ({ ...prev, [sessionKey]: val }));
                             const labels = {
-                              operativa: '🟢 Operativa',
-                              standby: '🟡 Standby',
-                              mantenimiento: '🟠 En Mantenimiento',
-                              parada: '🔴 Parada Técnica',
+                              operativa: 'Operativa',
+                              standby: 'Standby',
+                              mantenimiento: 'En Mantenimiento',
+                              parada: 'Parada Técnica',
                             };
                             onNotice?.(`Estado de “${machineName}”: ${labels[val as keyof typeof labels]}`);
                           }}
@@ -1432,10 +1453,10 @@ export function InventoryLiveInkMonitor({
                           aria-label={`Estado de ${machineName} en esta sesión`}
                         >
                           <option value="" disabled>Estado sin registrar</option>
-                          <option value="operativa">🟢 Operativa</option>
-                          <option value="standby">🟡 Standby</option>
-                          <option value="mantenimiento">🟠 Mantenimiento</option>
-                          <option value="parada">🔴 Parada</option>
+                          <option value="operativa">Operativa</option>
+                          <option value="standby">Standby</option>
+                          <option value="mantenimiento">Mantenimiento</option>
+                          <option value="parada">Parada</option>
                         </select>
                       </div>
                       <div className="vc-station-tags">
@@ -1603,7 +1624,7 @@ export function InventoryLiveInkMonitor({
                               {linkedVariant.quantity <= 0 ? (
                                 <div className="vc-inv-alert-action-row">
                                   <small className="vc-inv-alert-note danger">
-                                    🚨 ¡Sin stock en bodega!
+                                    <AlertTriangle size={12} aria-hidden="true" style={{ verticalAlign: '-2px', marginRight: 4 }} />¡Sin stock en bodega!
                                   </small>
                                   {canEdit && (
                                     <button
@@ -2505,7 +2526,7 @@ export function InventoryLiveInkMonitor({
         <div
           className="vc-live-modal-backdrop"
           role="presentation"
-          onMouseDown={(event) => closeLiveModalOnBackdrop(event, () => setQuickLinkInk(null))}
+          onMouseDown={(event) => closeLiveModalOnBackdrop(event, () => setQuickLinkInk(null), Boolean(updatingId))}
         >
           <div className="vc-live-modal vc-quick-link-modal">
             <header>
@@ -2530,6 +2551,7 @@ export function InventoryLiveInkMonitor({
                   defaultValue={quickLinkInk.variant_id || ''}
                   id="vc-quick-link-select"
                   className="vc-quick-link-select-input"
+                  disabled={Boolean(updatingId)}
                 >
                   <option value="">-- Sin vincular a bodega (Solo monitoreo de tanque) --</option>
                   {inkInventoryOptions.map((opt) => (
@@ -2545,6 +2567,7 @@ export function InventoryLiveInkMonitor({
               <button
                 type="button"
                 className="button button-outline"
+                disabled={Boolean(updatingId)}
                 onClick={() => setQuickLinkInk(null)}
               >
                 Cancelar
@@ -2552,6 +2575,7 @@ export function InventoryLiveInkMonitor({
               <button
                 type="button"
                 className="button button-dark"
+                disabled={Boolean(updatingId)}
                 onClick={() => {
                   const selectEl = document.getElementById(
                     'vc-quick-link-select'
@@ -2559,7 +2583,7 @@ export function InventoryLiveInkMonitor({
                   void handleSaveQuickLink(selectEl?.value || '');
                 }}
               >
-                <Check size={14} /> Guardar Vínculo
+                <Check size={14} /> {updatingId ? 'Guardando…' : 'Guardar Vínculo'}
               </button>
             </footer>
           </div>
@@ -2723,7 +2747,17 @@ export function InventoryLiveInkMonitor({
           printers={machineList}
           defaultPrinter={batchModalPrinter}
           onSuccess={async () => {
-            await loadInks();
+            const reloaded = await loadInks();
+            if (reloaded && editPrinterTarget) {
+              const byId = new Map(reloaded.map((ink) => [ink.id, ink]));
+              setEditForm((prev) => ({
+                ...prev,
+                channels: prev.channels.map((ch) => {
+                  const fresh = ch.id ? byId.get(ch.id) : undefined;
+                  return fresh ? { ...ch, variantId: fresh.variant_id || '' } : ch;
+                }),
+              }));
+            }
             if (onRefreshInventory) {
               await onRefreshInventory();
             }
@@ -2775,7 +2809,7 @@ export function InventoryLiveInkMonitor({
                 >
                   <span className="vc-nozzle-dot green" />
                   <div>
-                    <b>🟢 100% OK (Test perfecto)</b>
+                    <b>100% OK (Test perfecto)</b>
                     <small>Todos los canales disparan nítidos sin cortes.</small>
                   </div>
                 </button>
@@ -2796,7 +2830,7 @@ export function InventoryLiveInkMonitor({
                 >
                   <span className="vc-nozzle-dot yellow" />
                   <div>
-                    <b>🟡 Desvíos leves (Limpieza recomendada)</b>
+                    <b>Desvíos leves (Limpieza recomendada)</b>
                     <small>Algunas líneas discontinuas. Requiere limpieza estándar de cabezal.</small>
                   </div>
                 </button>
@@ -2817,7 +2851,7 @@ export function InventoryLiveInkMonitor({
                 >
                   <span className="vc-nozzle-dot red" />
                   <div>
-                    <b>🔴 Inyectores tapados (Flush / Parada)</b>
+                    <b>Inyectores tapados (Flush / Parada)</b>
                     <small>Cortes severos de tinta. Requiere flush o mantenimiento preventivo.</small>
                   </div>
                 </button>

@@ -56,6 +56,8 @@ type ArticleSource = {
   reservedQuantity?: number | null;
   minimum?: number;
   minimumConfigured?: boolean;
+  openingBalanceIntentional?: boolean;
+  movementCount?: number;
   unitCost?: number | null;
   supplierName?: string | null;
   unit?: string;
@@ -207,6 +209,12 @@ export function InventoryArticleEditor({
   const identityConflictTarget = identityConflicts.skuMatches[0] || identityConflicts.nameVariantMatches[0];
   const hasIdentityConflict = identityConflicts.skuMatches.length > 0 || identityConflicts.nameVariantMatches.length > 0;
   const hasCountedStock = Boolean(sourceItem?.branchId && !sourceItem.sourceStatus);
+  const hasStockRecord = Boolean(
+    hasCountedStock ||
+      sourceItem?.openingBalanceIntentional ||
+      (sourceItem?.movementCount ?? 0) > 0 ||
+      sourceItem?.availableQuantity != null,
+  );
   const filteredProducts = libraryProducts.filter((product) =>
     `${product.name} ${product.images.map((image) => image.label).join(' ')}`.toLocaleLowerCase('es').includes(libraryTerm.trim().toLocaleLowerCase('es')),
   );
@@ -738,7 +746,16 @@ export function InventoryArticleEditor({
                 <InventoryProductImageGallery
                   images={galleryImages}
                   disabled={saving}
-                  onChange={(productImages) => update({ productImages })}
+                  onChange={(productImages) =>
+                    update({
+                      productImages,
+                      referenceImageUrl: productImages.some(
+                        (image) => image.path === value.referenceImageUrl || image.src === value.referenceImageUrl,
+                      )
+                        ? value.referenceImageUrl
+                        : '',
+                    })
+                  }
                 />
                 <button
                   type="button"
@@ -851,7 +868,7 @@ export function InventoryArticleEditor({
                           : 'Asignar sucursal'}
                       <select
                         value={branchSelection}
-                        disabled={saving || !branches.length}
+                        disabled={saving || !branches.length || (!hasCountedStock && hasStockRecord)}
                         aria-describedby="inventory-editor-branch-note"
                         onChange={(event) => setBranchSelection(event.target.value)}
                       >
@@ -877,12 +894,15 @@ export function InventoryArticleEditor({
                               ? 'Selecciona una sucursal para habilitar el traspaso.'
                               : undefined
                         }
-                        onClick={() => onTransfer(sourceItem, branchSelection)}
+                        onClick={() => {
+                          onClose();
+                          onTransfer(sourceItem, branchSelection);
+                        }}
                       >
                         <ArrowLeftRight size={15} />
                         Preparar traspaso
                       </button>
-                    ) : (
+                    ) : !hasStockRecord ? (
                       <button
                         type="button"
                         className="button button-outline"
@@ -899,7 +919,7 @@ export function InventoryArticleEditor({
                         <MapPin size={15} />
                         {sourceItem?.branchId ? 'Cambiar sucursal' : 'Asignar sucursal'}
                       </button>
-                    )}
+                    ) : null}
                   </div>
                   {!branches.length ? (
                     <p className="inventory-editor-branch-note" id="inventory-editor-branch-note" role="status">
@@ -909,7 +929,9 @@ export function InventoryArticleEditor({
                     <p className="inventory-editor-branch-note" id="inventory-editor-branch-note">
                       {hasCountedStock
                         ? 'El traspaso solicita cantidad, responsable y motivo. El historial queda registrado.'
-                        : 'Elige una sucursal y asígnala. Esto no crea saldo: el conteo físico se registra después.'}
+                        : hasStockRecord
+                          ? 'Esta variante ya tiene registros de existencias en sucursal y no puede reasignarse; concilia el conteo o realiza un traspaso.'
+                          : 'Elige una sucursal y asígnala. Esto no crea saldo: el conteo físico se registra después.'}
                     </p>
                   )}
                 </div>

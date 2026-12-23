@@ -1,6 +1,6 @@
 import { InventoryPager, useInventoryPages } from './inventory/InventoryPager';
 import React, { useEffect, useMemo, useState } from 'react';
-import { Activity, AlertTriangle, Eye, ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, Building2, ChartNoAxesCombined, CheckCircle2, ChevronLeft, ChevronRight, Clock, Copy, DollarSign, Image as ImageIcon, LayoutGrid, List, Lock, MapPin, Package, Search, SlidersHorizontal, Store, Trash2, TrendingUp, X } from 'lucide-react';
+import { Activity, AlertTriangle, Eye, ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, Building2, ChartNoAxesCombined, CheckCircle2, ChevronLeft, ChevronRight, ClipboardCheck, Clock, Copy, DollarSign, Image as ImageIcon, LayoutGrid, List, Lock, MapPin, Package, Search, SlidersHorizontal, Store, Trash2, TrendingUp, X } from 'lucide-react';
 import referenceLibrary from '../data/inventory-reference-index.json';
 import { inventoryImageRecordForSku, inventoryRollMaterialImageRecord, inventorySuggestedReferenceForItem } from '../data/inventoryProductImages';
 import { InventoryArticleEditor } from './InventoryArticleEditor';
@@ -8,7 +8,8 @@ import { ContextMenu, type ContextMenuAction } from './ui/ContextMenu';
 import { BorderBeam, NumberTicker } from './ui/MagicComponents';
 import { Dialog, useConfirm } from './ui/OperationalKit';
 import { inventorySpecificationSuggestions, inventoryTagSuggestions, inventoryTypeSuggestions, inventoryUnitIsDiscrete } from '../lib/inventoryProductMetadata.mjs';
-import { inventoryHealthState, summarizeInventoryHealth, summarizeInventoryUsage } from '../lib/inventoryMetrics.mjs';
+import { summarizeInventoryUsage } from '../lib/inventoryMetrics.mjs';
+import { getInventoryBalance, getInventoryPriority, getInventoryStatus, inventoryStatusTone } from '../lib/inventoryModel';
 import './InventoryInsights.css';
 
 const referenceProducts = referenceLibrary.products as Array<{ id: string; name: string; tags: string[]; images: Array<{ path: string; label: string; series: string }> }>;
@@ -19,18 +20,8 @@ const viewModes: Array<{ key: 'table' | 'cards' | 'analytics'; Icon: React.Compo
 
 const modeNames: Record<string, string> = { table: 'Tabla', cards: 'Tarjetas', analytics: 'Métricas' };
 const minimumConfigured = (item) => item.minimumConfigured ?? Number(item.minimum || 0) > 0;
-const healthLabels = {
-  archived: 'Archivado',
-  uncounted: 'Sin conteo',
-  outOfStock: 'Agotado',
-  replenish: 'Reponer',
-  inStock: 'En stock',
-};
-const inventoryState = (item) => {
-  const state = inventoryHealthState(item);
-  return state === 'inStock' && !minimumConfigured(item) ? 'Mínimo pendiente' : healthLabels[state];
-};
-const inventoryStatusClass = (item) => item.sourceStatus ? 'pending' : inventoryState(item) === 'Mínimo pendiente' ? 'pending' : ['Agotado', 'Reponer'].includes(inventoryState(item)) ? 'low' : 'ok';
+const inventoryState = (item) => (item.archived ? 'Archivado' : getInventoryStatus(item));
+const inventoryStatusClass = (item) => inventoryStatusTone(item);
 const normalized = (value) => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 const visibleReferenceLabel = (label) => normalized(label) === 'referencia generada' ? '' : label;
 const inventoryHealthPercent = (item) => {
@@ -95,7 +86,7 @@ export function InventoryInsights({ id, hidden, brandScope, lookup, onLookupHand
     const unassignedIds = assignmentRequest.remoteItemIds || [];
     setTerm('');
     setArea('Todas');
-    setBranch('Sucursal por asignar');
+    setBranch(unassignedIds.length > 0 ? 'Sucursal por asignar' : 'Todas');
     setType('Todos');
     setStatus('Todos');
     setTag('Todos');
@@ -116,10 +107,16 @@ export function InventoryInsights({ id, hidden, brandScope, lookup, onLookupHand
     onLookupHandled(null);
   }, [lookup, onLookupHandled]);
 
-  const areas = [...new Set<string>(items.map((item) => item.area).filter(Boolean))].sort();
-  const branches = [...new Set<string>(items.map((item) => item.branch).filter(Boolean))].sort();
-  const types = [...new Set<string>(items.map((item) => item.itemType).filter(Boolean))].sort();
-  const tags = [...new Set<string>(items.flatMap((item) => item.tags || []))].sort();
+  const areas = useMemo(() => [...new Set<string>(items.map((item) => item.area).filter(Boolean))].sort(), [items]);
+  const branches = useMemo(() => [...new Set<string>(items.map((item) => item.branch).filter(Boolean))].sort(), [items]);
+  const types = useMemo(() => [...new Set<string>(items.map((item) => item.itemType).filter(Boolean))].sort(), [items]);
+  const tags = useMemo(() => [...new Set<string>(items.flatMap((item) => item.tags || []))].sort(), [items]);
+  useEffect(() => {
+    if (branch !== 'Todas' && !branches.includes(branch)) setBranch('Todas');
+  }, [branch, branches]);
+  useEffect(() => {
+    if (area !== 'Todas' && !areas.includes(area)) setArea('Todas');
+  }, [area, areas]);
   const typeSuggestions = metadataEdit ? inventoryTypeSuggestions(optionSourceItems) : [];
   const tagSuggestions = metadataEdit ? inventoryTagSuggestions(optionSourceItems) : [];
   const specificationOptions = !metadataEdit ? {} : {
@@ -177,14 +174,27 @@ export function InventoryInsights({ id, hidden, brandScope, lookup, onLookupHand
   ];
   const analyticsRows = mode === 'analytics' && !hidden ? filtered : emptyRows;
   const usage = useMemo(() => summarizeInventoryUsage(analyticsRows), [analyticsRows]);
-  const physical = analyticsRows.filter((item) => !item.sourceStatus);
-  const health = useMemo(() => summarizeInventoryHealth(analyticsRows), [analyticsRows]);
+  const physical = analyticsRows.filter((item) => getInventoryBalance(item).physical !== null);
+  const health = useMemo(() => {
+    const summary = { total: 0, inStock: 0, replenish: 0, minimumPending: 0, outOfStock: 0, uncounted: 0 };
+    for (const item of analyticsRows) {
+      if (item.archived) continue;
+      summary.total += 1;
+      const priority = getInventoryPriority(item);
+      if (priority === 'healthy') summary.inStock += 1;
+      else if (priority === 'below' || priority === 'minimum') summary.replenish += 1;
+      else if (priority === 'minimum_unconfigured') summary.minimumPending += 1;
+      else if (priority === 'unavailable') summary.outOfStock += 1;
+      else summary.uncounted += 1;
+    }
+    return summary;
+  }, [analyticsRows]);
   const replenishmentCount = health.replenish;
   const valued = physical.filter((item) => item.unitCost !== null);
   const stockValue = valued.reduce((sum, item) => sum + item.quantity * item.unitCost, 0);
   const days = (date) => date ? Math.max(0, Math.floor((Date.now() - new Date(date).getTime()) / 86400000)) : null;
   const libraryProducts = !metadataEdit ? [] : referenceProducts.filter((product) => normalized(`${product.name} ${product.tags.join(' ')}`).includes(normalized(libraryTerm)));
-  const statusOptions = ['Todos', 'En stock', 'Reponer', 'Mínimo pendiente', 'Agotado', 'Sin conteo'];
+  const statusOptions = ['Todos', 'En stock', 'Reponer', 'Mínimo pendiente', 'Sin disponible', 'Por verificar', 'Sin conteo'];
   const statusTotals = useMemo(() => {
     const totals: Record<string, number> = { Todos: 0 };
     for (const item of items) {
@@ -200,18 +210,24 @@ export function InventoryInsights({ id, hidden, brandScope, lookup, onLookupHand
   const totalFilteredCount = health.total;
   const inStockPct = totalFilteredCount ? Math.round((health.inStock / totalFilteredCount) * 100) : 0;
   const replenishPct = totalFilteredCount ? Math.round((health.replenish / totalFilteredCount) * 100) : 0;
+  const minimumPendingPct = totalFilteredCount ? Math.round((health.minimumPending / totalFilteredCount) * 100) : 0;
   const outOfStockPct = totalFilteredCount ? Math.round((health.outOfStock / totalFilteredCount) * 100) : 0;
   const uncountedPct = totalFilteredCount ? Math.round((health.uncounted / totalFilteredCount) * 100) : 0;
 
   const branchMetrics = useMemo(() => {
     const map = new Map();
     analyticsRows.forEach((item) => {
+      if (item.archived) return;
       const b = item.branch || 'Sin sucursal';
-      const cur = map.get(b) || { total: 0, inStock: 0, replenish: 0, outOfStock: 0, uncounted: 0, value: 0 };
+      const cur = map.get(b) || { total: 0, inStock: 0, replenish: 0, minimumPending: 0, outOfStock: 0, uncounted: 0, value: 0 };
       cur.total += 1;
-      if (item.sourceStatus) cur.uncounted += 1;
-      else cur[inventoryHealthState(item)] += 1;
-      if (!item.sourceStatus && item.unitCost !== null) {
+      const priority = getInventoryPriority(item);
+      if (priority === 'healthy') cur.inStock += 1;
+      else if (priority === 'below' || priority === 'minimum') cur.replenish += 1;
+      else if (priority === 'minimum_unconfigured') cur.minimumPending += 1;
+      else if (priority === 'unavailable') cur.outOfStock += 1;
+      else cur.uncounted += 1;
+      if (getInventoryBalance(item).physical !== null && item.unitCost !== null) {
         cur.value += (Number(item.quantity) || 0) * Number(item.unitCost);
       }
       map.set(b, cur);
@@ -222,14 +238,15 @@ export function InventoryInsights({ id, hidden, brandScope, lookup, onLookupHand
   const areaMetrics = useMemo(() => {
     const map = new Map();
     analyticsRows.forEach((item) => {
+      if (item.archived) return;
       const a = item.area || 'Sin área';
       const cur = map.get(a) || { total: 0, alerts: 0, value: 0 };
       cur.total += 1;
-      const state = inventoryHealthState(item);
-      if (state === 'outOfStock' || state === 'replenish') {
+      const priority = getInventoryPriority(item);
+      if (priority === 'unavailable' || priority === 'below' || priority === 'minimum') {
         cur.alerts += 1;
       }
-      if (!item.sourceStatus && item.unitCost !== null) {
+      if (getInventoryBalance(item).physical !== null && item.unitCost !== null) {
         cur.value += (Number(item.quantity) || 0) * Number(item.unitCost);
       }
       map.set(a, cur);
@@ -266,7 +283,7 @@ export function InventoryInsights({ id, hidden, brandScope, lookup, onLookupHand
     <header className="inventory-insights-header"><div><span className="eyebrow">ARTÍCULOS FÍSICOS</span><h3>Catálogo de inventario</h3><p>Las fotos son referencias. Consulta el saldo y el estado del conteo para confirmar existencias.</p></div>
       <nav className="inventory-insights-modes" aria-label="Modo de vista">{viewModes.map(({ key, Icon }) => <button type="button" key={key} className={mode === key ? 'active' : ''} onClick={() => setMode(key)} title={`Vista ${modeNames[key]}`} aria-pressed={mode === key}><Icon size={16}/><span>{modeNames[key]}</span></button>)}</nav>
     </header>
-    <nav className="inventory-quick-status" aria-label="Filtrar artículos por estado">{statusOptions.map((value) => <button type="button" key={value} className={`${status === value ? 'active' : ''} ${value === 'Reponer' || value === 'Agotado' ? 'attention' : ''}`} onClick={() => setStatus(value)} aria-pressed={status === value}><span>{value}</span><b>{statusCount(value)}</b></button>)}</nav>
+    <nav className="inventory-quick-status" aria-label="Filtrar artículos por estado">{statusOptions.map((value) => <button type="button" key={value} className={`${status === value ? 'active' : ''} ${value === 'Reponer' || value === 'Sin disponible' ? 'attention' : ''}`} onClick={() => setStatus(value)} aria-pressed={status === value}><span>{value}</span><b>{statusCount(value)}</b></button>)}</nav>
     <div className="inventory-insights-filters"><label className="inventory-insights-search"><Search size={15} aria-hidden="true"/><input aria-label="Buscar artículos por nombre, ID o etiqueta" value={term} onChange={(event) => setTerm(event.target.value)} placeholder="Nombre, SKU, ubicación o etiqueta"/></label>
       {[
         { label: 'Sucursal', allValue: 'Todas', allLabel: 'Sucursal: Todas', value: branch, setValue: setBranch, choices: branches },
@@ -332,11 +349,20 @@ export function InventoryInsights({ id, hidden, brandScope, lookup, onLookupHand
 
           <article className={`inventory-analytics-kpi-card ${health.outOfStock > 0 ? 'kpi-card-danger' : ''}`}>
             <div className="kpi-card-header">
-              <span className="kpi-label">Artículos agotados</span>
+              <span className="kpi-label">Sin disponible</span>
               <span className="kpi-icon-badge red"><Package size={14}/></span>
             </div>
             <b className="kpi-value danger-text"><NumberTicker value={health.outOfStock}/> <span className="kpi-pct red">({outOfStockPct}%)</span></b>
-            <small className="kpi-subtext">Existencia física en 0 unidades</small>
+            <small className="kpi-subtext">Sin saldo disponible (agotado o reservado)</small>
+          </article>
+
+          <article className="inventory-analytics-kpi-card">
+            <div className="kpi-card-header">
+              <span className="kpi-label">Mínimo pendiente</span>
+              <span className="kpi-icon-badge blue"><SlidersHorizontal size={14}/></span>
+            </div>
+            <b className="kpi-value"><NumberTicker value={health.minimumPending}/> <span className="kpi-pct purple">({minimumPendingPct}%)</span></b>
+            <small className="kpi-subtext">Contados sin mínimo configurado</small>
           </article>
 
           <article className="inventory-analytics-kpi-card">
@@ -365,14 +391,15 @@ export function InventoryInsights({ id, hidden, brandScope, lookup, onLookupHand
               <p>Composición de los {totalFilteredCount} artículos filtrados según su estado operativo actual</p>
             </div>
             <div className="analytics-strip-meta">
-              <span>{health.inStock + health.replenish + health.outOfStock} contados ({Math.round(((health.inStock + health.replenish + health.outOfStock) / (totalFilteredCount || 1)) * 100)}%)</span>
+              <span>{health.inStock + health.replenish + health.minimumPending + health.outOfStock} con saldo evaluado ({Math.round(((health.inStock + health.replenish + health.minimumPending + health.outOfStock) / (totalFilteredCount || 1)) * 100)}%)</span>
             </div>
           </div>
           <div className="inventory-health-progress-bar" role="progressbar" aria-label="Distribución de salud del inventario">
             {inStockPct > 0 && <div className="bar-segment bar-ok" style={{ width: `${inStockPct}%` }} title={`En stock: ${health.inStock} (${inStockPct}%)`} />}
             {replenishPct > 0 && <div className="bar-segment bar-warning" style={{ width: `${replenishPct}%` }} title={`Reponer: ${health.replenish} (${replenishPct}%)`} />}
-            {outOfStockPct > 0 && <div className="bar-segment bar-danger" style={{ width: `${outOfStockPct}%` }} title={`Agotado: ${health.outOfStock} (${outOfStockPct}%)`} />}
-            {uncountedPct > 0 && <div className="bar-segment bar-uncounted" style={{ width: `${uncountedPct}%` }} title={`Sin conteo: ${health.uncounted} (${uncountedPct}%)`} />}
+            {minimumPendingPct > 0 && <div className="bar-segment" style={{ width: `${minimumPendingPct}%`, background: '#64748b' }} title={`Mínimo pendiente: ${health.minimumPending} (${minimumPendingPct}%)`} />}
+            {outOfStockPct > 0 && <div className="bar-segment bar-danger" style={{ width: `${outOfStockPct}%` }} title={`Sin disponible: ${health.outOfStock} (${outOfStockPct}%)`} />}
+            {uncountedPct > 0 && <div className="bar-segment bar-uncounted" style={{ width: `${uncountedPct}%` }} title={`Sin conteo / por verificar: ${health.uncounted} (${uncountedPct}%)`} />}
           </div>
           <div className="inventory-health-legend">
             <button type="button" className="legend-item" onClick={() => setStatus('En stock')}>
@@ -387,9 +414,15 @@ export function InventoryInsights({ id, hidden, brandScope, lookup, onLookupHand
               <b>{health.replenish}</b>
               <small>({replenishPct}%)</small>
             </button>
-            <button type="button" className="legend-item" onClick={() => setStatus('Agotado')}>
+            <button type="button" className="legend-item" onClick={() => setStatus('Mínimo pendiente')}>
+              <span className="legend-dot" style={{ background: '#64748b' }} />
+              <span className="legend-title">Mínimo pendiente</span>
+              <b>{health.minimumPending}</b>
+              <small>({minimumPendingPct}%)</small>
+            </button>
+            <button type="button" className="legend-item" onClick={() => setStatus('Sin disponible')}>
               <span className="legend-dot dot-danger" />
-              <span className="legend-title">Agotado</span>
+              <span className="legend-title">Sin disponible</span>
               <b>{health.outOfStock}</b>
               <small>({outOfStockPct}%)</small>
             </button>
@@ -423,7 +456,8 @@ export function InventoryInsights({ id, hidden, brandScope, lookup, onLookupHand
                   <div className="branch-box-stats">
                     <span>En stock: <strong>{b.inStock}</strong></span>
                     <span>Bajo mínimo: <strong className={b.replenish > 0 ? 'text-amber' : ''}>{b.replenish}</strong></span>
-                    <span>Agotados: <strong className={b.outOfStock > 0 ? 'text-red' : ''}>{b.outOfStock}</strong></span>
+                    <span>Sin disponible: <strong className={b.outOfStock > 0 ? 'text-red' : ''}>{b.outOfStock}</strong></span>
+                    {b.minimumPending > 0 && <span>Mín. pendiente: <strong>{b.minimumPending}</strong></span>}
                     <span>Sin conteo: <strong>{b.uncounted}</strong></span>
                   </div>
                   {canSeeCosts && b.value > 0 && (
@@ -587,7 +621,7 @@ export function InventoryInsights({ id, hidden, brandScope, lookup, onLookupHand
               {canMove(item) && <><button type="button" className="is-btn-in" onClick={() => onMovement(item,'entrada')}><ArrowDownToLine size={14}/> Entrada</button><button type="button" className="is-btn-out" onClick={() => onMovement(item,'consumo')}><ArrowUpFromLine size={14}/> Salida</button><button type="button" className="is-btn-count" onClick={() => onMovement(item,'ajuste')}><ChartNoAxesCombined size={14}/> Conteo</button></>}
             </div>
           </article>
-        </ContextMenu>; })}{!filtered.length && <div className="inventory-empty"><p>No hay artículos con estos filtros. Puedes limpiar los filtros para ver todo el catálogo.</p>{hasActiveFilters && <button type="button" className="button button-outline" onClick={clearAllFilters}>Limpiar filtros</button>}</div>}</div> : <div className="inventory-insights-table-wrap table-wrap"><table className="inventory-insights-table"><thead><tr><th>Artículo / ID</th><th>Tipo · tags</th><th>Área · sucursal</th><th>Abastecimiento</th><th>Stock</th><th>Uso 30 días</th><th>Reserva</th>{canSeeCosts && <th>Costo</th>}<th>Estado</th><th>Acciones</th></tr></thead><tbody>{pageItems.map((item, pageIndex) => { const index = pagination.start + pageIndex; const currentStatus = inventoryState(item); const image = productImage(item); return <tr key={item.id} className="inventory-insights-row"><td data-label="Artículo / ID"><ContextMenu className="inventory-row-context" label={`Acciones para ${item.name}`} actions={inventoryActions(item, index)}><div className="inventory-insights-identity">{image.path ? <><img src={image.path} alt={`Imagen de ${item.name}`} loading="lazy" decoding="async"/>{visibleReferenceLabel(image.label) && <span className="inventory-table-mockup-label">{visibleReferenceLabel(image.label)}</span>}</> : <ImageIcon size={16}/>}<div><b>{item.name}</b><small>{item.sku || item.id}{item.variant ? ` · ${item.variant}` : ''}</small></div></div></ContextMenu></td><td data-label="Tipo y etiquetas">{item.itemType || '—'}<small>{(item.tags || []).join(' · ') || 'Sin tags'}</small></td><td data-label="Área · sucursal">{item.area}<small>{item.branch}</small></td><td data-label="Abastecimiento">{item.lastRestockAt ? formatDate(item.lastRestockAt) : 'Sin registro'}<small>{days(item.lastRestockAt) === null ? '—' : `${days(item.lastRestockAt)} días`}</small></td><td data-label="Stock">{item.sourceStatus ? 'Pendiente de conteo' : <><b>{item.quantity} {item.unit}</b><small>{item.reservedQuantity} reservados · {item.availableQuantity ?? '—'} disponibles · mín. {item.minimum} · {item.location || 'MAIN'}</small></>}</td><td data-label="Uso 30 días">{item.consumedLast30Days === null ? '—' : `${item.consumedLast30Days} ${item.unit}`}<small>{item.lifetimeConsumed === null ? 'Sin historial' : `${item.lifetimeConsumed} histórico`}</small></td><td data-label="Reserva">{item.reservedPercent === null ? '—' : `${item.reservedPercent}%`}<small>{item.reservedQuantity} {item.unit}</small></td>{canSeeCosts && <td data-label="Costo">{canViewCost(item) ? (item.unitCost == null ? 'Sin registrar' : formatMoney(item.unitCost)) : 'Restringido'}</td>}<td data-label="Estado"><span className={`inventory-status ${inventoryStatusClass(item)}`}>{currentStatus}</span></td><td data-label="Acciones"><div className="inventory-insights-actions">{onInspect&&<button type="button" aria-label={`Ver existencias y movimientos de ${item.name}`} onClick={()=>onInspect(item)} title="Ver detalle"><Eye size={15}/></button>}{canSelect&&<label className="inventory-table-select"><input type="checkbox" aria-label={`Seleccionar ${item.name}`} checked={selectedIds.has(item.remoteItemId)} onChange={()=>toggleSelected(item.remoteItemId)}/></label>}{canEdit && <button type="button" aria-label={"Editar tipo, etiquetas e imagen de " + item.name} onClick={() => onEdit(item)} title="Editar tipo, tags e imagen"><SlidersHorizontal size={15}/></button>}{canReserve(item) && !item.sourceStatus && <button type="button" aria-label={"Administrar reserva de " + item.name} onClick={() => onReserve(item)} title="Administrar reserva">R</button>}{canEditItemCost(item) && <button type="button" aria-label={"Editar costo de " + item.name} onClick={() => onCost(item)} title="Editar costo"><DollarSign size={15}/></button>}{canMove(item) && <><button type="button" aria-label={"Registrar entrada de " + item.name} onClick={() => onMovement(item,'entrada')} title="Registrar entrada"><ArrowDownToLine size={15}/></button><button type="button" aria-label={"Registrar consumo de " + item.name} onClick={() => onMovement(item,'consumo')} title="Registrar consumo"><ArrowUpFromLine size={15}/></button><button type="button" aria-label={"Registrar conteo físico de " + item.name} onClick={() => onMovement(item,'ajuste')} title="Conteo físico">C</button></>}{canRequestTransfer && <button type="button" aria-label={"Solicitar traslado de " + item.name} onClick={() => onTransfer(item)} title="Solicitar traslado"><ArrowLeftRight size={15}/></button>}{canEdit && firstRow.get(item.remoteItemId) === index && <button type="button" aria-label={"Duplicar " + item.name + " sin existencias ni movimientos"} onClick={() => onDuplicate(item)} title="Duplicar artículo sin existencias ni movimientos"><Copy size={15}/></button>}{canArchive && <button type="button" aria-label={"Eliminar " + item.name + " del catálogo activo, conserva historial"} onClick={() => onArchive(item)} title="Eliminar del catálogo activo; conserva historial" className="inventory-delete-small"><Trash2 size={13}/>Eliminar</button>}</div></td></tr>; })}{!filtered.length && <tr><td colSpan={canSeeCosts ? 10 : 9}><div className="inventory-empty"><p>No hay artículos con estos filtros. Puedes limpiar los filtros para ver todo el catálogo.</p>{hasActiveFilters && <button type="button" className="button button-outline" onClick={clearAllFilters}>Limpiar filtros</button>}</div></td></tr>}</tbody></table></div>}
+        </ContextMenu>; })}{!filtered.length && <div className="inventory-empty"><p>No hay artículos con estos filtros. Puedes limpiar los filtros para ver todo el catálogo.</p>{hasActiveFilters && <button type="button" className="button button-outline" onClick={clearAllFilters}>Limpiar filtros</button>}</div>}</div> : <div className="inventory-insights-table-wrap table-wrap"><table className="inventory-insights-table"><thead><tr><th>Artículo / ID</th><th>Tipo · tags</th><th>Área · sucursal</th><th>Abastecimiento</th><th>Stock</th><th>Uso 30 días</th><th>Reserva</th>{canSeeCosts && <th>Costo</th>}<th>Estado</th><th>Acciones</th></tr></thead><tbody>{pageItems.map((item, pageIndex) => { const index = pagination.start + pageIndex; const currentStatus = inventoryState(item); const image = productImage(item); return <tr key={item.id} className="inventory-insights-row"><td data-label="Artículo / ID"><ContextMenu className="inventory-row-context" label={`Acciones para ${item.name}`} actions={inventoryActions(item, index)}><div className="inventory-insights-identity">{image.path ? <><img src={image.path} alt={`Imagen de ${item.name}`} loading="lazy" decoding="async"/>{visibleReferenceLabel(image.label) && <span className="inventory-table-mockup-label">{visibleReferenceLabel(image.label)}</span>}</> : <ImageIcon size={16}/>}<div><b>{item.name}</b><small>{item.sku || item.id}{item.variant ? ` · ${item.variant}` : ''}</small></div></div></ContextMenu></td><td data-label="Tipo y etiquetas">{item.itemType || '—'}<small>{(item.tags || []).join(' · ') || 'Sin tags'}</small></td><td data-label="Área · sucursal">{item.area}<small>{item.branch}</small></td><td data-label="Abastecimiento">{item.lastRestockAt ? formatDate(item.lastRestockAt) : 'Sin registro'}<small>{days(item.lastRestockAt) === null ? '—' : `${days(item.lastRestockAt)} días`}</small></td><td data-label="Stock">{item.sourceStatus ? 'Pendiente de conteo' : <><b>{item.quantity} {item.unit}</b><small>{item.reservedQuantity} reservados · {item.availableQuantity ?? '—'} disponibles · mín. {item.minimum} · {item.location || 'MAIN'}</small></>}</td><td data-label="Uso 30 días">{item.consumedLast30Days === null ? '—' : `${item.consumedLast30Days} ${item.unit}`}<small>{item.lifetimeConsumed === null ? 'Sin historial' : `${item.lifetimeConsumed} histórico`}</small></td><td data-label="Reserva">{item.reservedPercent === null ? '—' : `${item.reservedPercent}%`}<small>{item.reservedQuantity} {item.unit}</small></td>{canSeeCosts && <td data-label="Costo">{canViewCost(item) ? (item.unitCost == null ? 'Sin registrar' : formatMoney(item.unitCost)) : 'Restringido'}</td>}<td data-label="Estado"><span className={`inventory-status ${inventoryStatusClass(item)}`}>{currentStatus}</span></td><td data-label="Acciones"><div className="inventory-insights-actions">{onInspect&&<button type="button" aria-label={`Ver existencias y movimientos de ${item.name}`} onClick={()=>onInspect(item)} title="Ver detalle"><Eye size={15}/></button>}{canSelect&&<label className="inventory-table-select"><input type="checkbox" aria-label={`Seleccionar ${item.name}`} checked={selectedIds.has(item.remoteItemId)} onChange={()=>toggleSelected(item.remoteItemId)}/></label>}{canEdit && <button type="button" aria-label={"Editar tipo, etiquetas e imagen de " + item.name} onClick={() => onEdit(item)} title="Editar tipo, tags e imagen"><SlidersHorizontal size={15}/></button>}{canReserve(item) && !item.sourceStatus && <button type="button" aria-label={"Administrar reserva de " + item.name} onClick={() => onReserve(item)} title="Administrar reserva"><Lock size={15}/></button>}{canEditItemCost(item) && <button type="button" aria-label={"Editar costo de " + item.name} onClick={() => onCost(item)} title="Editar costo"><DollarSign size={15}/></button>}{canMove(item) && <><button type="button" aria-label={"Registrar entrada de " + item.name} onClick={() => onMovement(item,'entrada')} title="Registrar entrada"><ArrowDownToLine size={15}/></button><button type="button" aria-label={"Registrar consumo de " + item.name} onClick={() => onMovement(item,'consumo')} title="Registrar consumo"><ArrowUpFromLine size={15}/></button><button type="button" aria-label={"Registrar conteo físico de " + item.name} onClick={() => onMovement(item,'ajuste')} title="Conteo físico"><ClipboardCheck size={15}/></button></>}{canRequestTransfer && <button type="button" aria-label={"Solicitar traslado de " + item.name} onClick={() => onTransfer(item)} title="Solicitar traslado"><ArrowLeftRight size={15}/></button>}{canEdit && firstRow.get(item.remoteItemId) === index && <button type="button" aria-label={"Duplicar " + item.name + " sin existencias ni movimientos"} onClick={() => onDuplicate(item)} title="Duplicar artículo sin existencias ni movimientos"><Copy size={15}/></button>}{canArchive && <button type="button" aria-label={"Eliminar " + item.name + " del catálogo activo, conserva historial"} onClick={() => onArchive(item)} title="Eliminar del catálogo activo; conserva historial" className="inventory-delete-small"><Trash2 size={13}/>Eliminar</button>}</div></td></tr>; })}{!filtered.length && <tr><td colSpan={canSeeCosts ? 10 : 9}><div className="inventory-empty"><p>No hay artículos con estos filtros. Puedes limpiar los filtros para ver todo el catálogo.</p>{hasActiveFilters && <button type="button" className="button button-outline" onClick={clearAllFilters}>Limpiar filtros</button>}</div></td></tr>}</tbody></table></div>}
     {!hidden && mode !== 'analytics' && <InventoryPager data={pagination} bottom/>}
   </section>
     {imagePreview && <Dialog open onOpenChange={(open)=>{if(!open)setImagePreview(null);}} eyebrow="IMAGEN DE REFERENCIA" title={imagePreview.name} description={`${visibleReferenceLabel(imagePreview.images?.[imagePreview.index||0]?.label||imagePreview.label)||'Imagen de referencia'} · No confirma marca, variante ni existencias`} size="xl" className="inventory-image-dialog" footer={Boolean(imagePreview.images&&imagePreview.images.length>1)&&<nav className="inventory-image-lightbox-thumbnails" aria-label="Seleccionar imagen">{imagePreview.images!.map((image,index)=><button type="button" key={`${image.path}-${index}`} className={index===imagePreview.index?"is-active":""} aria-label={`Imagen ${index+1}`} aria-pressed={index===imagePreview.index} onClick={()=>setImagePreview(current => current ? ({ ...current, index }) : current)}><img src={image.path} alt=""/></button>)}</nav>}><div className="inventory-image-lightbox-view"><button type="button" aria-label="Imagen anterior" disabled={(imagePreview.index||0)===0} onClick={()=>setImagePreview(current=>current?{...current,index:Math.max(0,(current.index||0)-1)}:current)}><ChevronLeft size={20}/></button><img src={imagePreview.images?.[imagePreview.index||0]?.path||imagePreview.path} alt={`Imagen ${(imagePreview.index||0)+1} de ${imagePreview.name}`}/><button type="button" aria-label="Imagen siguiente" disabled={(imagePreview.index||0)>=(imagePreview.images?.length||1)-1} onClick={()=>setImagePreview(current=>current?{...current,index:Math.min((current.images?.length||1)-1,(current.index||0)+1)}:current)}><ChevronRight size={20}/></button></div></Dialog>}

@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Scissors } from 'lucide-react';
 import { computeRollMetrics, validateRollCutMeters } from '../lib/inventoryRollHelpers.mjs';
 import { supabase } from '../lib/supabaseClient';
@@ -15,8 +15,10 @@ type InventoryRow = {
   unit?: string;
   branchId?: string | null;
   location?: string;
+  archived?: boolean;
 };
 type Branch = { id: string; name: string; active?: boolean };
+type LocationOption = { id?: string; branchId?: string; code: string; name: string; active?: boolean };
 
 const formatArea = (area: number | null) =>
   area === null ? '—' : `${area.toLocaleString('es-EC', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} m²`;
@@ -24,12 +26,14 @@ const formatArea = (area: number | null) =>
 export function InventoryLonaCutPanel({
   items,
   branches,
+  locations,
   canEdit,
   onDone,
   onMessage,
 }: {
   items: InventoryRow[];
   branches: Branch[];
+  locations?: LocationOption[];
   canEdit: boolean;
   onDone: () => Promise<void>;
   onMessage: (message: string) => void;
@@ -40,7 +44,56 @@ export function InventoryLonaCutPanel({
   const [length, setLength] = useState('');
   const [reference, setReference] = useState('');
   const [busy, setBusy] = useState(false);
+  const [locationsByBranch, setLocationsByBranch] = useState<Record<string, LocationOption[]>>({});
   const savingRef = useRef(false);
+
+  const activeBranches = useMemo(
+    () => branches.filter((branch) => branch.active !== false),
+    [branches]
+  );
+
+  useEffect(() => {
+    if (locations !== undefined || !supabase || !branchId || locationsByBranch[branchId]) return;
+    let active = true;
+    void supabase
+      .from('inventory_locations')
+      .select('code,name,active,branch_id')
+      .eq('branch_id', branchId)
+      .eq('active', true)
+      .order('name')
+      .then(({ data, error }) => {
+        if (!active || error) return;
+        const loaded = (data || []).map((row: any) => ({
+          code: row.code,
+          name: row.name,
+          active: row.active !== false,
+          branchId: row.branch_id || branchId,
+        }));
+        setLocationsByBranch((prev) => ({ ...prev, [branchId]: loaded }));
+      });
+    return () => {
+      active = false;
+    };
+  }, [branchId, locations, locationsByBranch]);
+
+  const activeLocations = useMemo(() => {
+    if (!branchId) return [];
+    if (locations !== undefined) {
+      return locations.filter((loc) => loc.active !== false && (!loc.branchId || loc.branchId === branchId));
+    }
+    return (locationsByBranch[branchId] || []).filter((loc) => loc.active !== false);
+  }, [branchId, locations, locationsByBranch]);
+
+  useEffect(() => {
+    if (!activeLocations.length) {
+      setLocationCode((current) => (current === 'MAIN' ? current : 'MAIN'));
+      return;
+    }
+    setLocationCode((current) => {
+      if (activeLocations.some((loc) => loc.code === current)) return current;
+      return activeLocations.find((loc) => loc.code === 'MAIN')?.code || activeLocations[0]?.code || 'MAIN';
+    });
+  }, [branchId, activeLocations]);
 
   const sources = useMemo(
     () =>
@@ -48,6 +101,7 @@ export function InventoryLonaCutPanel({
         items
           .filter(
             (item) =>
+              !item.archived &&
               Number(item.variantAttributes?.width_cm) === 310 &&
               item.variantAttributes?.material_family === 'lona'
           )
@@ -56,7 +110,9 @@ export function InventoryLonaCutPanel({
     [items]
   );
   const source = sources.find((item) => item.variantId === sourceId);
-  const outputs = source ? items.filter((item) => item.remoteItemId === source.remoteItemId) : [];
+  const outputs = source
+    ? items.filter((item) => !item.archived && item.remoteItemId === source.remoteItemId)
+    : [];
   const output107 = outputs.find((item) => Number(item.variantAttributes?.width_cm) === 107);
   const output203 = outputs.find((item) => Number(item.variantAttributes?.width_cm) === 203);
   const cutLength = Number(length);
@@ -72,7 +128,7 @@ export function InventoryLonaCutPanel({
     event.preventDefault();
     if (savingRef.current) return;
     const meters = Number(length);
-    if (!canEdit || !supabase || !source || !output107 || !output203 || !branchId) {
+    if (!canEdit || !supabase || !source || !output107 || !output203 || !branchId || !activeBranches.some((branch) => branch.id === branchId)) {
       onMessage('Selecciona un rollo, una sucursal y las variantes de salida de 107 cm y 203 cm.');
       return;
     }
@@ -154,16 +210,32 @@ export function InventoryLonaCutPanel({
         </label>
         <label>
           Sucursal
-          <select required value={branchId} onChange={(event) => setBranchId(event.target.value)} disabled={busy}>
+          <select
+            required
+            value={branchId}
+            onChange={(event) => {
+              setBranchId(event.target.value);
+              setLocationCode('MAIN');
+            }}
+            disabled={busy}
+          >
             <option value="">Seleccionar sucursal</option>
-            {branches.filter((branch) => branch.active !== false).map((branch) => (
+            {activeBranches.map((branch) => (
               <option key={branch.id} value={branch.id}>{branch.name}</option>
             ))}
           </select>
         </label>
         <label>
           Ubicación
-          <input required value={locationCode} onChange={(event) => setLocationCode(event.target.value)} placeholder="MAIN" disabled={busy} />
+          <select required value={locationCode} onChange={(event) => setLocationCode(event.target.value)} disabled={busy}>
+            {activeLocations.length ? (
+              activeLocations.map((loc) => (
+                <option key={loc.code} value={loc.code}>{loc.code} · {loc.name}</option>
+              ))
+            ) : (
+              <option value="MAIN">MAIN · Ubicación principal</option>
+            )}
+          </select>
         </label>
         <label>
           Metros lineales reales a cortar

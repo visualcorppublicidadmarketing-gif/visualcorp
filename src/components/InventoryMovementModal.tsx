@@ -176,6 +176,28 @@ export function InventoryMovementModal({
     if (!nextReason.trim() || prevPresets.includes(nextReason.trim())) {
       nextReason = REASON_PRESETS[newType]?.[0] || '';
     }
+    if (newType === 'transferencia') {
+      const availableTargetBranches = branches.filter((branch) => branch !== item.branch);
+      const nextToBranch = movement.toBranch && availableTargetBranches.includes(movement.toBranch)
+        ? movement.toBranch
+        : (availableTargetBranches[0] || '');
+      const nextLocs = nextToBranch ? (locationsForBranch?.(nextToBranch) ?? []) : [];
+      const nextToLocation = nextToBranch
+        ? (movement.toLocation && nextLocs.some((loc) => loc.code === movement.toLocation)
+          ? movement.toLocation
+          : (nextLocs.find((loc) => loc.code === 'MAIN')?.code || nextLocs[0]?.code || 'MAIN'))
+        : '';
+      onChange({
+        ...movement,
+        type: newType,
+        reason: nextReason,
+        actor: movement.actor || defaultActor,
+        fromLocation: movement.fromLocation || item.location || 'MAIN',
+        toBranch: nextToBranch,
+        toLocation: nextToLocation,
+      });
+      return;
+    }
     onChange({
       ...movement,
       type: newType,
