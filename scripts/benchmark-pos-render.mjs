@@ -8,7 +8,7 @@ const apiPort = 55831;
 const webPort = 5197;
 const owner = '20000000-0000-0000-0000-000000000001';
 const org = '10000000-0000-0000-0000-000000000001';
-const products = Array.from({length:187}, (_, i) => ({
+const products = Array.from({length:Number(process.env.POS_BENCH_PRODUCTS || 187)}, (_, i) => ({
   id:'p'+i, sku:'P'+i, name:'Producto '+i, category:'Familia '+i%32, price:10, calc_type:'unit', image:'/images/calculator/lona_banner.png'
 }));
 const server = createServer((req, res) => {
@@ -31,7 +31,7 @@ const server = createServer((req, res) => {
   res.end(JSON.stringify(body));
 });
 await new Promise(resolve => server.listen(apiPort, '127.0.0.1', resolve));
-const vite = spawn(process.execPath, ['node_modules/vite/bin/vite.js','--host','127.0.0.1','--port',String(webPort),'--strictPort'], {
+const vite = spawn(process.execPath, ['node_modules/vite/bin/vite.js',...(process.env.POS_BENCH_PREVIEW ? ['preview'] : []),'--host','127.0.0.1','--port',String(webPort),'--strictPort'], {
   env:{...process.env,VITE_SUPABASE_URL:'http://127.0.0.1:'+apiPort,VITE_SUPABASE_PUBLISHABLE_KEY:'local-test-key'},
   stdio:'ignore', windowsHide:true
 });
@@ -96,6 +96,20 @@ try {
     await measure('legacy-root-animation');
     await tag.evaluate(el => el.remove());
   }
+  const search = page.locator('[data-pos-product-search-input]');
+  const searchStart = Date.now();
+  const beforeSearch = await metrics();
+  await search.evaluate(el => el.focus({preventScroll:true}));
+  const focused = await metrics();
+  await search.fill('Producto 17');
+  const afterSearch = await metrics();
+  console.log('Search fill', Date.now()-searchStart, JSON.stringify({layoutMs:Math.round((afterSearch.LayoutDuration-beforeSearch.LayoutDuration)*1000),styleMs:Math.round((afterSearch.RecalcStyleDuration-beforeSearch.RecalcStyleDuration)*1000),scriptMs:Math.round((afterSearch.ScriptDuration-beforeSearch.ScriptDuration)*1000)}));
+  await page.locator('button[aria-label="Agregar rápido Producto 17"]').waitFor({state:'attached',timeout:10000});
+  await search.press('Enter');
+  await page.locator('.pos-selected-product').waitFor({timeout:10000});
+  await search.fill('');
+  console.log('Catalog search and keyboard selection', Date.now()-searchStart, 'ms');
+  if (requested.some(url => /\/rest\/v1\/sales(?:\?|$)/.test(url))) throw new Error('POS loaded the global sales list');
   await page.getByRole('button',{name:'Agregar rápido Producto 0',exact:true}).click({timeout:10000});
   await page.getByRole('heading',{name:/1 artículo/}).waitFor({timeout:10000});
   await page.getByRole('button',{name:/2 Detalles del trabajo/}).click({timeout:10000});

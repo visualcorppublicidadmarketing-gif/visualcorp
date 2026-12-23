@@ -2700,3 +2700,13 @@
 .work-app.pos-performance .pos-workspace-shell .sale-row > strong {
   color: var(--pos-ink) !important;
 }
+
+
+/* Let the browser skip layout and paint for catalog cards outside the
+   scrolling viewport. The intrinsic size preserves the scroll range. */
+@supports (content-visibility: auto) {
+  .pos-workspace-shell .pos-product-tile {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 96px;
+  }
+}
