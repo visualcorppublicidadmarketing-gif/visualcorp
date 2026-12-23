@@ -55,7 +55,8 @@ function classify(target: Element, fast = false): CursorMode | null {
 
 export function GlobalCursor({ orbit = true }: { orbit?: boolean }) {
   const { pathname } = useLocation();
-  return <BrandCursor orbit={orbit} posMode={/^\/operaciones\/pos(?:\/|$)/.test(pathname)} />;
+  if (/^\/operaciones\/pos(?:\/|$)/.test(pathname)) return null;
+  return <BrandCursor orbit={orbit} posMode={false} />;
 }
 
 function BrandCursor({ orbit, posMode }: { orbit: boolean; posMode: boolean }) {
