@@ -4,7 +4,7 @@ const POSFastSellAssist = lazy(() => import('./POSFastSellAssist').then((m) => (
 import { useCommercialStock } from '../../app/useCommercialStock';
 import React, { lazy, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowDownRight, ArrowUpRight, BadgeCheck, Boxes, BriefcaseBusiness, CalendarDays, ChartNoAxesCombined, Check, CheckCircle2, ChevronDown, ChevronRight, CircleHelp, ClipboardList, Copy, Database, FileText, Globe2, History, Image, LayoutDashboard, Link2, LogOut, Megaphone, Menu, Minus, Package, Pencil, Plus, Route, Ruler, Search, Settings2, ShoppingBag, ShoppingCart, Sparkles, Store, Tag, Trash2, TriangleAlert, Truck, Users, Wallet, X } from 'lucide-react';
+import { ArrowDownRight, ArrowUpRight, BadgeCheck, Boxes, BriefcaseBusiness, CalendarDays, ChartNoAxesCombined, Check, CheckCircle2, ChevronDown, ChevronRight, ChevronUp, CircleHelp, ClipboardList, Copy, Database, FileText, Globe2, History, Image, LayoutDashboard, Link2, LogOut, Megaphone, Menu, Minus, Package, Pencil, Plus, Route, Ruler, Search, Settings2, ShoppingBag, ShoppingCart, Sparkles, Store, Tag, Trash2, TriangleAlert, Truck, Users, Wallet, X } from 'lucide-react';
 import { AppFrame, PageHeading, StatCard } from '../../app/layout';
 import { EmptyState, StageBadge } from '../../components/feedback';
 import { formatDate, formatMoney, useWorkspace } from '../../app/workspace';
@@ -19,7 +19,7 @@ import { resolvePOSProductContext, selectPOSSearchProducts } from '../../lib/pos
 import { CommercialFinishingControls } from '../../components/CommercialFinishingControls';
 import { calculateCommercialFinishing, emptyCommercialFinishing, sanitizeCommercialFinishing, snapshotCommercialFinishing, type CommercialFinishingValue } from '../../lib/commercialFinishing';
 import { calculatePOSPaymentBreakdown, clearPendingPOSBalancePayment, createPOSBalancePaymentKey, isDefinitivePOSBalancePaymentError, loadPendingPOSBalancePayments, savePendingPOSBalancePayment, type PendingPOSBalancePayment } from '../../lib/posPayments';
-import { prefillPrimaryPaymentAmount, selectPOSQuickAccessItems } from '../../lib/posQuickSale';
+import { prefillPrimaryPaymentAmount } from '../../lib/posQuickSale';
 import { clearProductCartHandoff, readProductCartHandoff, productCartScope } from '../../lib/productCartHandoff';
 import { preparePOSPublicRequestLines } from '../../lib/posPublicRequest';
 import type { CommercialDocumentKind } from '../../components/CommercialDocumentDetails';
@@ -1681,7 +1681,6 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
   const paymentPreview=paymentBreakdown.applied;
   const catalogById=useMemo(()=>new Map<string,any>(data.catalog.map(product=>[product.id,product])),[data.catalog]);
   const selectedCartProduct=catalogById.get(cartProductId);
-  const quickAccessProducts=useMemo(()=>selectPOSQuickAccessItems(data.catalog.filter(item=>matchesRate(item,rateFilter)),favoriteIds,isPOSServiceProduct),[data.catalog,favoriteIds,rateFilter]);
   const catalogKindProducts=useMemo(()=>data.catalog.filter(product=>catalogKind==='service'?isPOSServiceProduct(product):!isPOSServiceProduct(product)),[data.catalog,catalogKind]);
   const catalogContextCounts=useMemo(()=>catalogContexts.map(({kind,mode})=>data.catalog.filter(product=>
     isPOSServiceProduct(product)===(kind==='service')&&(product.mode==='area'?'area':'quantity')===mode).length),[data.catalog]);
@@ -1689,7 +1688,8 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
   const productSearchContextCatalog=useMemo(()=>catalogSearchAll?data.catalog:modeCatalog,[catalogSearchAll,data.catalog,modeCatalog]);
   const [poNumber, setPoNumber] = useState('');
   const [poPaymentTerms, setPoPaymentTerms] = useState('');
-  const [quickAccessOpen, setQuickAccessOpen] = useState(false);
+  const [cashierBarOpen, setCashierBarOpen] = useState(false);
+  const [workOrderSetupOpen, setWorkOrderSetupOpen] = useState(false);
   const deferredCartSearch = useDeferredValue(cartSearch);
   const searchCatalog=useMemo(()=>selectPOSSearchProducts<any>(data.catalog,productSearchContextCatalog,deferredCartSearch),[data.catalog,productSearchContextCatalog,deferredCartSearch]);
   const cartFamilies=useMemo(()=>[...new Set<string>(searchCatalog.map(product=>String(product.family||'')).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'es')),[searchCatalog]);
@@ -3380,7 +3380,16 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
         </div>
       )}
 
-    <section className="pos-cashier-card">
+    {(() => {
+      const cashierDetailsVisible = cashierBarOpen || showEditBaseModal || showCashMovementModal || showQuickCashOpen || Boolean(pendingCashMovement) || (cashMovementRecoveryMatches && cashMovementRecovery.status === 'error');
+      const cashierStatusLabel = cashierSession.loading
+        ? 'Verificando caja…'
+        : cashierSession.session
+          ? `Turno activo · ${new Date(cashierSession.session.opened_at).toLocaleTimeString('es-EC',{hour:'2-digit',minute:'2-digit'})}`
+          : `Caja automática · ${branchName}`;
+      return (
+    <section className={`pos-cashier-card${cashierDetailsVisible?'':' is-collapsed'}`}>
+      {cashierDetailsVisible ? <>
       <span className="pos-cashier-icon"><Users size={18}/></span>
       <span className="pos-cashier-copy">
         <small>CAJERO Y TURNO DE CAJA</small>
@@ -3404,7 +3413,20 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
           <Link to="/operaciones/flujos?tab=cash" className="button button-outline">Flujos de caja <ArrowUpRight size={14}/></Link>
           {hasPermission('cash', 'view') && <Link to="/operaciones/cajas-abiertas" className="button button-outline">Cajas abiertas <ArrowUpRight size={14}/></Link>}
         </>}
+        <button type="button" className="button button-outline pos-cashier-toggle-btn" aria-expanded="true" onClick={()=>setCashierBarOpen(false)}>Ocultar <ChevronUp size={14} aria-hidden="true"/></button>
       </div>
+      </> : (
+        <div className="pos-cashier-summary-line">
+          <span className="pos-cashier-summary-info">
+            <Wallet size={15} aria-hidden="true"/>
+            <strong>Turno de caja</strong>
+            <span className={`inventory-status ${cashierSession.loading?'pending':'available'}`}>{cashierStatusLabel}</span>
+          </span>
+          <button type="button" className="button button-outline pos-cashier-toggle-btn" aria-expanded="false" onClick={()=>setCashierBarOpen(true)}>
+            Opciones de caja <ChevronDown size={14} aria-hidden="true"/>
+          </button>
+        </div>
+      )}
       {showEditBaseModal&&cashierSession.session&&<form className="pos-quick-cash-drawer" onSubmit={handleUpdateBase}>
         <div>
           <span className="eyebrow">AJUSTAR BASE INICIAL</span>
@@ -3461,6 +3483,8 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
         </div>
       </div>}
     </section>
+      );
+    })()}
 
     <div className="pos-grid">
       <form className="panel form-panel pos-checkout-form" onSubmit={save}>
@@ -3502,17 +3526,31 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
                 <option key={quotePreview.id} value={quotePreview.id}>{quotePreview.quote_code} · {quotePreview.customer_name||'Cliente'} · {formatMoney(quotePreview.selected_total)}</option>
               )}
             </select>
-            <small className="pos-field-help">Puedes armar una venta nueva o cargar una cotización aprobada con su precio confirmado.</small>
           </label>
-          <label className="pos-payment-fields pos-branch-selector"><span>Sucursal</span><select value={form.branchCode} disabled={!checkoutBranches.length||Boolean(activeParkedOrderId)} onChange={(event)=>{setPosSalesPage(0);setPosDaySales([]);setForm((current)=>({...current,branchCode:event.target.value}));}}>{checkoutBranches.length?checkoutBranches.map((branch)=><option key={branch.id} value={branch.code}>{branch.name||branch.code}</option>):<option value="">Sin sucursal autorizada</option>}</select><small className="pos-field-help">{activeParkedOrderId?'La sucursal queda fija mientras editas una orden recuperada.':checkoutBranches.length?'Define de qué inventario se descuenta y en qué caja ingresa.':'No tienes permiso para ver sucursales en este modo.'}</small></label>
+          <label className="pos-payment-fields pos-branch-selector"><span>Sucursal</span><select value={form.branchCode} disabled={!checkoutBranches.length||Boolean(activeParkedOrderId)} onChange={(event)=>{setPosSalesPage(0);setPosDaySales([]);setForm((current)=>({...current,branchCode:event.target.value}));}}>{checkoutBranches.length?checkoutBranches.map((branch)=><option key={branch.id} value={branch.code}>{branch.name||branch.code}</option>):<option value="">Sin sucursal autorizada</option>}</select>{(activeParkedOrderId||!checkoutBranches.length)&&<small className="pos-field-help">{activeParkedOrderId?'La sucursal queda fija mientras editas una orden recuperada.':'No tienes permiso para ver sucursales en este modo.'}</small>}</label>
         </div>
         <POSCustomerPicker customers={data.customers||[]} remoteMatches={customerLookupActive&&canSearchCustomers&&!form.customerId&&customerSearch.results!==null&&!customerSearch.error?customerSearch.results:null} searchingCustomers={customerSearch.loading} searchError={customerSearch.error} onRetrySearch={()=>setCustomerSearchRequest((request)=>request+1)} canShowMore={Boolean(customerSearch.hasMore&&customerSearchLimit<20)} onShowMore={()=>setCustomerSearchLimit(20)} selectedCustomer={selectedCustomer} duplicateCustomer={duplicateCustomer} customerName={form.customer} onNewNameChange={(value)=>setForm((current)=>({...current,customer:value}))} query={customerQuery} onQueryChange={updateCustomerQuery} onSelect={choosePOSCustomer} phone={form.customerPhone} email={form.customerEmail} documentReference={form.customerDocumentReference} onContactChange={(field,value)=>setForm((current)=>({...current,[field==='phone'?'customerPhone':field==='email'?'customerEmail':'customerDocumentReference']:value}))} canViewSales={canViewCustomerHistory} historyLoading={customerHistory.loading} historyCount={customerHistory.count} historySummary={customerHistory.summary} recentPurchases={customerHistory.rows} onOpenPurchase={(purchase)=>setDetailTarget({kind:'sale',id:purchase.id,code:purchase.code})}/>
-        <section className="pos-work-order-box" aria-label="Orden de Trabajo General y división por áreas">
+        <section className={`pos-work-order-box${workOrderSetupOpen?'':' is-collapsed'}`} aria-label="Orden de Trabajo General y división por áreas">
+          <button
+            type="button"
+            className="pos-work-order-toggle"
+            aria-expanded={workOrderSetupOpen}
+            onClick={()=>setWorkOrderSetupOpen((open)=>!open)}
+          >
+            <span className="pos-work-order-toggle-copy">
+              <strong>Orden de trabajo y áreas (opcional)</strong>
+              {(workOrderShortName.trim()||selectedWorkAreas.length>0||fulfillment.installationRequired)&&(
+                <small>{[workOrderShortName.trim(),selectedWorkAreas.length>0?selectedWorkAreaSummaryText:''].filter(Boolean).join(' · ')}</small>
+              )}
+            </span>
+            {workOrderSetupOpen?<ChevronUp size={15} aria-hidden="true"/>:<ChevronDown size={15} aria-hidden="true"/>}
+          </button>
+          {workOrderSetupOpen&&<>
           <div className="pos-work-order-head">
             <div>
               <span className="eyebrow">ORDEN DE TRABAJO GENERAL</span>
               <h3>Nombre corto y sub-órdenes por área</h3>
-              <p>El ID de venta se genera al confirmar; al dividir por áreas cada responsable recibe solo lo que le toca (y el TIFF en New Artes Finales activa Impresión automáticamente).</p>
+              <p>Al dividir por áreas cada responsable recibe solo lo que le toca.</p>
             </div>
           </div>
           <label>Nombre corto descriptivo de la orden
@@ -3594,6 +3632,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
               </label>
             </div>
           )}
+          </>}
         </section>
         {form.quoteId?<div className="pos-quote-total"><span>Total aprobado en cotización</span><strong>{formatMoney(form.total)}</strong><small>El total se conserva igual al aprobado.</small></div>:<>
           <section className="pos-cart-builder" aria-label="Agregar artículos">
@@ -3616,29 +3655,6 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
                   onClick={()=>changeCatalogContext(kind,mode)}>{label} ({catalogContextCounts[index]})</button>;
               })}
             </div>
-            {quickAccessProducts.length>0&&(
-              <div className="pos-utility-row" role="group" aria-label="Atajos del catálogo">
-                <button
-                  type="button"
-                  className={`pos-utility-chip ${quickAccessOpen?'is-active':''}`}
-                  aria-expanded={quickAccessOpen}
-                  onClick={()=>setQuickAccessOpen((prev)=>!prev)}
-                >
-                  Favoritos ({quickAccessProducts.length})
-                </button>
-              </div>
-            )}
-            {quickAccessOpen&&quickAccessProducts.length>0&&<section className="pos-quick-access is-compact" aria-label="Productos y servicios favoritos">
-              <div className="pos-quick-access-list" role="group" aria-label="Productos y servicios favoritos">
-                {quickAccessProducts.map((product)=>{
-                  const basePrice=Number(product.basePrice??product.unitPrice??product.price??0);
-                  return <button key={product.id} type="button" className="pos-quick-access-chip" onClick={()=>chooseCartProduct(product)} title={`Seleccionar ${product.name}`}>
-                    <span className="pos-quick-access-chip-name">{product.name}</span>
-                    {basePrice>0&&<b className="pos-quick-access-chip-price">{formatMoney(basePrice)}</b>}
-                  </button>;
-                })}
-              </div>
-            </section>}
             <Suspense fallback={null}><POSFastSellAssist
               selectedProductName={selectedCartProduct?.name || ''}
               isCorporateCustomer={Boolean(selectedCustomerSnapshot?.is_corporate || selectedCustomerSnapshot?.isCorporate || (Array.isArray(selectedCustomerSnapshot?.tags) && selectedCustomerSnapshot.tags.includes('corporativo')))}
