@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  DEFAULT_RECEIPT_ADVISORS,
   ECUADOR_PAYMENT_PRESETS,
   buildReceiptMailtoUrl,
   buildWhatsAppReceiptUrl,
+  formatEcuadorPhoneDisplay,
   getEntityInitials,
   normalizeEcuadorPhoneDigits,
   parseBankTextSnippet,
@@ -69,4 +71,14 @@ test('WhatsApp and mailto helpers normalize Ecuadorian phone numbers', () => {
   assert.equal(getEntityInitials('Banco del Pacífico'), 'P');
   assert.equal(getEntityInitials('Cooperativa JEP'), 'J');
   assert.equal(getEntityInitials('Produbanco'), 'P');
+});
+
+test('DEFAULT_RECEIPT_ADVISORS includes confirmed Visual Corp and Gigaprint WhatsApp numbers', () => {
+  assert.equal(DEFAULT_RECEIPT_ADVISORS.length, 6);
+  const vcPhones = DEFAULT_RECEIPT_ADVISORS.filter((a) => a.brand_scope === 'visual_corp').map((a) => a.phone);
+  const gpPhones = DEFAULT_RECEIPT_ADVISORS.filter((a) => a.brand_scope === 'gigaprint').map((a) => a.phone);
+  assert.deepEqual(vcPhones, ['0967872396', '0997078212', '0999430219', '0989260442']);
+  assert.deepEqual(gpPhones, ['0993162667', '0959223222']);
+  assert.equal(formatEcuadorPhoneDisplay('0967872396'), '096 787 2396');
+  assert.equal(formatEcuadorPhoneDisplay('+593993162667'), '099 316 2667');
 });

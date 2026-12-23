@@ -9,8 +9,10 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../auth/AuthProvider';
 import { PaymentMethodCard } from '../components/payments/PaymentMethodCard';
 import {
+  PAYMENT_BRAND_LABELS,
   buildReceiptMailtoUrl,
   buildWhatsAppReceiptUrl,
+  formatEcuadorPhoneDisplay,
   type PaymentBrandScope,
   type PaymentMethodKind,
   type PaymentPageConfig,
@@ -76,8 +78,19 @@ export function PaymentsPage() {
   }, [methods, brandFilter, kindFilter]);
 
   const activeBrandLabel = brandFilter === 'gigaprint' ? 'Gigaprint' : 'Visual Corp';
-  const whatsappUrl = buildWhatsAppReceiptUrl(config.receiptWhatsapp, activeBrandLabel);
   const receiptMailUrl = buildReceiptMailtoUrl(config.receiptEmail, activeBrandLabel);
+
+  const visibleAdvisors = useMemo(() => {
+    const list = Array.isArray(config.receiptAdvisors) ? config.receiptAdvisors : [];
+    if (brandFilter === 'all') return list;
+    return list.filter((advisor) => advisor.brand_scope === 'all' || advisor.brand_scope === brandFilter);
+  }, [config.receiptAdvisors, brandFilter]);
+
+  const showAdvisorBrandTag = useMemo(() => {
+    const hasVc = visibleAdvisors.some((a) => a.brand_scope === 'visual_corp');
+    const hasGp = visibleAdvisors.some((a) => a.brand_scope === 'gigaprint');
+    return hasVc && hasGp;
+  }, [visibleAdvisors]);
 
   const handleCopySuccess = (label: string) => {
     setCopyError(false);
@@ -229,16 +242,33 @@ export function PaymentsPage() {
           </ol>
 
           <div className="vc-payment-receipt-actions">
-            {whatsappUrl ? (
-              <a
-                className="vc-payment-cta-primary"
-                href={whatsappUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                <MessageCircle size={17} strokeWidth={1.75} aria-hidden="true" />
-                <span>Enviar comprobante por WhatsApp</span>
-              </a>
+            {visibleAdvisors.length ? (
+              <div className="vc-payment-advisors" aria-label="Números de WhatsApp de asesoras">
+                {visibleAdvisors.map((advisor) => {
+                  const brandName = advisor.brand_scope === 'gigaprint' ? 'Gigaprint' : 'Visual Corp';
+                  const href = buildWhatsAppReceiptUrl(advisor.phone, brandName);
+                  return (
+                    <a
+                      key={advisor.id}
+                      className={`vc-payment-advisor-btn ${advisor.brand_scope === 'gigaprint' ? 'is-gigaprint' : ''}`}
+                      href={href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      <MessageCircle size={17} strokeWidth={1.75} aria-hidden="true" />
+                      <span className="vc-payment-advisor-text">
+                        <strong>{advisor.label}</strong>
+                        <span className="vc-payment-advisor-phone">{formatEcuadorPhoneDisplay(advisor.phone)}</span>
+                      </span>
+                      {showAdvisorBrandTag && (
+                        <span className={`vc-payment-advisor-brand is-${advisor.brand_scope}`}>
+                          {PAYMENT_BRAND_LABELS[advisor.brand_scope]}
+                        </span>
+                      )}
+                    </a>
+                  );
+                })}
+              </div>
             ) : (
               <Link className="vc-payment-cta-primary" to="/contacto">
                 <MessageCircle size={17} strokeWidth={1.75} aria-hidden="true" />

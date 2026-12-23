@@ -365,14 +365,55 @@ export function SitePaymentsAdminPage() {
     }
   };
 
+  const handleAddAdvisor = () => {
+    setConfig((c) => ({
+      ...c,
+      receiptAdvisors: [
+        ...(c.receiptAdvisors || []),
+        {
+          id: `adv-${Date.now()}`,
+          label: `Asesora ${(c.receiptAdvisors?.length || 0) + 1}`,
+          phone: '',
+          brand_scope: 'visual_corp',
+        },
+      ],
+    }));
+  };
+
+  const handleUpdateAdvisor = (
+    id: string,
+    patch: Partial<{ label: string; phone: string; brand_scope: PaymentBrandScope }>,
+  ) => {
+    setConfig((c) => ({
+      ...c,
+      receiptAdvisors: (c.receiptAdvisors || []).map((item) =>
+        item.id === id ? { ...item, ...patch } : item,
+      ),
+    }));
+  };
+
+  const handleRemoveAdvisor = (id: string) => {
+    setConfig((c) => ({
+      ...c,
+      receiptAdvisors: (c.receiptAdvisors || []).filter((item) => item.id !== id),
+    }));
+  };
+
   const handleSaveConfig = async (event: FormEvent) => {
     event.preventDefault();
     if (!canEdit || !tableReady) return;
     setSavingConfig(true);
     setError('');
     try {
-      await savePaymentPageConfig(config, organizationId);
-      flash('Configuración de comprobantes y cabecera guardada.');
+      const cleanedAdvisors = (config.receiptAdvisors || []).filter((a) => a.phone.trim());
+      const nextConfig: PaymentPageConfig = {
+        ...config,
+        receiptAdvisors: cleanedAdvisors,
+        receiptWhatsapp: cleanedAdvisors[0]?.phone.trim() || config.receiptWhatsapp,
+      };
+      await savePaymentPageConfig(nextConfig, organizationId);
+      setConfig(nextConfig);
+      flash('Configuración de comprobantes y asesoras guardada.');
     } catch (err: any) {
       setError(err?.message || 'No se pudo guardar la configuración.');
     } finally {
@@ -616,32 +657,80 @@ export function SitePaymentsAdminPage() {
               aria-expanded={showConfigPanel}
               onClick={() => setShowConfigPanel((v) => !v)}
             >
-              <span>Comprobantes, WhatsApp y cabecera</span>
+              <span>Asesoras WhatsApp, correo y cabecera</span>
               <span className="pm-admin-muted-text">{showConfigPanel ? 'Ocultar' : 'Configurar'}</span>
             </button>
 
             {showConfigPanel && (
               <form className="pm-admin-form" onSubmit={(e) => void handleSaveConfig(e)}>
-                <div className="pm-admin-field-grid">
-                  <label className="pm-admin-field">
-                    <span>WhatsApp principal (comprobantes)</span>
-                    <input
-                      type="text"
-                      value={config.receiptWhatsapp}
-                      onChange={(e) => setConfig((c) => ({ ...c, receiptWhatsapp: e.target.value }))}
-                      placeholder="Ej. 0991234567"
-                    />
-                  </label>
-                  <label className="pm-admin-field">
-                    <span>Correo secundario</span>
-                    <input
-                      type="email"
-                      value={config.receiptEmail}
-                      onChange={(e) => setConfig((c) => ({ ...c, receiptEmail: e.target.value }))}
-                      placeholder="correo@visualcorp.ec"
-                    />
-                  </label>
+                <div className="pm-admin-advisors-section">
+                  <div className="pm-admin-panel-head">
+                    <span className="pm-admin-section-label">WhatsApp de asesoras (comprobantes)</span>
+                    <button
+                      type="button"
+                      className="pm-admin-link-btn"
+                      onClick={handleAddAdvisor}
+                      disabled={!canEdit}
+                    >
+                      <Plus size={14} strokeWidth={1.75} aria-hidden="true" />
+                      <span>Agregar asesora</span>
+                    </button>
+                  </div>
+
+                  <div className="pm-admin-advisors-list">
+                    {(config.receiptAdvisors || []).map((advisor) => (
+                      <div key={advisor.id} className="pm-admin-advisor-row">
+                        <input
+                          type="text"
+                          value={advisor.label}
+                          onChange={(e) => handleUpdateAdvisor(advisor.id, { label: e.target.value })}
+                          placeholder="Nombre o etiqueta"
+                          aria-label="Nombre de la asesora"
+                        />
+                        <input
+                          type="text"
+                          value={advisor.phone}
+                          onChange={(e) => handleUpdateAdvisor(advisor.id, { phone: e.target.value })}
+                          placeholder="0991234567"
+                          aria-label="Número WhatsApp de la asesora"
+                        />
+                        <select
+                          value={advisor.brand_scope}
+                          onChange={(e) =>
+                            handleUpdateAdvisor(advisor.id, {
+                              brand_scope: e.target.value as PaymentBrandScope,
+                            })
+                          }
+                          aria-label="Marca de la asesora"
+                        >
+                          <option value="visual_corp">Visual Corp</option>
+                          <option value="gigaprint">Gigaprint</option>
+                          <option value="all">Ambas</option>
+                        </select>
+                        <button
+                          type="button"
+                          className="pm-admin-icon-btn is-danger"
+                          onClick={() => handleRemoveAdvisor(advisor.id)}
+                          disabled={!canEdit}
+                          aria-label={`Quitar ${advisor.label}`}
+                          title="Quitar"
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
                 </div>
+
+                <label className="pm-admin-field">
+                  <span>Correo secundario</span>
+                  <input
+                    type="email"
+                    value={config.receiptEmail}
+                    onChange={(e) => setConfig((c) => ({ ...c, receiptEmail: e.target.value }))}
+                    placeholder="correo@visualcorp.ec"
+                  />
+                </label>
 
                 <label className="pm-admin-field">
                   <span>Título principal de /pagos</span>

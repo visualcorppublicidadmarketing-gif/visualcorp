@@ -257,9 +257,98 @@
 
 .vc-payment-receipt-actions {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+  min-width: 0;
+}
+
+.vc-payment-advisors {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 10px;
+  min-width: 0;
+}
+
+.vc-payment-advisor-btn {
+  display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
+  min-height: 54px;
+  padding: 10px 14px;
+  border: 1px solid var(--pay-whatsapp);
+  border-radius: var(--pay-radius-sm);
+  background: var(--pay-whatsapp);
+  color: #ffffff;
+  text-decoration: none;
+  min-width: 0;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.vc-payment-advisor-btn:hover {
+  background: var(--pay-whatsapp-hover);
+  border-color: var(--pay-whatsapp-hover);
+}
+
+.vc-payment-advisor-btn.is-gigaprint {
+  background: #ffffff;
+  border-color: #c2410c;
+  color: #1b1720;
+}
+
+.vc-payment-advisor-btn.is-gigaprint svg {
+  color: #c2410c;
+}
+
+.vc-payment-advisor-btn.is-gigaprint:hover {
+  background: #fff7ed;
+}
+
+.vc-payment-advisor-btn:focus-visible {
+  outline: 2px solid var(--pay-accent);
+  outline-offset: 2px;
+}
+
+.vc-payment-advisor-btn svg {
+  flex: none;
+}
+
+.vc-payment-advisor-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.vc-payment-advisor-text strong {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.vc-payment-advisor-phone {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.92;
+  line-height: 1.2;
+}
+
+.vc-payment-advisor-brand {
+  flex: none;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.vc-payment-advisor-brand.is-gigaprint {
+  background: rgba(194, 65, 12, 0.12);
+  color: #9a3412;
 }
 
 .vc-payment-cta-primary,

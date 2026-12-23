@@ -24,15 +24,32 @@ export interface PublicPaymentMethod {
   updated_at?: string;
 }
 
+export interface ReceiptAdvisorContact {
+  id: string;
+  label: string;
+  phone: string;
+  brand_scope: PaymentBrandScope;
+}
+
 export interface PaymentPageConfig {
   heroTitle: string;
   heroSubtitle: string;
   receiptWhatsapp: string;
+  receiptAdvisors: ReceiptAdvisorContact[];
   receiptEmail: string;
   serviceAddress: string;
   gigaprintAddress: string;
   receiptSteps: [string, string, string];
 }
+
+export const DEFAULT_RECEIPT_ADVISORS: ReceiptAdvisorContact[] = [
+  { id: 'vc-1', label: 'Asesora 1', phone: '0967872396', brand_scope: 'visual_corp' },
+  { id: 'vc-2', label: 'Asesora 2', phone: '0997078212', brand_scope: 'visual_corp' },
+  { id: 'vc-3', label: 'Asesora 3', phone: '0999430219', brand_scope: 'visual_corp' },
+  { id: 'vc-4', label: 'Asesora 4', phone: '0989260442', brand_scope: 'visual_corp' },
+  { id: 'gp-1', label: 'Gigaprint · Asesora 1', phone: '0993162667', brand_scope: 'gigaprint' },
+  { id: 'gp-2', label: 'Gigaprint · Asesora 2', phone: '0959223222', brand_scope: 'gigaprint' },
+];
 
 export interface PaymentPreset {
   id: string;
@@ -433,6 +450,16 @@ export function normalizeEcuadorPhoneDigits(phone = ''): string {
   if (digits.startsWith('0')) return `593${digits.slice(1)}`;
   if (digits.length === 9) return `593${digits}`;
   return digits;
+}
+
+export function formatEcuadorPhoneDisplay(phone = ''): string {
+  const digits = String(phone || '').replace(/\D/g, '');
+  if (!digits) return '';
+  const local = digits.startsWith('593') && digits.length >= 12 ? `0${digits.slice(3)}` : digits;
+  if (local.length === 10 && local.startsWith('0')) {
+    return `${local.slice(0, 3)} ${local.slice(3, 6)} ${local.slice(6)}`;
+  }
+  return String(phone).trim();
 }
 
 export function buildWhatsAppReceiptUrl(phone: string, brandLabel = 'Visual Corp'): string {
