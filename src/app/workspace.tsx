@@ -230,6 +230,7 @@ export function WorkspaceProvider({ children }) {
   const userId = user?.id;
   const { pathname } = useLocation();
   const commercialSurface = /^\/operaciones\/(pos|cotizador|catalogo)\/?$/.test(pathname);
+  const posSurface = /^\/operaciones\/pos\/?$/.test(pathname);
   const workspaceRoute = /^\/(panel|admin|operaciones)(\/|$)/.test(pathname);
   const inventoryAccess = useMemo(() => ({ organizationId, userId, hasPermission }), [organizationId, userId, hasPermission]);
   const [loadedInventoryAccess, setLoadedInventoryAccess] = useState<typeof inventoryAccess | null>(null);
@@ -238,14 +239,14 @@ export function WorkspaceProvider({ children }) {
   currentInventoryAccess.current = inventoryAccess;
   const accessLoaded = loadedInventoryAccess === inventoryAccess;
   const canViewInternalCatalog = hasPermission('catalog_admin', 'view');
-  const visibleData = supabaseConfigured
+  const visibleData = useMemo(() => supabaseConfigured
     ? {
       ...data,
       ...(!accessLoaded || !hasPermission('inventory', 'view') ? emptyInventory : {}),
       catalog: accessLoaded ? data.catalog : [],
       legacyCatalog: accessLoaded && canViewInternalCatalog ? data.legacyCatalog : [],
     }
-    : data;
+    : data, [data, accessLoaded, hasPermission, canViewInternalCatalog]);
   useEffect(() => {
     let active = true;
     const applySnapshotFallback = async () => {
@@ -334,7 +335,7 @@ export function WorkspaceProvider({ children }) {
       readAllPages(() => supabase.from('inventory_locations').select('id,branch_id,parent_id,code,name,location_type,active,is_system').eq('organization_id', organizationId).order('branch_id').order('code').order('id'),'inventory'),
       canReadInventory ? read(supabase.from('inventory_movements').select('id,variant_id,branch_id,location_code,movement_type,quantity_delta,reason,reference_type,reference_id,created_by,created_at').eq('organization_id', organizationId).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(500),'inventory') : Promise.resolve({ data: [], error: null }),
       read(supabase.from('customers').select('id,full_name,phone,email,document_reference,notes,preferences,tags,created_at').eq('organization_id', organizationId).order('created_at', { ascending: false }), 'crm'),
-      read(supabase.from('sales').select('id,sale_code,customer_id,status,urgent_backorder,subtotal,discount_total,total,note,payment_method,created_at,sale_lines(description_snapshot,quantity,backordered_quantity),sale_payments(method,amount)').eq('organization_id', organizationId).order('created_at', { ascending: false }).limit(500),'sales'),
+      posSurface ? Promise.resolve({ data: [], error: null }) : read(supabase.from('sales').select('id,sale_code,customer_id,status,urgent_backorder,subtotal,discount_total,total,note,payment_method,created_at,sale_lines(description_snapshot,quantity,backordered_quantity),sale_payments(method,amount)').eq('organization_id', organizationId).order('created_at', { ascending: false }).limit(500),'sales'),
       readAllPages(() => supabase.from('inventory_item_costs').select('variant_id,unit_cost,supplier_name,updated_at').eq('organization_id', organizationId).order('variant_id'),'inventory_costs','view_costs'),
       readAllPages(() => supabase.from('inventory_stock_metrics').select('variant_id,branch_id,location_code,quantity,reserved_quantity,available_quantity,reserved_percent,last_restock_at,lifetime_consumed,consumed_last_30_days,movement_count,last_movement_at').eq('organization_id', organizationId).order('variant_id').order('branch_id').order('location_code'),'inventory'),
       hasPermission('crm', 'view') ? supabase.rpc('list_visualcorp_customer_google_avatars') : Promise.resolve({ data: [], error: null }),
@@ -432,7 +433,7 @@ export function WorkspaceProvider({ children }) {
       setConnectionStatus('disconnected');
       setNotice(`No se pudo comprobar la conexión con Supabase: ${error?.message || 'Error de red.'}`);
     }
-  }, [organizationId, user, hasPermission, inventoryAccess, commercialSurface, workspaceRoute]);
+  }, [organizationId, user, hasPermission, inventoryAccess, commercialSurface, posSurface, workspaceRoute]);
   useEffect(() => { void refreshRemote(); }, [refreshRemote]);
   useEffect(() => {
     const publicCache = supabaseConfigured
@@ -502,4 +503,3 @@ export const localDateKey = (value = new Date()) => {
   const date = value instanceof Date ? value : new Date(value);
   return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`;
 };
-

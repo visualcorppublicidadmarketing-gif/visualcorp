@@ -105,6 +105,7 @@ function BrandCursor({ orbit, posMode }: { orbit: boolean; posMode: boolean }) {
     let frame = 0;
     let lastFrame = 0;
     let lastWheel = -Infinity;
+    let scrollRetestTimer = 0;
     let retest = false;
     let impulseX = 0;
     let impulseY = 0;
@@ -128,6 +129,7 @@ function BrandCursor({ orbit, posMode }: { orbit: boolean; posMode: boolean }) {
     const hide = () => {
       releaseTarget();
       cancelAnimationFrame(frame);
+      window.clearTimeout(scrollRetestTimer);
       feedback?.cancel();
       burst?.cancel();
       frame = 0;
@@ -283,6 +285,17 @@ function BrandCursor({ orbit, posMode }: { orbit: boolean; posMode: boolean }) {
 
     const scroll = () => {
       if (!position || dragging) return;
+      if (posMode) {
+        // Hit testing during smooth scrolling forces synchronous layout.
+        // Retest once when scrolling settles in the dense POS workspace.
+        window.clearTimeout(scrollRetestTimer);
+        scrollRetestTimer = window.setTimeout(() => {
+          retest = true;
+          if (performance.now() - lastWheel > 180) impulseY = 0.38;
+          schedule();
+        }, 120);
+        return;
+      }
       retest = true;
       if (performance.now() - lastWheel > 180) impulseY = 0.38;
       schedule();

@@ -446,6 +446,16 @@ const coordinatesFromMapLink=(value:string)=>{try{const decoded=decodeURICompone
 
 function mostFrequent(values: string[]) { return values.sort((a,b)=>values.filter((item)=>item===b).length-values.filter((item)=>item===a).length)[0]; }
 
+// Keep event identities stable so catalog cards do not rerender with unrelated
+// checkout fields. The callback always uses the latest checkout state.
+function usePOSEvent<T extends (...args: any[]) => any>(callback: T): T {
+  const ref = useRef(callback);
+  ref.current = callback;
+  return useCallback(((...args: Parameters<T>) => ref.current(...args)) as T, []);
+}
+
+const renderPOSProductImage = (product: any) => <POSProductVisual src={product.image} className="pos-product-image"/>;
+
 function POSProductVisual({ src, alt = '', className = '', iconSize = 17 }: { src?: string | null; alt?: string; className?: string; iconSize?: number }) {
   const [failed, setFailed] = useState(false);
   useEffect(() => setFailed(false), [src]);
@@ -1592,7 +1602,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
   const branchName=data.branches.find((branch)=>branch.code===form.branchCode)?.name||(form.branchCode==='GIGA'?'Gigaprint':form.branchCode==='VIS'?'Visual Corp':form.branchCode);
   const quotePreview=centralQuotes.find((quote)=>quote.id===form.quoteId);
   const recoveredQuoteLines=pendingSaleRecoveryMode&&pendingSaleSnapshotRef.current?.form?.quoteId===form.quoteId&&Array.isArray(pendingSaleSnapshotRef.current?.saleLines)?pendingSaleSnapshotRef.current.saleLines:[];
-  const currentQuoteLines=getPOSQuoteSaleLines(quotePreview).map((line)=>{
+  const currentQuoteLines=useMemo(()=>getPOSQuoteSaleLines(quotePreview).map((line)=>{
     const links=catalogLinks.filter((link)=>link.active&&link.branch_id===selectedBranchId&&link.catalog_product_id===line.catalog_product_id);
     const recoveredLine=recoveredQuoteLines.find((candidate:any)=>candidate.line_key===line.line_key);
     const hasSelected=Object.prototype.hasOwnProperty.call(selectedQuoteVariants,line.line_key);
@@ -1600,7 +1610,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
     const matchingLink=links.find((link)=>link.inventory_variant_id===requestedVariantId);
     const variantId=matchingLink?.inventory_variant_id||(links.length===1?links[0].inventory_variant_id:'');
     return {...line,variant_id:variantId||null};
-  });
+  }),[quotePreview,catalogLinks,selectedBranchId,pendingSaleRecoveryMode,selectedQuoteVariants,form.quoteId,pendingSaleSnapshotRef.current]);
   useEffect(()=>{
     if(!form.quoteId){setSelectedQuoteVariants({});return;}
     const quote=centralQuotes.find((row:any)=>row.id===form.quoteId);
@@ -1669,7 +1679,8 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
   const quoteBalanceAmount = roundMoney(Math.max(0, activeTotal - quoteDepositAmount));
   const paymentBreakdown=calculatePOSPaymentBreakdown(activeTotal,payments);
   const paymentPreview=paymentBreakdown.applied;
-  const selectedCartProduct=data.catalog.find((product)=>product.id===cartProductId);
+  const catalogById=useMemo(()=>new Map<string,any>(data.catalog.map(product=>[product.id,product])),[data.catalog]);
+  const selectedCartProduct=catalogById.get(cartProductId);
   const quickAccessProducts=useMemo(()=>selectPOSQuickAccessItems(data.catalog.filter(item=>matchesRate(item,rateFilter)),favoriteIds,isPOSServiceProduct),[data.catalog,favoriteIds,rateFilter]);
   const catalogKindProducts=useMemo(()=>data.catalog.filter(product=>catalogKind==='service'?isPOSServiceProduct(product):!isPOSServiceProduct(product)),[data.catalog,catalogKind]);
   const catalogContextCounts=useMemo(()=>catalogContexts.map(({kind,mode})=>data.catalog.filter(product=>
@@ -2101,6 +2112,10 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
     setCartVariantId(stock.variantId);
     flash(`Artículo reconocido: ${product.name}. Revisa cantidad, medidas y tarifa del catálogo.`);
   };
+  const onSearchChoose=usePOSEvent(chooseCartProduct);
+  const onSearchEnter=usePOSEvent(handleCartScan);
+  const onSearchQuickAdd=usePOSEvent(quickAddProductToCart);
+  const searchEmptyAction=useMemo(()=>catalogKind==='service'&&canViewCatalog?<Link className="button button-outline pos-service-catalog-link" to="/operaciones/servicios">Abrir catálogo de servicios <ArrowUpRight size={14}/></Link>:undefined,[catalogKind,canViewCatalog]);
   useEffect(() => {
     let scanBuffer = '';
     let lastKeyTime = 0;
@@ -3647,18 +3662,18 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
               rateFilter={rateFilter} onRateChange={setRateFilter}
               contextKey={catalogSearchAll ? 'all' : catalogKind + ':' + cartMode}
               inputRef={productSearchInputRef}
-              products={searchCatalog} query={cartSearch} onQueryChange={setCartSearch}
-              onChoose={chooseCartProduct} onEnter={handleCartScan} selectedId={cartProductId}
+              products={searchCatalog} indexProducts={data.catalog} query={cartSearch} onQueryChange={setCartSearch}
+              onChoose={onSearchChoose} onEnter={onSearchEnter} selectedId={cartProductId}
               disabled={!selectedBranchId} family={cartFamily} onFamilyChange={setCartFamily}
               families={cartFamilies} codesByProduct={skuCodesByProduct}
               stockByProduct={stockByProduct}
               stockMetaByProduct={stockMetaByProduct}
-              renderImage={(product)=><POSProductVisual src={product.image} className="pos-product-image"/>}
+              renderImage={renderPOSProductImage}
               favoriteIds={favoriteIds} onToggleFavorite={toggleFavorite}
-              onQuickAdd={catalogKind==='product'&&cartMode==='quantity'?quickAddProductToCart:undefined}
+              onQuickAdd={catalogKind==='product'&&cartMode==='quantity'?onSearchQuickAdd:undefined}
               emptyStateTitle={catalogSearchAll?'Aún no hay artículos o servicios disponibles':catalogKind==='service'?'Aún no hay servicios disponibles para vender':'No hay artículos en esta modalidad'}
               emptyStateDescription={catalogSearchAll?'Pide a administración que complete el catálogo.':catalogKind==='service'?'Publica un servicio con al menos un paquete y una tarifa confirmada para habilitarlo aquí.':'Pide a administración que complete el catálogo.'}
-              emptyStateAction={catalogKind==='service'&&canViewCatalog?<Link className="button button-outline pos-service-catalog-link" to="/operaciones/servicios">Abrir catálogo de servicios <ArrowUpRight size={14}/></Link>:undefined}
+              emptyStateAction={searchEmptyAction}
               resultNoun={catalogSearchAll||cartSearch.trim()?'artículo':catalogKind==='service'?'servicio':'producto'} showInventoryFilters={catalogSearchAll||Boolean(cartSearch.trim())||catalogKind==='product'}
             />
             {favoriteStorageStatus==='local'&&<small className="pos-favorite-storage-note">No se pudieron sincronizar con tu cuenta; tus favoritos siguen guardados en este navegador.</small>}
@@ -4035,5 +4050,3 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
     </div>
   </AppFrame>;
 }
-
-

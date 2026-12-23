@@ -1,7 +1,7 @@
 import { ProductRateStrip } from './ProductRateStrip';
 import { RateSelector } from '../../../components/RateSelector';
 import { matchesRate, rateTier, type RateFilter } from '../../../lib/rateFilter';
-import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Boxes, CheckCircle2, Link2, Plus, Search, Star, TriangleAlert, X } from 'lucide-react';
 import { InventoryPager, useInventoryPages } from '../../../components/inventory/InventoryPager';
 import { buildPOSSearchIndex, getPOSSearchResultLabel, rankPOSProducts, shouldApplyPOSQuickFilters, type POSSearchProduct } from '../../../lib/posProductSearch';
@@ -17,13 +17,13 @@ export type POSStockSemanticMeta = {
   linked?: boolean;
 };
 
-export function POSProductSearch<T extends POSSearchProduct>({
-  products, query, onQueryChange, onChoose, onEnter, selectedId, disabled, family, onFamilyChange, families,
+function POSProductSearchComponent<T extends POSSearchProduct>({
+  products, indexProducts, query, onQueryChange, onChoose, onEnter, selectedId, disabled, family, onFamilyChange, families,
   codesByProduct, stockByProduct, stockMetaByProduct = {}, renderImage, favoriteIds = new Set<string>(), onToggleFavorite, onQuickAdd,
   emptyStateTitle, emptyStateDescription, emptyStateAction, resultNoun = 'producto', showInventoryFilters = true,
   inputRef, contextKey, rateFilter, onRateChange,
 }: {
-  products: T[]; query: string; onQueryChange: (value: string) => void; onChoose: (product: T) => void;
+  products: T[]; indexProducts: T[]; query: string; onQueryChange: (value: string) => void; onChoose: (product: T) => void;
   onEnter: (query: string, highlighted?: T) => void; selectedId: string; disabled: boolean;
   family: string; onFamilyChange: (value: string) => void; families: string[];
   codesByProduct: Record<string, string[]>; stockByProduct: Record<string, string>;
@@ -49,7 +49,10 @@ export function POSProductSearch<T extends POSSearchProduct>({
   const filtersMatchContext = filterContextKey === contextKey;
   const effectiveFavoritesOnly = filtersMatchContext && favoritesOnly;
   const effectiveStockFilter = filtersMatchContext ? stockFilter : 'all';
-  const applyQuickFilters = shouldApplyPOSQuickFilters(query);
+  const draftQuery = query;
+  const changeQuery = onQueryChange;
+  const deferredQuery = useDeferredValue(query);
+  const applyQuickFilters = shouldApplyPOSQuickFilters(deferredQuery);
 
   const stockCounts = useMemo(() => {
     let available = 0;
@@ -63,7 +66,7 @@ export function POSProductSearch<T extends POSSearchProduct>({
   }, [products, stockMetaByProduct]);
   const favoriteCount = useMemo(() => products.reduce((count, product) => count + Number(favoriteIds.has(product.id)), 0), [products, favoriteIds]);
 
-  const index = useMemo(() => buildPOSSearchIndex(products, codesByProduct), [products, codesByProduct]);
+  const index = useMemo(() => buildPOSSearchIndex(indexProducts, codesByProduct), [indexProducts, codesByProduct]);
   const candidates = useMemo(() => rankPOSProducts(
     products.filter((product) => {
       if (applyQuickFilters && family !== 'Todas' && product.family !== family) return false;
@@ -72,22 +75,22 @@ export function POSProductSearch<T extends POSSearchProduct>({
       if (applyQuickFilters && showInventoryFilters && effectiveStockFilter === 'linked' && !stockMetaByProduct[product.id]?.linked) return false;
       return true;
     }),
-    query,
+    deferredQuery,
     codesByProduct, index,
   ).sort((a, b) => {
     const favoriteRank = Number(favoriteIds.has(b.id)) - Number(favoriteIds.has(a.id));
-    return favoriteRank || (query.trim() ? 0 : a.name.localeCompare(b.name, 'es'));
+    return favoriteRank || (deferredQuery.trim() ? 0 : a.name.localeCompare(b.name, 'es'));
   }),
-  [index, products, family, query, codesByProduct, effectiveFavoritesOnly, favoriteIds, effectiveStockFilter, stockMetaByProduct, showInventoryFilters, applyQuickFilters]);
+  [index, products, family, deferredQuery, codesByProduct, effectiveFavoritesOnly, favoriteIds, effectiveStockFilter, stockMetaByProduct, showInventoryFilters, applyQuickFilters]);
 
   const filtered = useMemo(() => candidates.filter(item => matchesRate(item, rateFilter)), [candidates, rateFilter]);
-  const pagination = useInventoryPages(filtered, JSON.stringify([rateFilter, contextKey, query, family, effectiveStockFilter, effectiveFavoritesOnly]), 'pos');
+  const pagination = useInventoryPages(filtered, JSON.stringify([rateFilter, contextKey, deferredQuery, family, effectiveStockFilter, effectiveFavoritesOnly]), 'pos');
   const visible = pagination.rows;
   const resultsRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     setActiveIndex(-1);
     if (resultsRef.current) resultsRef.current.scrollTop = 0;
-  }, [pagination.page, pagination.size, rateFilter, contextKey, query, family, effectiveStockFilter, effectiveFavoritesOnly]);
+  }, [pagination.page, pagination.size, rateFilter, contextKey, deferredQuery, family, effectiveStockFilter, effectiveFavoritesOnly]);
   useEffect(() => {
     setFilterContextKey(contextKey);
     setFavoritesOnly(false);
@@ -106,8 +109,12 @@ export function POSProductSearch<T extends POSSearchProduct>({
       setActiveIndex((index) => event.key === 'ArrowDown' ? (index + 1) % visible.length : (index <= 0 ? visible.length - 1 : index - 1));
     } else if (event.key === 'Enter') {
       event.preventDefault();
-      if (!query.trim() && activeIndex < 0) return;
-      onEnter(query, activeIndex >= 0 ? visible[activeIndex] : visible[0]);
+      if (!draftQuery.trim() && activeIndex < 0) return;
+      // Scanners can submit before the deferred list catches up. Resolve the
+      // current text synchronously instead of selecting a stale result.
+      const current = deferredQuery === draftQuery ? visible[activeIndex >= 0 ? activeIndex : 0]
+        : rankPOSProducts(indexProducts, draftQuery, codesByProduct, index).find(item => matchesRate(item, rateFilter));
+      onEnter(draftQuery, current);
     } else if (event.key === 'Escape') {
       setActiveIndex(-1);
       resolvedInputRef.current?.blur();
@@ -123,10 +130,10 @@ export function POSProductSearch<T extends POSSearchProduct>({
       <Search size={15}/>
       <input
         id={inputId} data-pos-product-search-input="true" ref={resolvedInputRef} type="text" role="searchbox" aria-describedby={`${hintId} ${countId}`}
-        value={query} onChange={(event) => onQueryChange(event.target.value)} onFocus={(event) => event.currentTarget.select()}
+        value={draftQuery} onChange={(event) => changeQuery(event.target.value)} onFocus={(event) => event.currentTarget.select()}
         onKeyDown={handleKeyDown} disabled={disabled} placeholder={disabled ? 'Cargando sucursal…' : 'Nombre, descripción, código PI001 o SKU de inventario · Enter'}
       />
-      {query && <button type="button" className="pos-search-clear-btn" aria-label="Limpiar búsqueda de producto" onClick={() => { onQueryChange(''); resolvedInputRef.current?.focus(); }}><X size={14}/></button>}
+      {query && <button type="button" className="pos-search-clear-btn" aria-label="Limpiar búsqueda de producto" onClick={() => { changeQuery(''); resolvedInputRef.current?.focus(); }}><X size={14}/></button>}
     </div>
 
     <div className="pos-filter-pills-row" role="group" aria-label={showInventoryFilters ? 'Filtros rápidos de catálogo e inventario' : 'Filtros rápidos de catálogo'}>
@@ -157,7 +164,7 @@ export function POSProductSearch<T extends POSSearchProduct>({
     <small id={hintId} className="pos-scan-hint">{rateTier(rateFilter) === 'pvp' ? 'Escribe para filtrar.' : 'Al elegir un artículo se preselecciona esta tarifa. Revisa la cantidad y el precio.'} Usa ↑ ↓ y Enter para elegir; el lector de SKU también funciona con Enter.</small>
     <div id={countId} className="pos-catalog-count" aria-live="polite">
       <span>{query.trim() ? 'Todo el catálogo · ' : ''}{filtered.length} {resultNoun}{filtered.length === 1 ? '' : 's'} encontrados{filtered.length > visible.length ? ' · visibles: ' + visible.length : ''}</span>
-      {(rateFilter !== 'all' || family !== 'Todas' || effectiveFavoritesOnly || effectiveStockFilter !== 'all' || query.trim()) && <button type="button" className="pos-reset-filters-btn" onClick={() => { onRateChange('all'); onFamilyChange('Todas'); setFilterContextKey(contextKey); setFavoritesOnly(false); setStockFilter('all'); onQueryChange(''); }}>Restablecer filtros</button>}
+      {(rateFilter !== 'all' || family !== 'Todas' || effectiveFavoritesOnly || effectiveStockFilter !== 'all' || query.trim()) && <button type="button" className="pos-reset-filters-btn" onClick={() => { onRateChange('all'); onFamilyChange('Todas'); setFilterContextKey(contextKey); setFavoritesOnly(false); setStockFilter('all'); changeQuery(''); }}>Restablecer filtros</button>}
     </div>
 
     {filtered.length > 12 && <InventoryPager data={pagination} scope="resultados" noun="resultados"/>}
@@ -218,3 +225,5 @@ export function POSProductSearch<T extends POSSearchProduct>({
     <span className="sr-only" aria-live="polite" aria-atomic="true">{activeIndex >= 0 && visible[activeIndex] ? `${visible[activeIndex].name}, opción ${activeIndex + 1} de ${visible.length}. Presiona Enter para elegir.` : ''}</span>
   </div>;
 }
+
+export const POSProductSearch = React.memo(POSProductSearchComponent) as typeof POSProductSearchComponent;
