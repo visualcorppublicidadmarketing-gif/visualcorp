@@ -70,12 +70,12 @@
 .work-app .pos-grid>.form-panel{grid-area:sale}
 .work-app .pos-grid>.pos-parked-panel{grid-area:parked}
 .work-app .pos-grid>.pos-recent-panel{grid-area:recent}
-.work-app .pos-checkout-form{container-type:inline-size;container-name:pos-checkout-form;display:grid;grid-template-columns:minmax(0,1.3fr) minmax(305px,355px);align-items:start;gap:16px;padding:18px;background:var(--pos-surface);border:1px solid var(--pos-line);border-radius:14px}
-.work-app .pos-checkout-form>.panel-heading{grid-column:1/-1;margin:0;padding-bottom:14px;border-bottom:1px solid var(--pos-line)}
-.pos-checkout-main{display:grid;align-content:start;gap:13px;min-width:0}
+.work-app .pos-checkout-form{container-type:inline-size;container-name:pos-checkout-form;display:grid;grid-template-columns:minmax(0,1.3fr) minmax(305px,355px);align-items:start;gap:12px;padding:14px;background:var(--pos-surface);border:1px solid var(--pos-line);border-radius:14px}
+.work-app .pos-checkout-form>.panel-heading{grid-column:1/-1;margin:0;padding-bottom:10px;border-bottom:1px solid var(--pos-line)}
+.pos-checkout-main{display:grid;align-content:start;gap:9px;min-width:0}
 .pos-checkout-form>[hidden]{display:none!important}
-.pos-checkout-steps{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0;padding:3px 0 5px}
-.pos-checkout-step{display:flex;align-items:center;gap:10px;min-width:0;min-height:60px;padding:9px 12px;text-align:left;border:1px solid var(--pos-line);border-radius:14px;background:var(--pos-surface-soft);color:var(--pos-muted);cursor:pointer;transition:border-color .15s ease,background-color .15s ease,box-shadow .15s ease}
+.pos-checkout-steps{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:0;padding:0 0 2px}
+.pos-checkout-step{display:flex;align-items:center;gap:8px;min-width:0;min-height:46px;padding:6px 10px;text-align:left;border:1px solid var(--pos-line);border-radius:11px;background:var(--pos-surface-soft);color:var(--pos-muted);cursor:pointer;transition:border-color .15s ease,background-color .15s ease,box-shadow .15s ease}
 .pos-checkout-step.is-active{border-color:var(--pos-accent);background:color-mix(in srgb,var(--pos-accent) 10%,var(--pos-surface));color:var(--pos-ink);box-shadow:inset 0 -3px 0 var(--pos-accent),0 0 0 1px color-mix(in srgb,var(--pos-accent) 25%,transparent)}
 .pos-checkout-step.is-complete{border-color:color-mix(in srgb,var(--pos-success) 50%,var(--pos-line));color:var(--pos-ink)}
 .pos-checkout-step-number{display:grid;place-items:center;flex:none;width:30px;height:30px;border-radius:10px;background:var(--pos-surface-raised);border:1px solid var(--pos-line);color:var(--pos-ink);font-size:12px;font-weight:800}
@@ -963,6 +963,45 @@
 .pos-cashier-card {
   flex-wrap: wrap;
 }
+.pos-cashier-card.is-collapsed {
+  padding: 7px 12px;
+  gap: 8px;
+}
+.pos-cashier-summary-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+.pos-cashier-summary-info {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  font-size: 12.5px;
+  color: var(--pos-ink);
+}
+.pos-cashier-summary-info svg {
+  flex: none;
+  color: var(--pos-accent);
+}
+.pos-cashier-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 4px 10px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.pos-cashier-toggle-btn:focus-visible {
+  outline: 2px solid var(--pos-accent);
+  outline-offset: 2px;
+}
 .pos-cashier-actions {
   display: flex;
   flex-wrap: wrap;
@@ -1034,12 +1073,12 @@
 }
 .pos-origin-branch-row > label {
   display: grid;
-  gap: 5px;
+  gap: 4px;
   min-width: 0;
   margin: 0;
-  padding: 11px 12px;
+  padding: 8px 10px;
   border: 1px solid var(--pos-line);
-  border-radius: 12px;
+  border-radius: 11px;
   background: var(--pos-surface-soft);
   color: var(--pos-ink);
   font-size: 11.5px;
@@ -2690,6 +2729,11 @@
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
+}
+.work-app.pos-performance .pos-cashier-card.is-collapsed {
+  display: flex;
+  padding: 7px 12px;
+  min-height: 0;
 }
 .work-app.pos-performance .pos-cashier-actions {
   grid-column: 2 / -1;
