@@ -1,17 +1,25 @@
 import { supabase } from './supabaseClient';
 import { publicPaymentDetails } from './publicPaymentDetails';
-import type { PaymentBrandScope, PaymentMethodKind, PaymentPageConfig, PublicPaymentMethod } from './paymentPresets';
+import {
+  DEFAULT_RECEIPT_ADVISORS,
+  type PaymentBrandScope,
+  type PaymentMethodKind,
+  type PaymentPageConfig,
+  type PublicPaymentMethod,
+  type ReceiptAdvisorContact,
+} from './paymentPresets';
 
 export const DEFAULT_PAYMENT_CONFIG: PaymentPageConfig = {
   heroTitle: 'Medios de pago',
-  heroSubtitle: 'Consulta los datos de transferencia o paga con Deuna. Después, envía tu comprobante por WhatsApp con el número de proforma o pedido.',
-  receiptWhatsapp: '',
+  heroSubtitle: 'Consulta los datos de transferencia o paga con Deuna. Después, envía tu comprobante por WhatsApp a tu asesora con el número de proforma o pedido.',
+  receiptWhatsapp: '0967872396',
+  receiptAdvisors: DEFAULT_RECEIPT_ADVISORS,
   receiptEmail: publicPaymentDetails.receiptEmail,
   serviceAddress: publicPaymentDetails.serviceAddress,
   gigaprintAddress: 'Av. García Moreno y 9 de Octubre, Milagro, Ecuador.',
   receiptSteps: [
     'Ten a mano tu número de proforma o pedido.',
-    'Envía el comprobante por WhatsApp con tu nombre.',
+    'Envía el comprobante por WhatsApp a tu asesora con tu nombre.',
     'El equipo validará el pago y lo asociará a tu proyecto.',
   ],
 };
@@ -105,6 +113,26 @@ function normalizeMethodRow(row: any): PublicPaymentMethod {
   };
 }
 
+function normalizeReceiptAdvisors(raw: any): ReceiptAdvisorContact[] {
+  if (!Array.isArray(raw)) return DEFAULT_RECEIPT_ADVISORS;
+  const cleaned = raw
+    .map((item: any, idx: number) => {
+      const phone = String(item?.phone || '').trim();
+      const brand_scope: PaymentBrandScope =
+        item?.brand_scope === 'gigaprint' || item?.brand_scope === 'all'
+          ? item.brand_scope
+          : 'visual_corp';
+      return {
+        id: String(item?.id || `advisor-${idx + 1}`),
+        label: String(item?.label || `Asesora ${idx + 1}`).trim(),
+        phone,
+        brand_scope,
+      };
+    })
+    .filter((item) => item.phone.length > 0);
+  return cleaned.length ? cleaned : DEFAULT_RECEIPT_ADVISORS;
+}
+
 export function normalizePaymentPageConfig(
   rawConfig: any,
   settingsFallback?: { whatsapp?: string | null; email?: string | null; address?: string | null } | null,
@@ -117,10 +145,15 @@ export function normalizePaymentPageConfig(
     String(rawSteps[2] || DEFAULT_PAYMENT_CONFIG.receiptSteps[2]),
   ];
 
+  const receiptAdvisors = Array.isArray(cfg.receiptAdvisors) && cfg.receiptAdvisors.length > 0
+    ? normalizeReceiptAdvisors(cfg.receiptAdvisors)
+    : DEFAULT_RECEIPT_ADVISORS;
+
   return {
     heroTitle: String(cfg.heroTitle || DEFAULT_PAYMENT_CONFIG.heroTitle),
     heroSubtitle: String(cfg.heroSubtitle || DEFAULT_PAYMENT_CONFIG.heroSubtitle),
-    receiptWhatsapp: String(cfg.receiptWhatsapp || settingsFallback?.whatsapp || DEFAULT_PAYMENT_CONFIG.receiptWhatsapp).trim(),
+    receiptWhatsapp: String(cfg.receiptWhatsapp || settingsFallback?.whatsapp || receiptAdvisors[0]?.phone || DEFAULT_PAYMENT_CONFIG.receiptWhatsapp).trim(),
+    receiptAdvisors,
     receiptEmail: String(cfg.receiptEmail || settingsFallback?.email || DEFAULT_PAYMENT_CONFIG.receiptEmail).trim(),
     serviceAddress: String(cfg.serviceAddress || settingsFallback?.address || DEFAULT_PAYMENT_CONFIG.serviceAddress).trim(),
     gigaprintAddress: String(cfg.gigaprintAddress || DEFAULT_PAYMENT_CONFIG.gigaprintAddress).trim(),
