@@ -230,6 +230,7 @@ export function WorkspaceProvider({ children }) {
   const userId = user?.id;
   const { pathname } = useLocation();
   const commercialSurface = /^\/operaciones\/(pos|cotizador|catalogo)\/?$/.test(pathname);
+  const workspaceRoute = /^\/(panel|admin|operaciones)(\/|$)/.test(pathname);
   const inventoryAccess = useMemo(() => ({ organizationId, userId, hasPermission }), [organizationId, userId, hasPermission]);
   const [loadedInventoryAccess, setLoadedInventoryAccess] = useState<typeof inventoryAccess | null>(null);
   const refreshSequence = useRef(0);
@@ -297,8 +298,9 @@ export function WorkspaceProvider({ children }) {
     };
     void hydrate();
     return () => { active = false; };
-  }, [user]);
+  }, []);
   const refreshRemote = useCallback(async () => {
+    if (!workspaceRoute) { refreshSequence.current++; return; }
     if (!supabase || !supabaseConfigured) { setConnectionStatus('unavailable'); return; }
     if (!organizationId || !user) return;
     const sequence = ++refreshSequence.current;
@@ -430,13 +432,17 @@ export function WorkspaceProvider({ children }) {
       setConnectionStatus('disconnected');
       setNotice(`No se pudo comprobar la conexión con Supabase: ${error?.message || 'Error de red.'}`);
     }
-  }, [organizationId, user, hasPermission, inventoryAccess, commercialSurface]);
+  }, [organizationId, user, hasPermission, inventoryAccess, commercialSurface, workspaceRoute]);
   useEffect(() => { void refreshRemote(); }, [refreshRemote]);
   useEffect(() => {
     const publicCache = supabaseConfigured
       ? { ...data, catalog: [], legacyCatalog: [], ...emptyInventory }
       : { ...data, inventory: (data.inventory || []).map(({ unitCost, supplierName, ...item }) => item) };
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(publicCache));
+    const timer = window.setTimeout(() => {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(publicCache)); }
+      catch { /* Storage can be full or unavailable. */ }
+    }, 300);
+    return () => window.clearTimeout(timer);
   }, [data]);
   useEffect(() => {
     const sync = (event) => {

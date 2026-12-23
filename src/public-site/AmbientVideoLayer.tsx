@@ -1,3 +1,4 @@
+import { useDeferredMedia } from './useDeferredMedia';
 import { useEffect, useRef, useState } from 'react';
 import { useReducedMotion } from 'motion/react';
 import './ambient-video.css';
@@ -38,12 +39,13 @@ export function AmbientVideoLayer({
   const containerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const prefersReducedMotion = useReducedMotion();
+  const mediaReady = useDeferredMedia();
   const [motionAllowed, setMotionAllowed] = useState(true);
   const [videoReady, setVideoReady] = useState(false);
   const [videoFailed, setVideoFailed] = useState(false);
 
   const asset = AMBIENT_ASSETS[clip];
-  const shouldPlayVideo = motionAllowed && !prefersReducedMotion && !videoFailed;
+  const shouldPlayVideo = mediaReady && motionAllowed && !prefersReducedMotion && !videoFailed;
 
   useEffect(() => {
     const reducedQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
