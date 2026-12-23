@@ -1,0 +1,231 @@
+.order-command {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  margin-bottom: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+  color: var(--ink);
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.order-command *,
+.order-command *::before,
+.order-command *::after {
+  box-sizing: border-box;
+}
+
+.order-command-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.order-command-head > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.order-command-code {
+  font-size: 0.96rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.order-command-meta {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.order-command-overdue {
+  padding: 4px 8px;
+  border-radius: 6px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: #b91c1c;
+  background: color-mix(in srgb, #dc2626 10%, var(--paper));
+  border: 1px solid color-mix(in srgb, #dc2626 25%, var(--line));
+}
+
+.order-command-grid {
+  display: grid;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.order-command-row {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
+}
+
+.order-command-row:last-child {
+  border-bottom: 0;
+}
+
+.order-command-row-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.82rem;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.order-command-row-state {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.order-command-row-state b {
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.order-command-row.is-warning .order-command-row-state b {
+  color: #b45309;
+}
+
+.order-command-row.is-danger .order-command-row-state b {
+  color: #b91c1c;
+}
+
+.order-command-row.is-success .order-command-row-state b {
+  color: #047857;
+}
+
+.order-command-row-state small {
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+
+.order-command-link-btn {
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.order-command-link-btn:hover {
+  border-color: var(--orange);
+  background: color-mix(in srgb, var(--orange) 6%, var(--paper));
+}
+
+.order-command-link-btn:focus-visible,
+.order-command-cta:focus-visible {
+  outline: 2px solid var(--orange);
+  outline-offset: 2px;
+}
+
+.order-command-muted {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.order-command-next {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.order-command-next-copy {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.order-command-next-copy .is-next {
+  color: var(--orange);
+  flex-shrink: 0;
+}
+
+.order-command-next-copy .is-done {
+  color: #047857;
+  flex-shrink: 0;
+}
+
+.order-command-next-copy > div {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.order-command-next-copy span {
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.order-command-next-copy b {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.order-command-next-copy small {
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+
+.order-command-cta {
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--orange);
+  border-radius: 8px;
+  background: var(--orange);
+  color: #ffffff;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: filter 0.15s ease;
+}
+
+.order-command-cta:hover {
+  filter: brightness(0.94);
+}
+
+@media (max-width: 560px) {
+  .order-command-row {
+    grid-template-columns: 100px minmax(0, 1fr);
+    gap: 8px;
+  }
+  .order-command-row-action {
+    grid-column: 1 / -1;
+    justify-self: end;
+  }
+  .order-command-cta {
+    width: 100%;
+    text-align: center;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .order-command-link-btn,
+  .order-command-cta {
+    transition: none;
+  }
+}

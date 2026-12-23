@@ -5,6 +5,7 @@ import { useAuth } from '../../auth/AuthProvider';
 import { supabase } from '../../lib/supabaseClient';
 import { DesignWorkflowPanel } from './DesignWorkflowPanel';
 import { PRODUCTION_CHANGED_EVENT, currentStage, useDesignQueueUpdates, type DesignWorkflowJob, type ProductionJobEvent } from '../../lib/productionHub';
+import { resolveOrderCommandSummary, type OrderDesignStatus } from './orderNextActionModel';
 import './advisor-jobs.css';
 
 const SharedJobDetail = lazy(() => import('./ProductionJobDetailSheet'));
@@ -195,9 +196,37 @@ export function AdvisorJobsSection({ advisorId, advisorName, weekStart, weekEnd,
         const completed = stages.filter(item => item.status === 'completed').length;
         const overdue = Boolean(job.due_at && !isClosed(job.status) && dayKey(job.due_at) < dayKey(new Date()));
         const areaSlug = step?.areas?.code ? areaSlugs[step.areas.code.toUpperCase()] : undefined;
+        const nonCancelled = stages.filter(item => item.status !== 'cancelled');
+        const hasBlocked = stages.some(item => item.status === 'blocked');
+        const designStatus: OrderDesignStatus = !job.design_entered_at
+          ? 'none'
+          : job.design_status === 3 || job.design_status === 4
+            ? 'approved'
+            : job.design_status === 2
+              ? 'awaiting_review'
+              : 'in_design';
+        const command = resolveOrderCommandSummary({
+          id: job.id,
+          orderCode: job.sale_code || job.workflow_code || 'Trabajo',
+          customerName: job.customer_name,
+          dueAt: job.due_at,
+          isOverdue: overdue,
+          payment: { canCollect: true },
+          design: { status: designStatus, canApprove: true, canDeliverArt: false },
+          production: {
+            status: hasBlocked ? 'blocked' : job.status,
+            currentStageTitle: step?.title || null,
+            currentAreaName: step?.areas?.name || null,
+            completedSteps: completed,
+            totalSteps: nonCancelled.length,
+            blocked: hasBlocked,
+            canAdvance: canOpenArea,
+          },
+          delivery: { dueAt: job.due_at, isOverdue: overdue, canDeliver: true },
+        });
         return <article className="advisor-job" data-status={job.status} key={job.id}>
           <div className="advisor-job-main"><div className="advisor-job-top"><span className="advisor-job-code">{job.sale_code || job.workflow_code || 'Trabajo'}</span><span className="advisor-job-status">{statusLabels[job.status] || job.status}</span>{overdue && <span className="advisor-job-overdue">Plazo vencido</span>}</div><h3>{job.title}</h3><p className="advisor-job-customer">{job.customer_name || 'Cliente pendiente'}{job.customer_phone && <> · <a href={`tel:${job.customer_phone.replace(/[^+\d]/g, '')}`}>{job.customer_phone}</a></>}</p><div className="advisor-job-specs">{displayValue(spec.width_cm) && displayValue(spec.height_cm) && <span>Medidas <b>{displayValue(spec.width_cm)} × {displayValue(spec.height_cm)} cm</b></span>}{textValue(spec.material) && <span>Material <b>{textValue(spec.material)}</b></span>}{textValue(spec.finish) && <span>Acabado <b>{textValue(spec.finish)}</b></span>}{spec.site_visit_required === true && <span>Visita de medidas requerida</span>}{spec.installation_required === true && <span>Incluye instalación</span>}</div>{textValue(spec.description) && <p className="advisor-job-description">{textValue(spec.description)}</p>}</div>
-          <div className="advisor-job-progress"><div><span>Etapa actual</span><b>{step?.title || 'Sin etapas configuradas'}</b><small>{step?.areas?.name || 'Área por asignar'} · {step ? statusLabels[step.status] || step.status : 'Ruta por revisar'}</small></div><div><span>Avance</span><b>{completed} / {stages.filter(item => item.status !== 'cancelled').length}</b><small>etapas completadas</small></div><div><span>Entrega prevista</span><b className={overdue ? 'is-overdue' : ''}>{dayLabel(job.due_at)}</b></div></div>
+          <div className="advisor-job-progress"><div><span>Etapa actual</span><b>{step?.title || 'Sin etapas configuradas'}</b><small>{step?.areas?.name || 'Área por asignar'} · {step ? statusLabels[step.status] || step.status : 'Ruta por revisar'}</small></div><div><span>Avance</span><b>{completed} / {nonCancelled.length}</b><small>etapas completadas</small></div><div><span>Siguiente acción</span><b className={overdue ? 'is-overdue' : ''}>{command.nextAction.label}</b><small>{dayLabel(job.due_at)}</small></div></div>
           <div className="advisor-job-actions">
             {job.status !== 'cancelled' && (
               <button
