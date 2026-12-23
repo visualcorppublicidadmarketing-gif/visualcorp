@@ -3,6 +3,7 @@ import { ArrowUpRight, Search } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { NumberTicker } from '../../components/magicui/NumberTicker';
 import { SpotlightLayer, clearSpotlight, updateSpotlight } from '../../components/ui/MagicComponents';
+import { MyDayInboxPanel } from './MyDayInboxPanel';
 import './operations-overview.css';
 
 export type OperationsFlowTab = 'cash' | 'returns' | 'transfers' | 'production' | 'quotes';
@@ -116,6 +117,13 @@ export function OperationsOverview({ metrics, items, branches, hasData, onOpenFl
       </div>
       <span className="op-overview-live"><i aria-hidden="true"/> Vista general de flujos</span>
     </div>
+
+    {hasData && (
+      <MyDayInboxPanel
+        queueItems={items}
+        onOpenQueueItem={(tab, id) => onOpenFlow(tab as OperationsQueueTab, id)}
+      />
+    )}
 
     {!hasData ? <div className="op-overview-unavailable" role="status">
       <div><b>Resumen temporalmente no disponible</b><span>No se pudieron confirmar los datos de los flujos. Actualiza para volver a intentarlo.</span></div>
