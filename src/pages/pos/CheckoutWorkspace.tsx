@@ -1,5 +1,6 @@
 import { ProductRateStrip } from './components/ProductRateStrip';
 import { matchesRate, rateTier, type RateFilter } from '../../lib/rateFilter';
+import { resolveCustomerPricingForCart } from '../admin/customerIntelligenceModel';
 import { useCommercialStock } from '../../app/useCommercialStock';
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
@@ -2119,7 +2120,36 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
     setShowLocationPicker(false);setCheckoutStep(step);setMobileSummaryOpen(false);
   };
   const updateCustomerQuery=(value)=>{const trimmed=value.trim();const identityOnly=/^[\d\s+().-]+$/.test(trimmed)||trimmed.includes('@');setSelectedCustomerSnapshot(null);setCustomerSearchLimit(8);setCustomerQuery(value);setForm((current)=>({...current,customerId:'',customer:identityOnly?'':value,customerPhone:'',customerEmail:'',customerDocumentReference:''}));};
-  const choosePOSCustomer=(customer)=>{setSelectedCustomerSnapshot(customer||null);setForm((current)=>({...current,customerId:customer?.id||'',customer:customer?.name||'',customerPhone:customer?.phone||'',customerEmail:customer?.email||'',customerDocumentReference:customer?.documentReference||''}));setCustomerQuery(customer?.name||'');};
+  const choosePOSCustomer=(customer)=>{
+    setSelectedCustomerSnapshot(customer||null);
+    setForm((current)=>({...current,customerId:customer?.id||'',customer:customer?.name||'',customerPhone:customer?.phone||'',customerEmail:customer?.email||'',customerDocumentReference:customer?.documentReference||''}));
+    setCustomerQuery(customer?.name||'');
+    const isCorporate=Boolean(customer?.is_corporate||customer?.isCorporate||(Array.isArray(customer?.tags)&&customer.tags.includes('corporativo')));
+    const productById=new Map((data.catalog||[]).map((p:any)=>[String(p.id),p]));
+    const pricingPlan=resolveCustomerPricingForCart({
+      isCorporate,
+      lines:cart.map((line:any)=>{
+        const prod:any=line.productId?productById.get(String(line.productId)):null;
+        const hasCorp=Boolean(prod&&(Number(prod.corporatePrice)>0||(prod.tiers||[]).some((t:any)=>Number(t.corporate_unit_price)>0)));
+        return {key:String(line.key),productId:line.productId,pricingTier:line.pricingTier||'pvp',customUnitPriceApplied:Boolean(line.customUnitPriceApplied),hasCorporatePrice:hasCorp};
+      }),
+    });
+    setCartPriceTier(pricingPlan.defaultTier);
+    if(isCorporate&&pricingPlan.updatedKeys.length>0){
+      const updateSet=new Set(pricingPlan.updatedKeys);
+      setCart((current:any[])=>current.map((line:any)=>{
+        if(!updateSet.has(String(line.key)))return line;
+        const prod:any=productById.get(String(line.productId));
+        if(!prod)return line;
+        const calc=calculatePOSLine({product:prod,mode:line.mode||'quantity',quantity:Number(line.quantity||1),widthCm:Number(line.widthCm||100),heightCm:Number(line.heightCm||100),tier:'corporativo',optionChoice:line.optionChoice||''});
+        if(!calc||!Number.isFinite(calc.unitPrice)||calc.unitPrice<=0)return line;
+        return {...line,pricingTier:'corporativo',pricingTierLabel:'Corporativo',unitPrice:calc.unitPrice,total:Math.max(0,Number(calc.total||0))};
+      }));
+      flash(`Cliente corporativo: ${pricingPlan.updatedKeys.length} ${pricingPlan.updatedKeys.length===1?'línea actualizada':'líneas actualizadas'} a tarifa Corporativo${pricingPlan.fallbackPvpKeys.length?` (${pricingPlan.fallbackPvpKeys.length} sin tarifa corporativa mantienen PVP)`:''}.`);
+    } else if(isCorporate){
+      flash(`Tarifa Corporativo activada para este cliente${pricingPlan.fallbackPvpKeys.length?` (${pricingPlan.fallbackPvpKeys.length} ${pricingPlan.fallbackPvpKeys.length===1?'línea mantiene':'líneas mantienen'} PVP por no tener precio corporativo)`:''}.`);
+    }
+  };
   const parkCurrentOrder=async()=>{
     if(!user||!organizationId||parking)return;
     if(saleAssets.length){flash('Esta orden tiene adjuntos guardados solo en este navegador. Las órdenes en espera no sincronizan esos archivos; quítalos antes de aparcar o confirma la venta para vincularlos.');return;}

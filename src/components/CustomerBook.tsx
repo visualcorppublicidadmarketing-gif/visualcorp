@@ -23,6 +23,8 @@ import {
   X,
 } from 'lucide-react';
 import { withCommercialBalances } from '../lib/commercialBalances';
+import { CustomerIntelligencePanel } from '../pages/admin/CustomerIntelligencePanel';
+import { computeCustomerIntelligence } from '../pages/admin/customerIntelligenceModel';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useWorkspace, formatDate, formatMoney } from '../app/workspace';
 import { useAuth } from '../auth/AuthProvider';
@@ -234,7 +236,9 @@ export function CustomerBook() {
   const { data, add, update, flash } = useWorkspace();
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedCustomerId = searchParams.get('cliente') || '';
-  const { organizationId, user, hasPermission } = useAuth();
+  const { organizationId, user, roles, hasPermission } = useAuth();
+  const canManageCorporate = roles.some((role) => ['owner', 'admin', 'manager'].includes(role));
+  const [savingCorporate, setSavingCorporate] = useState(false);
   const canEdit = hasPermission('crm', 'edit');
   const canViewSales = hasPermission('sales', 'view');
   const canViewQuotes = hasPermission('quotes', 'view');
@@ -855,6 +859,81 @@ export function CustomerBook() {
               </Link>
             </div>
           </div>
+
+          <CustomerIntelligencePanel
+            key={selectedCustomer.id}
+            canManageCorporate={canManageCorporate}
+            saving={savingCorporate}
+            summary={computeCustomerIntelligence({
+              customerId: selectedCustomer.id,
+              customerName: selectedCustomer.name,
+              isCorporate: Boolean(
+                (selectedCustomer as any).is_corporate
+                || (selectedCustomer as any).isCorporate
+                || (selectedCustomer.tags || []).includes('corporativo'),
+              ),
+              customerType: (selectedCustomer as any).customer_type || (selectedCustomer.preferences as any)?.customer_type || null,
+              businessCategory: (selectedCustomer as any).business_category || (selectedCustomer.preferences as any)?.business_category || null,
+              today: new Date().toISOString().slice(0, 10),
+              sales: sales.map((s: any) => ({
+                id: s.id,
+                saleCode: s.sale_code || null,
+                status: s.status || 'confirmed',
+                createdAt: s.created_at,
+                netTotalCents: Math.round(Number(s.total || 0) * 100),
+                lines: (s.sale_lines || []).map((l: any) => ({
+                  productKey: l.catalog_product_id || l.variant_id || l.sku_snapshot || l.description_snapshot,
+                  label: l.description_snapshot || 'Producto',
+                  quantity: Number(l.quantity || 0),
+                  netCents: Math.round(Number(l.line_total || 0) * 100),
+                })),
+              })),
+            })}
+            onSaveClassification={async (patch) => {
+              if (!supabase || !canManageCorporate) return;
+              setSavingCorporate(true);
+              try {
+                const { error } = await supabase.rpc('set_customer_corporate_status', {
+                  p_customer_id: selectedCustomer.id,
+                  p_is_corporate: patch.isCorporate,
+                  p_customer_type: patch.customerType,
+                  p_business_category: patch.businessCategory,
+                });
+                if (error) {
+                  // Fallback when migration is not yet applied: persist tag + preferences safely
+                  const nextTags = patch.isCorporate
+                    ? [...new Set([...(selectedCustomer.tags || []), 'corporativo'])]
+                    : (selectedCustomer.tags || []).filter((t: string) => t !== 'corporativo');
+                  const nextPrefs = {
+                    ...(selectedCustomer.preferences || {}),
+                    customer_type: patch.customerType,
+                    business_category: patch.businessCategory,
+                  };
+                  const { error: updateError } = await supabase
+                    .from('customers')
+                    .update({ tags: nextTags, preferences: nextPrefs })
+                    .eq('id', selectedCustomer.id);
+                  if (updateError) throw updateError;
+                  setRemoteCustomers((prev) => prev.map((c) => c.id === selectedCustomer.id ? { ...c, tags: nextTags, preferences: nextPrefs } : c));
+                } else {
+                  setRemoteCustomers((prev) => prev.map((c) => c.id === selectedCustomer.id ? {
+                    ...c,
+                    is_corporate: patch.isCorporate,
+                    customer_type: patch.customerType,
+                    business_category: patch.businessCategory,
+                    tags: patch.isCorporate
+                      ? [...new Set([...(c.tags || []), 'corporativo'])]
+                      : (c.tags || []).filter((t: string) => t !== 'corporativo'),
+                  } : c));
+                }
+                flash(patch.isCorporate ? 'Cliente marcado como Corporativo.' : 'Etiqueta Corporativo retirada.');
+              } catch (err) {
+                flash(err instanceof Error ? err.message : 'No se pudo actualizar el cliente.');
+              } finally {
+                setSavingCorporate(false);
+              }
+            }}
+          />
 
           <div className="customer-summary-grid customer-summary-grid-6">
             <article className="panel customer-summary-card">
