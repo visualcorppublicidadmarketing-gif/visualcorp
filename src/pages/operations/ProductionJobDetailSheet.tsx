@@ -8,6 +8,8 @@
  */
 
 import { DesignSaleBrief } from './DesignSaleBrief';
+import { OrderCommandHeader } from './OrderCommandHeader';
+import { resolveOrderCommandSummary, type OrderDesignStatus, type OrderSectionId } from './orderNextActionModel';
 import { DesignWorkflowPanel } from './DesignWorkflowPanel';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -1245,8 +1247,78 @@ export function ProductionJobDetailSheet({
                 unassigned={contextAreaCode === 'DIS' && selectedStep?.status === 'in_progress' && !selectedStep.assigned_to} />
             )}
           {/* ESTADO 4: FICHA COMPLETA */}
-          {!loading && !unauthorizedMessage && !loadError && job && (
+          {!loading && !unauthorizedMessage && !loadError && job && (() => {
+            const nonCancelledSteps = steps.filter((s) => s.status !== 'cancelled');
+            const completedSteps = nonCancelledSteps.filter((s) => s.status === 'completed').length;
+            const activeStage = currentStage(steps);
+            const hasBlockedStep = steps.some((s) => s.status === 'blocked');
+            const resolvedDesignStatus: OrderDesignStatus = (() => {
+              if (!job.approval_required && !job.design_entered_at) return 'none';
+              if (job.artwork_review_status === 'approved' || job.design_status === 3 || job.design_status === 4) return 'approved';
+              if (job.artwork_review_status === 'awaiting_review' || job.design_status === 2) return 'awaiting_review';
+              if (job.artwork_review_status === 'changes_requested') return 'changes_requested';
+              return 'in_design';
+            })();
+            const isOverdue = Boolean(job.due_at && !['completed', 'cancelled'].includes(job.status) && new Date(job.due_at).getTime() < Date.now());
+            const commandSummary = resolveOrderCommandSummary({
+              id: job.id,
+              orderCode: job.sale_code || job.workflow_code || job.id.slice(0, 8),
+              customerName: job.customer_name,
+              dueAt: job.due_at,
+              isOverdue,
+              payment: {
+                hasBalanceFlag: Boolean(job.balance_due),
+                canCollect: Boolean(perms.canEditSales),
+              },
+              design: {
+                status: resolvedDesignStatus,
+                canApprove: Boolean(canReviewArtwork || perms.canCoordinate || canEditSelectedSpec),
+                canDeliverArt: Boolean(perms.canActInArea('DIS') && perms.canEditWorkshop),
+              },
+              production: {
+                status: hasBlockedStep ? 'blocked' : job.status,
+                currentStageTitle: activeStage?.title || null,
+                currentAreaName: activeStage?.area?.name || null,
+                completedSteps,
+                totalSteps: nonCancelledSteps.length,
+                blocked: hasBlockedStep,
+                canAdvance: Boolean(canChangeSelected || perms.canCoordinate),
+              },
+              delivery: {
+                fulfillmentStatus: job.fulfillment_status || null,
+                dueAt: job.due_at,
+                isOverdue,
+                canDeliver: Boolean(canManageFulfillment),
+              },
+            });
+            const handleCommandAction = (section: OrderSectionId) => {
+              if (section === 'delivery') {
+                const node = deliverySectionRef.current;
+                if (node) {
+                  node.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                  node.focus({ preventScroll: true });
+                }
+                return;
+              }
+              if (section === 'design') {
+                const designStep = steps.find((s) => s.step_key === 'design');
+                if (designStep) {
+                  setSelectedStepId(designStep.id);
+                  onSelectStep?.(designStep.id);
+                }
+                return;
+              }
+              if (section === 'production') {
+                if (activeStage) {
+                  setSelectedStepId(activeStage.id);
+                  onSelectStep?.(activeStage.id);
+                }
+                return;
+              }
+            };
+            return (
             <div className="pj-detail">
+              <OrderCommandHeader summary={commandSummary} onAction={handleCommandAction} />
               {job.design_entered_at && (contextAreaCode === 'DIS' || contextAreaCode === 'ASE') && (
                 <DesignSaleBrief key={job.id} jobId={job.id} refresh={refreshRevision} />
               )}
@@ -2597,7 +2669,8 @@ export function ProductionJobDetailSheet({
                 </p>
               )}
             </div>
-          )}
+            );
+          })()}
         </div>
       </Sheet>
       {open && job && job.id === jobId && orderDocumentId === job.id && !unauthorizedMessage && !loadError && (
