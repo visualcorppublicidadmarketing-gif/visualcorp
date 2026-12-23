@@ -54,6 +54,11 @@ function classify(target: Element): CursorMode | null {
 }
 
 export function GlobalCursor({ orbit = true }: { orbit?: boolean }) {
+  const { pathname } = useLocation();
+  return /^\/operaciones\/pos(?:\/|$)/.test(pathname) ? null : <BrandCursor orbit={orbit} />;
+}
+
+function BrandCursor({ orbit }: { orbit: boolean }) {
   const { key } = useLocation();
   const [portalRoot, setPortalRoot] = useState<HTMLElement>(document.body);
   const cursorRef = useRef<HTMLDivElement>(null);
