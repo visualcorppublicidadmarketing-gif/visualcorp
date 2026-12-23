@@ -1,8 +1,9 @@
 import { ProductRateStrip } from './components/ProductRateStrip';
 import { matchesRate, rateTier, type RateFilter } from '../../lib/rateFilter';
 import { resolveCustomerPricingForCart } from '../admin/customerIntelligenceModel';
+import { POSFastSellAssist } from './POSFastSellAssist';
 import { useCommercialStock } from '../../app/useCommercialStock';
-import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowDownRight, ArrowUpRight, BadgeCheck, Boxes, BriefcaseBusiness, CalendarDays, ChartNoAxesCombined, Check, CheckCircle2, ChevronDown, ChevronRight, CircleHelp, ClipboardList, Copy, Database, FileText, Globe2, History, Image, LayoutDashboard, Link2, LogOut, Megaphone, Menu, Minus, Package, Pencil, Plus, Route, Ruler, Search, Settings2, ShoppingBag, ShoppingCart, Sparkles, Store, Tag, Trash2, TriangleAlert, Truck, Users, Wallet, X } from 'lucide-react';
 import { AppFrame, PageHeading, StatCard } from '../../app/layout';
@@ -1660,7 +1661,10 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
     isPOSServiceProduct(product)===(kind==='service')&&(product.mode==='area'?'area':'quantity')===mode).length),[data.catalog]);
   const modeCatalog=useMemo(()=>catalogKindProducts.filter(product=>(product.mode==='area'?'area':'quantity')===cartMode),[catalogKindProducts,cartMode]);
   const productSearchContextCatalog=useMemo(()=>catalogSearchAll?data.catalog:modeCatalog,[catalogSearchAll,data.catalog,modeCatalog]);
-  const searchCatalog=useMemo(()=>selectPOSSearchProducts<any>(data.catalog,productSearchContextCatalog,cartSearch),[data.catalog,productSearchContextCatalog,cartSearch]);
+  const [poNumber, setPoNumber] = useState('');
+  const [poPaymentTerms, setPoPaymentTerms] = useState('');
+  const deferredCartSearch = useDeferredValue(cartSearch);
+  const searchCatalog=useMemo(()=>selectPOSSearchProducts<any>(data.catalog,productSearchContextCatalog,deferredCartSearch),[data.catalog,productSearchContextCatalog,deferredCartSearch]);
   const cartFamilies=useMemo(()=>[...new Set<string>(searchCatalog.map(product=>String(product.family||'')).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'es')),[searchCatalog]);
   const canViewPOSSales=hasPermission('sales','view');
   const canManageBackorders=hasPermission('purchases','edit');
@@ -1789,7 +1793,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
     const codes=links.flatMap(link=>(inventoryByVariant.get(link.inventory_variant_id)||[]).filter(stock=>stock.location===(link.location_code||'MAIN')).flatMap(stock=>[stock.sku,stock.variantSku].filter(Boolean)));
     return [product.id,[...new Set([...codes,...(product.customOptions?.quantity_pricing?.legacy_skus||[])])]];
   })),[data.catalog,linksByProduct,inventoryByVariant]);
-  const stockByProduct=useMemo(()=>Object.fromEntries(searchCatalog.map(product=>{
+  const stockByProduct=useMemo(()=>Object.fromEntries(data.catalog.map(product=>{
     const links=linksByProduct.get(product.id)||[];
     if(!links.length)return [product.id,'Sin vínculo de inventario'];
     const stocks=links.map((link)=>getPOSLinkedVariantStock(link,commercialInventory));
@@ -1799,7 +1803,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
     if(!counted.length)return [product.id,links.length>1?`${links.length} variantes · conteo pendiente`:'Disponibilidad por confirmar'];
     if(links.length>1&&counted.length<links.length)return [product.id,`Total parcial ${available} ${unit} · ${links.length-counted.length} variante(s) sin conteo`];
     return [product.id,links.length>1?`Total por ${links.length} variantes: ${available} ${unit}`:`Disponible: ${available} ${unit}`];
-  })),[searchCatalog,linksByProduct,commercialInventory]);
+  })),[data.catalog,linksByProduct,commercialInventory]);
   const stockMetaByProduct=useMemo<Record<string,POSStockSemanticMeta>>(()=>Object.fromEntries(data.catalog.map(product=>{
     const links=linksByProduct.get(product.id)||[];
     if(!links.length){
@@ -3606,6 +3610,24 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
               <span>Lectura rápida SKU</span>
               <small>Agrega +1 directo solo si el código es único y sin opciones</small>
             </label>
+            <POSFastSellAssist
+              selectedProductName={selectedCartProduct?.name || ''}
+              isCorporateCustomer={Boolean(selectedCustomerSnapshot?.is_corporate || selectedCustomerSnapshot?.isCorporate || (Array.isArray(selectedCustomerSnapshot?.tags) && selectedCustomerSnapshot.tags.includes('corporativo')))}
+              poNumber={poNumber}
+              paymentTerms={poPaymentTerms}
+              onPoChange={(patch) => {
+                if (patch.poNumber !== undefined) setPoNumber(patch.poNumber);
+                if (patch.paymentTerms !== undefined) setPoPaymentTerms(patch.paymentTerms);
+              }}
+              onApplyWhatsAppDraft={(draft) => {
+                if (draft.productKeyword) setCartSearch(draft.productKeyword);
+                if (draft.quantity > 0) setCartQuantity(String(draft.quantity));
+                if (draft.widthCm) setCartWidthCm(String(draft.widthCm));
+                if (draft.heightCm) setCartHeightCm(String(draft.heightCm));
+                flash(`Borrador cargado: ${draft.quantity} × ${draft.productKeyword || 'producto'}${draft.widthCm && draft.heightCm ? ` (${draft.widthCm}×${draft.heightCm} cm)` : ''}. Revisa y confirma.`);
+              }}
+              onSearchAccessory={(q) => setCartSearch(q)}
+            />
             <POSProductSearch
               rateFilter={rateFilter} onRateChange={setRateFilter}
               contextKey={catalogSearchAll ? 'all' : catalogKind + ':' + cartMode}
