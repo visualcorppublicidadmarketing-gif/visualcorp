@@ -282,3 +282,14 @@
     rotate: 235deg;
   }
 }
+
+/* POS uses scoped cursor styling. Avoid changing attributes on every
+   product tile as the pointer travels across the catalog. */
+@media (any-hover: hover) and (any-pointer: fine) and (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .pos-performance :where(*):not(:where(input, textarea, select, [contenteditable]:not([contenteditable="false"]), iframe, object, embed, canvas, video[controls], [role="slider"], [draggable="true"], :disabled, [aria-disabled="true"], [data-native-cursor], :popover-open)):not(:where(input *, textarea *, select *, [contenteditable]:not([contenteditable="false"]) *, [data-native-cursor] *, :disabled *, [aria-disabled="true"] *)) {
+    cursor: none !important;
+  }
+  .pos-performance :where(input, textarea, select, [contenteditable]:not([contenteditable="false"]), iframe, object, embed, canvas, video[controls], [role="slider"], [draggable="true"], :disabled, [aria-disabled="true"], [data-native-cursor]) {
+    cursor: revert !important;
+  }
+}
