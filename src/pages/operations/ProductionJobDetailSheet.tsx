@@ -9,6 +9,7 @@
 
 import { DesignSaleBrief } from './DesignSaleBrief';
 import { OrderCommandHeader } from './OrderCommandHeader';
+import { JobReadinessAndProfitPanel } from './JobReadinessAndProfitPanel';
 import { resolveOrderCommandSummary, type OrderDesignStatus, type OrderSectionId } from './orderNextActionModel';
 import { DesignWorkflowPanel } from './DesignWorkflowPanel';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
@@ -1319,6 +1320,10 @@ export function ProductionJobDetailSheet({
             return (
             <div className="pj-detail">
               <OrderCommandHeader summary={commandSummary} onAction={handleCommandAction} />
+              <JobReadinessAndProfitPanel
+                materialName={typeof job.specifications?.material === 'string' ? job.specifications.material : null}
+                canViewCosts={auth.hasPermission('inventory_costs', 'view_costs')}
+              />
               {job.design_entered_at && (contextAreaCode === 'DIS' || contextAreaCode === 'ASE') && (
                 <DesignSaleBrief key={job.id} jobId={job.id} refresh={refreshRevision} />
               )}

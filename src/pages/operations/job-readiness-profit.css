@@ -1,0 +1,152 @@
+.job-rp {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.job-rp-card {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+  color: var(--ink);
+  min-width: 0;
+}
+
+.job-rp-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+}
+
+.job-rp-head h4 {
+  margin: 0;
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.job-rp-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.job-rp-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
+  font-size: 0.8rem;
+}
+
+.job-rp-list li:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.job-rp-list span {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.job-rp-list small {
+  color: var(--muted);
+  font-size: 0.74rem;
+}
+
+.job-rp-list strong {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.job-rp-list li.is-shortage strong {
+  color: #b91c1c;
+}
+
+.job-rp-list li.is-low strong {
+  color: #b45309;
+}
+
+.job-rp-list li.is-ok strong {
+  color: #047857;
+}
+
+.job-rp-note {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.job-rp-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--orange);
+  border-radius: 8px;
+  color: var(--ink);
+  font-size: 0.78rem;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.job-rp-link:focus-visible {
+  outline: 2px solid var(--orange);
+  outline-offset: 2px;
+}
+
+.job-rp-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+  margin: 0;
+}
+
+.job-rp-metrics div {
+  display: grid;
+  gap: 2px;
+}
+
+.job-rp-metrics dt {
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+
+.job-rp-metrics dd {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.job-rp-metrics dd small {
+  margin-left: 6px;
+  font-size: 0.74rem;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.job-rp-metrics div.is-loss dd {
+  color: #b91c1c;
+}
+
+.job-rp-metrics div.is-gain dd {
+  color: #047857;
+}
