@@ -9,7 +9,7 @@
 
 import { DesignSaleBrief } from './DesignSaleBrief';
 import { DesignWorkflowPanel } from './DesignWorkflowPanel';
-import { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -81,6 +81,7 @@ export interface ProductionJobDetailSheetProps {
   jobId: string | null;
   stepId?: string | null;
   contextAreaCode?: AreaCode | string | null;
+  initialFocus?: 'default' | 'delivery';
   onClose: () => void;
   onChanged?: () => Promise<void> | void;
   onSelectStep?: (stepId: string) => void;
@@ -242,10 +243,12 @@ export function ProductionJobDetailSheet({
   jobId,
   stepId: initialStepId,
   contextAreaCode,
+  initialFocus = 'default',
   onClose,
   onChanged,
   onSelectStep,
 }: ProductionJobDetailSheetProps) {
+  const deliverySectionRef = useRef<HTMLElement | null>(null);
   const auth = useAuth();
   const { user, organizationId, designGroups } = auth;
   const confirm = useConfirm();
@@ -263,6 +266,14 @@ export function ProductionJobDetailSheet({
 
   // Estados de carga y error
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (!open || initialFocus !== 'delivery' || loading) return;
+    const node = deliverySectionRef.current;
+    if (!node) return;
+    node.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    node.focus({ preventScroll: true });
+  }, [open, initialFocus, loading, job?.id]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [unauthorizedMessage, setUnauthorizedMessage] = useState<string | null>(null);
   const [refreshRevision, setRefreshRevision] = useState(0);
@@ -2400,7 +2411,7 @@ export function ProductionJobDetailSheet({
 
                 {/* CIERRE DE TRABAJO COMPLETO SIN LOTES */}
                 {canManageFulfillment && !productionLots.length && job.status === 'completed' && (
-                  <section className="pj-fulfillment">
+                  <section ref={deliverySectionRef} className="pj-fulfillment" tabIndex={-1}>
                     <div>
                       <span className="pj-artwork-eyebrow">CIERRE Y ENTREGA</span>
                       <h4>

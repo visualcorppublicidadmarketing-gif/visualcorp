@@ -47,6 +47,7 @@ import { AdvisorIncomeEntry } from './AdvisorIncomeEntry';
 import { OperationsFinanceControls } from './OperationsFinanceControls';
 import { FleetConsumablesAndCostPanel } from '../../features/tools/printer-remote/FleetConsumablesAndCostPanel';
 import { FinanceSalesInsights } from './FinanceSalesInsights';
+import { PermanentReceivablesPanel } from './PermanentReceivablesPanel';
 import { FinanceCashRegisters } from './FinanceCashRegisters';
 import { AdvisorFinance } from './AdvisorFinance';
 import { netSaleAmount } from './financeSales';
@@ -2191,6 +2192,43 @@ export function OperationsFinance() {
     {/* TAB: CARTERA OR TODO */}
     {(activeTab === 'cartera' || activeTab === 'todo') && (
       <>
+        {!saleReturnsError && (
+          <PermanentReceivablesPanel
+            rows={openReceivables.map(({ sale, adjustedTotal, returnedValue, settledRefund, pendingRefund, collected, balance, customerCredit }) => {
+              let lastPaymentAt: string | null = null;
+              for (const p of payments) {
+                if (p.sale_id !== sale.id) continue;
+                if (!lastPaymentAt || p.created_at > lastPaymentAt) lastPaymentAt = p.created_at;
+              }
+              return {
+                id: sale.id,
+                sale_code: sale.sale_code,
+                customer_id: sale.customer_id,
+                customer_name: sale.customers?.full_name || null,
+                customer_phone: sale.customers?.phone || null,
+                branch_id: sale.branch_id,
+                branch_name: branchName(sale.branch_id),
+                advisor_id: sale.advisor_id,
+                advisor_name: personName(sale.advisor_id),
+                created_at: sale.created_at,
+                adjusted_total: adjustedTotal,
+                returned_value: returnedValue,
+                settled_refund: settledRefund,
+                pending_refund: pendingRefund,
+                collected,
+                balance,
+                customer_credit: customerCredit,
+                last_payment_at: lastPaymentAt,
+              };
+            })}
+            today={businessToday}
+            branchId={branch}
+            advisorId={advisor}
+            canSeeCrm={canSeeCrm}
+            canRecordPayment={canEditSales || canManageCashRegisters}
+            onPaymentRecorded={() => triggerFinanceRefresh('Abono registrado y cartera actualizada.')}
+          />
+        )}
         <section className="panel op-finance-receivables" aria-labelledby="op-finance-receivables-title">
           <div className="panel-heading"><div><span className="eyebrow">POS → DEVOLUCIONES → FINANZAS → CRM · SALDOS ABIERTOS</span><h2 id="op-finance-receivables-title">Antigüedad de saldos por cobrar</h2><p className="op-finance-cost-note">La venta se ajusta por el valor de artículos devueltos. Solo los reembolsos liquidados reducen el cobro neto. El filtro de mes y medio de pago no aplica; se usan asesora y sucursal.</p></div><div className="op-finance-heading-actions"><button className="button button-outline" onClick={downloadReceivablesCsv} disabled={!openReceivables.length || !!saleReturnsError}><Download size={15}/> Exportar saldos CSV</button><a className="button button-outline" href="/operaciones/pos">Abrir POS <ArrowUpRight size={15}/></a>{canSeeCrm && <a className="button button-outline" href="/operaciones/clientes">Abrir CRM <ArrowUpRight size={15}/></a>}</div></div>
           {saleReturnsError && <p className="op-finance-cost-error" role="alert">{saleReturnsError}</p>}

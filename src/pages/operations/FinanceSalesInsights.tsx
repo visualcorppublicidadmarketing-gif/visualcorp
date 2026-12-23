@@ -1,7 +1,8 @@
 import { FinancialReportButton } from '../../components/FinancialReportDocument';
 import React, { useMemo, useState } from 'react';
-import { Banknote, ChartNoAxesCombined, Clock3, Package, TrendingUp } from 'lucide-react';
+import { Banknote, BriefcaseBusiness, ChartNoAxesCombined, Clock3, Package, Star, TrendingUp } from 'lucide-react';
 import { netSaleAmount } from './financeSales';
+import { computeFinanceRankings, type RankingDirection, type RankingMetric } from './financeRankingsModel';
 import './finance-sales-insights.css';
 
 const TIME_ZONE = 'America/Guayaquil';
@@ -46,10 +47,14 @@ type Props = {
   saleLineCostSnapshots: any[];
   saleLineCostsError: string;
   canViewProductMargins: boolean;
+  jobs?: any[];
 };
 
-export function FinanceSalesInsights({ today, month, monthSales, currentWeekSales, returnsBySale, saleReturns, saleReturnsError, saleLinesError, saleLineCostSnapshots, saleLineCostsError, canViewProductMargins }: Props) {
+export function FinanceSalesInsights({ today, month, monthSales, currentWeekSales, returnsBySale, saleReturns, saleReturnsError, saleLinesError, saleLineCostSnapshots, saleLineCostsError, canViewProductMargins, jobs = [] }: Props) {
   const [productSort, setProductSort] = useState<'quantity' | 'revenue' | 'margin'>('quantity');
+  const [rankingMetric, setRankingMetric] = useState<RankingMetric>('revenue');
+  const [rankingDirection, setRankingDirection] = useState<RankingDirection>('top');
+  const [rankingPeriod, setRankingPeriod] = useState<'month' | 'week'>('month');
   const insights = useMemo(() => {
     const daily = Array.from({ length: monthDays(month) }, (_, index) => {
       const date = `${month}-${String(index + 1).padStart(2, '0')}`;
@@ -189,6 +194,25 @@ export function FinanceSalesInsights({ today, month, monthSales, currentWeekSale
         ? Number(right.margin) - Number(left.margin) || right.units - left.units
         : right.amount - left.amount || right.units - left.units), [insights.products, productSort]);
 
+  const rankings = useMemo(() => computeFinanceRankings({
+    sales: rankingPeriod === 'week' ? currentWeekSales : monthSales,
+    saleReturns,
+    saleLineCostSnapshots,
+    jobs,
+    metric: rankingMetric,
+    direction: rankingDirection,
+    canViewProductMargins: canViewProductMargins && !saleLinesError && !saleLineCostsError && !saleReturnsError,
+    limit: 10,
+  }), [rankingPeriod, currentWeekSales, monthSales, saleReturns, saleLineCostSnapshots, jobs, rankingMetric, rankingDirection, canViewProductMargins, saleLinesError, saleLineCostsError, saleReturnsError]);
+  const maxRankingValue = useMemo(() => {
+    if (!rankings.items.length) return 1;
+    return Math.max(1, ...rankings.items.map((item) => {
+      if (rankingMetric === 'units') return item.units;
+      if (rankingMetric === 'margin') return Math.abs(item.marginCents ?? 0);
+      return item.netRevenueCents;
+    }));
+  }, [rankings.items, rankingMetric]);
+
   return <section className="panel finance-sales-insights" aria-labelledby="finance-sales-insights-title">
     <div className="panel-heading">
       <div><span className="eyebrow">VENTAS · TENDENCIAS DEL POS</span><h2 id="finance-sales-insights-title">Ritmo de ventas</h2>
@@ -240,16 +264,63 @@ export function FinanceSalesInsights({ today, month, monthSales, currentWeekSale
         </div>}
       </article>
       <article className="finance-sales-card finance-sales-products">
-        <div className="finance-sales-card-heading"><Package size={16} aria-hidden="true"/><h3>Productos más vendidos por asesora</h3></div>
-        <div className="finance-sales-product-ranks" role="group" aria-label="Ordenar productos por métrica">
-          <button type="button" className={productSort === 'quantity' ? 'active' : ''} aria-pressed={productSort === 'quantity'} onClick={() => setProductSort('quantity')}><Package size={13}/> Cantidad</button>
-          <button type="button" className={productSort === 'revenue' ? 'active' : ''} aria-pressed={productSort === 'revenue'} onClick={() => setProductSort('revenue')}><Banknote size={13}/> Facturación neta</button>
-          {canViewProductMargins && <button type="button" className={productSort === 'margin' ? 'active' : ''} aria-pressed={productSort === 'margin'} onClick={() => setProductSort('margin')}><TrendingUp size={13}/> Margen bruto real</button>}
+        <div className="finance-sales-card-heading"><Package size={16} aria-hidden="true"/><h3>Top 1–10 y Estrellas</h3></div>
+        <div className="finance-sales-ranking-controls" aria-label="Controles del ranking">
+          <div className="finance-sales-product-ranks" role="group" aria-label="Criterio del ranking">
+            <button type="button" className={rankingMetric === 'units' ? 'active' : ''} aria-pressed={rankingMetric === 'units'} onClick={() => { setRankingMetric('units'); setProductSort('quantity'); }}><Package size={14} aria-hidden="true"/> Unidades</button>
+            <button type="button" className={rankingMetric === 'revenue' ? 'active' : ''} aria-pressed={rankingMetric === 'revenue'} onClick={() => { setRankingMetric('revenue'); setProductSort('revenue'); }}><Banknote size={14} aria-hidden="true"/> Ingresos netos</button>
+            <button type="button" className={rankingMetric === 'jobsRevenue' ? 'active' : ''} aria-pressed={rankingMetric === 'jobsRevenue'} onClick={() => setRankingMetric('jobsRevenue')}><BriefcaseBusiness size={14} aria-hidden="true"/> Trabajos</button>
+            {canViewProductMargins && <button type="button" className={rankingMetric === 'margin' ? 'active' : ''} aria-pressed={rankingMetric === 'margin'} onClick={() => { setRankingMetric('margin'); setProductSort('margin'); }}><TrendingUp size={14} aria-hidden="true"/> Margen bruto</button>}
+          </div>
+          <div className="finance-sales-product-ranks" role="group" aria-label="Orden y periodo">
+            <button type="button" className={rankingDirection === 'top' ? 'active' : ''} aria-pressed={rankingDirection === 'top'} onClick={() => setRankingDirection('top')}>Top 1–10</button>
+            <button type="button" className={rankingDirection === 'lowest' ? 'active' : ''} aria-pressed={rankingDirection === 'lowest'} onClick={() => setRankingDirection('lowest')}>Menor ingreso</button>
+            <button type="button" className={rankingPeriod === 'month' ? 'active' : ''} aria-pressed={rankingPeriod === 'month'} onClick={() => setRankingPeriod('month')}>Mes</button>
+            <button type="button" className={rankingPeriod === 'week' ? 'active' : ''} aria-pressed={rankingPeriod === 'week'} onClick={() => setRankingPeriod('week')}>Semana</button>
+          </div>
         </div>
-        {saleLinesError ? <p className="finance-sales-empty" role="status">No se puede generar el ranking porque falló la carga de líneas de venta.</p> : saleReturnsError ? <p className="finance-sales-empty" role="status">No se puede ajustar el ranking por devoluciones porque falló la carga.</p> : productSort === 'margin' && saleLineCostsError ? <p className="finance-sales-empty" role="status">No se pudo cargar el costo real de las líneas: {saleLineCostsError}</p> : productSort === 'margin' && !insights.canCalculateMargins ? <p className="finance-sales-empty" role="status">El margen requiere permiso de costos, devoluciones y líneas cargadas correctamente.</p> : productSort === 'margin' && !rankedProducts.length ? <p className="finance-sales-empty" role="status">No hay líneas entregadas con costo real completo para calcular el margen de este periodo.</p> : rankedProducts.length ? <ol>
-          {rankedProducts.slice(0, 5).map((item, index) => <li key={`${item.label}-${item.sku}`}><span className="finance-sales-rank">{index + 1}</span><span className="finance-sales-product-name"><b>{item.label}</b><small>{item.sku ? `${item.sku} · ` : ''}{item.salesCount} {item.salesCount === 1 ? 'venta' : 'ventas'}</small></span><span className="finance-sales-product-units">{item.units.toLocaleString('es-EC')} cant.</span><strong>{productSort === 'margin' ? <>{money(item.margin!)}<small>{item.marginRate === null ? 'Margen % n/d' : `${new Intl.NumberFormat('es-EC',{style:'percent',maximumFractionDigits:1}).format(item.marginRate)} sobre venta neta`}</small></> : money(item.amount)}</strong></li>)}
-        </ol> : <p className="finance-sales-empty">No hay líneas de producto en las ventas confirmadas de este mes.</p>}
-        {productSort === 'margin' ? <p className="finance-sales-note">Margen bruto en líneas entregadas con costo real capturado, menos devoluciones; excluye líneas sin costo real y costos indirectos. Cobertura: {insights.marginCoverage.total ? `${insights.marginCoverage.covered} de ${insights.marginCoverage.total} líneas entregadas (${Math.round(insights.marginCoverage.covered / insights.marginCoverage.total * 100)}%)` : 'sin líneas entregadas con costo en este periodo'}.</p> : <p className="finance-sales-note">{productSort === 'quantity' ? 'Ordenado por cantidad vendida; el valor monetario corresponde a facturación neta por producto.' : 'Ordenado por facturación neta de devoluciones.'} El descuento general se distribuye proporcionalmente; excluye conceptos manuales sin vínculo a producto. Asesora y sucursal siguen los filtros del informe.</p>}
+        {saleLinesError ? <p className="finance-sales-empty" role="status">No se puede generar el ranking porque falló la carga de líneas de venta.</p> : saleReturnsError ? <p className="finance-sales-empty" role="status">No se puede ajustar el ranking por devoluciones porque falló la carga.</p> : rankingMetric === 'margin' && saleLineCostsError ? <p className="finance-sales-empty" role="status">No se pudo cargar el costo real de las líneas: {saleLineCostsError}</p> : rankingMetric === 'margin' && !insights.canCalculateMargins ? <p className="finance-sales-empty" role="status">El margen requiere permiso de costos, devoluciones y líneas cargadas correctamente.</p> : rankingMetric === 'margin' && !rankings.items.length ? <p className="finance-sales-empty" role="status">No hay líneas entregadas con costo real completo para calcular el margen de este periodo.</p> : rankingMetric === 'jobsRevenue' && !jobs.length ? <p className="finance-sales-empty" role="status">No hay trabajos vinculados a líneas de venta en este periodo.</p> : rankings.items.length ? <ol className="finance-sales-ranking-list">
+          {rankings.items.map((item) => {
+            const rawVal = rankingMetric === 'units' ? item.units : rankingMetric === 'margin' ? Math.abs(item.marginCents ?? 0) : item.netRevenueCents;
+            const barRatio = Math.max(0.03, Math.min(1, rawVal / maxRankingValue));
+            return (
+              <li key={item.key} className={item.isStar ? 'is-star' : ''}>
+                <span className="finance-sales-rank-badge">
+                  <span>Top {item.rank}</span>
+                  {item.isStar && <Star size={14} strokeWidth={1.75} className="finance-sales-star-icon" aria-label="Estrella" />}
+                </span>
+                <span className="finance-sales-product-name">
+                  <b>{item.label}</b>
+                  <small>
+                    {item.sku ? `${item.sku} · ` : ''}{item.subtitle}
+                    {item.isLowestRevenue ? ' · Menor ingreso' : ''}
+                    {item.negativeMargin ? ' · Margen negativo' : ''}
+                    {rankingMetric === 'jobsRevenue' && item.missingCost && canViewProductMargins ? ' · Sin dato de costo' : ''}
+                  </small>
+                  <i className="finance-sales-rank-bar" aria-hidden="true">
+                    <b style={{ transform: `scaleX(${barRatio})` }} />
+                  </i>
+                </span>
+                <span className="finance-sales-product-units">{item.units.toLocaleString('es-EC')} cant.</span>
+                <strong>
+                  {rankingMetric === 'margin' ? (
+                    <>
+                      {money((item.marginCents ?? 0) / 100)}
+                      <small>{item.marginRate === null ? 'Margen % n/d' : `${new Intl.NumberFormat('es-EC', { style: 'percent', maximumFractionDigits: 1 }).format(item.marginRate)} sobre venta neta`}</small>
+                    </>
+                  ) : money(item.netRevenueCents / 100)}
+                </strong>
+              </li>
+            );
+          })}
+        </ol> : <p className="finance-sales-empty">No hay actividad confirmada para este criterio y periodo.</p>}
+        <p className="finance-sales-note">
+          {rankingMetric === 'margin'
+            ? `Margen bruto en líneas entregadas con costo real completo, menos devoluciones. Cobertura: ${rankings.marginCoverage.total ? `${rankings.marginCoverage.covered} de ${rankings.marginCoverage.total} líneas (${Math.round(rankings.marginCoverage.covered / rankings.marginCoverage.total * 100)}%)` : 'sin dato de costo en este periodo'}.`
+            : rankingMetric === 'jobsRevenue'
+              ? 'Cada trabajo se asocia una sola vez a su línea de venta para no duplicar ingresos por lotes o etapas.'
+              : 'Estrella marca los tres primeros del criterio y periodo seleccionados. Recálculo dinámico con desempate estable; sucursal y asesora siguen los filtros activos.'}
+        </p>
       </article>
     </div>
   </section>;
