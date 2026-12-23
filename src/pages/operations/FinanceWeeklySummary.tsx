@@ -18,6 +18,7 @@ import {
   normalizePaymentMethod,
   PAYMENT_METHODS,
   summarizeWeeklyAttribution,
+  summarizeWeeklyReconciliation,
   weekdayLabel,
   type PaymentMethodId,
 } from './weeklyFinanceSummaryModel';
@@ -207,6 +208,23 @@ export function FinanceWeeklySummary() {
   const collectedCents = payments.reduce((sum, payment) => sum + payment.amountCents, 0);
   const weeklyAttribution = useMemo(() => summarizeWeeklyAttribution(sales, refunds, weekStart), [sales, refunds, weekStart]);
   const { salesCents, saleCount, refundsCents, refundCount } = weeklyAttribution;
+  const weeklyReconciliation = useMemo(() => summarizeWeeklyReconciliation({
+    sales,
+    payments: allPayments.map((payment) => ({
+      sale_id: payment.sale_id,
+      amount: payment.amount,
+      created_at: payment.created_at,
+    })),
+    adjustments: refunds.map((refund) => ({
+      sale_id: refund.sale_id,
+      amount: refund.amount,
+      occurred_at: refund.settled_at,
+      kind: 'refund_settlement' as const,
+    })),
+    weekStart,
+    historyComplete: false,
+    historyGapReason: 'La consulta semanal muestra únicamente los movimientos del periodo; el saldo inicial requiere consultar el historial completo desde Cartera permanente.',
+  }), [sales, allPayments, refunds, weekStart]);
   const dailyTotals = useMemo(() => weekDays.map((date) => ({
     date,
     cents: payments.filter((payment) => payment.date === date).reduce((sum, payment) => sum + payment.amountCents, 0),
@@ -315,6 +333,49 @@ export function FinanceWeeklySummary() {
           <small>Semana de la venta · asesoría responsable</small>
         </article>
       </motion.div>
+
+      <section className="panel weekly-finance-panel weekly-finance-reconciliation" aria-labelledby="weekly-reconciliation-title">
+        <div className="weekly-finance-panel-heading">
+          <div>
+            <h2 id="weekly-reconciliation-title">Conciliación semanal de cartera</h2>
+            <p className="weekly-finance-footnote">Las ventas conservan su semana de origen; los cobros ingresan en la semana en que se pagan.</p>
+          </div>
+          {weeklyReconciliation.reconciliationPending && (
+            <span className="weekly-finance-pending-tag">Conciliación histórica pendiente</span>
+          )}
+        </div>
+        <div className="weekly-finance-recon-grid">
+          <article>
+            <span>Saldo inicial</span>
+            <b>{weeklyReconciliation.reconciliationPending ? 'Pendiente' : fromCents(weeklyReconciliation.openingBalanceCents)}</b>
+          </article>
+          <article>
+            <span>Nuevas obligaciones</span>
+            <b>{loading ? '—' : fromCents(weeklyReconciliation.newObligationsCents)}</b>
+          </article>
+          <article>
+            <span>Cobros de la semana</span>
+            <b>{loading ? '—' : fromCents(weeklyReconciliation.paymentsCollectedCents)}</b>
+          </article>
+          <article>
+            <span>Ajustes / reembolsos</span>
+            <b>{loading ? '—' : fromCents(weeklyReconciliation.adjustmentsCents)}</b>
+          </article>
+          <article>
+            <span>Saldo al cierre</span>
+            <b>{loading ? '—' : fromCents(weeklyReconciliation.closingBalanceCents)}</b>
+          </article>
+          {weeklyReconciliation.creditBalanceCents > 0 && (
+            <article>
+              <span>Saldo a favor</span>
+              <b>{fromCents(weeklyReconciliation.creditBalanceCents)}</b>
+            </article>
+          )}
+        </div>
+        {weeklyReconciliation.reconciliationPending && weeklyReconciliation.reconciliationReason && (
+          <p className="weekly-finance-note" role="status">{weeklyReconciliation.reconciliationReason}</p>
+        )}
+      </section>
 
       <div className="weekly-finance-panels">
         <section className="panel weekly-finance-panel" aria-labelledby="weekly-finance-advisors-title">

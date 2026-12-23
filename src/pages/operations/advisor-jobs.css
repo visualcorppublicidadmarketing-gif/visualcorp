@@ -23,7 +23,10 @@
 .advisor-job-description{margin:0;color:var(--ink);font-size:.76rem;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
 .advisor-job-progress{display:grid;align-content:start;gap:10px;padding:11px;border:1px solid var(--line);border-radius:10px;background:color-mix(in srgb,var(--ink) 2%,var(--panel,#fff))}
 .advisor-job-progress>div{display:grid;gap:2px}.advisor-job-progress>div+div{padding-top:8px;border-top:1px solid var(--line)}
-.advisor-job-progress span{color:var(--muted);font-size:.66rem;font-weight:750;text-transform:uppercase;letter-spacing:.055em}.advisor-job-progress b{font-size:.79rem;line-height:1.4}.advisor-job-progress b.is-overdue{color:#a44b1a}.advisor-job-progress small{color:var(--muted);font-size:.69rem}
+.advisor-job-progress span{color:var(--muted);font-size:.72rem;font-weight:500}.advisor-job-progress b{font-size:.79rem;line-height:1.4}.advisor-job-progress b.is-overdue{color:#a44b1a}.advisor-job-progress small{color:var(--muted);font-size:.69rem}
+.advisor-job-deliver-btn{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 12px;border:1px solid var(--orange);border-radius:8px;background:var(--orange);color:#fff;font-weight:600;font-size:.78rem;cursor:pointer;transition:background-color .15s ease,border-color .15s ease}
+.advisor-job-deliver-btn:hover{filter:brightness(.94)}
+.advisor-job-deliver-btn:focus-visible{outline:2px solid var(--orange);outline-offset:2px}
 .advisor-job-actions{grid-column:1/-1;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-top:11px;border-top:1px solid var(--line)}
 .advisor-job-actions .button{display:inline-flex;align-items:center;gap:6px;min-height:36px;font-size:.73rem;text-decoration:none}
 .advisor-job-area-link{display:inline-flex;align-items:center;gap:5px;padding:7px 4px;color:var(--ink);font-size:.73rem;font-weight:700;text-decoration:none}.advisor-job-area-link:hover{text-decoration:underline;text-underline-offset:3px}

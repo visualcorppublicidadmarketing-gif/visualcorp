@@ -1,6 +1,6 @@
 .finance-sales-insights { display: grid; gap: 18px; }
 .finance-sales-insights > .panel-heading { margin-bottom: 0; }
-.finance-sales-week { padding: 18px; border: 1px solid var(--line); border-radius: 14px; background: linear-gradient(120deg, color-mix(in srgb, var(--orange) 8%, var(--paper)), var(--paper) 54%); }
+.finance-sales-week { padding: 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
 .finance-sales-week-header { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
 .finance-sales-week-header h3 { margin: 4px 0 0; font-size: 1.05rem; }
 .finance-sales-week-header > b { font-size: 1.4rem; font-variant-numeric: tabular-nums; }
@@ -31,10 +31,19 @@
 .finance-sales-hours { display: flex; align-items: end; gap: 2px; height: 52px; margin-top: 8px; padding-bottom: 2px; border-bottom: 1px solid var(--line); }
 .finance-sales-hours i { flex: 1 1 0; min-width: 1px; border-radius: 3px 3px 0 0; background: #168a74; }
 .finance-sales-products ol { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
-.finance-sales-product-ranks { display: flex; flex-wrap: wrap; gap: 6px; margin: -3px 0 12px; }
-.finance-sales-product-ranks button { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); color: var(--muted); font: inherit; font-size: .72rem; cursor: pointer; }
-.finance-sales-product-ranks button.active { border-color: color-mix(in srgb, var(--orange) 45%, var(--line)); background: color-mix(in srgb, var(--orange) 9%, var(--paper)); color: var(--ink); font-weight: 750; }
+.finance-sales-ranking-controls { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; margin: -4px 0 12px; }
+.finance-sales-product-ranks { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
+.finance-sales-product-ranks button { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); color: var(--muted); font: inherit; font-size: .78rem; cursor: pointer; transition: background-color .15s ease, border-color .15s ease, color .15s ease; }
+.finance-sales-product-ranks button.active { border-color: var(--orange); background: color-mix(in srgb, var(--orange) 10%, var(--paper)); color: var(--ink); font-weight: 600; }
 .finance-sales-product-ranks button:focus-visible { outline: 2px solid var(--orange); outline-offset: 2px; }
+.finance-sales-ranking-list li { display: grid; grid-template-columns: 76px minmax(0, 1fr) auto auto; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent); }
+.finance-sales-ranking-list li:last-child { border-bottom: 0; }
+.finance-sales-rank-badge { display: inline-flex; align-items: center; gap: 4px; font-size: .78rem; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.finance-sales-ranking-list li.is-star .finance-sales-rank-badge { color: var(--ink); font-weight: 600; }
+.finance-sales-star-icon { color: var(--orange); flex-shrink: 0; }
+.finance-sales-rank-bar { display: block; height: 4px; width: 100%; max-width: 260px; margin-top: 4px; border-radius: 4px; background: color-mix(in srgb, var(--line) 75%, transparent); overflow: hidden; }
+.finance-sales-rank-bar > b { display: block; height: 100%; width: 100%; transform-origin: left center; border-radius: inherit; background: var(--muted); }
+.finance-sales-ranking-list li.is-star .finance-sales-rank-bar > b { background: var(--orange); }
 .finance-sales-products li { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto auto; align-items: center; gap: 8px; }
 .finance-sales-rank { color: var(--muted); text-align: center; }
 .finance-sales-product-name { display: grid; min-width: 0; }

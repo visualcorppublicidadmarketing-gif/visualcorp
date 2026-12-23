@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowUpRight, RefreshCw } from 'lucide-react';
+import { ArrowUpRight, PackageCheck, RefreshCw } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../auth/AuthProvider';
 import { supabase } from '../../lib/supabaseClient';
@@ -54,6 +54,7 @@ export function AdvisorJobsSection({ advisorId, advisorName, weekStart, weekEnd,
   const [filter, setFilter] = useState<'active' | 'due' | 'all' | 'design'>('active');
   const [detailJobId, setDetailJobId] = useState<string | null>(null);
   const [detailStepId, setDetailStepId] = useState<string | null>(null);
+  const [detailFocus, setDetailFocus] = useState<'default' | 'delivery'>('default');
   const requestId = useRef(0);
   const canOpenArea = hasPermission('workshop', 'view');
 
@@ -197,13 +198,46 @@ export function AdvisorJobsSection({ advisorId, advisorName, weekStart, weekEnd,
         return <article className="advisor-job" data-status={job.status} key={job.id}>
           <div className="advisor-job-main"><div className="advisor-job-top"><span className="advisor-job-code">{job.sale_code || job.workflow_code || 'Trabajo'}</span><span className="advisor-job-status">{statusLabels[job.status] || job.status}</span>{overdue && <span className="advisor-job-overdue">Plazo vencido</span>}</div><h3>{job.title}</h3><p className="advisor-job-customer">{job.customer_name || 'Cliente pendiente'}{job.customer_phone && <> · <a href={`tel:${job.customer_phone.replace(/[^+\d]/g, '')}`}>{job.customer_phone}</a></>}</p><div className="advisor-job-specs">{displayValue(spec.width_cm) && displayValue(spec.height_cm) && <span>Medidas <b>{displayValue(spec.width_cm)} × {displayValue(spec.height_cm)} cm</b></span>}{textValue(spec.material) && <span>Material <b>{textValue(spec.material)}</b></span>}{textValue(spec.finish) && <span>Acabado <b>{textValue(spec.finish)}</b></span>}{spec.site_visit_required === true && <span>Visita de medidas requerida</span>}{spec.installation_required === true && <span>Incluye instalación</span>}</div>{textValue(spec.description) && <p className="advisor-job-description">{textValue(spec.description)}</p>}</div>
           <div className="advisor-job-progress"><div><span>Etapa actual</span><b>{step?.title || 'Sin etapas configuradas'}</b><small>{step?.areas?.name || 'Área por asignar'} · {step ? statusLabels[step.status] || step.status : 'Ruta por revisar'}</small></div><div><span>Avance</span><b>{completed} / {stages.filter(item => item.status !== 'cancelled').length}</b><small>etapas completadas</small></div><div><span>Entrega prevista</span><b className={overdue ? 'is-overdue' : ''}>{dayLabel(job.due_at)}</b></div></div>
-          <div className="advisor-job-actions"><button type="button" className="button button-outline" onClick={() => { setDetailJobId(job.id); setDetailStepId(null); }}>Ver ficha e instrucciones <ArrowUpRight size={14}/></button>{canOpenArea && areaSlug && <Link className="advisor-job-area-link" to={`/operaciones/trabajos/${areaSlug}?trabajo=${encodeURIComponent(job.id)}`}>Abrir {step?.areas?.name || 'área'} <ArrowUpRight size={13}/></Link>}</div>
+          <div className="advisor-job-actions">
+            {job.status !== 'cancelled' && (
+              <button
+                type="button"
+                className="button button-primary advisor-job-deliver-btn"
+                onClick={() => {
+                  setDetailJobId(job.id);
+                  setDetailStepId(null);
+                  setDetailFocus('delivery');
+                }}
+              >
+                <PackageCheck size={15} aria-hidden="true" /> Registrar entrega
+              </button>
+            )}
+            <button
+              type="button"
+              className="button button-outline"
+              onClick={() => {
+                setDetailJobId(job.id);
+                setDetailStepId(null);
+                setDetailFocus('default');
+              }}
+            >
+              Ver ficha e instrucciones <ArrowUpRight size={14} aria-hidden="true" />
+            </button>
+            {canOpenArea && areaSlug && (
+              <Link
+                className="advisor-job-area-link"
+                to={`/operaciones/trabajos/${areaSlug}?trabajo=${encodeURIComponent(job.id)}`}
+              >
+                Abrir {step?.areas?.name || 'área'} <ArrowUpRight size={13} aria-hidden="true" />
+              </Link>
+            )}
+          </div>
           {job.design_entered_at && <DesignWorkflowPanel key={job.id} job={job} events={eventsByJob[job.id] || []} />}
 
         </article>;
       })}</div>}
       {hasMore && <div className="advisor-jobs-more"><span>Mostrando {jobs.length} trabajos recientes.</span><button type="button" className="button button-outline" disabled={loadingMore || loading} onClick={() => void loadJobs(jobs.length)}>{loadingMore ? 'Cargando…' : 'Cargar más trabajos'}</button></div>}
     </>}
-    {detailJobId && <Suspense fallback={<p role="status">Cargando ficha compartida…</p>}><SharedJobDetail open jobId={detailJobId} stepId={detailStepId} contextAreaCode="ASE" onClose={() => setDetailJobId(null)} onChanged={() => loadJobs(0, true)} onSelectStep={setDetailStepId}/></Suspense>}
+    {detailJobId && <Suspense fallback={<p role="status">Cargando ficha compartida…</p>}><SharedJobDetail open jobId={detailJobId} stepId={detailStepId} contextAreaCode="ASE" initialFocus={detailFocus} onClose={() => { setDetailJobId(null); setDetailFocus('default'); }} onChanged={() => loadJobs(0, true)} onSelectStep={setDetailStepId}/></Suspense>}
   </section>;
 }

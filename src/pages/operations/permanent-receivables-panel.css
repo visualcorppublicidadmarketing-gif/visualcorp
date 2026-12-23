@@ -1,0 +1,443 @@
+.perm-receivables {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.perm-receivables *,
+.perm-receivables *::before,
+.perm-receivables *::after {
+  box-sizing: border-box;
+}
+
+.perm-receivables-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.perm-receivables-head h2 {
+  margin: 0 0 4px;
+  font-size: 1.125rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.perm-receivables-sub {
+  margin: 0;
+  max-width: 640px;
+  font-size: 0.84rem;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.perm-receivables-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.perm-receivables-filters button {
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.perm-receivables-filters button:hover {
+  border-color: var(--ink);
+  color: var(--ink);
+}
+
+.perm-receivables-filters button.is-active {
+  border-color: var(--orange);
+  background: color-mix(in srgb, var(--orange) 10%, var(--paper));
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.perm-receivables-filters button:focus-visible,
+.perm-receivables-expand:focus-visible,
+.perm-receivables-btn:focus-visible,
+.perm-receivables-pay-btn:focus-visible,
+.perm-receivables-link:focus-visible,
+.perm-receivables-close:focus-visible {
+  outline: 2px solid var(--orange);
+  outline-offset: 2px;
+}
+
+.perm-receivables-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+}
+
+.perm-receivables-summary article {
+  display: grid;
+  gap: 4px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+  min-width: 0;
+}
+
+.perm-receivables-summary span {
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.perm-receivables-summary b {
+  font-size: 1.25rem;
+  font-weight: 600;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.perm-receivables-summary small {
+  font-size: 0.75rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.perm-receivables-table-wrap,
+.perm-receivables .table-wrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+}
+
+.perm-receivables-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.84rem;
+}
+
+.perm-receivables-table th,
+.perm-receivables-table td {
+  padding: 12px;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+  vertical-align: middle;
+  color: var(--ink);
+}
+
+.perm-receivables-table thead th {
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.perm-receivables-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.perm-receivables-table .is-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.perm-receivables-table .is-mono {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--muted);
+}
+
+.perm-receivables-table .is-muted {
+  color: var(--muted);
+}
+
+.perm-receivables-table .is-strong {
+  font-weight: 600;
+}
+
+.perm-receivables-table .is-aged {
+  color: #b45309;
+  font-weight: 600;
+}
+
+.perm-receivables-table .is-action {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.perm-receivables-expand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.perm-receivables-expand span {
+  display: grid;
+  gap: 2px;
+}
+
+.perm-receivables-expand small {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.perm-receivables-credit {
+  display: block;
+  font-size: 0.72rem;
+  font-weight: 500;
+  color: #047857;
+}
+
+.perm-receivables-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.perm-receivables-link,
+.perm-receivables-btn,
+.perm-receivables-pay-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.perm-receivables-pay-btn {
+  border-color: var(--orange);
+  color: var(--ink);
+}
+
+.perm-receivables-link:hover,
+.perm-receivables-btn:hover,
+.perm-receivables-pay-btn:hover {
+  background: color-mix(in srgb, var(--orange) 8%, var(--paper));
+}
+
+.perm-receivables-detail-row td {
+  background: color-mix(in srgb, var(--line) 22%, var(--paper));
+  padding: 12px 16px;
+}
+
+.perm-receivables-sales-list {
+  display: grid;
+  gap: 8px;
+}
+
+.perm-receivables-sale-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper);
+}
+
+.perm-receivables-sale-item > div:first-child {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.perm-receivables-sale-item span {
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.perm-receivables-sale-figures {
+  display: grid;
+  gap: 2px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.perm-receivables-sale-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.perm-receivables-age {
+  font-size: 0.76rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.perm-receivables-age.is-aged {
+  color: #b45309;
+  font-weight: 600;
+}
+
+.perm-receivables-unidentified {
+  display: grid;
+  gap: 12px;
+}
+
+.perm-receivables-unidentified h3 {
+  margin: 0;
+  font-size: 0.96rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.perm-receivables-empty,
+.perm-receivables-note,
+.perm-receivables-feedback {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 8px;
+  font-size: 0.82rem;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--muted);
+}
+
+.perm-receivables-feedback.is-ok {
+  color: #047857;
+  border-color: color-mix(in srgb, #047857 30%, var(--line));
+}
+
+.perm-receivables-feedback.is-err {
+  color: #b91c1c;
+  border-color: color-mix(in srgb, #b91c1c 35%, var(--line));
+}
+
+.perm-receivables-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(15, 23, 42, 0.45);
+}
+
+.perm-receivables-modal {
+  width: min(480px, 100%);
+  display: grid;
+  gap: 16px;
+  padding: 20px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.perm-receivables-modal-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.perm-receivables-modal-head h3 {
+  margin: 0 0 4px;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.perm-receivables-modal-head p {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.perm-receivables-close {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.perm-receivables-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.perm-receivables-form-grid label {
+  display: grid;
+  gap: 6px;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.perm-receivables-form-grid label.is-full {
+  grid-column: 1 / -1;
+}
+
+.perm-receivables-form-grid input,
+.perm-receivables-form-grid select {
+  width: 100%;
+  min-height: 36px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.88rem;
+}
+
+.perm-receivables-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+@media (max-width: 600px) {
+  .perm-receivables-form-grid {
+    grid-template-columns: 1fr;
+  }
+  .perm-receivables-sale-figures {
+    text-align: left;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .perm-receivables-filters button,
+  .perm-receivables-link,
+  .perm-receivables-btn,
+  .perm-receivables-pay-btn {
+    transition: none;
+  }
+}

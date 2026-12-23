@@ -94,3 +94,138 @@ export function dateLabel(date: string, options: Intl.DateTimeFormatOptions = { 
   return new Intl.DateTimeFormat('es-EC', { ...options, timeZone: FINANCE_TIME_ZONE })
     .format(new Date(`${date}T12:00:00Z`));
 }
+
+export type WeeklyReconciliationSale = {
+  id: string;
+  status: string;
+  total: number | string;
+  created_at: string;
+};
+
+export type WeeklyReconciliationPayment = {
+  sale_id: string;
+  amount: number | string;
+  created_at: string;
+};
+
+export type WeeklyReconciliationAdjustment = {
+  sale_id?: string;
+  /** Signed cents or currency impact on receivables. Negative reduces debt (returns/cancellations). Positive restores debt (settled refund cash paid back). */
+  amount: number | string;
+  occurred_at: string;
+  kind: 'return' | 'refund_settlement' | 'cancellation' | 'adjustment';
+};
+
+export type WeeklyReconciliationSummary = {
+  openingBalanceCents: number;
+  newObligationsCents: number;
+  paymentsCollectedCents: number;
+  adjustmentsCents: number;
+  closingBalanceCents: number;
+  creditBalanceCents: number;
+  reconciliationPending: boolean;
+  reconciliationReason: string | null;
+};
+
+/**
+ * Computes weekly receivables reconciliation strictly from dated events.
+ * Sales keep their original date; payments are counted in the week collected;
+ * credits (overpayments) are reported separately from debt.
+ */
+export function summarizeWeeklyReconciliation(params: {
+  sales: WeeklyReconciliationSale[];
+  payments: WeeklyReconciliationPayment[];
+  adjustments?: WeeklyReconciliationAdjustment[];
+  weekStart: string;
+  historyComplete?: boolean;
+  historyGapReason?: string | null;
+}): WeeklyReconciliationSummary {
+  const { sales, payments, adjustments = [], weekStart } = params;
+  const weekEnd = addDays(weekStart, 7);
+  const historyComplete = params.historyComplete !== false;
+
+  const balanceBySale = new Map<string, number>();
+  const addToSale = (saleId: string, deltaCents: number) => {
+    balanceBySale.set(saleId, (balanceBySale.get(saleId) || 0) + deltaCents);
+  };
+
+  let newObligationsCents = 0;
+  let paymentsCollectedCents = 0;
+  let adjustmentsCents = 0;
+
+  const sumNetDebtAndCredit = () => {
+    let debt = 0;
+    let credit = 0;
+    balanceBySale.forEach((value) => {
+      if (value > 0) debt += value;
+      else if (value < 0) credit += Math.abs(value);
+    });
+    return { debt, credit };
+  };
+
+  // Accumulate everything strictly BEFORE weekStart for opening balance.
+  for (const sale of sales) {
+    if (sale.status !== 'confirmed') continue;
+    const date = businessDate(sale.created_at);
+    if (date < weekStart) {
+      addToSale(sale.id, cents(sale.total));
+    }
+  }
+  for (const payment of payments) {
+    const date = businessDate(payment.created_at);
+    if (date < weekStart) {
+      addToSale(payment.sale_id, -cents(payment.amount));
+    }
+  }
+  for (const adj of adjustments) {
+    const date = businessDate(adj.occurred_at);
+    if (date < weekStart && adj.sale_id) {
+      const impact = adj.kind === 'refund_settlement' ? cents(adj.amount) : -Math.abs(cents(adj.amount));
+      addToSale(adj.sale_id, impact);
+    }
+  }
+
+  const opening = sumNetDebtAndCredit();
+
+  // Accumulate events INSIDE [weekStart, weekEnd).
+  for (const sale of sales) {
+    if (sale.status !== 'confirmed') continue;
+    const date = businessDate(sale.created_at);
+    if (date >= weekStart && date < weekEnd) {
+      const amount = cents(sale.total);
+      newObligationsCents += amount;
+      addToSale(sale.id, amount);
+    }
+  }
+  for (const payment of payments) {
+    const date = businessDate(payment.created_at);
+    if (date >= weekStart && date < weekEnd) {
+      const amount = cents(payment.amount);
+      paymentsCollectedCents += amount;
+      addToSale(payment.sale_id, -amount);
+    }
+  }
+  for (const adj of adjustments) {
+    const date = businessDate(adj.occurred_at);
+    if (date >= weekStart && date < weekEnd) {
+      const impact = adj.kind === 'refund_settlement' ? cents(adj.amount) : -Math.abs(cents(adj.amount));
+      adjustmentsCents += impact;
+      if (adj.sale_id) addToSale(adj.sale_id, impact);
+    }
+  }
+
+  const closing = sumNetDebtAndCredit();
+
+  return {
+    openingBalanceCents: opening.debt,
+    newObligationsCents,
+    paymentsCollectedCents,
+    adjustmentsCents,
+    closingBalanceCents: closing.debt,
+    creditBalanceCents: closing.credit,
+    reconciliationPending: !historyComplete,
+    reconciliationReason: !historyComplete
+      ? (params.historyGapReason || 'Faltan movimientos históricos anteriores a esta semana; el saldo inicial requiere conciliación.')
+      : null,
+  };
+}
