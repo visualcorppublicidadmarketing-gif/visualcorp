@@ -11,6 +11,7 @@ import { DesignSaleBrief } from './DesignSaleBrief';
 import { OrderCommandHeader } from './OrderCommandHeader';
 import { JobReadinessAndProfitPanel } from './JobReadinessAndProfitPanel';
 import { OrderQuickWorkflowBar } from './OrderQuickWorkflowBar';
+import { CustomJobSpecsPreview } from './CustomJobSpecsPreview';
 import { resolveOrderCommandSummary, type OrderDesignStatus, type OrderSectionId } from './orderNextActionModel';
 import { DesignWorkflowPanel } from './DesignWorkflowPanel';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
@@ -1335,6 +1336,14 @@ export function ProductionJobDetailSheet({
                 revision={job.artwork_revision || job.design_revision || job.spec_version || 1}
                 approvalRequired={Boolean(job.approval_required)}
                 approvalStatus={job.artwork_review_status || null}
+              />
+              <CustomJobSpecsPreview
+                widthCm={typeof job.specifications?.width_cm === 'number' ? job.specifications.width_cm : Number(job.specifications?.width_cm || 0) || null}
+                heightCm={typeof job.specifications?.height_cm === 'number' ? job.specifications.height_cm : Number(job.specifications?.height_cm || 0) || null}
+                approvedVersion={job.artwork_review_status === 'approved' ? (job.artwork_revision || 1) : null}
+                currentVersion={job.artwork_revision || job.design_revision || 1}
+                approvedFileRef={job.artwork_review_status === 'approved' ? job.artwork_reference : null}
+                currentFileRef={job.artwork_reference || null}
               />
               {job.design_entered_at && (contextAreaCode === 'DIS' || contextAreaCode === 'ASE') && (
                 <DesignSaleBrief key={job.id} jobId={job.id} refresh={refreshRevision} />
