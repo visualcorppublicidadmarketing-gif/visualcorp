@@ -1,3 +1,4 @@
+import { ProductionIntelligenceStrip } from '../../components/suite/ProductionIntelligenceStrip';
 /**
  * Visual Corp Suite — Production Coordination Page (Fase 2.3)
  *
@@ -748,6 +749,7 @@ export function ProductionCoordinationPage() {
           </nav>
           }
         />
+        <ProductionIntelligenceStrip />
 
         {/* Resumen métrico superior */}
         <section className="pc-summary" aria-label="Resumen del trabajo cargado">

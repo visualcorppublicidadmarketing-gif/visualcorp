@@ -3,6 +3,7 @@ import { FinancialReportButton, type FinancialReportData } from '../../component
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { FINANCE_SUB_TABS, ModuleSubTabs } from '../../components/ui/ModuleSubTabs';
+import { FinanceIntelligenceStrip } from '../../components/suite/FinanceIntelligenceStrip';
 import {
   ArrowUpRight,
   Award,
@@ -1552,6 +1553,7 @@ export function OperationsFinance() {
 
   return <div className="op-finance-page">
     <ModuleSubTabs tabs={FINANCE_SUB_TABS} ariaLabel="Vistas de finanzas" />
+    <FinanceIntelligenceStrip canViewCosts={canSeeInventoryCosts} />
     <section className="panel op-finance-intro">
       <div className="op-finance-intro-copy">
         <span className="eyebrow">CENTRO FINANCIERO · VISUAL CORP</span>

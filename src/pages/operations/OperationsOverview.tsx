@@ -6,6 +6,7 @@ import { SpotlightLayer, clearSpotlight, updateSpotlight } from '../../component
 import { MyDayInboxPanel } from './MyDayInboxPanel';
 import { ExecutiveBriefPanel } from './ExecutiveBriefPanel';
 import { ProductionEfficiencyPanel } from './ProductionEfficiencyPanel';
+import { CrossModuleExceptionsPanel } from '../../components/suite/CrossModuleExceptionsPanel';
 import './operations-overview.css';
 
 export type OperationsFlowTab = 'cash' | 'returns' | 'transfers' | 'production' | 'quotes';
@@ -128,6 +129,7 @@ export function OperationsOverview({ metrics, items, branches, hasData, onOpenFl
           onOpenQueueItem={(tab, id) => onOpenFlow(tab as OperationsQueueTab, id)}
         />
         <ProductionEfficiencyPanel items={items} />
+        <CrossModuleExceptionsPanel linkedOrdersCount={items.length} />
       </>
     )}
 
