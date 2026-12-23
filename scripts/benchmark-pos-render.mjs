@@ -80,6 +80,12 @@ try {
       scriptMs:Math.round((after.ScriptDuration-before.ScriptDuration)*1000)}));
   };
   await measure('current');
+  await page.locator('.vc-global-cursor[data-mode]').waitFor({state:'attached',timeout:5000});
+  const quickAdd = page.getByRole('button',{name:'Agregar rápido Producto 0',exact:true});
+  const buttonCursor = await quickAdd.evaluate(el => getComputedStyle(el).cursor);
+  if (buttonCursor !== 'none') throw new Error('Global cursor did not replace the native button cursor: '+buttonCursor);
+  const searchCursor = await page.locator('[data-pos-product-search-input]').evaluate(el => getComputedStyle(el).cursor);
+  if (searchCursor === 'none') throw new Error('Search input lost its native cursor');
   const rootAnimation = await page.evaluate(() => getComputedStyle(document.documentElement).animationName);
   if (rootAnimation.includes('vc-scrollbar-gradient')) throw new Error('Global scrollbar animation regressed');
   if (process.argv.includes('--reproduce')) {

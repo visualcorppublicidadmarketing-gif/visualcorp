@@ -23,9 +23,9 @@ const actionWords: Array<[RegExp, CursorLabelMode]> = [
   [/^duplicar\b/, 'duplicate'], [/^(eliminar|borrar)\b/, 'delete'],
 ];
 
-function classify(target: Element): CursorMode | null {
+function classify(target: Element, fast = false): CursorMode | null {
   if (target === document.documentElement || (modalSelector && target.matches(modalSelector)) || target.closest(nativeTargets)) return null;
-  const cursor = getComputedStyle(target).cursor;
+  const cursor = fast ? 'auto' : getComputedStyle(target).cursor;
   if (cursor === 'copy') return 'copy';
   if (cursor === 'zoom-in') return 'expand';
   if (cursor !== 'auto' && cursor !== 'default' && cursor !== 'pointer') return null;
@@ -55,10 +55,10 @@ function classify(target: Element): CursorMode | null {
 
 export function GlobalCursor({ orbit = true }: { orbit?: boolean }) {
   const { pathname } = useLocation();
-  return /^\/operaciones\/pos(?:\/|$)/.test(pathname) ? null : <BrandCursor orbit={orbit} />;
+  return <BrandCursor orbit={orbit} posMode={/^\/operaciones\/pos(?:\/|$)/.test(pathname)} />;
 }
 
-function BrandCursor({ orbit }: { orbit: boolean }) {
+function BrandCursor({ orbit, posMode }: { orbit: boolean; posMode: boolean }) {
   const { key } = useLocation();
   const [portalRoot, setPortalRoot] = useState<HTMLElement>(document.body);
   const cursorRef = useRef<HTMLDivElement>(null);
@@ -141,14 +141,15 @@ function BrandCursor({ orbit }: { orbit: boolean }) {
     const updateTarget = (element: Element | null) => {
       if (element === target && element?.isConnected) return;
       target?.removeAttribute('data-vc-cursor-target');
-      const mode = element && classify(element);
+      const inPOS = Boolean(posMode && element?.closest('.pos-performance'));
+      const mode = element && classify(element, inPOS);
       if (!mode || !element) {
         releaseTarget();
         return;
       }
       target = element;
       if (cursor.dataset.mode !== mode) cursor.dataset.mode = mode;
-      element.setAttribute('data-vc-cursor-target', '');
+      if (!inPOS) element.setAttribute('data-vc-cursor-target', '');
     };
 
     const tick = (time: number) => {
@@ -299,7 +300,7 @@ function BrandCursor({ orbit }: { orbit: boolean }) {
     window.addEventListener('resize', scroll, listeners);
     document.documentElement.addEventListener('pointerleave', hide, { ...listeners, capture: false });
     document.addEventListener('visibilitychange', hide, listeners);
-    document.addEventListener('keydown', hide, listeners);
+    if (!posMode) document.addEventListener('keydown', hide, listeners);
     window.addEventListener('blur', hide, listeners);
     media.addEventListener('change', hide, listeners);
 
@@ -307,7 +308,7 @@ function BrandCursor({ orbit }: { orbit: boolean }) {
       controller.abort();
       hide();
     };
-  }, [key, portalRoot]);
+  }, [key, portalRoot, posMode]);
 
   return createPortal(
     <div ref={cursorRef} className="vc-global-cursor" data-orbit={orbit ? 'on' : 'off'} aria-hidden="true">
