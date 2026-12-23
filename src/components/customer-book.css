@@ -343,3 +343,229 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Self-registration share panel & WhatsApp smart paste */
+.customer-share-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 156px;
+  gap: 20px;
+  align-items: center;
+  padding: 20px;
+  margin-bottom: 18px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.customer-share-main {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.customer-share-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.customer-share-head h2 {
+  margin: 0 0 4px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.customer-share-head p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted, #625c6b);
+  line-height: 1.45;
+}
+
+.customer-share-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.customer-share-brand-toggle {
+  display: inline-flex;
+  padding: 3px;
+  border: 1px solid var(--line, #e2dde8);
+  border-radius: 10px;
+  background: var(--vc-surface-soft, #f4f2f7);
+  gap: 3px;
+}
+
+.customer-share-brand-toggle button {
+  min-height: 34px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted, #5f5968);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.customer-share-brand-toggle button.is-active {
+  background: #6b1f8a;
+  color: #ffffff;
+}
+
+.customer-share-brand-toggle button.is-active.is-gigaprint {
+  background: #c2410c;
+  color: #ffffff;
+}
+
+.customer-share-advisor {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.customer-share-advisor > span {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted, #5f5968);
+}
+
+.customer-share-advisor input,
+.customer-share-url-row input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 38px;
+  padding: 6px 10px;
+  border: 1px solid var(--line, #d8d4df);
+  border-radius: 8px;
+  background: var(--vc-surface, #ffffff);
+  color: var(--ink, #1b1720);
+  font: inherit;
+  font-size: 13px;
+}
+
+.customer-share-url-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.customer-share-url-row input {
+  flex: 1 1 240px;
+}
+
+.customer-share-wa-btn {
+  border-color: #146c43;
+  background: #146c43;
+  color: #ffffff;
+  text-decoration: none;
+}
+
+.customer-share-wa-btn:hover {
+  border-color: #0f5132;
+  background: #0f5132;
+  color: #ffffff;
+}
+
+.customer-share-qr {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.customer-share-qr img,
+.customer-share-qr-placeholder {
+  width: 140px;
+  height: 140px;
+  border: 1px solid #d9d6de;
+  border-radius: 10px;
+  background: #ffffff;
+  display: grid;
+  place-items: center;
+  color: #5f5968;
+}
+
+.customer-share-qr span {
+  font-size: 12px;
+  color: var(--muted, #5f5968);
+}
+
+.customer-add-head-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.customer-smart-paste {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  border: 1px solid var(--line, #e2dde8);
+  border-radius: 10px;
+  background: var(--vc-surface-soft, #f7f5fa);
+}
+
+.customer-smart-paste label {
+  font-size: 13px;
+  color: var(--ink, #1b1720);
+}
+
+.customer-smart-paste textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line, #d8d4df);
+  border-radius: 8px;
+  background: var(--vc-surface, #ffffff);
+  color: var(--ink, #1b1720);
+  font: inherit;
+  font-size: 13px;
+}
+
+.customer-smart-paste-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.work-app.theme-dark .customer-share-brand-toggle,
+.work-app.theme-dark .customer-smart-paste {
+  background: #1f1d24;
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+.work-app.theme-dark .customer-share-advisor input,
+.work-app.theme-dark .customer-share-url-row input,
+.work-app.theme-dark .customer-smart-paste textarea {
+  background: #121116;
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #f4f2f7;
+}
+
+.work-app.theme-dark .customer-smart-paste label {
+  color: #f4f2f7;
+}
+
+@media (max-width: 780px) {
+  .customer-share-panel {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .customer-share-qr {
+    align-items: flex-start;
+  }
+}

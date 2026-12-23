@@ -63,6 +63,7 @@ const StorePromotionsPage = lazy(() => import('./public-site/StorePromotionsPage
 const CreativeToolsPage = lazy(() => import('./public-site/tools/CreativeToolsPage').then((module) => ({ default: module.CreativeToolsPage })));
 const ProductDesignStudio = lazy(() => import('./public-site/tools/ProductDesignStudio').then((module) => ({ default: module.ProductDesignStudio })));
 const PaymentsPage = lazy(() => import('./public-site/PaymentsPage').then((module) => ({ default: module.PaymentsPage })));
+const CustomerRegistrationPage = lazy(() => import('./public-site/CustomerRegistrationPage').then((module) => ({ default: module.CustomerRegistrationPage })));
 const InventoryWorkspace = lazy(() => import('./components/InventoryWorkspace').then((module) => ({ default: module.InventoryWorkspace })));
 const EquipmentInventory = lazy(() => import('./pages/operations/EquipmentInventory').then((module) => ({ default: module.EquipmentInventory })));
 const PurchasingWorkspace = lazy(() => import('./components/PurchasingWorkspace').then((module) => ({ default: module.PurchasingWorkspace })));
@@ -142,6 +143,7 @@ const publicRoutes = [
   { path: '/como-trabajamos', element: <ProcessPage/> },
   { path: '/contacto', element: <ContactPage/> },
   { path: '/pagos', element: <PaymentsPage/> },
+  { path: '/registro-cliente', element: <CustomerRegistrationPage/> },
   { path: '/cotizador', element: <MultiPageQuotePage/> },
   { path: '/tienda', element: <StorefrontPage/> },
   { path: '/tienda/promociones', element: <StorePromotionsPage/> },
