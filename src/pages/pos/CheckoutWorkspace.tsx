@@ -1585,7 +1585,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
   },[form.customerId,canViewCustomerHistory,organizationId]);
   const selectedBranchId=cashierSession.branch?.code===form.branchCode?cashierSession.branch.id:data.branches.find((branch)=>branch.code===form.branchCode)?.id||'';
   const canEditPOSSales = Boolean(selectedBranchId && hasPermission('sales', 'edit', selectedBranchId));
-  const [quickScanEnabled, setQuickScanEnabled] = useState(false);
+  const [quickScanEnabled] = useState(true);
   const posTabIdRef = useRef<string>(createPOSTabId());
   const templateScopeKey = `${organizationId || 'sin-org'}:${user?.id || 'sin-user'}`;
   const [workTemplates, setWorkTemplates] = useState<POSWorkTemplate[]>([]);
@@ -3616,8 +3616,8 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
                   onClick={()=>changeCatalogContext(kind,mode)}>{label} ({catalogContextCounts[index]})</button>;
               })}
             </div>
-            <div className="pos-utility-row" role="group" aria-label="Atajos del catálogo">
-              {quickAccessProducts.length>0&&(
+            {quickAccessProducts.length>0&&(
+              <div className="pos-utility-row" role="group" aria-label="Atajos del catálogo">
                 <button
                   type="button"
                   className={`pos-utility-chip ${quickAccessOpen?'is-active':''}`}
@@ -3626,16 +3626,8 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
                 >
                   Favoritos ({quickAccessProducts.length})
                 </button>
-              )}
-              <label className="pos-utility-chip pos-utility-check" title="Agrega +1 directo solo si el código es único y sin opciones">
-                <input
-                  type="checkbox"
-                  checked={quickScanEnabled}
-                  onChange={(event)=>setQuickScanEnabled(event.target.checked)}
-                />
-                <span>Lectura rápida SKU</span>
-              </label>
-            </div>
+              </div>
+            )}
             {quickAccessOpen&&quickAccessProducts.length>0&&<section className="pos-quick-access is-compact" aria-label="Productos y servicios favoritos">
               <div className="pos-quick-access-list" role="group" aria-label="Productos y servicios favoritos">
                 {quickAccessProducts.map((product)=>{

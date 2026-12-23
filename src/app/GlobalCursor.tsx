@@ -55,8 +55,8 @@ function classify(target: Element, fast = false): CursorMode | null {
 
 export function GlobalCursor({ orbit = true }: { orbit?: boolean }) {
   const { pathname } = useLocation();
-  if (/^\/operaciones\/pos(?:\/|$)/.test(pathname)) return null;
-  return <BrandCursor orbit={orbit} posMode={false} />;
+  const posMode = /^\/operaciones\/pos(?:\/|$)/.test(pathname);
+  return <BrandCursor orbit={!posMode && orbit} posMode={posMode} />;
 }
 
 function BrandCursor({ orbit, posMode }: { orbit: boolean; posMode: boolean }) {
@@ -70,7 +70,7 @@ function BrandCursor({ orbit, posMode }: { orbit: boolean; posMode: boolean }) {
   // Native dialogs occupy the browser's top layer. Move the decorative
   // portal into the active dialog while it is open.
   useEffect(() => {
-    if (!modalSelector) return;
+    if (!modalSelector || posMode) return;
     const syncDialog = (preferred?: HTMLDialogElement) => {
       const dialogs = [...document.querySelectorAll<HTMLDialogElement>(modalSelector)];
       setPortalRoot(preferred && dialogs.includes(preferred) ? preferred : dialogs.at(-1) || document.body);
@@ -87,7 +87,7 @@ function BrandCursor({ orbit, posMode }: { orbit: boolean; posMode: boolean }) {
     observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['open'] });
     syncDialog();
     return () => observer.disconnect();
-  }, []);
+  }, [posMode]);
 
   useEffect(() => {
     const cursor = cursorRef.current;
@@ -144,7 +144,7 @@ function BrandCursor({ orbit, posMode }: { orbit: boolean; posMode: boolean }) {
     const updateTarget = (element: Element | null) => {
       if (element === target && element?.isConnected) return;
       target?.removeAttribute('data-vc-cursor-target');
-      const inPOS = Boolean(posMode && element?.closest('.pos-performance'));
+      const inPOS = posMode;
       const mode = element && classify(element, inPOS);
       if (!mode || !element) {
         releaseTarget();
@@ -239,6 +239,12 @@ function BrandCursor({ orbit, posMode }: { orbit: boolean; posMode: boolean }) {
     const move = (event: PointerEvent) => {
       if (!media.matches || event.pointerType !== 'mouse') {
         hide();
+        return;
+      }
+      if (posMode) {
+        cursor.style.transform = `translate3d(${event.clientX}px, ${event.clientY}px, 0)`;
+        position = { x: event.clientX, y: event.clientY, time: event.timeStamp };
+        updateTarget(event.target instanceof Element ? event.target : null);
         return;
       }
       pendingMove = event;
