@@ -1,6 +1,6 @@
 import { Search } from 'lucide-react';
 import type { AppNavLink } from '../app/navigation';
-import { requestGlobalCommandPaletteOpen } from './ui/GlobalCommandPalette';
+import { requestGlobalCommandPaletteOpen } from './ui/commandPaletteEvents';
 
 type Props = { items: AppNavLink[] };
 

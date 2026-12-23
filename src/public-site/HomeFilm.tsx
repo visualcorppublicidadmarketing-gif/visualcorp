@@ -1,3 +1,4 @@
+import { useDeferredMedia } from './useDeferredMedia';
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
@@ -97,6 +98,7 @@ export function HomeFilm({
   const smoothProgressRef = useRef(0);
 
   const prefersReducedMotion = useReducedMotion();
+  const mediaReady = useDeferredMedia();
 
   const [format, setFormat] = useState<FilmFormat>(() => {
     if (typeof window === 'undefined') return 'landscape';
@@ -109,7 +111,7 @@ export function HomeFilm({
 
   const film = FILM_ASSETS[format];
   const hasFailed = Boolean(failedSources[film.src]);
-  const shouldLoadVideo = motionAllowed && !prefersReducedMotion && !hasFailed;
+  const shouldLoadVideo = mediaReady && motionAllowed && !prefersReducedMotion && !hasFailed;
   const isCinematic = shouldLoadVideo && readySource === film.src;
 
   // Detect responsive aspect/width threshold to switch seamlessly between horizontal & vertical video
@@ -318,7 +320,7 @@ export function HomeFilm({
 
   return (
     <section
-      className={`home-film${isCinematic ? ' is-cinematic' : ' is-static'}`}
+      className={`home-film${motionAllowed && !prefersReducedMotion && !hasFailed ? ' is-cinematic' : ' is-static'}`}
       data-format={format}
       data-scene={visibleScene}
       ref={trackRef}
@@ -334,7 +336,7 @@ export function HomeFilm({
         <div className="home-film-media" aria-hidden="true">
           <img
             className="home-film-poster"
-            src={shouldLoadVideo ? film.poster : film.still}
+            src={motionAllowed && !prefersReducedMotion && !hasFailed ? film.poster : film.still}
             alt=""
             width={film.width}
             height={film.height}

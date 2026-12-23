@@ -10,7 +10,7 @@ import { AppFrame, Brand, PageHeading, StatCard } from './app/layout';
 import { ThemeProvider } from './app/ThemeProvider';
 import { EmptyState, StageBadge } from './components/feedback';
 import { DialogProvider } from './components/ui/OperationalKit';
-import GlobalCommandPalette from './components/ui/GlobalCommandPalette';
+import { CommandPaletteLoader } from './components/ui/CommandPaletteLoader';
 import { AppErrorBoundary, OfflineStatusBanner, RouteLoadingFallback } from './components/ui/ResilienceKit';
 import './app.css';
 import './public-site/deployment.css';
@@ -207,5 +207,5 @@ function AppRouter() {
 }
 
 export default function App() {
-  return <BrowserRouter><ThemeProvider><AuthProvider><WorkspaceProvider><DialogProvider><GlobalCursor/><OfflineStatusBanner/><GlobalCommandPalette/><AppRouter/></DialogProvider></WorkspaceProvider></AuthProvider></ThemeProvider></BrowserRouter>;
+  return <BrowserRouter><ThemeProvider><AuthProvider><WorkspaceProvider><DialogProvider><GlobalCursor/><OfflineStatusBanner/><CommandPaletteLoader/><AppRouter/></DialogProvider></WorkspaceProvider></AuthProvider></ThemeProvider></BrowserRouter>;
 }

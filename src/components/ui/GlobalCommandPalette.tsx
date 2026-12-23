@@ -47,7 +47,7 @@ import { useTheme } from '../../app/ThemeProvider';
 const ChatterDrawer360 = lazy(() => import('./ChatterDrawer360').then((module) => ({ default: module.ChatterDrawer360 })));
 import './global-command-palette.css';
 
-const GLOBAL_COMMAND_PALETTE_OPEN_EVENT = 'vc-open-global-command-palette';
+import { GLOBAL_COMMAND_PALETTE_OPEN_EVENT } from './commandPaletteEvents';
 
 export function requestGlobalCommandPaletteOpen() {
   if (typeof window !== 'undefined') {

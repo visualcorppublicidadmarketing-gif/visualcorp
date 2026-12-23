@@ -13,7 +13,7 @@ import { Avatar, getGoogleAvatarUrl } from '../components/ui/Avatar';
 import { ProductionAttention } from '../pages/operations/ProductionAttention';
 import { Sidebar } from './Sidebar';
 import { ThemeSwitcher } from '../components/ui/ThemeSwitcher';
-import { requestGlobalCommandPaletteOpen } from '../components/ui/GlobalCommandPalette';
+import { requestGlobalCommandPaletteOpen } from '../components/ui/commandPaletteEvents';
 import { useTheme } from './ThemeProvider';
 import './admin-dark-theme.css';
 import './admin-dark-refinements.css';

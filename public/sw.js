@@ -32,7 +32,7 @@ self.addEventListener('activate', (event) => {
     caches
       .keys()
       .then((keys) =>
-        Promise.all(keys.filter((key) => key !== STATIC_CACHE).map((key) => caches.delete(key))),
+        Promise.all(keys.filter((key) => key.startsWith('vc-suite-static-') && key !== STATIC_CACHE).map((key) => caches.delete(key))),
       )
       .then(() => self.clients.claim()),
   );
@@ -60,6 +60,22 @@ self.addEventListener('fetch', (event) => {
   }
 
   if (!isCacheableStaticPath(url.pathname)) return;
+
+  // Vite emits content-hashed assets. A cached copy is immutable for this URL.
+  if (url.pathname.startsWith('/assets/')) {
+    event.respondWith(
+      caches.open(STATIC_CACHE).then(async (cache) => {
+        const cached = await cache.match(request);
+        if (cached) return cached;
+        const response = await fetch(request);
+        if (response.ok && response.type === 'basic') {
+          await cache.put(request, response.clone()).catch(() => undefined);
+        }
+        return response;
+      }),
+    );
+    return;
+  }
 
   event.respondWith(
     caches.match(request).then((cached) => {
