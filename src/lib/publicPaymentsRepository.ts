@@ -127,6 +127,7 @@ function normalizeReceiptAdvisors(raw: any): ReceiptAdvisorContact[] {
         label: String(item?.label || `Asesora ${idx + 1}`).trim(),
         phone,
         brand_scope,
+        is_active: item?.is_active !== false,
       };
     })
     .filter((item) => item.phone.length > 0);
@@ -211,10 +212,6 @@ export async function fetchPublicPaymentsData(): Promise<{
       (configData.data as any)?.payment_page_config,
       configData.data as any,
     );
-
-    if (!rows.length) {
-      return { methods: DEFAULT_PAYMENT_METHODS, config, source: 'fallback' };
-    }
 
     return { methods: rows, config, source: 'supabase' };
   } catch {
@@ -342,6 +339,21 @@ export async function deletePaymentMethod(id: string, organizationId: string | n
     .from('public_payment_methods')
     .delete()
     .eq('id', id)
+    .eq('organization_id', organizationId);
+  if (error) throw error;
+}
+
+export async function setPaymentMethodsVisibility(
+  ids: string[],
+  isActive: boolean,
+  organizationId: string | null,
+): Promise<void> {
+  if (!ids.length) return;
+  requireOrg(organizationId);
+  const { error } = await supabase
+    .from('public_payment_methods')
+    .update({ is_active: isActive, updated_at: new Date().toISOString() })
+    .in('id', ids)
     .eq('organization_id', organizationId);
   if (error) throw error;
 }
