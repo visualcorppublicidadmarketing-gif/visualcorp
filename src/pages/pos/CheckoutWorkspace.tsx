@@ -20,10 +20,11 @@ import { CommercialFinishingControls } from '../../components/CommercialFinishin
 import { calculateCommercialFinishing, emptyCommercialFinishing, sanitizeCommercialFinishing, snapshotCommercialFinishing, type CommercialFinishingValue } from '../../lib/commercialFinishing';
 import { calculatePOSPaymentBreakdown, clearPendingPOSBalancePayment, createPOSBalancePaymentKey, isDefinitivePOSBalancePaymentError, loadPendingPOSBalancePayments, savePendingPOSBalancePayment, type PendingPOSBalancePayment } from '../../lib/posPayments';
 import { prefillPrimaryPaymentAmount } from '../../lib/posQuickSale';
+import { summarizeBatchQuoteDeleteResult, toggleQuoteSelection, toggleSelectAllQuotes } from '../../lib/posQuoteBatchDelete';
 import { clearProductCartHandoff, readProductCartHandoff, productCartScope } from '../../lib/productCartHandoff';
 import { preparePOSPublicRequestLines } from '../../lib/posPublicRequest';
 import type { CommercialDocumentKind } from '../../components/CommercialDocumentDetails';
-import { Dialog, Kbd, Sheet, useConfirm, usePrompt } from '../../components/ui/OperationalKit';
+import { Dialog, Kbd, Sheet, useConfirm } from '../../components/ui/OperationalKit';
 import type { LabelOrderPayload } from '../../features/tools/label-studio/LabelStudio';
 import { getPOSThumbnail } from '../../lib/posThumbnails';
 import { UiBadge, UiNotice } from '../../components/ui/DesignSystemPrimitives';
@@ -798,8 +799,9 @@ function POSMaterialUsage({ lines, recipes, inventory, branchId, values, status,
 export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialMode?: 'sale' | 'quote' } = {}) {
   const { theme } = useTheme();
   const confirmDialog=useConfirm();
-  const promptDialog=usePrompt();
   const [deletingQuoteId,setDeletingQuoteId]=useState('');
+  const [selectedQuoteIds,setSelectedQuoteIds]=useState<string[]>([]);
+  const [deletingBatchQuotes,setDeletingBatchQuotes]=useState(false);
   const { data, add, update, flash, refreshRemote }=useWorkspace();
   const { organizationId, user, roles, hasPermission, branchScopes }=useAuth();
   const [commercialMode, setCommercialMode] = useState<'sale' | 'quote'>(initialCommercialMode);
@@ -2591,14 +2593,37 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
     }
   };
   const deleteQuote = async (quote:any) => {
-    if(!supabase || deletingQuoteId || !hasPermission('quotes','delete_records')) return;
+    if(!supabase || deletingQuoteId || deletingBatchQuotes || !hasPermission('quotes','delete_records')) return;
     if(form.quoteId===quote.id){flash('Cierra la cotización abierta antes de eliminarla.');return;}
-    const reason=await promptDialog({eyebrow:'COTIZACIONES',title:`Eliminar ${quote.quote_code || 'cotización'}`,description:'Esta acción elimina permanentemente la cotización. Las cotizaciones relacionadas con ventas, versiones o archivos requieren conservarse.',label:'Motivo de eliminación',required:true,minLength:3,confirmLabel:'Eliminar cotización',cancelLabel:'Conservar',tone:'danger'});
-    if(!reason?.trim() || reason.trim().length<3)return;
     setDeletingQuoteId(quote.id);
-    try {const {error}=await supabase.rpc('delete_commercial_quote',{p_quote_id:quote.id,p_reason:reason.trim()});if(error)throw error;setCentralQuotes(rows=>rows.filter((row:any)=>row.id!==quote.id));flash('Cotización eliminada.');}
+    try {
+      const {error}=await supabase.rpc('delete_commercial_quote',{p_quote_id:quote.id,p_reason:'Eliminación rápida desde POS'});
+      if(error)throw error;
+      setCentralQuotes(rows=>rows.filter((row:any)=>row.id!==quote.id));
+      setSelectedQuoteIds(ids=>ids.filter(id=>id!==quote.id));
+      flash('Cotización eliminada.');
+    }
     catch(error:any){flash(error?.message||'No se pudo eliminar la cotización.');}
     finally{setDeletingQuoteId('');}
+  };
+  const deleteSelectedQuotes = async () => {
+    if(!supabase || deletingBatchQuotes || deletingQuoteId || !selectedQuoteIds.length || !hasPermission('quotes','delete_records')) return;
+    const idsToDelete=selectedQuoteIds.filter((id)=>id!==form.quoteId);
+    if(!idsToDelete.length){flash('Cierra la cotización abierta antes de eliminarla.');return;}
+    setDeletingBatchQuotes(true);
+    try {
+      const {data:result,error}=await supabase.rpc('delete_commercial_quotes_batch',{p_quote_ids:idsToDelete,p_reason:'Eliminación múltiple desde POS'});
+      if(error)throw error;
+      const deletedIds=Array.isArray(result?.deleted_ids)?result.deleted_ids.map(String):[];
+      if(deletedIds.length){
+        const deletedSet=new Set(deletedIds);
+        setCentralQuotes(rows=>rows.filter((row:any)=>!deletedSet.has(String(row.id))));
+        setSelectedQuoteIds(ids=>ids.filter(id=>!deletedSet.has(id)));
+      }
+      flash(summarizeBatchQuoteDeleteResult(result));
+    }
+    catch(error:any){flash(error?.message||'No se pudieron eliminar las cotizaciones.');}
+    finally{setDeletingBatchQuotes(false);}
   };
   const saveCartAsQuote = async () => {
     if (!supabase || !organizationId || !user?.id || savingQuote) return;
@@ -4021,11 +4046,55 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
       </section>
       <section className="panel pos-quotes-panel" aria-label="Cotizaciones recientes">
         <div className="panel-heading"><div><span className="eyebrow">PROFORMAS Y COTIZACIONES</span><h2>Cotizaciones recientes</h2></div><span className="muted-count">{filteredRecentQuotes.length} visibles</span></div>
-        <div className="pos-parked-toolbar"><div className="search-input"><Search size={14}/><input type="search" value={quoteHistoryQuery} onChange={(e)=>setQuoteHistoryQuery(e.target.value)} placeholder="Buscar código COT-, cliente o nota…" aria-label="Buscar cotizaciones recientes"/></div></div>
+        <div className="pos-parked-toolbar">
+          <div className="search-input"><Search size={14}/><input type="search" value={quoteHistoryQuery} onChange={(e)=>setQuoteHistoryQuery(e.target.value)} placeholder="Buscar código COT-, cliente o nota…" aria-label="Buscar cotizaciones recientes"/></div>
+          {hasPermission('quotes','delete_records')&&filteredRecentQuotes.length>0&&(()=>{
+            const visibleIds=filteredRecentQuotes.map((q:any)=>String(q.id));
+            const selectableVisibleIds=visibleIds.filter((id)=>id!==form.quoteId);
+            const allVisibleSelected=selectableVisibleIds.length>0&&selectableVisibleIds.every((id)=>selectedQuoteIds.includes(id));
+            return (
+              <div className="pos-quotes-bulk-bar" role="group" aria-label="Acciones masivas de cotizaciones">
+                <label className="pos-quote-select-all">
+                  <input
+                    type="checkbox"
+                    checked={allVisibleSelected}
+                    disabled={!selectableVisibleIds.length||deletingBatchQuotes||Boolean(deletingQuoteId)}
+                    onChange={()=>setSelectedQuoteIds((cur)=>toggleSelectAllQuotes(cur,visibleIds,form.quoteId||undefined))}
+                  />
+                  <span>Seleccionar todas ({selectableVisibleIds.length})</span>
+                </label>
+                {selectedQuoteIds.length>0&&(
+                  <button
+                    className="button button-outline pos-quotes-bulk-delete"
+                    type="button"
+                    disabled={deletingBatchQuotes||Boolean(deletingQuoteId)}
+                    onClick={()=>void deleteSelectedQuotes()}
+                  >
+                    <Trash2 size={13} aria-hidden="true"/>
+                    {deletingBatchQuotes?'Eliminando…':`Eliminar seleccionadas (${selectedQuoteIds.length})`}
+                  </button>
+                )}
+              </div>
+            );
+          })()}
+        </div>
         {filteredRecentQuotes.length===0?<EmptyState icon={FileText} title="Sin cotizaciones recientes" text="Cambia arriba a «Cotización / Proforma» para guardar presupuestos con 1 clic."/>:<div className="activity-list">{filteredRecentQuotes.map((quote:any)=>{
           const isAccepted=quote.status==='accepted'&&quote.price_confirmed;
-          return <article className="sale-activity pos-parked-card" key={quote.id}>
+          const isQuoteOpen=form.quoteId===quote.id;
+          const canDeleteQuotes=hasPermission('quotes','delete_records');
+          const isSelected=selectedQuoteIds.includes(quote.id);
+          return <article className={`sale-activity pos-parked-card${isSelected?' is-selected':''}`} key={quote.id}>
             <div className="sale-row">
+              {canDeleteQuotes&&(
+                <input
+                  type="checkbox"
+                  className="pos-quote-select-check"
+                  aria-label={`Seleccionar ${quote.quote_code||'cotización'}`}
+                  checked={isSelected}
+                  disabled={isQuoteOpen||deletingBatchQuotes||Boolean(deletingQuoteId)}
+                  onChange={()=>setSelectedQuoteIds((cur)=>toggleQuoteSelection(cur,String(quote.id)))}
+                />
+              )}
               <span className="sale-icon"><FileText size={17}/></span>
               <span>
                 <b>{quote.quote_code||'COT'} · {quote.customer_name||'Cliente'}</b>
@@ -4040,7 +4109,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
               <button className="button button-outline" type="button" onClick={()=>setDetailTarget({kind:'quote',id:quote.id,code:quote.quote_code||'COT'})}>
                 Ver ficha
               </button>
-              {hasPermission('quotes','delete_records')&&<button className="button button-outline" type="button" disabled={Boolean(deletingQuoteId)} onClick={()=>void deleteQuote(quote)}><Trash2 size={13}/>{deletingQuoteId===quote.id?'Eliminando…':'Eliminar'}</button>}
+              {canDeleteQuotes&&<button className="button button-outline" type="button" disabled={Boolean(deletingQuoteId)||deletingBatchQuotes||isQuoteOpen} onClick={()=>void deleteQuote(quote)}><Trash2 size={13}/>{deletingQuoteId===quote.id?'Eliminando…':'Eliminar'}</button>}
             </div>
           </article>;
         })}</div>}
