@@ -160,12 +160,12 @@
 .pos-order-summary {
   grid-column: 2;
   position: sticky;
-  top: 12px;
+  top: 84px;
   display: grid;
   align-content: start;
   gap: 11px;
   min-width: 0;
-  max-height: calc(100vh - 24px);
+  max-height: calc(100dvh - 96px);
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 12px 12px 14px;
@@ -649,8 +649,8 @@
   }
   .pos-order-summary {
     position: sticky;
-    top: 12px;
-    max-height: calc(100vh - 24px);
+    top: 84px;
+    max-height: calc(100dvh - 96px);
     overflow-y: auto;
   }
 }
