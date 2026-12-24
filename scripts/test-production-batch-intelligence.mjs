@@ -4,43 +4,55 @@ import {
   analyzeProductionBottlenecks,
   buildSmartPrintFilename,
   extractOrderCodeFromPrintFilename,
+  formatShortOrderCode,
   groupJobsIntoOrderBatches,
   inferMaterialAlias,
 } from '../src/lib/productionBatchIntelligence.ts';
 
-test('inferMaterialAlias mapea nombres de materiales a los alias de Control', () => {
+test('inferMaterialAlias mapea nombres de materiales a alias cortos de Control', () => {
   assert.equal(inferMaterialAlias('Lona premium brillante 13 oz'), 'ec');
-  assert.equal(inferMaterialAlias('Vinil transparente 106 cm'), 'vinil_tr');
+  assert.equal(inferMaterialAlias('Vinil transparente 106 cm'), 'vntr');
   assert.equal(inferMaterialAlias('Op Mate 320 cm'), 'op');
   assert.equal(inferMaterialAlias('Microperforado 127 cm'), 'micro');
-  assert.equal(inferMaterialAlias('Traslúcida 110 cm'), 'traslucida');
+  assert.equal(inferMaterialAlias('Traslúcida 110 cm'), 'tr');
 });
 
-test('buildSmartPrintFilename genera nombre TIFF estandarizado con código y limpia caracteres prohibidos', () => {
-  const name = buildSmartPrintFilename({
+test('formatShortOrderCode abrevia códigos VC-YYMMDD-XXXXXX a su sufijo único', () => {
+  assert.equal(formatShortOrderCode('VC-261224-AB8F85'), 'AB8F85');
+  assert.equal(formatShortOrderCode('vc-261224-c83cb3'), 'C83CB3');
+  assert.equal(formatShortOrderCode('AB8F85'), 'AB8F85');
+});
+
+test('buildSmartPrintFilename genera nombre TIFF corto, sin material redundante ni etiqueta "A mi cargo"', () => {
+  const withBatch = buildSmartPrintFilename({
     materialCode: 'ec',
-    batchName: 'Karina Spiderman',
-    widthCm: 100,
-    heightCm: 200,
-    advisorName: 'Vicky Pérez',
-    quantity: 2,
-    orderCode: 'VC-261224-C83CB3',
-  });
-  assert.equal(name, 'ec karina spiderman 100x200 vicky (2v) (VC-261224-C83CB3)');
-
-  const fromTitle = buildSmartPrintFilename({
-    title: 'Lona premium brillante 13 oz · 100 × 200 cm · 3 piezas: demo/final',
+    batchName: 'Spiderman',
     customer: 'Karina López',
-    advisorName: 'Vicky',
-    orderCode: 'VC-261224-C83CB3',
+    widthCm: 100,
+    heightCm: 100,
+    advisorName: 'Vicky Pérez',
+    quantity: 1,
+    orderCode: 'VC-261224-AB8F85',
   });
-  assert.equal(fromTitle, 'ec karina lona premium brillante 13 oz 100x200 vicky (3v) (VC-261224-C83CB3)');
+  assert.equal(withBatch, 'ec spiderman karina 100x100 vicky (1v) (AB8F85)');
+
+  const redundantTitle = buildSmartPrintFilename({
+    title: 'Lona premium brillante 13 oz (tejido 500 × 500) · 100 × 100 cm · 1 pieza',
+    customer: 'Cliente por consultar',
+    advisorName: 'A mi cargo',
+    orderCode: 'VC-261224-AB8F85',
+  });
+  assert.equal(redundantTitle, 'ec 100x100 (1v) (AB8F85)');
 });
 
-test('extractOrderCodeFromPrintFilename detecta códigos VC-... con y sin paréntesis', () => {
+test('extractOrderCodeFromPrintFilename detecta códigos completos VC-... y cortos (XXXXXX)', () => {
   assert.equal(
     extractOrderCodeFromPrintFilename('ec spiderman 100x200 vicky (2v) (VC-261224-C83CB3).tif'),
     'VC-261224-C83CB3',
+  );
+  assert.equal(
+    extractOrderCodeFromPrintFilename('ec spiderman 100x100 vicky (1v) (AB8F85).tif'),
+    'AB8F85',
   );
   assert.equal(
     extractOrderCodeFromPrintFilename('vinil logo 50x50 VC-261224-AB8F85.tif'),
