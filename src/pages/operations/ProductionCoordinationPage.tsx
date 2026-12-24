@@ -75,6 +75,13 @@ import {
   type ProductionQueueViewItem,
 } from './ProductionQueueViews';
 import { AreaAutomationBar, useLinkedArtQueue } from './AreaAutomationBar';
+import { toast } from 'sonner';
+import {
+  type ProductionJobMediaItem,
+  deleteProductionJobMedia,
+  uploadProductionJobImages,
+  useProductionJobMediaBatch,
+} from '../../lib/productionJobMedia';
 
 import './production-coordination.css';
 import './production-coordination-desk.css';
@@ -172,6 +179,54 @@ export function ProductionCoordinationPage() {
   const [error, setError] = useState('');
   const [balanceUnavailable, setBalanceUnavailable] = useState(false);
   const artByJobId = useLinkedArtQueue(organizationId, jobs);
+  const jobIds = useMemo(() => jobs.map((job) => job.id), [jobs]);
+  const mediaByJobId = useProductionJobMediaBatch(
+    organizationId,
+    jobIds,
+    auth.user?.id,
+    permissions.canCoordinate,
+  );
+
+  const handleUploadCardMedia = useCallback(
+    async (viewItem: ProductionQueueViewItem<CoordinationListItem>, files: File[]) => {
+      if (!auth.user || !organizationId || !viewItem.jobId) return;
+      const toastId = toast.loading(
+        files.length === 1 ? 'Subiendo imagen…' : `Subiendo ${files.length} imágenes…`,
+      );
+      try {
+        await uploadProductionJobImages({
+          organizationId,
+          jobId: viewItem.jobId,
+          stepId: viewItem.original.currentStep?.id || null,
+          areaCode: 'COORD',
+          files,
+          user: auth.user,
+          canCoordinate: permissions.canCoordinate,
+        });
+        toast.success(
+          files.length === 1
+            ? 'Imagen agregada · visible en todas las áreas'
+            : `${files.length} imágenes agregadas · visibles en todas las áreas`,
+          { id: toastId },
+        );
+      } catch (cause) {
+        toast.error(cause instanceof Error ? cause.message : 'No pudimos subir la imagen.', { id: toastId });
+      }
+    },
+    [auth.user, organizationId, permissions.canCoordinate],
+  );
+
+  const handleDeleteCardMedia = useCallback(
+    async (_viewItem: ProductionQueueViewItem<CoordinationListItem>, media: ProductionJobMediaItem) => {
+      try {
+        await deleteProductionJobMedia(media);
+        toast.success('Imagen eliminada.');
+      } catch (cause) {
+        toast.error(cause instanceof Error ? cause.message : 'No pudimos eliminar la imagen.');
+      }
+    },
+    [],
+  );
 
   // Chatter Drawer
   const [chatterTarget, setChatterTarget] = useState<{
@@ -426,6 +481,18 @@ export function ProductionCoordinationPage() {
           artMaterialCode: linkedArt?.artMaterialCode ?? null,
           artPrintedAt: linkedArt?.artPrintedAt ?? null,
           customerPhone: linkedArt?.customerPhone ?? null,
+          jobId: job.id,
+          mediaItems: mediaByJobId[job.id] || [],
+          onOpenChatter: () =>
+            setChatterTarget({
+              recordId: job.id,
+              metadata: { saleId: job.sale_id, orderCode: job.sale_code },
+              recordTitle: job.title,
+              recordSubtitle: `${current?.area_name || stepAreaCode} · ${job.sale_code || job.id.slice(0, 8)}`,
+              recordStage: STEP_STATUS_LABELS[status] || status,
+            }),
+          clientPortalHref: `/seguimiento/${encodeURIComponent(job.sale_code || job.id.slice(0, 8))}`,
+          goToAreaHref: `/operaciones/trabajos/${AREA_CODE_TO_SLUG[stepAreaCode] || 'asesoria'}?trabajo=${encodeURIComponent(job.id)}${current ? `&paso=${encodeURIComponent(current.id)}` : ''}`,
         };
       }
     );
@@ -474,12 +541,20 @@ export function ProductionCoordinationPage() {
           priorityReason: 'Orden heredada en transición',
           canAct: Boolean(order.can_open_detail),
           actionLabel: 'Abrir en flujos',
+          isLegacy: true,
+          onOpenChatter: () =>
+            setChatterTarget({
+              recordId: order.order_code,
+              recordTitle: order.title,
+              recordSubtitle: `Orden interna · ${order.area_name || 'Taller'}`,
+              recordStage: order.status,
+            }),
         };
       }
     );
 
     return [...mappedJobs, ...mappedLegacy];
-  }, [visibleJobs, visibleLegacy, auth.user?.id, artByJobId]);
+  }, [visibleJobs, visibleLegacy, auth.user?.id, artByJobId, mediaByJobId]);
 
   const coordAutomationData = useMemo(() => {
     const pendingHandoffStepIds: string[] = [];
@@ -517,177 +592,6 @@ export function ProductionCoordinationPage() {
     }
     return { pendingHandoffStepIds, readyToStartStepIds, printedToCompleteSteps, readyToNotifyJobs };
   }, [visibleJobs, artByJobId]);
-
-  // Tarjetas personalizadas con Chatter 360 e Ir al área
-  const renderQueueCard = (
-    viewItem: ProductionQueueViewItem<CoordinationListItem>,
-    compact = false
-  ) => {
-    const item = viewItem.original;
-
-    if (item.source === 'legacy' && item.order) {
-      const order = item.order;
-      return (
-        <article className="pc-order pc-order-legacy">
-          <div className="pc-order-main">
-            <div className="pc-order-title">
-              <span className="pc-badge-legacy">Orden heredada · {order.order_code}</span>
-              <h2>{order.title}</h2>
-            </div>
-            <span className="pc-status">{viewItem.statusLabel}</span>
-          </div>
-          <div className="pc-order-bottom">
-            <span>
-              {viewItem.ownerLabel} · {stamp(order.due_at)}
-            </span>
-            <div className="pc-order-actions">
-              <button
-                type="button"
-                className="button button-outline"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setChatterTarget({
-                    recordId: order.order_code,
-                    recordTitle: order.title,
-                    recordSubtitle: `Orden interna · ${order.area_name || 'Taller'}`,
-                    recordStage: viewItem.statusLabel,
-                  });
-                }}
-              >
-                <MessageSquare size={14} /> Chatter 360°
-              </button>
-              {order.can_open_detail && (
-                <Link
-                  className="button button-outline"
-                  to="/operaciones/flujos?tab=production"
-                >
-                  Abrir flujos (heredado) <ExternalLink size={14} />
-                </Link>
-              )}
-            </div>
-          </div>
-        </article>
-      );
-    }
-
-    const job = item.job!;
-    const current = item.currentStep;
-    const canOpen = permissions.canOpenDetail;
-    const statusClass = current?.status === 'blocked' ? ' is-blocked' : '';
-    const code = job.sale_code || job.id.slice(0, 8);
-    const stepAreaCode =
-      ((current?.area as { code?: string } | undefined)?.code ||
-        current?.area_code ||
-        'ASE') as AreaCode;
-    const areaSlug = AREA_CODE_TO_SLUG[stepAreaCode] || 'asesoria';
-
-    return (
-      <article className={`pc-order${compact ? ' is-compact' : ''}`}>
-        <div className="pc-order-main">
-          <div className="pc-order-title">
-            <span>{job.sale_code || 'Pedido activo'} · {job.customer_name || 'Cliente por consultar'}</span>
-            <h2>{job.title}</h2>
-          </div>
-          <span className={`pc-status${statusClass}`}>{viewItem.statusLabel}</span>
-        </div>
-        <div className="pc-order-facts">
-          <div>
-            <small>Área y siguiente paso</small>
-            <b>
-              {current?.area_name || stepAreaCode} · {current?.title || 'Revisar entrega'}
-            </b>
-            {current?.readiness_reasons?.[0] && (
-              <span>{current.readiness_reasons[0].message}</span>
-            )}
-          </div>
-          <div>
-            <small>Responsable</small>
-            <b>{viewItem.ownerLabel}</b>
-          </div>
-          <div className={viewItem.overdue ? 'is-late' : ''}>
-            <small>Fecha límite</small>
-            <b>
-              <CalendarClock size={14} />
-              {stamp(viewItem.dueAt)}
-            </b>
-          </div>
-          <div>
-            <small>Avance</small>
-            <b>
-              <Clock3 size={14} />
-              {viewItem.progressCompleted} de {viewItem.progressTotal} etapas
-            </b>
-          </div>
-        </div>
-        <div className="production-job-signals">
-          {job.material_blocked && <span className="production-material-badge">Bloqueado por material</span>}
-          {productionArtworkLabel(job) && <span className="production-file-badge">{productionArtworkLabel(job)}</span>}
-          {(current?.notes || job.specifications?.description) && <p>{current?.notes || String(job.specifications?.description)}</p>}
-        </div>
-        <div className="pc-order-bottom">
-          <span>
-            {job.fulfillment_status === 'quality_check'
-              ? 'Calidad pendiente'
-              : ['ready_for_delivery', 'scheduled'].includes(
-                  job.fulfillment_status || ''
-                )
-              ? 'Pendiente de entrega / retiro'
-              : job.approval_required && job.artwork_review_status !== 'approved'
-              ? 'Arte pendiente de revisión'
-              : 'Flujo activo'}
-            {job.balance_due ? ' · Saldo pendiente' : ''}
-          </span>
-          <div className="pc-order-actions">
-            <button
-              type="button"
-              className="button button-outline"
-              onClick={(e) => {
-                e.stopPropagation();
-                setChatterTarget({
-                  recordId: job.id,
-                  metadata: { saleId: job.sale_id, orderCode: job.sale_code },
-                  recordTitle: job.title,
-                  recordSubtitle: `${current?.area_name || stepAreaCode} · ${code}`,
-                  recordStage: viewItem.statusLabel,
-                });
-              }}
-            >
-              <MessageSquare size={14} /> Chatter 360°
-            </button>
-            <Link
-              className="button button-outline"
-              to={`/seguimiento/${encodeURIComponent(code)}`}
-              onClick={(e) => e.stopPropagation()}
-            >
-              Portal cliente
-            </Link>
-            {/* Acción secundaria: Ir al área */}
-            <Link
-              className="button button-outline"
-              to={`/operaciones/trabajos/${areaSlug}?trabajo=${encodeURIComponent(
-                job.id
-              )}${current ? `&paso=${encodeURIComponent(current.id)}` : ''}`}
-              onClick={(e) => e.stopPropagation()}
-            >
-              Ir al área <ArrowRight size={14} />
-            </Link>
-            {/* Acción primaria: Ver ficha in-situ */}
-            {canOpen ? (
-              <button
-                type="button"
-                className="button button-dark"
-                onClick={() => handleOpenItem(viewItem)}
-              >
-                Ver ficha <ArrowRight size={14} />
-              </button>
-            ) : (
-              <span>Ficha reservada</span>
-            )}
-          </div>
-        </div>
-      </article>
-    );
-  };
 
   // Los contadores abarcan todos los resultados de búsqueda y área.
   const { attention: attentionCount, quality: qualityCount, delivery: deliveryCount } = serverCounts;
@@ -906,7 +810,8 @@ export function ProductionCoordinationPage() {
             onSelectDate={handleSelectDate}
             onOpenItem={handleOpenItem}
             onOpen={handleOpenItem}
-            renderCard={renderQueueCard}
+            onUploadMedia={handleUploadCardMedia}
+            onDeleteMedia={handleDeleteCardMedia}
           />
         ) : null}
 
