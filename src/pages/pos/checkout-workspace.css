@@ -643,11 +643,24 @@
 @container pos-shell (min-width: 920px) {
   .work-app .pos-checkout-form {
     display: grid;
-    grid-template-columns: minmax(0, 1.32fr) minmax(305px, 375px);
+    grid-template-columns: minmax(0, 1.25fr) minmax(325px, 410px);
     align-items: start;
-    gap: 20px;
+    gap: 16px 20px;
   }
-  .pos-order-summary {
+  .work-app .pos-checkout-form > .panel-heading {
+    grid-column: 1;
+  }
+  .work-app .pos-checkout-form > .pos-checkout-steps {
+    grid-column: 1;
+  }
+  .work-app .pos-checkout-form > .pos-checkout-main,
+  .work-app .pos-checkout-form > .pos-checkout-details,
+  .work-app .pos-checkout-form > .pos-checkout-review {
+    grid-column: 1;
+  }
+  .work-app .pos-checkout-form > .pos-order-summary {
+    grid-column: 2;
+    grid-row: 1 / span 10;
     position: sticky;
     top: 84px;
     max-height: calc(100dvh - 96px);
@@ -679,6 +692,7 @@
   }
   .pos-order-summary {
     grid-column: 1;
+    grid-row: auto;
     position: static;
     max-height: none;
   }
@@ -911,10 +925,13 @@
   font-weight: 600;
 }
 
-.pos-invoice-toggle {
+.work-app .pos-order-hero-summary label.pos-invoice-toggle {
   display: flex;
+  flex-direction: row;
   align-items: center;
+  justify-content: space-between;
   gap: 10px;
+  margin: 0;
   padding: 10px 12px;
   border: 1px solid var(--pos-line);
   border-radius: 10px;
@@ -925,19 +942,20 @@
   transition: border-color 0.14s ease, background-color 0.14s ease;
 }
 
-.pos-invoice-toggle:hover {
+.work-app .pos-order-hero-summary label.pos-invoice-toggle:hover {
   border-color: var(--pos-accent);
 }
 
-.pos-invoice-toggle.is-active {
+.work-app .pos-order-hero-summary label.pos-invoice-toggle.is-active {
   border-color: color-mix(in srgb, var(--pos-success) 55%, var(--pos-line));
   background: color-mix(in srgb, var(--pos-success) 8%, var(--pos-surface));
 }
 
-.pos-invoice-toggle input[type='checkbox'] {
+.work-app .pos-order-hero-summary label.pos-invoice-toggle input[type='checkbox'] {
   flex: none;
   width: 17px;
   height: 17px;
+  min-height: 17px;
   margin: 0;
   accent-color: var(--pos-accent);
   cursor: pointer;
