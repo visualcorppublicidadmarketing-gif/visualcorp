@@ -205,11 +205,13 @@ const sanitizeProductionDetails = (value: unknown): Record<string, ProductionDet
   return Object.fromEntries(Object.entries(value).slice(0,100).filter(([key,entry])=>key.length<=150&&entry&&typeof entry==='object').map(([key,entry]:[string,any])=>[key,{workflow_code:isProductionWorkflowCode(entry.workflow_code)?entry.workflow_code:'review',specifications:entry.specifications&&typeof entry.specifications==='object'&&!Array.isArray(entry.specifications)?entry.specifications:{}}]));
 };
 const posSaleLinesSignature = (lines: unknown) => JSON.stringify(sanitizePOSSaleLines(lines).map(({ material_requests: _requests, ...line }) => line));
-function POSFinancialBreakdown({ subtotal, lineDiscount = 0, discount, discountLabel = 'Descuento', taxRate, taxAmount, total, shipping = 0, taxApplied = true, taxLabel = 'No aplicado', className = '' }: { subtotal:number; lineDiscount?:number; discount:number; discountLabel?:string; taxRate:number; taxAmount:number; total:number; shipping?:number; taxApplied?:boolean; taxLabel?:string; className?:string }) {
+function POSFinancialBreakdown({ subtotal, lineDiscount = 0, discount, discountLabel = 'Descuento', taxRate, taxAmount, total, shipping = 0, taxApplied = true, taxLabel = 'Sin factura (sin IVA)', className = '', totalFirst = false }: { subtotal:number; lineDiscount?:number; discount:number; discountLabel?:string; taxRate:number; taxAmount:number; total:number; shipping?:number; taxApplied?:boolean; taxLabel?:string; className?:string; totalFirst?:boolean }) {
   const safeLineDiscount = Math.max(0, roundMoney(lineDiscount));
   const subtotalAfterLineDiscount = Math.max(0, roundMoney(subtotal - safeLineDiscount));
   const taxableSubtotal = Math.max(0, roundMoney(subtotalAfterLineDiscount - discount));
-  return <dl className={`pos-order-financial-breakdown ${className}`} aria-label="Desglose del total de la orden">
+  const totalRow = <div className={`is-total${totalFirst ? ' is-hero-top' : ''}`}><dt>{totalFirst ? 'Total a pagar' : 'Total por cobrar'}</dt><dd className="tabular-num">{formatMoney(total)}</dd></div>;
+  return <dl className={`pos-order-financial-breakdown${totalFirst ? ' is-total-first' : ''} ${className}`} aria-label="Desglose del total de la orden">
+    {totalFirst && totalRow}
     <div><dt>{safeLineDiscount > 0 ? 'Subtotal bruto' : 'Subtotal'}</dt><dd>{formatMoney(subtotal)}</dd></div>
     {safeLineDiscount > 0 && <>
       <div className="is-discount"><dt>Descuentos de línea</dt><dd>−{formatMoney(safeLineDiscount)}</dd></div>
@@ -217,9 +219,9 @@ function POSFinancialBreakdown({ subtotal, lineDiscount = 0, discount, discountL
     </>}
     {discount>0&&<div className="is-discount"><dt>{discountLabel}</dt><dd>−{formatMoney(discount)}</dd></div>}
     {discount > 0 && <div className="is-taxable"><dt>{taxApplied ? 'Base imponible' : 'Subtotal tras descuentos'}</dt><dd>{formatMoney(taxableSubtotal)}</dd></div>}
-    {taxApplied?<div className="pos-tax-line"><dt>IVA ({taxRate}%)</dt><dd>+{formatMoney(taxAmount)}</dd></div>:<div className="pos-tax-line"><dt>IVA</dt><dd>{taxLabel}</dd></div>}
+    {taxApplied?<div className="pos-tax-line is-applied"><dt>IVA ({taxRate}%)</dt><dd>+{formatMoney(taxAmount)}</dd></div>:<div className="pos-tax-line is-exempt"><dt>IVA</dt><dd>{taxLabel}</dd></div>}
     {shipping>0&&<div><dt>Envío / otros cargos</dt><dd>{formatMoney(shipping)}</dd></div>}
-    <div className="is-total"><dt>Total por cobrar</dt><dd>{formatMoney(total)}</dd></div>
+    {!totalFirst && totalRow}
   </dl>;
 }
 
@@ -363,7 +365,7 @@ const pendingSaleSignature = (snapshot: any) => JSON.stringify({
   },
   cart:sanitizePOSCart(snapshot?.cart).map(({key:_key,...line})=>line),discountPercent:String(snapshot?.discountPercent||'0'),discountReason:String(snapshot?.discountReason||''),saleLines:sanitizePOSSaleLines(snapshot?.saleLines),materialRequestsByLine:sanitizePOSMaterialRequestMap(snapshot?.materialRequestsByLine),saleNote:String(snapshot?.saleNote||''),
   fulfillment:{installationRequired:Boolean(snapshot?.fulfillment?.installationRequired),installationAddress:String(snapshot?.fulfillment?.installationAddress||''),latitude:String(snapshot?.fulfillment?.latitude||''),longitude:String(snapshot?.fulfillment?.longitude||''),installationAt:String(snapshot?.fulfillment?.installationAt||''),deliveryAt:String(snapshot?.fulfillment?.deliveryAt||'')},
-    mapLink:String(snapshot?.mapLink||''),payments:sanitizePOSPayments(snapshot?.payments),chargeNow:snapshot?.chargeNow!==false,activeParkedOrderId:String(snapshot?.activeParkedOrderId||''),allowBackorder:typeof snapshot?.allowBackorder==='boolean'?snapshot.allowBackorder:null,productionByLine:sanitizeProductionDetails(snapshot?.productionByLine),
+    mapLink:String(snapshot?.mapLink||''),payments:sanitizePOSPayments(snapshot?.payments),chargeNow:snapshot?.chargeNow!==false,requiresInvoice:snapshot?.requiresInvoice===true,activeParkedOrderId:String(snapshot?.activeParkedOrderId||''),allowBackorder:typeof snapshot?.allowBackorder==='boolean'?snapshot.allowBackorder:null,productionByLine:sanitizeProductionDetails(snapshot?.productionByLine),
 });
 const findPOSStockShortages = (lines: any[], catalogLinks: any[], branchId: string, inventory: any[]) => {
   const demandByStock=new Map<string,any>();
@@ -472,6 +474,8 @@ function POSCartLineEditor({
   inventoryTone = 'neutral',
   workflowLabel,
   finishingPrices = {},
+  productionChips = [],
+  onCreateSibling,
   onRemove,
   onSave,
   onDuplicate,
@@ -482,11 +486,14 @@ function POSCartLineEditor({
   inventoryTone?: 'available' | 'warning' | 'neutral';
   workflowLabel?: string;
   finishingPrices?: Record<string, number>;
+  productionChips?: Array<{ code: string; label: string; tone: string }>;
+  onCreateSibling?: () => void;
   onRemove: () => void;
   onSave: (nextLine: any) => void;
   onDuplicate?: () => void;
 }) {
   const [editing, setEditing] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const [quantityPricingError, setQuantityPricingError] = useState('');
   const [draft, setDraft] = useState({
     name: String(line.name || ''),
@@ -672,59 +679,99 @@ function POSCartLineEditor({
     if (ok) setEditing(false);
   };
 
-  return <article className="pos-cart-line-wrap">
+  const hasExtraInfo = finishingBreakdown.eyeletTotal > 0 || finishingBreakdown.designTotal > 0 || itemDiscount > 0 || Boolean(workflowLabel);
+  const compactMeta = line.mode === 'area'
+    ? `${line.widthCm}×${line.heightCm} cm · ${line.areaTotal || linePresentation.metadata} m²`
+    : `${line.pricingTierLabel || line.unit || 'unidad'}`;
+  const hasDetailIndicator = finishingBreakdown.eyeletTotal > 0 || finishingBreakdown.designTotal > 0 || itemDiscount > 0 || productionChips.some((chip) => chip.tone === 'warning');
+
+  return <article className={`pos-cart-line-wrap${detailsOpen ? ' is-details-open' : ''}`}>
     {quantityPricingError && <p className="pos-calculation-warning" role="status">{quantityPricingError}</p>}
-    <div className="pos-cart-line">
+    <div className="pos-cart-line pos-cart-line--compact">
       <POSProductVisual src={line.image} className="pos-cart-image" iconSize={16}/>
       <span className="pos-line-main">
-        <b>{line.name}</b>
-        <span className="pos-line-badges">
-          {line.pricingTierLabel && <span className="pos-line-badge is-tier">{line.pricingTierLabel}</span>}
-          {Number(line.lineDiscountPercent) > 0 && <span className="pos-line-badge is-discount">−{line.lineDiscountPercent}% desc</span>}
-          {line.customUnitPriceApplied && <span className="pos-line-badge is-custom">Precio acordado</span>}
-          {workflowLabel && <span className="pos-line-badge is-workflow"><Route size={10} aria-hidden="true"/> {workflowLabel}</span>}
-        </span>
-        <small className="pos-line-meta">{linePresentation.metadata}</small>
-        {linePresentation.description && <small className="pos-line-description" title={linePresentation.description}>{linePresentation.description}</small>}
-        <small className={`pos-line-stock-note is-${inventoryTone}`} title={inventoryStatus}>{inventoryStatus}</small>
+        <b title={line.name}>{line.name}</b>
+        <small className="pos-line-compact-meta">
+          {compactMeta}
+          {line.pricingTierLabel && line.mode === 'area' ? ` · ${line.pricingTierLabel}` : ''}
+          {Number(line.lineDiscountPercent) > 0 ? ` · −${line.lineDiscountPercent}%` : ''}
+          {line.customUnitPriceApplied ? ' · Acordado' : ''}
+        </small>
       </span>
-      <div className="pos-line-right-col">
-        <span className="pos-line-total-value">
-          <small>TOTAL</small>
-          <strong aria-label={`Total del artículo: ${formatMoney(itemTotal)}`}>{formatMoney(itemTotal)}</strong>
-        </span>
-        <div className="pos-line-quick-controls" role="group" aria-label={`Cantidad y acciones de ${line.name}`}>
-          <button type="button" className="pos-line-step-btn" disabled={Number(line.quantity) <= 1} aria-label={`Reducir cantidad de ${line.name}`} onClick={() => stepQuantity(-1)}><Minus size={12}/></button>
-          <span className="pos-line-qty-pill" title="Cantidad de piezas/unidades">{line.quantity}</span>
-          <button type="button" className="pos-line-step-btn" aria-label={`Aumentar cantidad de ${line.name}`} onClick={() => stepQuantity(1)}><Plus size={12}/></button>
-          {onDuplicate && <button className="icon-button" type="button" title="Duplicar línea (para otra medida o acabado)" aria-label={`Duplicar ${line.name}`} onClick={onDuplicate}><Copy size={13}/></button>}
-          <button className="icon-button danger" type="button" title="Quitar del carrito" aria-label={`Quitar ${line.name}`} onClick={onRemove}><X size={15}/></button>
-        </div>
+      <div className="pos-line-compact-right">
+        <strong className="pos-line-compact-total tabular-num" aria-label={`Total del artículo: ${formatMoney(itemTotal)}`}>{formatMoney(itemTotal)}</strong>
+        <button className="icon-button danger pos-line-compact-remove" type="button" title="Quitar del carrito" aria-label={`Quitar ${line.name}`} onClick={onRemove}><X size={14}/></button>
       </div>
     </div>
-    <dl className="pos-line-financial-breakdown" aria-label={`Desglose de ${line.name}`}>
-      <div>
-        <dt>{line.mode === 'area' ? 'Material' : 'Producto / servicio'}</dt>
-        <dd>{formatMoney(baseSubtotal)}</dd>
+    <div className="pos-line-compact-footer">
+      <div className="pos-line-quick-controls" role="group" aria-label={`Cantidad de ${line.name}`}>
+        <button type="button" className="pos-line-step-btn" disabled={Number(line.quantity) <= 1} aria-label={`Reducir cantidad de ${line.name}`} onClick={() => stepQuantity(-1)}><Minus size={11}/></button>
+        <span className="pos-line-qty-pill tabular-num" title="Cantidad de piezas/unidades">{line.quantity}</span>
+        <button type="button" className="pos-line-step-btn" aria-label={`Aumentar cantidad de ${line.name}`} onClick={() => stepQuantity(1)}><Plus size={11}/></button>
       </div>
-      {allowEyelets && <div>
-        <dt>Ojales · {finishingBreakdown.eyeletType === 'none' ? 'Sin ojales' : `${finishingBreakdown.eyeletType === 'small' ? 'pequeños' : 'grandes'} · ${finishingBreakdown.eyeletsPerPiece} por pieza × ${line.quantity}`}</dt>
-        <dd>{finishingBreakdown.eyeletTotal > 0 ? `+${formatMoney(finishingBreakdown.eyeletTotal)}` : formatMoney(0)}</dd>
-      </div>}
-      {allowDesign && <div>
-        <dt>Diseño · {finishingBreakdown.designLabel}{finishingBreakdown.designService === 'custom' ? ' · concepto libre' : ''}</dt>
-        <dd>{finishingBreakdown.designTotal > 0 ? `+${formatMoney(finishingBreakdown.designTotal)}` : 'Sin costo'}</dd>
-      </div>}
-      {itemDiscount > 0 && <div className="is-subtotal">
-        <dt>Subtotal del artículo</dt>
-        <dd>{formatMoney(itemSubtotal)}</dd>
-      </div>}
-      {itemDiscount > 0 && <div className="is-discount">
-        <dt>Descuento de línea{Number(line.lineDiscountPercent) > 0 ? ` (${Number(line.lineDiscountPercent)}%)` : ''}</dt>
-        <dd>−{formatMoney(itemDiscount)}</dd>
-      </div>}
-    </dl>
-    <button type="button" className="pos-line-edit-toggle" aria-expanded={editing} onClick={() => setEditing((value) => !value)}><Pencil size={13}/>{editing ? 'Cerrar edición' : 'Editar artículo, precio, acabados o medidas'}</button>
+      <div className="pos-line-footer-actions">
+        <button
+          type="button"
+          className={`pos-line-details-toggle${hasDetailIndicator ? ' has-indicator' : ''}`}
+          aria-expanded={detailsOpen}
+          onClick={() => setDetailsOpen((open) => !open)}
+        >
+          <span>{detailsOpen ? 'Ocultar' : 'Ver detalles'}</span>
+          <ChevronDown size={13} aria-hidden="true"/>
+        </button>
+        <button
+          type="button"
+          className="pos-line-edit-toggle"
+          aria-expanded={editing}
+          onClick={() => setEditing((value) => !value)}
+        >
+          <Pencil size={12}/>
+          <span>{editing ? 'Cerrar' : 'Editar'}</span>
+        </button>
+      </div>
+    </div>
+    {detailsOpen && <div className="pos-line-details-drawer">
+      {(linePresentation.description || linePresentation.metadata) && (
+        <p className="pos-line-details-text">{linePresentation.metadata}{linePresentation.description ? ` · ${linePresentation.description}` : ''}</p>
+      )}
+      <dl className="pos-line-financial-breakdown" aria-label={`Desglose de ${line.name}`}>
+        <div>
+          <dt>{line.mode === 'area' ? 'Material' : 'Producto / servicio'}</dt>
+          <dd>{formatMoney(baseSubtotal)}</dd>
+        </div>
+        {allowEyelets && <div>
+          <dt>Ojales · {finishingBreakdown.eyeletType === 'none' ? 'Sin ojales' : `${finishingBreakdown.eyeletType === 'small' ? 'pequeños' : 'grandes'} · ${finishingBreakdown.eyeletsPerPiece} por pieza × ${line.quantity}`}</dt>
+          <dd>{finishingBreakdown.eyeletTotal > 0 ? `+${formatMoney(finishingBreakdown.eyeletTotal)}` : formatMoney(0)}</dd>
+        </div>}
+        {allowDesign && <div>
+          <dt>Diseño · {finishingBreakdown.designLabel}{finishingBreakdown.designService === 'custom' ? ' · concepto libre' : ''}</dt>
+          <dd>{finishingBreakdown.designTotal > 0 ? `+${formatMoney(finishingBreakdown.designTotal)}` : 'Sin costo'}</dd>
+        </div>}
+        {itemDiscount > 0 && <div className="is-subtotal">
+          <dt>Subtotal del artículo</dt>
+          <dd>{formatMoney(itemSubtotal)}</dd>
+        </div>}
+        {itemDiscount > 0 && <div className="is-discount">
+          <dt>Descuento de línea{Number(line.lineDiscountPercent) > 0 ? ` (${Number(line.lineDiscountPercent)}%)` : ''}</dt>
+          <dd>−{formatMoney(itemDiscount)}</dd>
+        </div>}
+      </dl>
+      {(hasExtraInfo || productionChips.length > 0 || inventoryStatus) && (
+        <div className="pos-line-prod-row">
+          <div className="pos-line-prod-chips">
+            {productionChips.map((chip) => <span key={chip.code} className={`pos-line-prod-chip is-${chip.tone}`}>{chip.label}</span>)}
+            {workflowLabel && !productionChips.some((chip) => chip.label === workflowLabel) && (
+              <span className="pos-line-prod-chip"><Route size={10} aria-hidden="true"/> {workflowLabel}</span>
+            )}
+            <span className={`pos-line-stock-note is-${inventoryTone}`} title={inventoryStatus}>{inventoryStatus}</span>
+          </div>
+          <div className="pos-line-drawer-links">
+            {onDuplicate && <button type="button" className="pos-inline-link-btn" onClick={onDuplicate}><Copy size={11} aria-hidden="true"/> Duplicar</button>}
+            {onCreateSibling && <button type="button" className="pos-inline-link-btn" onClick={onCreateSibling}>+ Otra medida</button>}
+          </div>
+        </div>
+      )}
+    </div>}
     {editing && <div className="pos-line-editor">
       <label className="pos-line-editor-span-2">Nombre / Concepto<input type="text" value={draft.name} onChange={(event) => setDraft((current) => ({ ...current, name: event.target.value }))}/></label>
       <label className="pos-line-editor-span-2">Descripción visible<input type="text" value={draft.description} onChange={(event) => setDraft((current) => ({ ...current, description: event.target.value }))}/></label>
@@ -869,7 +916,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
   const [selectedQuoteVariants,setSelectedQuoteVariants]=useState<Record<string,string>>({});
   const [discountPercent,setDiscountPercent]=useState('0');
   const [discountReason,setDiscountReason]=useState('');
-  const [discountControlsVisible,setDiscountControlsVisible]=useState(true);
+  const [discountControlsVisible,setDiscountControlsVisible]=useState(false);
   const [materialRequestsByLine,setMaterialRequestsByLine]=useState<Record<string,POSMaterialRequestDraft[]>>({});
   const [productionByLine,setProductionByLine]=useState<Record<string, ProductionDetailsValue>>({});
   const [productWorkflowRoutes,setProductWorkflowRoutes]=useState<Record<string, ProductionWorkflowCode>>({});
@@ -902,7 +949,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
   const [requestHandoffRetry, setRequestHandoffRetry] = useState(0);
   const [quoteValidityDays, setQuoteValidityDays] = useState('15');
   const [quoteDepositPercent, setQuoteDepositPercent] = useState('50');
-  const [quoteApplyIva, setQuoteApplyIva] = useState(true);
+  const [requiresInvoice, setRequiresInvoice] = useState(false);
   const [quoteNotes, setQuoteNotes] = useState('');
   const [quoteHistoryQuery, setQuoteHistoryQuery] = useState('');
   const [savingQuote, setSavingQuote] = useState(false);
@@ -1000,7 +1047,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
   const saleAssetPreviewRef=useRef(saleAssets);
   useEffect(()=>{saleAssetPreviewRef.current=saleAssets;},[saleAssets]);
   useEffect(()=>()=>saleAssetPreviewRef.current.forEach(asset=>asset.previewUrl&&URL.revokeObjectURL(asset.previewUrl)),[]);
-  const pendingSaleSnapshot={form,cart,discountPercent,discountReason,materialRequestsByLine,fulfillment,mapLink,payments,chargeNow,activeParkedOrderId,allowBackorder:pendingSaleSnapshotRef.current?.allowBackorder,saleLines:pendingSaleSnapshotRef.current?.saleLines,saleNote:pendingSaleSnapshotRef.current?.saleNote,productionByLine,clientBriefHtml};
+  const pendingSaleSnapshot={form,cart,discountPercent,discountReason,materialRequestsByLine,fulfillment,mapLink,payments,chargeNow,requiresInvoice,activeParkedOrderId,allowBackorder:pendingSaleSnapshotRef.current?.allowBackorder,saleLines:pendingSaleSnapshotRef.current?.saleLines,saleNote:pendingSaleSnapshotRef.current?.saleNote,productionByLine,clientBriefHtml};
   const pendingSaleChanged=Boolean(pendingSaleRecoveryMode&&pendingSaleSnapshotRef.current&&pendingSaleSignature(pendingSaleSnapshot)!==pendingSaleSignature(pendingSaleSnapshotRef.current));
   const saleAssetRecoveryPromiseRef=useRef<Promise<{idempotencyKey:string|null;error:unknown|null;hasRecord:boolean;checkedSale?:{id:string;sale_code:string|null}|null}>>(
     Promise.resolve({idempotencyKey:null,error:null,hasRecord:false,checkedSale:undefined}),
@@ -1101,10 +1148,10 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
       const restoredMaterialRequests=sanitizePOSMaterialRequestMap(snapshot.materialRequestsByLine);
       const restoredDiscountPercent=String(Math.min(40,Math.max(0,Math.round(Number(snapshot.discountPercent)||0))));
       const restoredDiscountReason=String(snapshot.discountReason||'').slice(0,300);
-      const restoredSnapshot={form:restoredForm,cart:restoredCart,discountPercent:restoredDiscountPercent,discountReason:restoredDiscountReason,materialRequestsByLine:restoredMaterialRequests,fulfillment:snapshot.fulfillment,mapLink:snapshot.mapLink,workOrderShortName:String(snapshot.workOrderShortName||''),selectedWorkAreas:Array.isArray(snapshot.selectedWorkAreas)?snapshot.selectedWorkAreas:[],structureSpecs:snapshot.structureSpecs||{dimensions:'',structureType:'',materials:'',notes:''},installNotes:String(snapshot.installNotes||''),payments:restoredPayments,chargeNow:snapshot.chargeNow,activeParkedOrderId:snapshot.activeParkedOrderId,allowBackorder:snapshot.allowBackorder,saleLines:Array.isArray(snapshot.saleLines)?sanitizePOSSaleLines(snapshot.saleLines):undefined,saleNote:String(snapshot.saleNote||''),productionByLine:restoredProductionByLine,productionJobs:Array.isArray(snapshot.productionJobs)?snapshot.productionJobs:undefined,clientBriefHtml:String(snapshot.clientBriefHtml||'<p></p>')};
+      const restoredSnapshot={form:restoredForm,cart:restoredCart,discountPercent:restoredDiscountPercent,discountReason:restoredDiscountReason,materialRequestsByLine:restoredMaterialRequests,fulfillment:snapshot.fulfillment,mapLink:snapshot.mapLink,workOrderShortName:String(snapshot.workOrderShortName||''),selectedWorkAreas:Array.isArray(snapshot.selectedWorkAreas)?snapshot.selectedWorkAreas:[],structureSpecs:snapshot.structureSpecs||{dimensions:'',structureType:'',materials:'',notes:''},installNotes:String(snapshot.installNotes||''),payments:restoredPayments,chargeNow:snapshot.chargeNow,requiresInvoice:snapshot.requiresInvoice===true,activeParkedOrderId:snapshot.activeParkedOrderId,allowBackorder:snapshot.allowBackorder,saleLines:Array.isArray(snapshot.saleLines)?sanitizePOSSaleLines(snapshot.saleLines):undefined,saleNote:String(snapshot.saleNote||''),productionByLine:restoredProductionByLine,productionJobs:Array.isArray(snapshot.productionJobs)?snapshot.productionJobs:undefined,clientBriefHtml:String(snapshot.clientBriefHtml||'<p></p>')};
       pendingSaleSnapshotRef.current=restoredSnapshot;setPendingSaleRecoveryMode(true);
       setForm((current)=>({...current,...restoredForm}));
-      setCart(restoredCart);setSelectedQuoteVariants(restoredSnapshot.form.quoteId?Object.fromEntries((restoredSnapshot.saleLines||[]).map((line:any)=>[line.line_key,String(line.variant_id||'')])):{});setDiscountPercent(restoredDiscountPercent);setDiscountReason(restoredDiscountReason);setMaterialRequestsByLine(restoredMaterialRequests);setProductionByLine(restoredProductionByLine);setFulfillment(snapshot.fulfillment||{installationRequired:false,installationAddress:'',latitude:'',longitude:'',installationAt:'',deliveryAt:''});setMapLink(String(snapshot.mapLink||''));setWorkOrderShortName(String(snapshot.workOrderShortName||''));setSelectedWorkAreas(Array.isArray(snapshot.selectedWorkAreas)?snapshot.selectedWorkAreas:[]);setStructureSpecs(snapshot.structureSpecs||{dimensions:'',structureType:'',materials:'',notes:''});setInstallNotes(String(snapshot.installNotes||''));setClientBriefHtml(String(snapshot.clientBriefHtml||'<p></p>'));
+      setCart(restoredCart);setSelectedQuoteVariants(restoredSnapshot.form.quoteId?Object.fromEntries((restoredSnapshot.saleLines||[]).map((line:any)=>[line.line_key,String(line.variant_id||'')])):{});setDiscountPercent(restoredDiscountPercent);setDiscountReason(restoredDiscountReason);setDiscountControlsVisible(Number(restoredDiscountPercent)>0);setRequiresInvoice(snapshot.requiresInvoice===true);setMaterialRequestsByLine(restoredMaterialRequests);setProductionByLine(restoredProductionByLine);setFulfillment(snapshot.fulfillment||{installationRequired:false,installationAddress:'',latitude:'',longitude:'',installationAt:'',deliveryAt:''});setMapLink(String(snapshot.mapLink||''));setWorkOrderShortName(String(snapshot.workOrderShortName||''));setSelectedWorkAreas(Array.isArray(snapshot.selectedWorkAreas)?snapshot.selectedWorkAreas:[]);setStructureSpecs(snapshot.structureSpecs||{dimensions:'',structureType:'',materials:'',notes:''});setInstallNotes(String(snapshot.installNotes||''));setClientBriefHtml(String(snapshot.clientBriefHtml||'<p></p>'));
       setPayments(restoredPayments);
       setChargeNow(snapshot.chargeNow!==false);setActiveParkedOrderId(String(snapshot.activeParkedOrderId||''));setCustomerQuery(String(restoredForm.customer||''));setSelectedCustomerSnapshot(restoredForm.customerId?{id:String(restoredForm.customerId),name:String(restoredForm.customer||''),phone:String(restoredForm.customerPhone||''),email:String(restoredForm.customerEmail||''),documentReference:String(restoredForm.customerDocumentReference||'')}:null);setDraftLoadedKey(posDraftStorageKey);
       setPendingSaleRecoveryError('');
@@ -1149,7 +1196,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
           setDiscountPercent(String(attempt.payload.discountPercent??'0'));setDiscountReason(String(attempt.payload.discountReason||''));
           setMaterialRequestsByLine(sanitizePOSMaterialRequestMap(attempt.payload.materialRequestsByLine));
           setProductionByLine(sanitizeProductionDetails(attempt.payload.productionByLine));setFulfillment(attempt.payload.fulfillment||{installationRequired:false,installationAddress:'',latitude:'',longitude:'',installationAt:'',deliveryAt:''});
-          setMapLink(String(attempt.payload.mapLink||''));setPayments(sanitizePOSPayments(attempt.payload.payments));setChargeNow(attempt.payload.chargeNow!==false);
+          setMapLink(String(attempt.payload.mapLink||''));setPayments(sanitizePOSPayments(attempt.payload.payments));setChargeNow(attempt.payload.chargeNow!==false);setRequiresInvoice(attempt.payload.requiresInvoice===true);setDiscountControlsVisible(Number(attempt.payload.discountPercent||0)>0);
           setClientBriefHtml(String(attempt.payload.clientBriefHtml||'<p></p>'));setCustomerQuery(String(restoredForm.customer||''));
           setSelectedCustomerSnapshot(restoredForm.customerId?{id:String(restoredForm.customerId),name:String(restoredForm.customer||''),phone:String(restoredForm.customerPhone||''),email:String(restoredForm.customerEmail||''),documentReference:String(restoredForm.customerDocumentReference||'')}:null);
           setDraftLoadedKey(posDraftStorageKey);flash('Recuperé una orden que pudo guardarse en espera. Reintenta sin modificar sus datos para evitar duplicarla.');return;
@@ -1195,7 +1242,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
     setCustomerQuery('');setSelectedCustomerSnapshot(null);setCart([]);setDiscountPercent('0');setDiscountReason('');setMaterialRequestsByLine({});setProductionByLine({});setActiveParkedOrderId('');setChargeNow(true);setPayments([{id:'payment-1',method:'Efectivo',amount:'',reference:'',note:''}]);
     setCartProductId('');setCartVariantId('');setSelectedQuoteVariants({});setCartItemName('');setCartQuantity('1');setCartUnitPrice('');setCartWidthCm('100');setCartHeightCm('100');setCartPriceTier('pvp');setCartOptionChoice('');setCartCustomUnitPrice('');
     setFulfillment({installationRequired:false,installationAddress:'',latitude:'',longitude:'',installationAt:'',deliveryAt:''});setWorkOrderShortName('');setSelectedWorkAreas([]);setStructureSpecs({dimensions:'',structureType:'',materials:'',notes:''});setInstallNotes('');setMapLink('');setClientBriefHtml('<p></p>');saleAssets.forEach(asset=>asset.previewUrl&&URL.revokeObjectURL(asset.previewUrl));setSaleAssets([]);setMobileSummaryOpen(false);setPaymentTarget(null);
-    setSourceRequestId('');setQuoteNotes('');
+    setSourceRequestId('');setQuoteNotes('');setRequiresInvoice(false);setDiscountControlsVisible(false);
     setCheckoutStep('order');
   };
   useEffect(()=>{
@@ -1679,18 +1726,18 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
   const manualDiscountPercent=Math.min(40,Math.max(0,Math.round(Number(discountPercent)||0)));
   const manualDiscountAmount=roundMoney(cartTotal*manualDiscountPercent/100);
   const discountedSubtotal=roundMoney(Math.max(0,cartTotal-manualDiscountAmount));
-  const quoteEffectiveTaxRate = commercialMode === 'quote' && !quoteApplyIva ? 0 : configuredTaxRate;
-  const manualTaxAmount=roundMoney(discountedSubtotal*quoteEffectiveTaxRate/100);
+  const effectiveTaxRate = requiresInvoice ? configuredTaxRate : 0;
+  const manualTaxAmount = requiresInvoice ? roundMoney(discountedSubtotal * effectiveTaxRate / 100) : 0;
   const discountReasonValid=Boolean(form.quoteId||manualDiscountAmount===0||(discountReason.trim().length>=3&&discountReason.trim().length<=300));
   const activeTotal=form.quoteId?Number(form.total)||0:roundMoney(discountedSubtotal+manualTaxAmount);
   const activeSubtotal=form.quoteId?quoteSubtotal:cartGrossSubtotal;
   const activeLineDiscount=form.quoteId?0:cartLineDiscountTotal;
   const activeDiscount=form.quoteId?quoteDiscount:manualDiscountAmount;
-  const activeTaxRate=form.quoteId?quoteTaxRate:quoteEffectiveTaxRate;
+  const activeTaxRate=form.quoteId?quoteTaxRate:effectiveTaxRate;
   const activeTaxAmount=form.quoteId?quoteTaxAmount:manualTaxAmount;
   const activeShipping=form.quoteId?quoteShipping:0;
-  const activeTaxApplied=form.quoteId?quoteTaxApplied:(commercialMode==='sale'||quoteApplyIva);
-  const activeTaxLabel=form.quoteId?(quoteHasFinancial?'No aplicado':'No consta en la cotización'):'No aplicado';
+  const activeTaxApplied=form.quoteId?quoteTaxApplied:requiresInvoice;
+  const activeTaxLabel=form.quoteId?(quoteHasFinancial?'Sin factura (0% IVA)':'No consta en la cotización'):'Sin factura (sin IVA)';
   const quoteDepositRate = resolveDepositPercent(quoteDepositPercent, 50);
   const quoteDepositAmount = roundMoney((activeTotal * quoteDepositRate) / 100);
   const quoteBalanceAmount = roundMoney(Math.max(0, activeTotal - quoteDepositAmount));
@@ -1759,12 +1806,12 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
     customer_email:form.customerEmail||quotePreview?.customer_email||'',
     customer_address:fulfillment.installationRequired?fulfillment.installationAddress:quotePreview?.customer_address||'',
     items:posPreviewItems,
-    subtotal_15:form.quoteId&&quoteFinancial?.subtotal_15!=null?Number(quoteFinancial.subtotal_15):Math.max(0,activeSubtotal-posPreviewSubtotal0),
-    subtotal_0:posPreviewSubtotal0,
+    subtotal_15:form.quoteId&&quoteFinancial?.subtotal_15!=null?Number(quoteFinancial.subtotal_15):(activeTaxApplied?Math.max(0,activeSubtotal-posPreviewSubtotal0):0),
+    subtotal_0:form.quoteId?posPreviewSubtotal0:(activeTaxApplied?0:activeSubtotal),
     discount_amount:roundMoney(activeLineDiscount+activeDiscount),
     discount_percent:activeSubtotal>0?Math.round((activeLineDiscount+activeDiscount)/activeSubtotal*100):0,
-    tax_rate:activeTaxRate>0?activeTaxRate:undefined,
-    tax_amount:activeTaxAmount,
+    tax_rate:activeTaxApplied&&activeTaxRate>0?activeTaxRate:0,
+    tax_amount:activeTaxApplied?activeTaxAmount:0,
     tax_applied:activeTaxApplied,
     shipping_cost:activeShipping,
     total:activeTotal,
@@ -1772,7 +1819,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
   const copyPOSWhatsApp=async()=>{
     const messageItems=form.quoteId?currentQuoteLines.map((line:any)=>{const pieces=Number(line.pieceQuantity)||Number(line.quantity)||0;const finishing=calculateCommercialFinishing(line.finishing_options,pieces,data.calculatorSettings||{});return{name:line.description,quantity:line.quantity,pieceQuantity:line.pieceQuantity,pieceUnit:'piezas',totalArea:line.totalArea,unit:line.unit,dimensions:line.widthCm&&line.heightCm?`${line.widthCm} × ${line.heightCm} cm`:undefined,unitPrice:line.unit_price,lineTotal:line.line_total??line.unit_price*line.quantity,finishingSummary:finishing.summary};}):cart.map((line:any)=>{const finishing=calculateCommercialFinishing(line.finishing,line.quantity,data.calculatorSettings||{});return{name:line.name,quantity:line.mode==='area'?line.billingQuantity:line.quantity,pieceQuantity:line.mode==='area'?line.quantity:undefined,pieceUnit:'piezas',totalArea:line.mode==='area'?line.areaTotal:undefined,unit:line.mode==='area'?'m²':line.unit,dimensions:line.widthCm&&line.heightCm?`${line.widthCm} × ${line.heightCm} cm`:undefined,unitPrice:line.unitPrice,lineTotal:line.total,finishingSummary:finishing.summary};});
     if(!messageItems.length){flash('Agrega un artículo o una cotización antes de copiar.');return;}
-    const message=buildPOSWhatsAppMessage({advisor:advisorDisplayName,customer:form.customer,branch:branchName,reference:quotePreview?.quote_code,items:messageItems,total:activeTotal,quoteFinancial,subtotal:form.quoteId?undefined:cartTotal,discountAmount:manualDiscountAmount,discountPercent:manualDiscountPercent,discountReason,taxRate:configuredTaxRate,taxAmount:manualTaxAmount});
+    const message=buildPOSWhatsAppMessage({advisor:advisorDisplayName,customer:form.customer,branch:branchName,reference:quotePreview?.quote_code,items:messageItems,total:activeTotal,quoteFinancial,subtotal:form.quoteId?undefined:cartTotal,discountAmount:manualDiscountAmount,discountPercent:manualDiscountPercent,discountReason,taxRate:activeTaxRate,taxAmount:activeTaxAmount});
     try{await copyTextToClipboard(message);flash('Resumen de la orden copiado para WhatsApp.');}catch(error:any){flash(error?.message||'No se pudo copiar el mensaje.');}
   };
   const saleMaterialLines=form.quoteId&&pendingSaleRecoveryMode&&Array.isArray(pendingSaleSnapshotRef.current?.saleLines)&&pendingSaleSnapshotRef.current.saleLines.length?sanitizePOSSaleLines(pendingSaleSnapshotRef.current.saleLines):form.quoteId?currentQuoteLines:cart.map((line)=>({line_key:line.key,catalog_product_id:line.productId||null,description:line.description||line.name,quantity:Number(line.billingQuantity)||line.quantity}));
@@ -2284,7 +2331,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
     if(!activeTotal||activeTotal<=0){flash('La orden necesita un total mayor que cero para guardarse en espera.');return;}
     setParking(true);
     try{
-      const payload={form:{...form},cart,discountPercent:manualDiscountPercent,discountReason,materialRequestsByLine,productionByLine,fulfillment,mapLink,payments,chargeNow,clientBriefHtml};
+      const payload={form:{...form},cart,discountPercent:manualDiscountPercent,discountReason,materialRequestsByLine,productionByLine,fulfillment,mapLink,payments,chargeNow,requiresInvoice,clientBriefHtml};
       if(activeParkedOrderId){
         const {error}=await supabase.rpc('update_parked_pos_order',{p_parked_order:activeParkedOrderId,p_payload:payload,p_total:activeTotal});
         if(error)throw error;
@@ -2359,14 +2406,15 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
     const restoredCart=sanitizePOSCart(payload.cart).map((line,index)=>({...line,key:line.key||`${line.productId||`custom-${line.name?.toLowerCase?.()||'articulo'}`}::${line.widthCm||''}x${line.heightCm||''}::${index}`}));
     const restoredPayments=sanitizePOSPayments(payload.payments);
     const restoredChargeNow=payload.chargeNow!==false;
+    const restoredRequiresInvoice=payload.requiresInvoice===true;
     const restoredProductionByLine=sanitizeProductionDetails(payload.productionByLine);
     const restoredMaterialRequests=sanitizePOSMaterialRequestMap(payload.materialRequestsByLine);
     const restoredDiscountPercent=String(Math.min(40,Math.max(0,Math.round(Number(payload.discountPercent)||0))));
     const restoredDiscountReason=String(payload.discountReason||'').slice(0,300);
-    const recoveredSnapshot={form:savedForm,cart:restoredCart,discountPercent:restoredDiscountPercent,discountReason:restoredDiscountReason,materialRequestsByLine:restoredMaterialRequests,productionByLine:restoredProductionByLine,fulfillment:restoredFulfillment,mapLink:restoredMapLink,payments:restoredPayments,chargeNow:restoredChargeNow,activeParkedOrderId:order.id};
+    const recoveredSnapshot={form:savedForm,cart:restoredCart,discountPercent:restoredDiscountPercent,discountReason:restoredDiscountReason,materialRequestsByLine:restoredMaterialRequests,productionByLine:restoredProductionByLine,fulfillment:restoredFulfillment,mapLink:restoredMapLink,payments:restoredPayments,chargeNow:restoredChargeNow,requiresInvoice:restoredRequiresInvoice,activeParkedOrderId:order.id};
     try{localStorage.setItem(pendingSaleStorageKey,order.idempotency_key);sessionStorage.setItem(pendingSaleStorageKey,order.idempotency_key);sessionStorage.setItem(pendingSaleSnapshotStorageKey,JSON.stringify({version:1,savedAt:Date.now(),...recoveredSnapshot}));}
     catch{if(!pendingSaleKey.current)clearPendingSaleStorage();flash('No se pudo guardar la recuperación de esta orden. No se envió la venta.');return;}
-    setFulfillment(restoredFulfillment);setMapLink(restoredMapLink);setPayments(restoredPayments);setChargeNow(restoredChargeNow);setCustomerQuery(String(savedForm.customer||''));setSelectedCustomerSnapshot(savedForm.customerId?{id:String(savedForm.customerId),name:String(savedForm.customer||''),phone:String(savedForm.customerPhone||''),email:String(savedForm.customerEmail||''),documentReference:String(savedForm.customerDocumentReference||'')}:null);
+    setFulfillment(restoredFulfillment);setMapLink(restoredMapLink);setPayments(restoredPayments);setChargeNow(restoredChargeNow);setRequiresInvoice(restoredRequiresInvoice);setDiscountControlsVisible(Number(restoredDiscountPercent)>0);setCustomerQuery(String(savedForm.customer||''));setSelectedCustomerSnapshot(savedForm.customerId?{id:String(savedForm.customerId),name:String(savedForm.customer||''),phone:String(savedForm.customerPhone||''),email:String(savedForm.customerEmail||''),documentReference:String(savedForm.customerDocumentReference||'')}:null);
     setForm(savedForm);setCart(restoredCart);setDiscountPercent(restoredDiscountPercent);setDiscountReason(restoredDiscountReason);setMaterialRequestsByLine(restoredMaterialRequests);setProductionByLine(restoredProductionByLine);
     setCartProductId('');setCartItemName('');setCartUnitPrice('');setCartQuantity('1');setActiveParkedOrderId(order.id);
     setCheckoutStep('order');
@@ -2545,7 +2593,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
     if (!selectedCartProduct || !cartCalculation) return;
     const tierLabel = { pvp: 'Normal', instalacion: 'Con instalación', corporativo: 'Corporativo' }[cartPriceTier] || 'Normal';
     const itemSubtotal = roundMoney(cartCalculation.total + cartFinishingEstimate.total);
-    const taxRateApplied = commercialMode === 'quote' && !quoteApplyIva ? 0 : configuredTaxRate;
+    const taxRateApplied = requiresInvoice ? configuredTaxRate : 0;
     const taxAmountVal = roundMoney((itemSubtotal * taxRateApplied) / 100);
     const grandVal = roundMoney(itemSubtotal + taxAmountVal);
     const message = buildOperationalQuoteWhatsAppMessage({
@@ -2650,7 +2698,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
     if (mapLink && !isGoogleMapsUrl(mapLink) && !normalizeGoogleMapsUrl(mapLink)) { focusCheckoutField('.pos-map-dialog input[inputmode="url"]'); flash('Revisa el enlace de Google Maps antes de guardar.'); return; }
     setSavingQuote(true);
     try {
-      const ratePct = quoteApplyIva ? configuredTaxRate : 0;
+      const ratePct = requiresInvoice ? configuredTaxRate : 0;
       const discPct = manualDiscountPercent;
       const computeTierCartSubtotal = (tierId: 'pvp' | 'instalacion' | 'corporativo') => {
         let sum = 0;
@@ -2739,7 +2787,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
           discount_percent: discPct,
           discount_amount: activeDiscount,
           discount_reason: discountReason.trim(),
-          iva_applied: quoteApplyIva,
+          iva_applied: requiresInvoice,
           iva_rate: ratePct,
           iva_amount: activeTaxAmount,
           taxable_subtotal: discountedSubtotal,
@@ -3129,7 +3177,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
         installation_estimated_at:fulfillment.installationAt?new Date(fulfillment.installationAt).toISOString():null,
         delivery_due_at:fulfillment.deliveryAt?new Date(fulfillment.deliveryAt).toISOString():null,
       };
-      const currentSnapshot={form,cart,discountPercent:manualDiscountPercent,discountReason:discountReason.trim(),materialRequestsByLine,productionByLine,productionJobs,fulfillment,mapLink:normalizedMapLink,workOrderShortName,selectedWorkAreas,structureSpecs,installNotes,payments,chargeNow,activeParkedOrderId,allowBackorder:typeof pendingSaleSnapshotRef.current?.allowBackorder==='boolean'?pendingSaleSnapshotRef.current.allowBackorder:canManageBackorders,saleLines:lines,saleNote,clientBriefHtml};
+      const currentSnapshot={form,cart,discountPercent:manualDiscountPercent,discountReason:discountReason.trim(),materialRequestsByLine,productionByLine,productionJobs,fulfillment,mapLink:normalizedMapLink,workOrderShortName,selectedWorkAreas,structureSpecs,installNotes,payments,chargeNow,requiresInvoice,activeParkedOrderId,allowBackorder:typeof pendingSaleSnapshotRef.current?.allowBackorder==='boolean'?pendingSaleSnapshotRef.current.allowBackorder:canManageBackorders,saleLines:lines,saleNote,clientBriefHtml};
       sessionStorage.setItem(pendingSaleSnapshotStorageKey,JSON.stringify({version:1,savedAt:Date.now(),...currentSnapshot}));
       pendingSaleSnapshotRef.current=currentSnapshot;setPendingSaleRecoveryMode(true);
       const lockClaim=claimPOSAttemptLock({
@@ -3162,7 +3210,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
         p_idempotency_key:pendingSaleKey.current,
         p_branch_code:form.branchCode,
         p_customer_id:form.customerId||null,
-        p_customer_data:{full_name:form.customer.trim(),phone:form.customerPhone.trim(),email:form.customerEmail.trim(),document_reference:form.customerDocumentReference.trim(),central_quote_id:form.quoteId||null,...(!form.quoteId&&form.advisorId?{advisor_id:form.advisorId}:{})},
+        p_customer_data:{full_name:form.customer.trim(),phone:form.customerPhone.trim(),email:form.customerEmail.trim(),document_reference:form.customerDocumentReference.trim(),central_quote_id:form.quoteId||null,requires_invoice:form.quoteId?quoteTaxApplied:requiresInvoice,apply_tax:form.quoteId?quoteTaxApplied:requiresInvoice,...(!form.quoteId&&form.advisorId?{advisor_id:form.advisorId}:{})},
         p_discount:form.quoteId?quoteDiscount:manualDiscountAmount,
         p_note:saleNoteWithDiscount,
         p_allow_backorder:Boolean(currentSnapshot.allowBackorder),
@@ -3677,7 +3725,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
         </section>
         {form.quoteId?<div className="pos-quote-total"><span>Total aprobado en cotización</span><strong>{formatMoney(form.total)}</strong><small>El total se conserva igual al aprobado.</small></div>:<>
           <section className="pos-cart-builder" aria-label="Agregar artículos">
-            <div className="pos-cart-builder-heading"><span className="eyebrow">CATÁLOGO Y CONCEPTOS CONECTADOS</span><span>Precios en USD · IVA {configuredTaxRate}%</span></div>
+            <div className="pos-cart-builder-heading"><span className="eyebrow">CATÁLOGO Y CONCEPTOS CONECTADOS</span><span>Precios en USD · {requiresInvoice?`Con factura (+IVA ${configuredTaxRate}%)`:'Sin factura (sin IVA)'}</span></div>
             <div className="pos-entry-kind" role="group" aria-label="Tipo de artículo que deseas añadir">
               <button type="button" className={cartEntryType==='catalog'?'is-active':''} aria-pressed={cartEntryType==='catalog'} onClick={()=>{setCartEntryType('catalog');setCartProductId('');setCartUnitPrice('');setCartCustomUnitPrice('');}}><Package size={15}/> Añadir producto del catálogo</button>
               <button type="button" className={cartEntryType==='custom-quantity'?'is-active':''} aria-pressed={cartEntryType==='custom-quantity'} onClick={()=>{setCartEntryType('custom-quantity');setCartMode('quantity');setCartProductId('');setCartUnitPrice('');setCartCustomUnitPrice('');}}><Plus size={15}/> Añadir concepto libre (unidad)</button>
@@ -3859,7 +3907,42 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
         {checkoutStep==='payment'&&<section className="pos-checkout-review" aria-label="Revisión antes de confirmar">
           <div className="pos-stage-heading"><span className="eyebrow">ETAPA 3 DE 3</span><h3>Revisa la orden antes de confirmar</h3><p>Comprueba artículos, cliente, entrega y cobro. La venta se registra una sola vez.</p></div>
           {form.quoteId?<p>Asesor comercial: {commercialAdvisors.find((member:any)=>member.user_id===quotePreview?.advisor_id)?.full_name||'Asignado en la cotización'}</p>:roles.some(role=>['owner','admin','manager'].includes(role))&&<label>Asesor comercial<select value={form.advisorId||''} onChange={event=>setForm(current=>({...current,advisorId:event.target.value}))} disabled={pendingSaleRecoveryMode}><option value="">Yo</option>{commercialAdvisors.filter((member:any)=>member.user_id!==user?.id&&(!member.branch_id||member.branch_id===selectedBranchId)).map((member:any)=><option key={member.user_id} value={member.user_id}>{member.full_name||member.email||member.user_id}</option>)}</select></label>}<dl className="pos-review-grid"><div><dt>Cliente</dt><dd>{form.customer||'Venta de mostrador'}</dd></div><div><dt>Sucursal</dt><dd>{branchName}</dd></div><div><dt>Artículos</dt><dd>{form.quoteId?'Cotización '+(centralQuotes.find((quote)=>quote.id===form.quoteId)?.quote_code||''):cart.length+' '+(cart.length===1?'artículo':'artículos')}</dd></div><div><dt>Entrega</dt><dd>{fulfillment.deliveryAt?new Date(fulfillment.deliveryAt).toLocaleString('es-EC',{dateStyle:'medium',timeStyle:'short'}):'Sin fecha indicada'}</dd></div><div><dt>Instalación</dt><dd>{fulfillment.installationRequired?fulfillment.installationAddress||'Dirección pendiente':'No solicitada'}</dd></div><div><dt>Cobro</dt><dd>{chargeNow?'Aplicado '+formatMoney(paymentBreakdown.applied)+' · Saldo '+formatMoney(paymentBreakdown.balance):'Pendiente de cobro'}</dd></div></dl>
-          {(form.quoteId||cart.length>0)&&<POSFinancialBreakdown subtotal={activeSubtotal} lineDiscount={activeLineDiscount} discount={activeDiscount} discountLabel={form.quoteId?'Descuento':'Descuento de la venta'} taxRate={activeTaxRate} taxAmount={activeTaxAmount} total={activeTotal} shipping={activeShipping} taxApplied={activeTaxApplied} taxLabel={activeTaxLabel} className="pos-review-financial"/>}
+          {(form.quoteId||cart.length>0)&&<POSFinancialBreakdown subtotal={activeSubtotal} lineDiscount={activeLineDiscount} discount={activeDiscount} discountLabel={form.quoteId?'Descuento':'Descuento de la venta'} taxRate={activeTaxRate} taxAmount={activeTaxAmount} total={activeTotal} shipping={activeShipping} taxApplied={activeTaxApplied} taxLabel={activeTaxLabel} className="pos-review-financial pos-review-financial--mobile-only"/>}
+          <section className="pos-payment-section pos-payment-section--review" aria-label="Forma de pago y recaudación">
+            <div className="pos-payment-title"><div><span className="eyebrow">COBRO Y RECAUDACIÓN</span><h3>Forma de pago</h3></div><label className="pos-charge-toggle"><input type="checkbox" checked={chargeNow} onChange={(event)=>setChargeNow(event.target.checked)}/> Cobrar ahora</label></div>
+            {chargeNow?<>
+              <div className="pos-payment-rows">{payments.map((payment,idx)=>{
+                const otherApplied=payments.filter((r)=>r.id!==payment.id).reduce((s,r)=>s+(Number(r.amount)||0),0);
+                const remainingForRow=Math.max(0,roundMoney(activeTotal-otherApplied));
+                return <div className="pos-payment-row" key={payment.id}>
+                  <label>Método<select value={payment.method} onChange={(event)=>setPayments(current=>current.map(row=>row.id===payment.id?{...row,method:event.target.value}:row))}><option>Efectivo</option><option>Transferencia</option><option>Tarjeta</option><option>Otro</option></select></label>
+                  <label>{payment.method==='Efectivo'?'Entregado en efectivo':payments.length===1&&payment.amount===''?'Monto (vacío = total)':'Monto aplicado'}<div className="money-input"><span>$</span><input type="number" min={0.01} max={payment.method==='Efectivo'?undefined:activeTotal||undefined} step={0.01} value={payment.amount} onChange={(event)=>setPayments(current=>current.map(row=>row.id===payment.id?{...row,amount:event.target.value}:row))} placeholder={payments.length===1?'Total de la venta':'0,00'}/></div></label>
+                  <button className="icon-button danger" type="button" aria-label="Quitar forma de pago" title={payments.length===1?'Debe quedar al menos un método de pago':'Quitar forma de pago'} disabled={payments.length===1} onClick={()=>setPayments(current=>current.length>1?current.filter(row=>row.id!==payment.id):current)}><X size={14}/></button>
+                  {payment.method==='Efectivo'&&activeTotal>0&&<div className="pos-cash-denominations" role="group" aria-label="Billetes rápidos en efectivo">
+                    <button type="button" className={`pos-denomination-pill${Number(payment.amount)===remainingForRow||payment.amount===''?' is-active':''}`} onClick={()=>setPayments(current=>current.map(row=>row.id===payment.id?{...row,amount:remainingForRow.toFixed(2)}:row))}>Exacto ({formatMoney(remainingForRow)})</button>
+                    {quickCashDenominations.map((bill)=><button key={bill} type="button" className={`pos-denomination-pill${Number(payment.amount)===bill?' is-active':''}`} onClick={()=>setPayments(current=>current.map(row=>row.id===payment.id?{...row,amount:String(bill)}:row))}>${bill}</button>)}
+                  </div>}
+                  {payment.method!=='Efectivo'&&payments.length>1&&remainingForRow>0&&<div className="pos-cash-denominations">
+                    <button type="button" className="pos-denomination-pill" onClick={()=>setPayments(current=>current.map(row=>row.id===payment.id?{...row,amount:remainingForRow.toFixed(2)}:row))}>Completar saldo ({formatMoney(remainingForRow)})</button>
+                  </div>}
+                  {(payment.method==='Transferencia'||payment.method==='Tarjeta')&&<label className="pos-payment-reference">Referencia (opcional)<input value={payment.reference||''} onChange={(event)=>setPayments(current=>current.map(row=>row.id===payment.id?{...row,reference:event.target.value}:row))} placeholder="Código comprobante o últimos dígitos"/></label>}
+                  <label className="pos-payment-reference">Nota del pago (opcional)<input value={payment.note||''} onChange={(event)=>setPayments(current=>current.map(row=>row.id===payment.id?{...row,note:event.target.value}:row))} placeholder={idx===0?'Detalle para identificar este pago':'Detalle del segundo pago'}/></label>
+                </div>;
+              })}</div>
+              <button type="button" className="button button-outline pos-add-payment" onClick={()=>setPayments(current=>{
+                const currentAssigned=current.reduce((s,r)=>s+(Number(r.amount)||(current.length===1&&r.amount===''?activeTotal:0)),0);
+                const rem=Math.max(0,roundMoney(activeTotal-currentAssigned));
+                return [...current,{id:globalThis.crypto?.randomUUID?.()||`payment-${Date.now()}-${current.length}`,method:'Transferencia',amount:rem>0?rem.toFixed(2):'',reference:'',note:''}];
+              })}><Plus size={14}/> Dividir pago / Agregar otro método</button>
+              <div className="pos-payment-balance">
+                <span>Recibido: <b>{formatMoney(paymentBreakdown.received)}</b></span>
+                <span>Aplicado: <b>{formatMoney(paymentBreakdown.applied)}</b></span>
+                {paymentBreakdown.change>0&&<span className="pos-change-due">Vuelto a entregar: <b>{formatMoney(paymentBreakdown.change)}</b></span>}
+                <span className={paymentBreakdown.balance>0?'pos-balance-pending':''}>Saldo pendiente: <b>{formatMoney(paymentBreakdown.balance)}</b></span>
+              </div>
+              {paymentBreakdown.nonCashOverpayment>0&&<p className="pos-checkout-guidance" role="alert">Los pagos con tarjeta o transferencia superan el total. Ajusta esos importes; el vuelto se calcula para efectivo.</p>}{paymentBreakdown.cashWithoutBalance&&<p className="pos-checkout-guidance" role="alert">Tarjeta o transferencia ya cubren el total. Quita el efectivo adicional.</p>}
+            </>:<p className="pos-credit-note">La orden se registrará como crédito / cuenta por cobrar con saldo pendiente ({formatMoney(activeTotal)}) y sin pagos iniciales.</p>}
+          </section>
           {previewConfigurationIssues.length>0&&<div className="pos-material-availability-note is-blocking" role="alert"><b>Corrige la configuración del inventario</b><ul>{previewConfigurationIssues.map((issue:any,index:number)=><li key={`${issue.recipe?.id||issue.line?.line_key||issue.line?.catalog_product_id||'config'}:${index}`}>{issue.message}</li>)}</ul><small>Resuelve los vínculos, anchos o unidades pendientes en <Link to="/operaciones/inventario?tab=pos">Inventario</Link> antes de cobrar.</small></div>}
           {allPreviewShortages.length>0&&<div className="pos-material-availability-note" role="status"><b>Existencias que requieren revisión</b><ul>{allPreviewShortages.slice(0,8).map((issue:any,index:number)=><li key={`${issue.recipe?.id||issue.line?.line_key||index}:${index}`}>{issue.message}</li>)}</ul>{allPreviewShortages.length>8&&<small>Y {allPreviewShortages.length-8} faltante(s) más.</small>}<small>Las necesidades de rollos son aproximadas. La medición física del impresor concilia el saldo después del trabajo.</small></div>}
           <div className="pos-review-actions"><button className="button button-outline" type="button" onClick={()=>void copyPOSWhatsApp()}><Copy size={15}/> Copiar WhatsApp</button><button className="button button-outline" type="button" onClick={()=>setIsExecutivePreviewOpen(true)} disabled={!hasPreviewItems}><FileText size={15}/> Ver documento</button><button className="button button-outline" type="button" onClick={()=>setCheckoutStep('details')}>Editar detalles del trabajo</button><button className="button button-outline" type="button" onClick={()=>setCheckoutStep('order')}>Agregar más artículos</button></div>
@@ -3890,24 +3973,92 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
               {mobileSummaryOpen ? 'Ocultar' : `Ver pedido (${form.quoteId ? (currentQuoteLines.length || 1) : cart.length})`}
             </button>
           </div>
+          <div className="pos-order-hero-summary">
+            <div className="pos-cart-heading">
+              <div>
+                <span className="eyebrow">ORDEN ACTUAL · {branchName.toUpperCase()}</span>
+                <h3>{form.quoteId ? (quotePreview?.quote_code || 'Cotización aprobada') : `${cart.length} ${cart.length===1?'artículo':'artículos'}${cartQuantitySummary?` · ${cartQuantitySummary}`:''}`}</h3>
+              </div>
+              <div className="pos-cart-heading-right">
+                {!form.quoteId&&cart.length>0&&<button type="button" className="pos-clear-cart-btn is-express" onClick={()=>void handleExpressCashCheckout()} title="Cobrar inmediatamente en efectivo exacto">Cobro exprés</button>}
+                {!form.quoteId&&cart.length>1&&!pendingSaleRecoveryMode&&<button type="button" className="pos-clear-cart-btn" onClick={()=>{setCart([]);setMaterialRequestsByLine({});setProductionByLine({});flash('Carrito vaciado.');}}>Vaciar</button>}
+              </div>
+            </div>
+            {(form.quoteId||cart.length>0)?(
+              <POSFinancialBreakdown
+                subtotal={activeSubtotal}
+                lineDiscount={activeLineDiscount}
+                discount={activeDiscount}
+                discountLabel={form.quoteId?'Descuento':'Descuento de la venta'}
+                taxRate={activeTaxRate}
+                taxAmount={activeTaxAmount}
+                total={activeTotal}
+                shipping={activeShipping}
+                taxApplied={activeTaxApplied}
+                taxLabel={activeTaxLabel}
+                className="pos-sidebar-financial"
+                totalFirst
+              />
+            ):(
+              <div className="pos-empty-hero-total">
+                <span>Total a pagar</span>
+                <strong className="tabular-num">{formatMoney(0)}</strong>
+              </div>
+            )}
+            {!form.quoteId&&(
+              <label className={`pos-invoice-toggle${requiresInvoice?' is-active':''}`}>
+                <input
+                  type="checkbox"
+                  checked={requiresInvoice}
+                  disabled={pendingSaleRecoveryMode}
+                  onChange={(event)=>setRequiresInvoice(event.target.checked)}
+                />
+                <span className="pos-invoice-toggle-copy">
+                  <b>{requiresInvoice ? 'Con factura' : 'Sin factura'}</b>
+                  <small>{requiresInvoice ? `Incluye IVA (${configuredTaxRate}%)` : 'No cobra IVA · marca si el cliente pide factura'}</small>
+                </span>
+                <span className="pos-invoice-toggle-pill">{requiresInvoice ? `+${configuredTaxRate}%` : '0% IVA'}</span>
+              </label>
+            )}
+            {!form.quoteId&&cart.length>0&&(
+              <section className={`pos-discount-editor${discountControlsVisible?' is-open':' is-collapsed'}`} aria-labelledby="pos-discount-title">
+                <div className="pos-discount-heading">
+                  <div className="pos-discount-title-inline">
+                    <h3 id="pos-discount-title">Descuento</h3>
+                    <strong className="tabular-num">{manualDiscountPercent}%</strong>
+                  </div>
+                  <button
+                    className="pos-discount-visibility-toggle"
+                    type="button"
+                    aria-expanded={discountControlsVisible}
+                    aria-controls="pos-discount-controls"
+                    aria-label={`${discountControlsVisible?'Ocultar':'Mostrar'} controles de descuento`}
+                    onClick={()=>setDiscountControlsVisible(visible=>!visible)}
+                  >
+                    {discountControlsVisible?'Ocultar':'Aplicar'}
+                    <ChevronDown size={13} aria-hidden="true"/>
+                  </button>
+                </div>
+                <div id="pos-discount-controls" className="pos-discount-controls" hidden={!discountControlsVisible}>
+                  <div className="pos-discount-slider-row">
+                    <label htmlFor="pos-discount-percent">Porcentaje <span>Hasta 40%</span></label>
+                    <input id="pos-discount-percent" type="range" min="0" max="40" step="1" value={manualDiscountPercent} onChange={(event)=>setDiscountPercent(event.target.value)} aria-describedby="pos-discount-hint"/>
+                    <div className="pos-discount-milestones">{[0,5,10,15,20,40].map((value)=><button key={value} type="button" className={manualDiscountPercent===value?'is-active':''} onClick={()=>setDiscountPercent(String(value))}>{value}%</button>)}</div>
+                  </div>
+                  {manualDiscountAmount>0&&<label className="pos-discount-reason" htmlFor="pos-discount-reason">Motivo del descuento <span>Obligatorio · {discountReason.trim().length}/300</span><input id="pos-discount-reason" type="text" maxLength={300} value={discountReason} onChange={(event)=>setDiscountReason(event.target.value)} aria-invalid={!discountReasonValid} placeholder="Ej.: cliente frecuente, volumen acordado"/></label>}
+                  <p id="pos-discount-hint" className="pos-discount-hint">Requiere motivo. Las cotizaciones aprobadas conservan su desglose.</p>
+                </div>
+              </section>
+            )}
+          </div>
           {form.quoteId
             ? <POSApprovedQuoteSummary lines={currentQuoteLines} quoteCode={quotePreview?.quote_code || 'Pedido aprobado'} total={activeTotal} emptyDescription={form.description} variantLinks={catalogLinks} branchId={selectedBranchId} inventory={commercialInventory} onVariantChange={(lineKey,variantId)=>setSelectedQuoteVariants((current)=>({...current,[lineKey]:variantId}))}/>
             : <section className="pos-cart" aria-label="Carrito de venta">
-                <div className="pos-cart-heading">
-                  <div>
-                    <span className="eyebrow">ORDEN ACTUAL · {branchName.toUpperCase()}</span>
-                    <h3>{cart.length} {cart.length===1?'artículo':'artículos'}{cartQuantitySummary?` · ${cartQuantitySummary}`:''}</h3>
-                  </div>
-                  <div className="pos-cart-heading-right">
-                    <strong>{formatMoney(cartTotal)}</strong>
-                    {cart.length>0&&<button type="button" className="pos-clear-cart-btn is-express" onClick={()=>void handleExpressCashCheckout()} title="Cobrar inmediatamente en efectivo exacto">Cobro exprés</button>}
-                    {cart.length>1&&!pendingSaleRecoveryMode&&<button type="button" className="pos-clear-cart-btn" onClick={()=>{setCart([]);setMaterialRequestsByLine({});setProductionByLine({});flash('Carrito vaciado.');}}>Vaciar</button>}
-                  </div>
-                </div>
-                {cart.length===0?<p className="pos-cart-empty">Agrega productos del catálogo (clic en “+ Agregar” o configura sus medidas) o registra un concepto libre con precio acordado.</p>:<div className="pos-cart-lines">{cart.map((line)=>{
+                {cart.length===0?<p className="pos-cart-empty">Agrega productos del catálogo o registra un concepto libre con precio acordado.</p>:<div className="pos-cart-lines">{cart.map((line)=>{
                   const routeCode=productionByLine[line.key]?.workflow_code||(line.productId?recommendedWorkflowByProduct[line.productId]||productWorkflowRoutes[line.productId]:undefined);
                   const routeName=routeCode?workflowTemplates.find((t)=>t.code===routeCode)?.name||routeCode:undefined;
                   const lineVariantLinks=catalogLinks.filter((link)=>link.active&&link.branch_id===selectedBranchId&&link.catalog_product_id===line.productId);
+                  const prodSummary=buildPOSLineProductionSummary(line,{routeLabel:routeName,hasArtFile:saleAssets.length>0,requiresArt:Boolean(line.finishing?.designService&&line.finishing.designService!=='ready'),requiredDate:fulfillment.deliveryAt?new Date(fulfillment.deliveryAt).toLocaleDateString('es-EC'):null});
                   return <div key={line.key} style={{minWidth:0,maxWidth:'100%'}}>
                     <POSCartLineEditor
                       line={line}
@@ -3916,11 +4067,12 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
                       inventoryTone={cartInventoryTone(line)}
                       workflowLabel={routeName}
                       finishingPrices={data.calculatorSettings||{}}
+                      productionChips={prodSummary.chips}
+                      onCreateSibling={()=>createSiblingCartLine(line)}
                       onDuplicate={()=>duplicateCartLine(line)}
                       onRemove={()=>{setCart(current=>current.filter(item=>item.key!==line.key));setMaterialRequestsByLine(current=>{const next={...current};delete next[line.key];return next;});}}
                       onSave={(nextLine)=>{setCart(current=>current.map(item=>item.key===line.key?{...nextLine,inventoryVariantId:line.inventoryVariantId}:item));if(nextLine.pricingTier==='instalacion'){setFulfillment(current=>({...current,installationRequired:true}));setSelectedWorkAreas(current=>[...new Set([...current,'install'])]);}}}
                     />
-                    {(()=>{const prodSummary=buildPOSLineProductionSummary(line,{routeLabel:routeName,hasArtFile:saleAssets.length>0,requiresArt:Boolean(line.finishing?.designService&&line.finishing.designService!=='ready'),requiredDate:fulfillment.deliveryAt?new Date(fulfillment.deliveryAt).toLocaleDateString('es-EC'):null});return <div className="pos-line-prod-row"><div className="pos-line-prod-chips">{prodSummary.chips.map((chip)=><span key={chip.code} className={`pos-line-prod-chip is-${chip.tone}`}>{chip.label}</span>)}</div><button type="button" className="pos-inline-link-btn" onClick={()=>createSiblingCartLine(line)}>+ Otra medida</button></div>;})()}
                     {lineVariantLinks.length>1&&<label className="pos-inventory-variant-select" style={{display:'grid',gap:'.35rem',minWidth:0,maxWidth:'100%'}}>Variante de inventario
                       <select style={{width:'100%',minWidth:0,maxWidth:'100%'}} value={lineVariantLinks.some((link)=>link.inventory_variant_id===line.inventoryVariantId)?line.inventoryVariantId:''} onChange={(event)=>setCart(current=>current.map(item=>item.key===line.key?{...item,inventoryVariantId:event.target.value}:item))}>
                         <option value="">Selecciona talla, color o variante</option>
@@ -3930,7 +4082,6 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
                   </div>;
                 })}</div>}
               </section>}
-          {!form.quoteId&&cart.length>0&&<section className="pos-discount-editor" aria-labelledby="pos-discount-title"><div className="pos-discount-heading"><div><span className="eyebrow">AJUSTE COMERCIAL</span><h3 id="pos-discount-title">Descuento de la venta</h3></div><div className="pos-discount-heading-actions"><strong>{manualDiscountPercent}%</strong><button className="pos-discount-visibility-toggle" type="button" aria-expanded={discountControlsVisible} aria-controls="pos-discount-controls" aria-label={`${discountControlsVisible?'Ocultar':'Mostrar'} controles de descuento`} onClick={()=>setDiscountControlsVisible(visible=>!visible)}>{discountControlsVisible?'Ocultar':'Mostrar'}<ChevronDown size={13} aria-hidden="true"/></button></div></div><div id="pos-discount-controls" className="pos-discount-controls" hidden={!discountControlsVisible}><div className="pos-discount-slider-row"><label htmlFor="pos-discount-percent">Porcentaje de descuento <span>Hasta 40%</span></label><input id="pos-discount-percent" type="range" min="0" max="40" step="1" value={manualDiscountPercent} onChange={(event)=>setDiscountPercent(event.target.value)} aria-describedby="pos-discount-hint"/><div className="pos-discount-milestones">{[0,5,10,15,20,40].map((value)=><button key={value} type="button" className={manualDiscountPercent===value?'is-active':''} onClick={()=>setDiscountPercent(String(value))}>{value}%</button>)}</div></div>{manualDiscountAmount>0&&<label className="pos-discount-reason" htmlFor="pos-discount-reason">Motivo del descuento <span>Obligatorio · {discountReason.trim().length}/300</span><input id="pos-discount-reason" type="text" maxLength={300} value={discountReason} onChange={(event)=>setDiscountReason(event.target.value)} aria-invalid={!discountReasonValid} placeholder="Ej.: cliente frecuente, volumen acordado"/></label>}<p id="pos-discount-hint" className="pos-discount-hint">El descuento se registra en la venta y requiere un motivo. Las cotizaciones aprobadas conservan su desglose.</p></div></section>}
           {(form.quoteId||cart.length>0)&&<POSProductionPipelineStrip
             lines={productionLines}
             values={productionByLine}
@@ -3940,15 +4091,11 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
             mode={commercialMode==='quote'&&!form.quoteId?'quote':'sale'}
             onAdjustDetails={()=>chooseCheckoutStep('details')}
           />}
-          {(form.quoteId||cart.length>0)&&<POSFinancialBreakdown subtotal={activeSubtotal} lineDiscount={activeLineDiscount} discount={activeDiscount} discountLabel={form.quoteId?'Descuento':'Descuento de la venta'} taxRate={activeTaxRate} taxAmount={activeTaxAmount} total={activeTotal} shipping={activeShipping} taxApplied={activeTaxApplied} taxLabel={activeTaxLabel} className="pos-sidebar-financial"/>}
           {commercialMode==='quote'&&!form.quoteId&&(
             <section className="pos-quote-options-card" aria-label="Condiciones de cotización y proforma">
               <div className="pos-quote-options-head">
                 <span className="eyebrow">CONDICIONES DE PROFORMA</span>
-                <label className="pos-quote-iva-toggle">
-                  <input type="checkbox" checked={quoteApplyIva} onChange={(e)=>setQuoteApplyIva(e.target.checked)}/>
-                  <span>Incluir IVA ({configuredTaxRate}%)</span>
-                </label>
+                <span className="pos-quote-iva-status">{requiresInvoice ? `Con factura (+IVA ${configuredTaxRate}%)` : 'Sin factura (0% IVA)'}</span>
               </div>
               <div className="pos-quote-options-grid">
                 <label>
@@ -3970,42 +4117,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
               </label>
             </section>
           )}
-          {commercialMode==='sale'&&cart.length>0&&!fulfillment.installationRequired&&<button type="button" className="button button-outline pos-direct-payment-button" disabled={pendingSaleRecoveryMode} title={pendingSaleRecoveryMode?'Resuelve la recuperación pendiente antes de editar el cobro':undefined} onClick={()=>{setPayments((current)=>prefillPrimaryPaymentAmount(current,activeTotal));continueToPayment();}}>Ir directo a cobrar <ChevronRight size={15} aria-hidden="true"/></button>}
-        {checkoutStep==='payment'&&<section className="pos-payment-section">
-          <div className="pos-payment-title"><div><span className="eyebrow">COBRO Y RECAUDACIÓN</span><h3>Forma de pago</h3></div><label className="pos-charge-toggle"><input type="checkbox" checked={chargeNow} onChange={(event)=>setChargeNow(event.target.checked)}/> Cobrar ahora</label></div>
-          {chargeNow?<>
-            <div className="pos-payment-rows">{payments.map((payment,idx)=>{
-              const otherApplied=payments.filter((r)=>r.id!==payment.id).reduce((s,r)=>s+(Number(r.amount)||0),0);
-              const remainingForRow=Math.max(0,roundMoney(activeTotal-otherApplied));
-              return <div className="pos-payment-row" key={payment.id}>
-                <label>Método<select value={payment.method} onChange={(event)=>setPayments(current=>current.map(row=>row.id===payment.id?{...row,method:event.target.value}:row))}><option>Efectivo</option><option>Transferencia</option><option>Tarjeta</option><option>Otro</option></select></label>
-                <label>{payment.method==='Efectivo'?'Entregado en efectivo':payments.length===1&&payment.amount===''?'Monto (vacío = total)':'Monto aplicado'}<div className="money-input"><span>$</span><input type="number" min={0.01} max={payment.method==='Efectivo'?undefined:activeTotal||undefined} step={0.01} value={payment.amount} onChange={(event)=>setPayments(current=>current.map(row=>row.id===payment.id?{...row,amount:event.target.value}:row))} placeholder={payments.length===1?'Total de la venta':'0,00'}/></div></label>
-                <button className="icon-button danger" type="button" aria-label="Quitar forma de pago" title={payments.length===1?'Debe quedar al menos un método de pago':'Quitar forma de pago'} disabled={payments.length===1} onClick={()=>setPayments(current=>current.length>1?current.filter(row=>row.id!==payment.id):current)}><X size={14}/></button>
-                {payment.method==='Efectivo'&&activeTotal>0&&<div className="pos-cash-denominations" role="group" aria-label="Billetes rápidos en efectivo">
-                  <button type="button" className={`pos-denomination-pill${Number(payment.amount)===remainingForRow||payment.amount===''?' is-active':''}`} onClick={()=>setPayments(current=>current.map(row=>row.id===payment.id?{...row,amount:remainingForRow.toFixed(2)}:row))}>Exacto ({formatMoney(remainingForRow)})</button>
-                  {quickCashDenominations.map((bill)=><button key={bill} type="button" className={`pos-denomination-pill${Number(payment.amount)===bill?' is-active':''}`} onClick={()=>setPayments(current=>current.map(row=>row.id===payment.id?{...row,amount:String(bill)}:row))}>${bill}</button>)}
-                </div>}
-                {payment.method!=='Efectivo'&&payments.length>1&&remainingForRow>0&&<div className="pos-cash-denominations">
-                  <button type="button" className="pos-denomination-pill" onClick={()=>setPayments(current=>current.map(row=>row.id===payment.id?{...row,amount:remainingForRow.toFixed(2)}:row))}>Completar saldo ({formatMoney(remainingForRow)})</button>
-                </div>}
-                {(payment.method==='Transferencia'||payment.method==='Tarjeta')&&<label className="pos-payment-reference">Referencia (opcional)<input value={payment.reference||''} onChange={(event)=>setPayments(current=>current.map(row=>row.id===payment.id?{...row,reference:event.target.value}:row))} placeholder="Código comprobante o últimos dígitos"/></label>}
-                <label className="pos-payment-reference">Nota del pago (opcional)<input value={payment.note||''} onChange={(event)=>setPayments(current=>current.map(row=>row.id===payment.id?{...row,note:event.target.value}:row))} placeholder={idx===0?'Detalle para identificar este pago':'Detalle del segundo pago'}/></label>
-              </div>;
-            })}</div>
-            <button type="button" className="button button-outline pos-add-payment" onClick={()=>setPayments(current=>{
-              const currentAssigned=current.reduce((s,r)=>s+(Number(r.amount)||(current.length===1&&r.amount===''?activeTotal:0)),0);
-              const rem=Math.max(0,roundMoney(activeTotal-currentAssigned));
-              return [...current,{id:globalThis.crypto?.randomUUID?.()||`payment-${Date.now()}-${current.length}`,method:'Transferencia',amount:rem>0?rem.toFixed(2):'',reference:'',note:''}];
-            })}><Plus size={14}/> Dividir pago / Agregar otro método</button>
-            <div className="pos-payment-balance">
-              <span>Recibido: <b>{formatMoney(paymentBreakdown.received)}</b></span>
-              <span>Aplicado: <b>{formatMoney(paymentBreakdown.applied)}</b></span>
-              {paymentBreakdown.change>0&&<span className="pos-change-due">Vuelto a entregar: <b>{formatMoney(paymentBreakdown.change)}</b></span>}
-              <span className={paymentBreakdown.balance>0?'pos-balance-pending':''}>Saldo pendiente: <b>{formatMoney(paymentBreakdown.balance)}</b></span>
-            </div>
-            {paymentBreakdown.nonCashOverpayment>0&&<p className="pos-checkout-guidance" role="alert">Los pagos con tarjeta o transferencia superan el total. Ajusta esos importes; el vuelto se calcula para efectivo.</p>}{paymentBreakdown.cashWithoutBalance&&<p className="pos-checkout-guidance" role="alert">Tarjeta o transferencia ya cubren el total. Quita el efectivo adicional.</p>}
-          </>:<p className="pos-credit-note">La orden se registrará como crédito / cuenta por cobrar con saldo pendiente ({formatMoney(activeTotal)}) y sin pagos iniciales.</p>}
-        </section>}
+          {commercialMode==='sale'&&checkoutStep!=='payment'&&cart.length>0&&!fulfillment.installationRequired&&<button type="button" className="button button-outline pos-direct-payment-button" disabled={pendingSaleRecoveryMode} title={pendingSaleRecoveryMode?'Resuelve la recuperación pendiente antes de editar el cobro':undefined} onClick={()=>{setPayments((current)=>prefillPrimaryPaymentAmount(current,activeTotal));continueToPayment();}}>Ir directo a cobrar <ChevronRight size={15} aria-hidden="true"/></button>}
         {activeParkedOrderId&&<div className="pos-parked-active"><span>ORDEN RECUPERADA</span><b>Se conserva en espera hasta confirmar la venta.</b></div>}
         <div className="pos-submit-actions">
           <button className="button button-outline" type="button" disabled={parking||(pendingSaleRecoveryMode&&!activeParkedOrderId)||(!form.quoteId&&!cart.length)||(!form.quoteId&&taxConfigurationStatus!=='ready')} onClick={parkCurrentOrder}>{parking?'Guardando…':activeParkedOrderId?'Actualizar orden en espera':'Guardar en espera'} <ClipboardList size={15}/></button>
