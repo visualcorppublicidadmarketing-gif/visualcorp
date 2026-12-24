@@ -19,7 +19,7 @@ function textToHtml(text: string) {
 }
 
 export function POSBriefEditor({ value, onChange }: { value: string; onChange: (value: string) => void }) {
-  const [rich, setRich] = useState(false);
+  const [rich, setRich] = useState(true);
   const [basicText, setBasicText] = useState<string | null>(null);
   const text = useMemo(() => plainText(value), [value]);
   const fallback = <label>Descripción del trabajo
