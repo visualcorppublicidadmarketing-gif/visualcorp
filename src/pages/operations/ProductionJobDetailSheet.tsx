@@ -1502,10 +1502,11 @@ export function ProductionJobDetailSheet({
                 </p>
               </div>
 
-              {/* GALERÍA COMPARTIDA MULTI-IMAGEN (Ctrl+V, arrastrar o subir) */}
+              {/* GALERÍA COMPARTIDA MULTI-IMAGEN (Ctrl+V, arrastrar o subir + imágenes del POS) */}
               <ProductionJobMediaGallery
                 organizationId={job.organization_id}
                 jobId={job.id}
+                saleId={job.sale_id}
                 stepId={selectedStep?.id || null}
                 areaCode={String(contextAreaCode || 'COORD')}
                 jobTitle={getWorkOrderDisplayTitle(job)}

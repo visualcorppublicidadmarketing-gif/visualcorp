@@ -18,6 +18,7 @@ import './production-media.css';
 export interface ProductionJobMediaGalleryProps {
   organizationId: string;
   jobId: string;
+  saleId?: string | null;
   stepId?: string | null;
   areaCode?: string | null;
   jobTitle?: string;
@@ -32,6 +33,7 @@ export interface ProductionJobMediaGalleryProps {
 export function ProductionJobMediaGallery({
   organizationId,
   jobId,
+  saleId,
   stepId,
   areaCode = 'COORD',
   jobTitle = 'Orden de trabajo',
@@ -60,6 +62,7 @@ export function ProductionJobMediaGallery({
       const items = await fetchProductionJobMedia({
         organizationId,
         jobId,
+        saleId,
         currentUserId: user?.id,
         canCoordinate,
       });
@@ -69,7 +72,7 @@ export function ProductionJobMediaGallery({
     } finally {
       setLoading(false);
     }
-  }, [organizationId, jobId, user?.id, canCoordinate]);
+  }, [organizationId, jobId, saleId, user?.id, canCoordinate]);
 
   useEffect(() => {
     setLoading(true);
