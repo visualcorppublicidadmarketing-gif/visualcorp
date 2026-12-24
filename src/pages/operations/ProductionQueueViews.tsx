@@ -12,6 +12,7 @@ import {
   CircleDashed,
   Clock,
   Columns3,
+  Copy,
   Droplet,
   Grid2x2,
   ImagePlus,
@@ -50,6 +51,7 @@ import {
   mergeJobMediaItems,
   parseWorkOrderTitle,
 } from '../../lib/productionJobMediaModel';
+import { buildSmartPrintFilename } from '../../lib/productionBatchIntelligence';
 import { ProductionMediaLightbox } from './ProductionMediaLightbox';
 import './production-media.css';
 import {
@@ -632,6 +634,37 @@ function DefaultQueueCard<T>({
 
       <div className="pj-card-footer">
         <div className="pj-card-footer-left">
+          {!compact && (
+            <button
+              type="button"
+              className="button button-outline pj-card-quick-action"
+              title="Copiar nombre estandarizado para archivo TIFF / RIP"
+              onClick={(event) => {
+                event.stopPropagation();
+                const smartName = buildSmartPrintFilename({
+                  materialCode: item.artMaterialCode || undefined,
+                  title: item.title,
+                  customer: item.customer,
+                  advisorName: item.ownerLabel,
+                  orderCode: item.code,
+                });
+                if (!smartName) {
+                  toast.error('No se pudo generar el nombre del archivo.');
+                  return;
+                }
+                if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+                  void navigator.clipboard.writeText(smartName).then(
+                    () => toast.success(`Nombre TIFF copiado: ${smartName}`),
+                    () => toast.info(`Nombre TIFF: ${smartName}`),
+                  );
+                } else {
+                  toast.info(`Nombre TIFF: ${smartName}`);
+                }
+              }}
+            >
+              <Copy size={13} /> Copiar TIFF
+            </button>
+          )}
           {item.onOpenChatter && !compact && (
             <button
               type="button"
