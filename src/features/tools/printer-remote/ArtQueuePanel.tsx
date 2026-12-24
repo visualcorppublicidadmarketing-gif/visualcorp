@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '../../../lib/supabaseClient';
+import { extractOrderCodeFromPrintFilename } from '../../../lib/productionBatchIntelligence';
 import { getMemoryCache, invalidateMemoryCache, setMemoryCache } from '../../../lib/memoryCache';
 import { FleetConsumablesAndCostPanel } from './FleetConsumablesAndCostPanel';
 import {
@@ -359,6 +360,7 @@ export function ArtQueuePanel({ organizationId, branchId }: ArtQueuePanelProps) 
       if (queryError) throw queryError;
       const list = (Array.isArray(data) ? data : []).map((r: any) => ({
         ...r,
+        order_code: r.order_code || extractOrderCodeFromPrintFilename(String(r.file_name || '')),
         finish_tags: Array.isArray(r.finish_tags) ? r.finish_tags : [],
         preflight_warnings: Array.isArray(r.preflight_warnings) ? r.preflight_warnings : [],
         printed_folder: r.printed_folder || '',

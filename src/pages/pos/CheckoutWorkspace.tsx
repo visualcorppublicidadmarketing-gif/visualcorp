@@ -4068,6 +4068,32 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
         </section>}
         {checkoutStep==='payment'&&<section className="pos-checkout-review" aria-label="Revisión antes de confirmar">
           <div className="pos-stage-heading"><span className="eyebrow">ETAPA 3 DE 3</span><h3>Revisa la orden antes de confirmar</h3><p>Comprueba artículos, cliente, entrega y cobro. La venta se registra una sola vez.</p></div>
+          {(()=>{
+            const firstItemName=form.quoteId
+              ?String(currentQuoteLines[0]?.name||currentQuoteLines[0]?.description||'').split('·')[0].trim()
+              :String(cart[0]?.name||'').split('·')[0].trim();
+            const suggestedBatchName=[form.customer.trim().split(/\s+/)[0]||'',firstItemName].filter(Boolean).join(' ').slice(0,80);
+            return (
+              <div className="pos-batch-name-field">
+                <label htmlFor="pos-batch-short-name">Nombre corto del lote / trabajo <small>(opcional)</small></label>
+                <div className="pos-batch-name-row">
+                  <input
+                    id="pos-batch-short-name"
+                    type="text"
+                    maxLength={120}
+                    value={workOrderShortName}
+                    onChange={(event)=>setWorkOrderShortName(event.target.value)}
+                    placeholder={suggestedBatchName?`Ej.: ${suggestedBatchName}`:'Ej.: Karina Lonas Decoración Spiderman'}
+                  />
+                  {!workOrderShortName.trim()&&suggestedBatchName&&(
+                    <button type="button" className="button button-outline" onClick={()=>setWorkOrderShortName(suggestedBatchName)}>
+                      Usar sugerido
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
           {form.quoteId?<p>Asesor comercial: {commercialAdvisors.find((member:any)=>member.user_id===quotePreview?.advisor_id)?.full_name||'Asignado en la cotización'}</p>:roles.some(role=>['owner','admin','manager'].includes(role))&&<label>Asesor comercial<select value={form.advisorId||''} onChange={event=>setForm(current=>({...current,advisorId:event.target.value}))} disabled={pendingSaleRecoveryMode}><option value="">Yo</option>{commercialAdvisors.filter((member:any)=>member.user_id!==user?.id&&(!member.branch_id||member.branch_id===selectedBranchId)).map((member:any)=><option key={member.user_id} value={member.user_id}>{member.full_name||member.email||member.user_id}</option>)}</select></label>}<dl className="pos-review-grid"><div><dt>Cliente</dt><dd>{form.customer||'Venta de mostrador'}</dd></div><div><dt>Sucursal</dt><dd>{branchName}</dd></div><div><dt>Artículos</dt><dd>{form.quoteId?'Cotización '+(centralQuotes.find((quote)=>quote.id===form.quoteId)?.quote_code||''):cart.length+' '+(cart.length===1?'artículo':'artículos')}</dd></div><div><dt>Entrega</dt><dd>{fulfillment.deliveryAt?new Date(fulfillment.deliveryAt).toLocaleString('es-EC',{dateStyle:'medium',timeStyle:'short'}):'Sin fecha indicada'}</dd></div><div><dt>Instalación</dt><dd>{fulfillment.installationRequired?fulfillment.installationAddress||'Dirección pendiente':'No solicitada'}</dd></div><div><dt>Cobro</dt><dd>{chargeNow?'Aplicado '+formatMoney(paymentBreakdown.applied)+' · Saldo '+formatMoney(paymentBreakdown.balance):'Pendiente de cobro'}</dd></div></dl>
           {(form.quoteId||cart.length>0)&&<POSFinancialBreakdown subtotal={activeSubtotal} lineDiscount={activeLineDiscount} discount={activeDiscount} discountLabel={form.quoteId?'Descuento':'Descuento de la venta'} taxRate={activeTaxRate} taxAmount={activeTaxAmount} total={activeTotal} shipping={activeShipping} taxApplied={activeTaxApplied} taxLabel={activeTaxLabel} className="pos-review-financial pos-review-financial--mobile-only"/>}
           <section className="pos-payment-section pos-payment-section--review" aria-label="Forma de pago y recaudación">

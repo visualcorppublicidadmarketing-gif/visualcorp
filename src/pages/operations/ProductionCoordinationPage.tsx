@@ -1,4 +1,5 @@
 import { ProductionIntelligenceStrip } from '../../components/suite/ProductionIntelligenceStrip';
+import { analyzeProductionBottlenecks, groupJobsIntoOrderBatches } from '../../lib/productionBatchIntelligence';
 /**
  * Visual Corp Suite — Production Coordination Page (Fase 2.3)
  *
@@ -790,6 +791,57 @@ export function ProductionCoordinationPage() {
             onChanged={() => triggerRefresh()}
           />
         )}
+
+        {/* Radar de lotes multi-artículo y cuellos de botella por área */}
+        {!loading && hasLoaded && queueViewItems.length > 0 && (() => {
+          const orderBatches = groupJobsIntoOrderBatches(queueViewItems).filter((b) => b.totalJobs > 1 && b.pendingJobs > 0);
+          const bottlenecks = analyzeProductionBottlenecks(queueViewItems);
+          const topBottleneck = bottlenecks.find((b) => b.severity !== 'healthy') || null;
+          if (!orderBatches.length && !topBottleneck) return null;
+          return (
+            <details className="coord-batch-bottleneck-panel">
+              <summary className="coord-batch-bottleneck-summary">
+                <span className="coord-batch-bottleneck-title">
+                  <AlertTriangle size={14} aria-hidden="true" />
+                  Lotes pendientes ({orderBatches.length})
+                  {topBottleneck ? ` · Cuello de botella: ${topBottleneck.areaName}` : ' · Flujo estable'}
+                </span>
+                <span className="coord-batch-bottleneck-hint">Ver detalle</span>
+              </summary>
+              <div className="coord-batch-bottleneck-body">
+                {orderBatches.length > 0 && (
+                  <div className="coord-batch-list">
+                    {orderBatches.slice(0, 6).map((batch) => (
+                      <div className="coord-batch-card" key={batch.batchCode}>
+                        <div>
+                          <b>{batch.batchCode}</b> · {batch.customer}
+                        </div>
+                        <small>
+                          {batch.completedJobs}/{batch.totalJobs} listos
+                          {batch.blockingAreas.length > 0 ? ` · Faltan en ${batch.blockingAreas.join(', ')}` : ''}
+                        </small>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {bottlenecks.length > 0 && (
+                  <div className="coord-bottleneck-grid">
+                    {bottlenecks.slice(0, 6).map((area) => (
+                      <div className={`coord-bottleneck-card is-${area.severity}`} key={area.areaName}>
+                        <b>{area.areaName}</b>
+                        <small>
+                          {area.activeCount} activos
+                          {area.overdueCount > 0 ? ` · ${area.overdueCount} venc.` : ''}
+                          {area.blockedCount > 0 ? ` · ${area.blockedCount} bloq.` : ''}
+                        </small>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </details>
+          );
+        })()}
 
         {/* Vistas unificadas de cola de producción */}
         {loading && (!hasLoaded || !queueViewItems.length) ? (

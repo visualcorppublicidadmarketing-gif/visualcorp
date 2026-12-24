@@ -3380,3 +3380,38 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* Optional batch short name field in POS Stage 3 */
+.pos-batch-name-field {
+  display: grid;
+  gap: 5px;
+  padding: 10px 12px;
+  border: 1px solid var(--pos-line);
+  border-radius: 10px;
+  background: var(--pos-surface-soft);
+  min-width: 0;
+}
+
+.pos-batch-name-field label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--pos-ink);
+}
+
+.pos-batch-name-field label small {
+  font-weight: 500;
+  color: var(--pos-muted);
+}
+
+.pos-batch-name-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.pos-batch-name-row input {
+  flex: 1 1 220px;
+  min-width: 0;
+  min-height: 36px;
+}
