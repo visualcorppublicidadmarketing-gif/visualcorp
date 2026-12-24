@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import {
   CalendarCheck2,
   CalendarClock,
@@ -10,9 +11,12 @@ import {
   CircleDashed,
   Clock,
   Columns3,
+  Droplet,
   Grid2x2,
+  ImagePlus,
   LayoutGrid,
   List as ListIcon,
+  MessageSquare,
   Table as TableIcon,
   X,
   Clock3,
@@ -24,7 +28,16 @@ import {
   Building2,
   Layers,
 } from 'lucide-react';
+import { toast } from 'sonner';
 import { ToggleGroup } from '../../components/ui/OperationalKit';
+import {
+  type ProductionJobMediaItem,
+  extractClipboardImages,
+  mergeJobMediaItems,
+  parseWorkOrderTitle,
+} from '../../lib/productionJobMediaModel';
+import { ProductionMediaLightbox } from './ProductionMediaLightbox';
+import './production-media.css';
 import {
   KANBAN_STATUS_COLUMNS,
   getProductionViewMode,
@@ -76,6 +89,13 @@ export type ProductionQueueViewItem<T = unknown> = {
   artMaterialCode?: string | null;
   artPrintedAt?: string | null;
   customerPhone?: string | null;
+  // Campos unificados para imágenes compartidas y acciones de Coordinación:
+  jobId?: string | null;
+  mediaItems?: ProductionJobMediaItem[];
+  onOpenChatter?: () => void;
+  clientPortalHref?: string | null;
+  goToAreaHref?: string | null;
+  isLegacy?: boolean;
 };
 
 export type ProductionQueueViewsProps<T = unknown> = {
@@ -89,6 +109,8 @@ export type ProductionQueueViewsProps<T = unknown> = {
   onOpen?: (item: ProductionQueueViewItem<T>) => void;
   onOpenItem?: (item: ProductionQueueViewItem<T>) => void;
   onStepAction?: (item: ProductionQueueViewItem<T>, actionKey?: string) => void;
+  onUploadMedia?: (item: ProductionQueueViewItem<T>, files: File[]) => Promise<void> | void;
+  onDeleteMedia?: (item: ProductionQueueViewItem<T>, media: ProductionJobMediaItem) => Promise<void> | void;
   busyId?: string | null;
   canAct?: boolean | ((item: ProductionQueueViewItem<T>) => boolean);
   loading?: boolean;
@@ -203,13 +225,6 @@ const formatTime = (value: string) => {
 
 const validMode = (value: string | null): value is ProductionQueueViewMode =>
   MODES.some((mode) => mode.id === value);
-
-const moveSpotlight = (event: ReactPointerEvent<HTMLElement>) => {
-  if (event.currentTarget.closest('.production-workspace, .pj-view-overview.is-compact')) return;
-  const rect = event.currentTarget.getBoundingClientRect();
-  event.currentTarget.style.setProperty('--spotlight-x', `${event.clientX - rect.left}px`);
-  event.currentTarget.style.setProperty('--spotlight-y', `${event.clientY - rect.top}px`);
-};
 
 function extractStageName<T>(item: ProductionQueueViewItem<T>): string {
   if (item.stageName) return item.stageName;
@@ -329,7 +344,14 @@ function isItemActionable<T>(
 function QueueSignals<T>({ item }: { item: ProductionQueueViewItem<T> }) {
   if (!item.materialBlocked && !item.artworkLabel && !item.instructions) return null;
   return <div className="production-job-signals">
-    {item.materialBlocked && <span className="production-material-badge">Bloqueado por material</span>}
+    {item.materialBlocked && (
+      <span
+        className="production-material-badge"
+        title="Faltante de stock o solicitud de compra abierta en bodega. No impide diseñar ni revisar arte; confirmar material antes de producir."
+      >
+        <AlertTriangle size={12} /> Falta material
+      </span>
+    )}
     {item.artworkLabel && <span className="production-file-badge">{item.artworkLabel}</span>}
     {item.instructions && <p>{item.instructions}</p>}
   </div>;
@@ -341,19 +363,24 @@ function DefaultQueueCard<T>({
   areaName,
   onOpen,
   onStepAction,
+  onUploadMedia,
+  onOpenMedia,
   busyId,
   canAct,
-  onPointerMove,
 }: {
   item: ProductionQueueViewItem<T>;
   compact?: boolean;
   areaName: string;
   onOpen: (item: ProductionQueueViewItem<T>) => void;
   onStepAction?: (item: ProductionQueueViewItem<T>, actionKey?: string) => void;
+  onUploadMedia?: (item: ProductionQueueViewItem<T>, files: File[]) => Promise<void> | void;
+  onOpenMedia?: (item: ProductionQueueViewItem<T>, mediaItems: ProductionJobMediaItem[], initialIndex: number) => void;
   busyId?: string | null;
   canAct?: boolean | ((item: ProductionQueueViewItem<T>) => boolean);
-  onPointerMove: (e: ReactPointerEvent<HTMLElement>) => void;
 }) {
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [uploadingHere, setUploadingHere] = useState(false);
+
   const priority = extractPriority(item);
   const progress = extractProgress(item);
   const stage = extractStageName(item);
@@ -361,6 +388,31 @@ function DefaultQueueCard<T>({
   const balance = extractBalanceStatus(item);
   const isBusy = busyId === item.id;
   const canActItem = isItemActionable(item, canAct);
+  const parsed = useMemo(() => parseWorkOrderTitle(item.title, stage), [item.title, stage]);
+
+  const cardMedia = useMemo(
+    () =>
+      mergeJobMediaItems({
+        uploaded: item.mediaItems,
+        ripThumbUrl: item.thumbUrl,
+        ripMaterialCode: item.artMaterialCode,
+        ripStatus: item.artStatus,
+        jobTitle: parsed.headline,
+      }),
+    [item.mediaItems, item.thumbUrl, item.artMaterialCode, item.artStatus, parsed.headline],
+  );
+
+  const canAddMedia = Boolean(onUploadMedia && item.jobId && !item.isLegacy);
+
+  const handleFiles = async (files: File[]) => {
+    if (!onUploadMedia || !files.length || uploadingHere) return;
+    setUploadingHere(true);
+    try {
+      await onUploadMedia(item, files);
+    } finally {
+      setUploadingHere(false);
+    }
+  };
 
   const nextActionKey =
     item.status === 'ready'
@@ -381,52 +433,67 @@ function DefaultQueueCard<T>({
       ? 'Reanudar'
       : null);
 
+  const visibleThumbs = cardMedia.slice(0, compact ? 2 : 4);
+  const extraCount = Math.max(0, cardMedia.length - visibleThumbs.length);
+
   return (
     <article
       className={`pj-card${item.overdue ? ' is-overdue' : ''}${compact ? ' pj-card--compact' : ''}`}
       data-state={item.status}
-      onPointerMove={onPointerMove}
+      tabIndex={canAddMedia ? 0 : undefined}
+      onPaste={(event) => {
+        if (!canAddMedia) return;
+        const images = extractClipboardImages(event.clipboardData);
+        if (!images.length) return;
+        event.preventDefault();
+        toast.info(`Agregando ${images.length === 1 ? 'imagen pegada' : `${images.length} imágenes pegadas`}…`);
+        void handleFiles(images);
+      }}
     >
-      <div className="pj-card-main">
-        <div className="pj-card-top">
-          <span className="pj-card-code">{item.code}</span>
-          <span className="pj-status" data-state={item.status} aria-label={`Estado de la etapa: ${item.statusLabel}`}>
-            {item.status === 'blocked' ? (
-              <CircleAlert size={12} />
-            ) : item.status === 'completed' ? (
-              <CheckCircle2 size={12} />
-            ) : (
-              <Clock3 size={12} />
-            )}{' '}
-            {item.statusLabel}
-          </span>
-          <DesignStatusBadge label={item.designStatusLabel} />
-          {priority.score > 0 && (
-            <span
-              className="pj-priority"
-              title="Referencia técnica de cola operativa (no representa cotización comercial ni margen)"
-              aria-label={`Prioridad operativa heurística ${priority.score}: ${priority.reason}`}
-            >
-              Prioridad {priority.score} · {priority.reason}
+      <div className={`pj-card-layout${compact ? ' is-compact' : ''}`}>
+        <div className="pj-card-main">
+          <div className="pj-card-top">
+            <span className="pj-card-code">{item.code}</span>
+            <span className="pj-status" data-state={item.status} aria-label={`Estado de la etapa: ${item.statusLabel}`}>
+              {item.status === 'blocked' ? (
+                <CircleAlert size={12} />
+              ) : item.status === 'completed' ? (
+                <CheckCircle2 size={12} />
+              ) : (
+                <Clock3 size={12} />
+              )}{' '}
+              {item.statusLabel}
             </span>
-          )}
-        </div>
-        <h2>{item.title}</h2>
-        {(item.thumbUrl || item.artStatus) && (
-          <div className="pj-card-art-row">
-            {item.thumbUrl && (
-              <img
-                src={item.thumbUrl}
-                alt={item.title}
-                className="pj-card-art-thumb"
-                loading="lazy"
-              />
+            <DesignStatusBadge label={item.designStatusLabel} />
+            {priority.score > 0 && (
+              <span
+                className="pj-priority"
+                title="Referencia técnica de cola operativa (no representa cotización comercial ni margen)"
+                aria-label={`Prioridad operativa heurística ${priority.score}: ${priority.reason}`}
+              >
+                P{priority.score} · {priority.reason}
+              </span>
             )}
+          </div>
+
+          <h2 title={item.title}>{parsed.headline}</h2>
+
+          {parsed.specs.length > 0 && (
+            <div className="pj-card-specs" aria-label="Especificaciones del trabajo">
+              {parsed.specs.slice(0, compact ? 3 : 6).map((spec) => (
+                <span key={spec} className="pj-card-spec-chip">
+                  {spec}
+                </span>
+              ))}
+            </div>
+          )}
+
+          {(item.artStatus || Number(item.artSqm) > 0 || Number(item.artInkMl) > 0 || item.artMaterialCode) && (
             <div className="pj-card-art-pills">
               {item.artStatus === 'printed' ? (
-                <span className="pj-art-pill is-printed">RIP Impreso</span>
+                <span className="pj-art-pill is-printed">RIP impreso</span>
               ) : item.artStatus ? (
-                <span className="pj-art-pill is-queue">Arte en Cola RIP</span>
+                <span className="pj-art-pill is-queue">En cola RIP</span>
               ) : null}
               {item.artMaterialCode && (
                 <span className="pj-art-pill">{item.artMaterialCode.toUpperCase().replace(/_/g, ' ')}</span>
@@ -435,75 +502,171 @@ function DefaultQueueCard<T>({
                 <span className="pj-art-pill">{Number(item.artSqm).toFixed(2)} m²</span>
               )}
               {Number(item.artInkMl) > 0 && (
-                <span className="pj-art-pill">💧 ~{Math.round(Number(item.artInkMl))} ml</span>
+                <span className="pj-art-pill">
+                  <Droplet size={12} /> ~{Math.round(Number(item.artInkMl))} ml
+                </span>
               )}
             </div>
-          </div>
-        )}
-        <QueueSignals item={item} />
-        <div className="pj-card-meta">
-          <span>
-            <UserRound size={13} />
-            {item.customer}
-          </span>
-          <span>
-            <CalendarClock size={13} />
-            {item.overdue ? (
-              <b className="is-late">
-                Vencido · {item.dueAt ? stamp(item.dueAt) : 'Sin fecha'}
-              </b>
-            ) : item.dueAt ? (
-              stamp(item.dueAt)
-            ) : (
-              'Sin fecha programada'
-            )}
-          </span>
-          <span>
-            <Building2 size={13} />
-            {area}
-          </span>
-          <span>
-            <Layers size={13} />
-            {stage}
-          </span>
-          <span>{item.ownerLabel}</span>
-                          <QueueSignals item={item} />
-          {balance.balanceDue && (
-            <span className="pj-balance-badge is-due">
-              <AlertTriangle size={11} /> Saldo pendiente
+          )}
+
+          <QueueSignals item={item} />
+
+          <div className="pj-card-meta">
+            <span>
+              <UserRound size={13} />
+              {item.customer}
             </span>
+            <span>
+              <CalendarClock size={13} />
+              {item.overdue ? (
+                <b className="is-late">
+                  Vencido · {item.dueAt ? stamp(item.dueAt) : 'Sin fecha'}
+                </b>
+              ) : item.dueAt ? (
+                stamp(item.dueAt)
+              ) : (
+                'Sin fecha programada'
+              )}
+            </span>
+            <span>
+              <Building2 size={13} />
+              {area}
+            </span>
+            <span>
+              <Layers size={13} />
+              {stage}
+            </span>
+            <span>{item.ownerLabel}</span>
+            {balance.balanceDue && (
+              <span className="pj-balance-badge is-due">
+                <AlertTriangle size={11} /> Saldo pendiente
+              </span>
+            )}
+          </div>
+
+          {!compact && progress && (
+            <ProductionStageProgress
+              completed={progress.completed}
+              total={progress.total}
+              title={parsed.headline}
+            />
           )}
         </div>
-        {!compact && progress && (
-          <ProductionStageProgress
-            completed={progress.completed}
-            total={progress.total}
-            title={item.title}
-          />
+
+        {(cardMedia.length > 0 || canAddMedia) && (
+          <div className="pj-card-media-zone" aria-label="Imágenes compartidas de la orden">
+            <div className="pj-card-media-strip">
+              {visibleThumbs.map((media, idx) => (
+                <button
+                  key={media.id}
+                  type="button"
+                  className="pj-card-thumb-btn"
+                  title={`${media.areaLabel} · Clic para ampliar`}
+                  aria-label={`Abrir imagen ${idx + 1} (${media.areaLabel})`}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onOpenMedia?.(item, cardMedia, idx);
+                  }}
+                >
+                  <img src={media.url} alt={media.caption || media.fileName} loading="lazy" />
+                  {extraCount > 0 && idx === visibleThumbs.length - 1 && (
+                    <span className="pj-card-thumb-more">+{extraCount}</span>
+                  )}
+                </button>
+              ))}
+              {canAddMedia && (
+                <>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,image/gif"
+                    multiple
+                    hidden
+                    onChange={(event) => {
+                      const files = Array.from(event.target.files || []);
+                      event.target.value = '';
+                      if (files.length) void handleFiles(files);
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className={`pj-card-add-media-btn${compact ? ' is-compact' : ''}`}
+                    disabled={uploadingHere}
+                    title="Subir imagen o pegar con Ctrl + V (visible para todas las áreas)"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      fileInputRef.current?.click();
+                    }}
+                  >
+                    {uploadingHere ? <Loader2 size={14} className="pj-spin" /> : <ImagePlus size={14} />}
+                    <span>{cardMedia.length === 0 ? '+ Imagen' : '+'}</span>
+                  </button>
+                </>
+              )}
+            </div>
+            {!compact && canAddMedia && cardMedia.length === 0 && (
+              <span className="pj-card-media-hint">Clic o Ctrl + V aquí</span>
+            )}
+          </div>
         )}
       </div>
+
       <div className="pj-card-footer">
-        {onStepAction && canActItem && nextActionLabel && nextActionKey && (
+        <div className="pj-card-footer-left">
+          {item.onOpenChatter && !compact && (
+            <button
+              type="button"
+              className="button button-outline pj-card-quick-action"
+              onClick={(event) => {
+                event.stopPropagation();
+                item.onOpenChatter?.();
+              }}
+            >
+              <MessageSquare size={13} /> Chatter
+            </button>
+          )}
+          {item.clientPortalHref && !compact && (
+            <Link
+              className="button button-outline pj-card-quick-action"
+              to={item.clientPortalHref}
+              onClick={(event) => event.stopPropagation()}
+            >
+              Portal cliente
+            </Link>
+          )}
+          {item.goToAreaHref && !compact && (
+            <Link
+              className="button button-outline pj-card-quick-action"
+              to={item.goToAreaHref}
+              onClick={(event) => event.stopPropagation()}
+            >
+              Ir al área
+            </Link>
+          )}
+        </div>
+        <div className="pj-card-footer-right">
+          {onStepAction && canActItem && nextActionLabel && nextActionKey && (
+            <button
+              type="button"
+              className="button button-outline pj-card-quick-action"
+              disabled={isBusy}
+              onClick={(e) => {
+                e.stopPropagation();
+                onStepAction(item, nextActionKey);
+              }}
+            >
+              {isBusy ? <Loader2 size={13} className="pj-spin" /> : nextActionLabel}
+            </button>
+          )}
           <button
             type="button"
-            className="button button-outline pj-card-quick-action"
-            disabled={isBusy}
-            onClick={(e) => {
-              e.stopPropagation();
-              onStepAction(item, nextActionKey);
-            }}
+            className="pj-card-action"
+            onClick={() => onOpen(item)}
+            aria-label={`Ver ficha de ${parsed.headline}`}
           >
-            {isBusy ? <Loader2 size={13} className="pj-spin" /> : nextActionLabel}
+            Ver ficha <ArrowRight size={14} />
           </button>
-        )}
-        <button
-          type="button"
-          className="pj-card-action"
-          onClick={() => onOpen(item)}
-          aria-label={`Abrir ficha de ${item.title}`}
-        >
-          Ver ficha <ArrowRight size={14} />
-        </button>
+        </div>
       </div>
     </article>
   );
@@ -520,6 +683,8 @@ export function ProductionQueueViews<T>({
   onOpen,
   onOpenItem,
   onStepAction,
+  onUploadMedia,
+  onDeleteMedia,
   busyId,
   canAct,
   loading = false,
@@ -551,6 +716,37 @@ export function ProductionQueueViews<T>({
   const [anchorDay, setAnchorDay] = useState(() => keyForDate(new Date()));
   const [internalSelectedDay, setInternalSelectedDay] = useState('');
   const [summaryExpanded, setSummaryExpanded] = useState(false);
+  const [lightboxState, setLightboxState] = useState<{
+    item: ProductionQueueViewItem<T>;
+    mediaItems: ProductionJobMediaItem[];
+    initialIndex: number;
+  } | null>(null);
+  const [lightboxUploading, setLightboxUploading] = useState(false);
+
+  // Mantener sincronizada la lista de imágenes del visor abierto cuando se sube o elimina
+  useEffect(() => {
+    setLightboxState((prev) => {
+      if (!prev) return null;
+      const latestItem = items.find((entry) => entry.id === prev.item.id);
+      if (!latestItem) return prev;
+      const merged = mergeJobMediaItems({
+        uploaded: latestItem.mediaItems,
+        ripThumbUrl: latestItem.thumbUrl,
+        ripMaterialCode: latestItem.artMaterialCode,
+        ripStatus: latestItem.artStatus,
+        jobTitle: parseWorkOrderTitle(latestItem.title, latestItem.stageName).headline,
+      });
+      if (merged.length === prev.mediaItems.length && merged.every((m, i) => m.id === prev.mediaItems[i]?.id)) {
+        return prev;
+      }
+      return {
+        ...prev,
+        item: latestItem,
+        mediaItems: merged,
+        initialIndex: Math.max(0, Math.min(prev.initialIndex, Math.max(0, merged.length - 1))),
+      };
+    });
+  }, [items]);
 
   useEffect(() => {
     if (controlledMode) return;
@@ -665,9 +861,12 @@ export function ProductionQueueViews<T>({
         areaName={areaName}
         onOpen={handleOpen}
         onStepAction={onStepAction}
+        onUploadMedia={onUploadMedia}
+        onOpenMedia={(targetItem, mediaItems, initialIndex) =>
+          setLightboxState({ item: targetItem, mediaItems, initialIndex })
+        }
         busyId={busyId}
         canAct={canAct}
-        onPointerMove={moveSpotlight}
       />
     );
   };
@@ -713,35 +912,35 @@ export function ProductionQueueViews<T>({
         aria-busy={loading}
       >
         <div className="pj-view-overview-heading">
-          <span>{overviewVariant === 'compact' ? 'En esta página' : 'RESUMEN DE ESTA VISTA'}</span>
+          <span>{overviewVariant === 'compact' ? 'En esta página' : 'Resumen de esta vista'}</span>
           <b>
             {items.length} {items.length === 1 ? 'trabajo' : 'trabajos'}
           </b>
           {overviewVariant !== 'compact' && <small>Los indicadores responden al filtro actual.</small>}
         </div>
         <div className="pj-view-stats">
-          <article className="pj-view-stat" onPointerMove={moveSpotlight}>
+          <article className="pj-view-stat">
             <span>
               <CalendarCheck2 size={15} />
               Programados
             </span>
             <b>{scheduledCount}</b>
           </article>
-          <article className="pj-view-stat" onPointerMove={moveSpotlight}>
+          <article className="pj-view-stat">
             <span>
               <CircleDashed size={15} />
               Sin fecha
             </span>
             <b>{undatedItems.length}</b>
           </article>
-          <article className="pj-view-stat is-overdue" onPointerMove={moveSpotlight}>
+          <article className="pj-view-stat is-overdue">
             <span>
               <CalendarClock size={15} />
               Vencidos
             </span>
             <b>{overdueCount}</b>
           </article>
-          <article className="pj-view-stat is-blocked" onPointerMove={moveSpotlight}>
+          <article className="pj-view-stat is-blocked">
             <span>
               <CircleAlert size={15} />
               Bloqueados
@@ -1306,7 +1505,6 @@ export function ProductionQueueViews<T>({
                             key === today ? ' is-today' : ''
                           }${isDaySelected ? ' is-selected' : ''}`}
                           key={key}
-                          onPointerMove={moveSpotlight}
                         >
                           <div className="pj-calendar-day-head">
                             {activeMode === 'week' && (
@@ -1412,7 +1610,7 @@ export function ProductionQueueViews<T>({
                 <section className="pj-calendar-selection" aria-live="polite">
                   <div className="pj-calendar-selection-head">
                     <div>
-                      <span className="pj-calendar-eyebrow">DÍA SELECCIONADO</span>
+                      <span className="pj-calendar-eyebrow">Día seleccionado</span>
                       <h3>{formatLongDay(activeSelectedDay)}</h3>
                     </div>
                     <button
@@ -1456,6 +1654,41 @@ export function ProductionQueueViews<T>({
             </>
           )}
         </>
+      )}
+
+      {lightboxState && (
+        <ProductionMediaLightbox
+          open={Boolean(lightboxState)}
+          items={lightboxState.mediaItems}
+          initialIndex={lightboxState.initialIndex}
+          title={parseWorkOrderTitle(lightboxState.item.title, lightboxState.item.stageName).headline}
+          uploading={lightboxUploading}
+          onClose={() => setLightboxState(null)}
+          onUploadFiles={
+            onUploadMedia && lightboxState.item.jobId && !lightboxState.item.isLegacy
+              ? async (files) => {
+                  setLightboxUploading(true);
+                  try {
+                    await onUploadMedia(lightboxState.item, files);
+                  } finally {
+                    setLightboxUploading(false);
+                  }
+                }
+              : undefined
+          }
+          onDeleteItem={
+            onDeleteMedia
+              ? async (media) => {
+                  await onDeleteMedia(lightboxState.item, media);
+                  setLightboxState((prev) => {
+                    if (!prev) return null;
+                    const nextItems = prev.mediaItems.filter((entry) => entry.id !== media.id);
+                    return nextItems.length ? { ...prev, mediaItems: nextItems } : null;
+                  });
+                }
+              : undefined
+          }
+        />
       )}
     </section>
   );

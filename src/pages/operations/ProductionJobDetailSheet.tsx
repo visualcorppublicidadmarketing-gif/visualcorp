@@ -44,6 +44,7 @@ import { DateTimePicker } from '../../components/ui/Calendar';
 import { ChatterDrawer360 } from '../../components/ui/ChatterDrawer360';
 import { ProductionMaterialPanel } from '../../components/inventory/ProductionMaterialPanel';
 import { ProductionArtworkReference } from './ProductionArtworkReference';
+import { ProductionJobMediaGallery } from './ProductionJobMediaGallery';
 import { ProductionSpecReview } from './ProductionSpecReview';
 import {
   type AreaCode,
@@ -211,7 +212,7 @@ function ProductionHandoffSection({
     <section className="pj-handoff" aria-label={`Información para ${step?.title || targetCode}`}>
       <div className="pj-handoff-heading">
         <div>
-          <span className="pj-artwork-eyebrow">PASE ENTRE ÁREAS</span>
+          <span className="pj-artwork-eyebrow">Pase entre áreas</span>
           <h4>Información para {step?.title || `Área ${targetCode}`}</h4>
         </div>
         <span className="pj-handoff-count">
@@ -1501,6 +1502,18 @@ export function ProductionJobDetailSheet({
                 </p>
               </div>
 
+              {/* GALERÍA COMPARTIDA MULTI-IMAGEN (Ctrl+V, arrastrar o subir) */}
+              <ProductionJobMediaGallery
+                organizationId={job.organization_id}
+                jobId={job.id}
+                stepId={selectedStep?.id || null}
+                areaCode={String(contextAreaCode || 'COORD')}
+                jobTitle={getWorkOrderDisplayTitle(job)}
+                canCoordinate={perms.canCoordinate}
+                listenGlobalPaste={open}
+                onChanged={() => void refreshAfterChange()}
+              />
+
               {/* FICHA DE DATOS Y METADATOS */}
               <dl className="pjd-facts">
                 <div>
@@ -1580,7 +1593,7 @@ export function ProductionJobDetailSheet({
                 <section className="pj-artwork" aria-label="Revisión del arte">
                   <div className="pj-artwork-top">
                     <div>
-                      <span className="pj-artwork-eyebrow">CONTROL DE ARTE</span>
+                      <span className="pj-artwork-eyebrow">Control de arte</span>
                       <h4>Revisión antes de producir</h4>
                     </div>
                     <span className="pj-artwork-state" data-state={job.artwork_review_status}>

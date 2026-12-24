@@ -61,6 +61,13 @@ import {
   type ProductionQueueViewItem,
 } from './ProductionQueueViews';
 import { AreaAutomationBar, useLinkedArtQueue } from './AreaAutomationBar';
+import { toast } from 'sonner';
+import {
+  type ProductionJobMediaItem,
+  deleteProductionJobMedia,
+  uploadProductionJobImages,
+  useProductionJobMediaBatch,
+} from '../../lib/productionJobMedia';
 
 import './production-jobs.css';
 import './production-queue-components.css';
@@ -186,6 +193,54 @@ export function ProductionJobsPage() {
   const [busyStepId, setBusyStepId] = useState<string | null>(null);
   const [queueLimit, setQueueLimit] = useState(150);
   const artByJobId = useLinkedArtQueue(organizationId, jobs);
+  const jobIds = useMemo(() => jobs.map((job) => job.id), [jobs]);
+  const mediaByJobId = useProductionJobMediaBatch(
+    organizationId,
+    jobIds,
+    user?.id,
+    permissions.canCoordinate,
+  );
+
+  const handleUploadCardMedia = useCallback(
+    async (viewItem: ProductionQueueViewItem<QueueItem>, files: File[]) => {
+      if (!user || !organizationId || !viewItem.jobId) return;
+      const toastId = toast.loading(
+        files.length === 1 ? 'Subiendo imagen…' : `Subiendo ${files.length} imágenes…`,
+      );
+      try {
+        await uploadProductionJobImages({
+          organizationId,
+          jobId: viewItem.jobId,
+          stepId: viewItem.original.step?.id || null,
+          areaCode: areaConfig?.code || 'AREA',
+          files,
+          user,
+          canCoordinate: permissions.canCoordinate,
+        });
+        toast.success(
+          files.length === 1
+            ? 'Imagen agregada · visible en todas las áreas'
+            : `${files.length} imágenes agregadas · visibles en todas las áreas`,
+          { id: toastId },
+        );
+      } catch (cause) {
+        toast.error(cause instanceof Error ? cause.message : 'No pudimos subir la imagen.', { id: toastId });
+      }
+    },
+    [user, organizationId, areaConfig?.code, permissions.canCoordinate],
+  );
+
+  const handleDeleteCardMedia = useCallback(
+    async (_viewItem: ProductionQueueViewItem<QueueItem>, media: ProductionJobMediaItem) => {
+      try {
+        await deleteProductionJobMedia(media);
+        toast.success('Imagen eliminada.');
+      } catch (cause) {
+        toast.error(cause instanceof Error ? cause.message : 'No pudimos eliminar la imagen.');
+      }
+    },
+    [],
+  );
 
   // Carga centralizada de trabajos y etapas
   const loadData = useCallback(async () => {
@@ -608,6 +663,8 @@ export function ProductionJobsPage() {
         artMaterialCode: linkedArt?.artMaterialCode ?? null,
         artPrintedAt: linkedArt?.artPrintedAt ?? null,
         customerPhone: linkedArt?.customerPhone ?? null,
+        jobId: item.job.id,
+        mediaItems: mediaByJobId[item.job.id] || [],
       };
     });
   }, [
@@ -618,6 +675,7 @@ export function ProductionJobsPage() {
     balanceFlags,
     permissions,
     artByJobId,
+    mediaByJobId,
   ]);
 
   const areaAutomationData = useMemo(() => {
@@ -840,6 +898,8 @@ export function ProductionJobsPage() {
             onOpen={(item) => openJob(item.original)}
             onOpenItem={(item) => openJob(item.original)}
             onStepAction={handleStepAction}
+            onUploadMedia={handleUploadCardMedia}
+            onDeleteMedia={handleDeleteCardMedia}
             busyId={busyStepId}
           />
         )}
