@@ -180,10 +180,9 @@ export function ProductionCoordinationPage() {
   const [error, setError] = useState('');
   const [balanceUnavailable, setBalanceUnavailable] = useState(false);
   const artByJobId = useLinkedArtQueue(organizationId, jobs);
-  const jobIds = useMemo(() => jobs.map((job) => job.id), [jobs]);
   const mediaByJobId = useProductionJobMediaBatch(
     organizationId,
-    jobIds,
+    jobs,
     auth.user?.id,
     permissions.canCoordinate,
   );
@@ -483,6 +482,11 @@ export function ProductionCoordinationPage() {
           artPrintedAt: linkedArt?.artPrintedAt ?? null,
           customerPhone: linkedArt?.customerPhone ?? null,
           jobId: job.id,
+          saleId: job.sale_id,
+          shortTitle: job.short_title ?? null,
+          createdAt: job.created_at,
+          lotStatus: job.fulfillment_status || null,
+          hasLots: Boolean(job.lot_summary && job.lot_summary.total > 0),
           mediaItems: mediaByJobId[job.id] || [],
           onOpenChatter: () =>
             setChatterTarget({

@@ -193,10 +193,9 @@ export function ProductionJobsPage() {
   const [busyStepId, setBusyStepId] = useState<string | null>(null);
   const [queueLimit, setQueueLimit] = useState(150);
   const artByJobId = useLinkedArtQueue(organizationId, jobs);
-  const jobIds = useMemo(() => jobs.map((job) => job.id), [jobs]);
   const mediaByJobId = useProductionJobMediaBatch(
     organizationId,
-    jobIds,
+    jobs,
     user?.id,
     permissions.canCoordinate,
   );
@@ -664,6 +663,11 @@ export function ProductionJobsPage() {
         artPrintedAt: linkedArt?.artPrintedAt ?? null,
         customerPhone: linkedArt?.customerPhone ?? null,
         jobId: item.job.id,
+        saleId: item.job.sale_id,
+        shortTitle: item.job.short_title ?? null,
+        createdAt: item.job.created_at,
+        lotStatus: item.job.fulfillment_status || null,
+        hasLots: Boolean(item.job.lot_summary && item.job.lot_summary.total > 0),
         mediaItems: mediaByJobId[item.job.id] || [],
       };
     });

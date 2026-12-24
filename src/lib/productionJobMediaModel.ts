@@ -1,4 +1,4 @@
-export type ProductionJobMediaSource = 'job_media' | 'rip_thumb' | 'artwork_proof';
+export type ProductionJobMediaSource = 'job_media' | 'pos_sale_asset' | 'rip_thumb' | 'artwork_proof';
 
 export interface ProductionJobMediaItem {
   id: string;
@@ -41,6 +41,7 @@ const AREA_LABELS: Record<string, string> = {
   LAS: 'Corte láser',
   TAL: 'Taller',
   CART: 'Cartelera',
+  POS: 'POS / Cliente',
   RIP: 'RIP',
   ART: 'Prueba de arte',
 };

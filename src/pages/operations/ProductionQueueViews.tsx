@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  ArrowUpDown,
   CalendarCheck2,
   CalendarClock,
   CalendarDays,
@@ -18,6 +19,7 @@ import {
   LayoutGrid,
   List as ListIcon,
   MessageSquare,
+  Search,
   Table as TableIcon,
   X,
   Clock3,
@@ -29,6 +31,18 @@ import {
   Building2,
   Layers,
 } from 'lucide-react';
+import {
+  DEFAULT_QUEUE_FILTER_STATE,
+  type QueueDateFilter,
+  type QueueFilterState,
+  type QueueGroupBy,
+  type QueueLotFilter,
+  type QueueMediaFilter,
+  type QueueSortBy,
+  countActiveQueueFilters,
+  extractUniqueCustomers,
+  filterSortAndGroupQueueItems,
+} from '../../lib/productionQueueQuery';
 import { toast } from 'sonner';
 import { ToggleGroup } from '../../components/ui/OperationalKit';
 import {
@@ -93,6 +107,11 @@ export type ProductionQueueViewItem<T = unknown> = {
   customerPhone?: string | null;
   // Campos unificados para imágenes compartidas y acciones de Coordinación:
   jobId?: string | null;
+  saleId?: string | null;
+  shortTitle?: string | null;
+  createdAt?: string | null;
+  lotStatus?: string | null;
+  hasLots?: boolean;
   mediaItems?: ProductionJobMediaItem[];
   onOpenChatter?: () => void;
   clientPortalHref?: string | null;
@@ -749,6 +768,7 @@ export function ProductionQueueViews<T>({
   const [anchorDay, setAnchorDay] = useState(() => keyForDate(new Date()));
   const [internalSelectedDay, setInternalSelectedDay] = useState('');
   const [summaryExpanded, setSummaryExpanded] = useState(false);
+  const [filterState, setFilterState] = useState<QueueFilterState>(DEFAULT_QUEUE_FILTER_STATE);
   const [lightboxState, setLightboxState] = useState<{
     item: ProductionQueueViewItem<T>;
     mediaItems: ProductionJobMediaItem[];
@@ -831,18 +851,25 @@ export function ProductionQueueViews<T>({
     [weekStart]
   );
 
+  const uniqueCustomers = useMemo(() => extractUniqueCustomers(items), [items]);
+  const activeFilterCount = useMemo(() => countActiveQueueFilters(filterState), [filterState]);
+  const { filtered: queriedItems, groups: itemGroups } = useMemo(
+    () => filterSortAndGroupQueueItems(items, filterState, today),
+    [items, filterState, today],
+  );
+
   const itemsByDate = useMemo(() => {
     const grouped = new Map<string, ProductionQueueViewItem<T>[]>();
-    for (const item of items) {
+    for (const item of queriedItems) {
       if (!item.dueKey) continue;
       const current = grouped.get(item.dueKey) || [];
       current.push(item);
       grouped.set(item.dueKey, current);
     }
     return grouped;
-  }, [items]);
+  }, [queriedItems]);
 
-  const undatedItems = useMemo(() => items.filter((item) => !item.dueKey), [items]);
+  const undatedItems = useMemo(() => queriedItems.filter((item) => !item.dueKey), [queriedItems]);
   const selectedItems = activeSelectedDay ? itemsByDate.get(activeSelectedDay) || [] : [];
   const calendarDays =
     activeMode === 'month'
@@ -855,9 +882,9 @@ export function ProductionQueueViews<T>({
     [calendarDays, itemsByDate]
   );
 
-  const scheduledCount = items.filter((item) => item.dueKey).length;
-  const overdueCount = items.filter((item) => item.overdue).length;
-  const blockedCount = items.filter((item) => item.status === 'blocked').length;
+  const scheduledCount = queriedItems.filter((item) => item.dueKey).length;
+  const overdueCount = queriedItems.filter((item) => item.overdue).length;
+  const blockedCount = queriedItems.filter((item) => item.status === 'blocked').length;
 
   const dateRangeLabel =
     activeMode === 'month'
@@ -935,7 +962,7 @@ export function ProductionQueueViews<T>({
     );
   };
 
-  const visibleSummaryItems = summaryExpanded ? items : items.slice(0, 12);
+  const visibleSummaryItems = summaryExpanded ? queriedItems : queriedItems.slice(0, 12);
 
   return (
     <section className="pj-queue-views" aria-label={`Vistas de trabajo de ${areaName}`}>
@@ -1040,6 +1067,180 @@ export function ProductionQueueViews<T>({
         )}
       </div>
 
+      {/* Barra compartida: Buscador inteligente, filtros, orden y agrupación */}
+      <section className="pj-smart-controls" aria-label="Buscar, ordenar y agrupar trabajos">
+        <div className="pj-smart-row">
+          <div className="pj-smart-search">
+            <Search size={15} className="pj-smart-search-icon" aria-hidden="true" />
+            <input
+              type="search"
+              aria-label="Filtrar y buscar en la cola"
+              value={filterState.query}
+              onChange={(event) =>
+                setFilterState((prev) => ({ ...prev, query: event.target.value }))
+              }
+              placeholder="Buscar por código (VC-...), cliente, trabajo, material o imagen"
+            />
+            {filterState.query && (
+              <button
+                type="button"
+                className="pj-smart-clear-btn"
+                aria-label="Limpiar búsqueda de la cola"
+                onClick={() => setFilterState((prev) => ({ ...prev, query: '' }))}
+              >
+                <X size={14} />
+              </button>
+            )}
+          </div>
+
+          <label className="pj-smart-select-wrap">
+            <ArrowUpDown size={13} aria-hidden="true" />
+            <span>Ordenar</span>
+            <select
+              value={filterState.sortBy}
+              onChange={(event) =>
+                setFilterState((prev) => ({ ...prev, sortBy: event.target.value as QueueSortBy }))
+              }
+            >
+              <option value="recent">Más recientes</option>
+              <option value="priority">Prioridad</option>
+              <option value="due_asc">Fecha límite próxima</option>
+              <option value="due_desc">Fecha límite lejana</option>
+              <option value="customer_asc">Cliente (A–Z)</option>
+              <option value="title_asc">Nombre (A–Z)</option>
+              <option value="code_desc">Código</option>
+            </select>
+          </label>
+
+          <label className="pj-smart-select-wrap">
+            <Layers size={13} aria-hidden="true" />
+            <span>Agrupar</span>
+            <select
+              value={filterState.groupBy}
+              onChange={(event) =>
+                setFilterState((prev) => ({ ...prev, groupBy: event.target.value as QueueGroupBy }))
+              }
+            >
+              <option value="none">Sin agrupar</option>
+              <option value="date">Por fecha</option>
+              <option value="customer">Por cliente</option>
+              <option value="lot">Por lote / entrega</option>
+              <option value="area">Por área</option>
+              <option value="status">Por estado</option>
+            </select>
+          </label>
+
+          {uniqueCustomers.length > 1 && (
+            <label className="pj-smart-select-wrap">
+              <UserRound size={13} aria-hidden="true" />
+              <span>Cliente</span>
+              <select
+                value={filterState.customerFilter}
+                onChange={(event) =>
+                  setFilterState((prev) => ({ ...prev, customerFilter: event.target.value }))
+                }
+              >
+                <option value="all">Todos ({uniqueCustomers.length})</option>
+                {uniqueCustomers.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
+
+        <div className="pj-smart-chips">
+          {(
+            [
+              ['mediaFilter', 'with_media', 'Con imagen'],
+              ['mediaFilter', 'without_media', 'Sin imagen'],
+            ] as Array<['mediaFilter', QueueMediaFilter, string]>
+          ).map(([field, value, label]) => {
+            const pressed = filterState[field] === value;
+            return (
+              <button
+                key={label}
+                type="button"
+                className="pj-smart-chip"
+                aria-pressed={pressed}
+                onClick={() =>
+                  setFilterState((prev) => ({
+                    ...prev,
+                    [field]: prev[field] === value ? 'all' : value,
+                  }))
+                }
+              >
+                {label}
+              </button>
+            );
+          })}
+          {(
+            [
+              ['dateFilter', 'today', 'Hoy'],
+              ['dateFilter', 'overdue', 'Vencidos'],
+              ['dateFilter', 'undated', 'Sin fecha'],
+            ] as Array<['dateFilter', QueueDateFilter, string]>
+          ).map(([field, value, label]) => {
+            const pressed = filterState[field] === value;
+            return (
+              <button
+                key={label}
+                type="button"
+                className="pj-smart-chip"
+                aria-pressed={pressed}
+                onClick={() =>
+                  setFilterState((prev) => ({
+                    ...prev,
+                    [field]: prev[field] === value ? 'all' : value,
+                  }))
+                }
+              >
+                {label}
+              </button>
+            );
+          })}
+          {(
+            [
+              ['lotFilter', 'with_lots', 'Con lotes'],
+              ['lotFilter', 'quality_check', 'En calidad'],
+              ['lotFilter', 'ready_for_delivery', 'Lista entrega'],
+            ] as Array<['lotFilter', QueueLotFilter, string]>
+          ).map(([field, value, label]) => {
+            const pressed = filterState[field] === value;
+            return (
+              <button
+                key={label}
+                type="button"
+                className="pj-smart-chip"
+                aria-pressed={pressed}
+                onClick={() =>
+                  setFilterState((prev) => ({
+                    ...prev,
+                    [field]: prev[field] === value ? 'all' : value,
+                  }))
+                }
+              >
+                {label}
+              </button>
+            );
+          })}
+          <span className="pj-smart-counter">
+            {queriedItems.length} de {items.length}
+          </span>
+          {activeFilterCount > 0 && (
+            <button
+              type="button"
+              className="pj-smart-reset"
+              onClick={() => setFilterState(DEFAULT_QUEUE_FILTER_STATE)}
+            >
+              Limpiar ({activeFilterCount})
+            </button>
+          )}
+        </div>
+      </section>
+
       {loading && <ProductionQueueSkeleton />}
 
       {!loading && !items.length && emptyState && !['kanban', 'day', 'week', 'month'].includes(activeMode) && emptyState}
@@ -1048,36 +1249,56 @@ export function ProductionQueueViews<T>({
           {/* 1. MODO RESUMEN (summary): Muestra resumen operativo + TODOS los trabajos filtrados sin truncar silenciosamente */}
           {activeMode === 'summary' && (
             <div className="pj-summary-view" aria-label={`Resumen de trabajos de ${areaName}`}>
-              <section className="pj-list">
-                {visibleSummaryItems.map((item) => (
-                  <div key={item.id}>{renderCardItem(item, true)}</div>
-                ))}
-              </section>
-
-              {items.length > 12 && (
-                <div className="pj-summary-pagination">
-                  <span>
-                    Mostrando{' '}
-                    <b>
-                      {visibleSummaryItems.length} de {items.length}
-                    </b>{' '}
-                    trabajos filtrados.
-                  </span>
-                  <button
-                    type="button"
-                    className="button button-outline pj-summary-expand"
-                    onClick={() => setSummaryExpanded((expanded) => !expanded)}
-                  >
-                    {summaryExpanded
-                      ? 'Mostrar primeros 12 trabajos'
-                      : `Mostrar todos (${items.length})`}
-                  </button>
+              {filterState.groupBy !== 'none' ? (
+                <div className="pj-grouped-lists">
+                  {itemGroups.map((group) => (
+                    <section key={group.key} className="pj-group-block" aria-label={`${group.label}: ${group.items.length}`}>
+                      <header className="pj-group-header">
+                        <h3>{group.label}</h3>
+                        <span>{group.items.length}</span>
+                      </header>
+                      <div className="pj-list">
+                        {group.items.map((item) => (
+                          <div key={item.id}>{renderCardItem(item, true)}</div>
+                        ))}
+                      </div>
+                    </section>
+                  ))}
                 </div>
+              ) : (
+                <>
+                  <section className="pj-list">
+                    {visibleSummaryItems.map((item) => (
+                      <div key={item.id}>{renderCardItem(item, true)}</div>
+                    ))}
+                  </section>
+
+                  {queriedItems.length > 12 && (
+                    <div className="pj-summary-pagination">
+                      <span>
+                        Mostrando{' '}
+                        <b>
+                          {visibleSummaryItems.length} de {queriedItems.length}
+                        </b>{' '}
+                        trabajos filtrados.
+                      </span>
+                      <button
+                        type="button"
+                        className="button button-outline pj-summary-expand"
+                        onClick={() => setSummaryExpanded((expanded) => !expanded)}
+                      >
+                        {summaryExpanded
+                          ? 'Mostrar primeros 12 trabajos'
+                          : `Mostrar todos (${queriedItems.length})`}
+                      </button>
+                    </div>
+                  )}
+                </>
               )}
 
-              {!items.length && (
+              {!queriedItems.length && (
                 <p className="pj-period-empty" role="status">
-                  No hay trabajos que requieran seguimiento en esta selección.
+                  No hay trabajos que coincidan con la búsqueda o filtros seleccionados.
                 </p>
               )}
             </div>
@@ -1085,16 +1306,34 @@ export function ProductionQueueViews<T>({
 
           {/* 2. MODO TARJETAS (cards): Tarjetas detalladas con prioridad heurística, motivo y progreso */}
           {activeMode === 'cards' && (
-            <section className="pj-list" aria-label={`Trabajos de ${areaName} en tarjetas`}>
-              {items.map((item) => (
-                <div key={item.id}>{renderCardItem(item, false)}</div>
-              ))}
-              {!items.length && (
-                <p className="pj-period-empty" role="status">
-                  No hay trabajos que coincidan con la selección actual.
-                </p>
-              )}
-            </section>
+            filterState.groupBy !== 'none' && itemGroups.length > 0 ? (
+              <div className="pj-grouped-lists" aria-label={`Trabajos de ${areaName} agrupados`}>
+                {itemGroups.map((group) => (
+                  <section key={group.key} className="pj-group-block" aria-label={`${group.label}: ${group.items.length}`}>
+                    <header className="pj-group-header">
+                      <h3>{group.label}</h3>
+                      <span>{group.items.length}</span>
+                    </header>
+                    <div className="pj-list">
+                      {group.items.map((item) => (
+                        <div key={item.id}>{renderCardItem(item, false)}</div>
+                      ))}
+                    </div>
+                  </section>
+                ))}
+              </div>
+            ) : (
+              <section className="pj-list" aria-label={`Trabajos de ${areaName} en tarjetas`}>
+                {queriedItems.map((item) => (
+                  <div key={item.id}>{renderCardItem(item, false)}</div>
+                ))}
+                {!queriedItems.length && (
+                  <p className="pj-period-empty" role="status">
+                    No hay trabajos que coincidan con la búsqueda o filtros seleccionados.
+                  </p>
+                )}
+              </section>
+            )
           )}
 
           {/* 3. MODO LISTA (list): Lista compacta de alta legibilidad en formato filas escaneables */}
@@ -1109,7 +1348,7 @@ export function ProductionQueueViews<T>({
                 <span className="sr-only">Acciones</span>
               </div>
               <div className="pj-list-view-body">
-                {items.map((item) => (
+                {queriedItems.map((item) => (
                   <article
                     className="pj-list-view-row"
                     key={item.id}
@@ -1170,7 +1409,7 @@ export function ProductionQueueViews<T>({
                     </div>
                   </article>
                 ))}
-                {!items.length && (
+                {!queriedItems.length && (
                   <p className="pj-period-empty" role="status">
                     No hay trabajos en lista para mostrar.
                   </p>
@@ -1203,7 +1442,7 @@ export function ProductionQueueViews<T>({
                   </tr>
                 </thead>
                 <tbody>
-                  {items.map((item) => {
+                  {queriedItems.map((item) => {
                     const stage = extractStageName(item);
                     const area = extractAreaName(item, areaName);
                     const balance = extractBalanceStatus(item);
@@ -1320,7 +1559,7 @@ export function ProductionQueueViews<T>({
                       </tr>
                     );
                   })}
-                  {items.length === 0 && (
+                  {queriedItems.length === 0 && (
                     <tr>
                       <td colSpan={9} className="pj-empty-cell" role="status">
                         No hay trabajos que coincidan con la selección actual.
@@ -1335,7 +1574,7 @@ export function ProductionQueueViews<T>({
           {/* 4B. MODO ICONOS (icons): Mosaico visual con miniaturas WebP y estado operativo */}
           {activeMode === 'icons' && (
             <section className="pj-icons-grid" aria-label={`Mosaico visual de ${areaName}`}>
-              {items.map((item) => (
+              {queriedItems.map((item) => (
                 <button
                   key={item.id}
                   type="button"
@@ -1368,7 +1607,7 @@ export function ProductionQueueViews<T>({
                   </div>
                 </button>
               ))}
-              {!items.length && (
+              {!queriedItems.length && (
                 <p className="pj-period-empty" style={{ gridColumn: '1 / -1' }}>
                   No hay trabajos para mostrar en mosaico.
                 </p>
@@ -1388,7 +1627,7 @@ export function ProductionQueueViews<T>({
                 aria-label={`Trabajos de ${areaName} agrupados por etapa`}
               >
                 {KANBAN_STATUS_COLUMNS.map((column) => {
-                  const columnItems = items.filter((item) => item.status === column.key);
+                  const columnItems = queriedItems.filter((item) => item.status === column.key);
                   return (
                     <section
                       className="pj-kanban-column"

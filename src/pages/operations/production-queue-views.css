@@ -2115,6 +2115,198 @@
   }
 }
 
+/* Shared smart search, filters, sorting, and grouping toolbar */
+.pj-smart-controls {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--line, #e7e3eb);
+  border-radius: 12px;
+  background: var(--panel, #fff);
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.pj-smart-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pj-smart-search {
+  position: relative;
+  flex: 1 1 280px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+
+.pj-smart-search-icon {
+  position: absolute;
+  left: 11px;
+  color: var(--muted, #716b78);
+  pointer-events: none;
+}
+
+.pj-smart-search input {
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 32px 6px 34px;
+  border: 1px solid var(--line, #e7e3eb);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--ink, #282430) 2%, var(--panel, #fff));
+  color: var(--ink, #282430);
+  font: inherit;
+  font-size: 13px;
+}
+
+.pj-smart-search input:focus-visible {
+  outline: 2px solid var(--accent, #a855f7);
+  outline-offset: 1px;
+}
+
+.pj-smart-clear-btn {
+  position: absolute;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted, #716b78);
+  cursor: pointer;
+}
+
+.pj-smart-clear-btn:hover {
+  color: var(--ink, #282430);
+  background: color-mix(in srgb, var(--ink, #282430) 8%, transparent);
+}
+
+.pj-smart-select-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--line, #e7e3eb);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--ink, #282430) 2%, var(--panel, #fff));
+  color: var(--muted, #716b78);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.pj-smart-select-wrap select {
+  border: 0;
+  background: transparent;
+  color: var(--ink, #282430);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  padding: 6px 2px;
+  max-width: 170px;
+}
+
+.pj-smart-select-wrap select:focus-visible {
+  outline: 2px solid var(--accent, #a855f7);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.pj-smart-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.pj-smart-chip {
+  min-height: 28px;
+  padding: 3px 10px;
+  border: 1px solid var(--line, #e7e3eb);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted, #716b78);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.pj-smart-chip:hover {
+  color: var(--ink, #282430);
+  border-color: color-mix(in srgb, var(--ink, #282430) 24%, var(--line, #e7e3eb));
+}
+
+.pj-smart-chip[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--ink, #282430) 10%, var(--panel, #fff));
+  border-color: color-mix(in srgb, var(--ink, #282430) 30%, var(--line, #e7e3eb));
+  color: var(--ink, #282430);
+}
+
+.pj-smart-counter {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--muted, #716b78);
+  font-variant-numeric: tabular-nums;
+}
+
+.pj-smart-reset {
+  min-height: 28px;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--accent, #a855f7);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.pj-grouped-lists {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+}
+
+.pj-group-block {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.pj-group-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 2px;
+  border-bottom: 1px solid var(--line, #e7e3eb);
+}
+
+.pj-group-header h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink, #282430);
+}
+
+.pj-group-header span {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted, #716b78);
+  font-variant-numeric: tabular-nums;
+}
+
 /* Coordinator batch & bottleneck radar */
 .coord-batch-bottleneck-panel {
   border: 1px solid var(--line, #e7e3eb);
