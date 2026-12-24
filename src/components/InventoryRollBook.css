@@ -1536,3 +1536,126 @@ html[data-theme='dark'] .roll-book__quick-return-btn {
     flex: 1 1 125px;
   }
 }
+
+/* Standard vs real/printable hierarchy, batch quick chips, and presets editor */
+.roll-book__headline {
+  font-size: 1.08rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.roll-book__spec-subline {
+  margin: 2px 0 4px;
+  font-size: 0.78rem;
+  color: var(--rb-muted, #64748b);
+  font-variant-numeric: tabular-nums;
+}
+
+.roll-batch-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.roll-batch-chip {
+  padding: 5px 10px;
+  border: 1px solid var(--rb-line, rgba(148, 163, 184, 0.35));
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.roll-batch-chip.is-selected {
+  border-color: var(--rb-accent, #7c3aed);
+  background: color-mix(in srgb, var(--rb-accent, #7c3aed) 14%, transparent);
+}
+
+.roll-auto-operator-note {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--rb-line, rgba(148, 163, 184, 0.25));
+  border-radius: 8px;
+  font-size: 12px;
+  color: var(--rb-muted, #64748b);
+  align-self: center;
+}
+
+.roll-presets-editor {
+  margin-bottom: 14px;
+}
+
+.roll-presets-body {
+  display: grid;
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.roll-presets-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.roll-presets-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--rb-muted, #64748b);
+}
+
+.roll-presets-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--rb-line, rgba(148, 163, 184, 0.3));
+  border-radius: 10px;
+}
+
+.roll-presets-form label {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.roll-presets-checkbox {
+  display: flex !important;
+  align-items: center;
+  gap: 8px;
+  align-self: end;
+}
+
+.roll-presets-form-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.roll-presets-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.roll-presets-table th,
+.roll-presets-table td {
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--rb-line, rgba(148, 163, 184, 0.2));
+  text-align: left;
+}
+
+.roll-preset-note {
+  color: var(--rb-muted, #64748b);
+}
+
+.roll-presets-row-actions {
+  display: flex;
+  gap: 4px;
+}

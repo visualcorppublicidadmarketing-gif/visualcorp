@@ -74,6 +74,7 @@ import { createPOSSiblingLine } from '../../lib/posSiblingLines';
 import { buildPOSLineProductionSummary } from '../../lib/posLineProductionSummary';
 import { summarizePOSArtworkPreflight } from '../../lib/posArtworkPreflight';
 import { groupParkedOrdersByBranch } from '../../lib/posParkedBoard';
+import { summarizePOSMaterialDemandM2 } from '../../lib/rollSpecsCatalog';
 import { resolvePOSScanIntent } from '../../lib/posScanIntent';
 import { buildPOSAttemptContentSignature, claimPOSAttemptLock, createPOSTabId, releasePOSAttemptLock } from '../../lib/posSaleAttemptCoordination';
 import './pos-fulfillment.css';
@@ -407,7 +408,7 @@ const findPOSRecipeLinkConflicts = (lines:any[],catalogLinks:any[],recipes:any[]
   const conflicts=recipes.filter((recipe)=>recipe.active&&recipe.branch_id===branchId&&recipe.catalog_product_id===line.catalog_product_id&&links.some((link)=>link.inventory_variant_id===recipe.inventory_variant_id));
   return conflicts.map((recipe)=>({line,recipe,kind:'configuration',message:`${line.description||line.name||'Producto'}: la misma variante de inventario está vinculada como producto vendido y como material de su receta. Corrige el vínculo o la receta en Inventario.`}));
 });
-const calculatePOSRecipeRequirement = (line:any,recipe:any,stock:any,materialRequestsByLine:Record<string,POSMaterialRequestDraft[]>={}) => {
+const calculatePOSRecipeRequirement = (line:any,recipe:any,stock:any,materialRequestsByLine:Record<string,POSMaterialRequestDraft[]>={}): { quantity: number | null; unitOverride?: string; isPrinterAllocatedRoll?: boolean; configurationIssue?: string } => {
   if(recipe.calculation_mode==='explicit_quantity'){
     const entered=Number((materialRequestsByLine[line.line_key]||[]).find((request)=>request.recipeId===recipe.id)?.quantity);
     return Number.isFinite(entered)&&entered>0?{quantity:Math.ceil(entered*1000)/1000}: {quantity:null};
@@ -416,12 +417,9 @@ const calculatePOSRecipeRequirement = (line:any,recipe:any,stock:any,materialReq
   const rate=Number(recipe.quantity_per_basis)||0;
   if(basis<=0||rate<=0)return {quantity:0};
   if(recipe.calculation_mode==='area_to_linear'){
-    const width=Number(stock?.variantAttributes?.width_cm);
-    if(!Number.isFinite(width)||width<=0)return {quantity:null,configurationIssue:'Ancho del rollo sin confirmar'};
-    const unit=String(stock?.unit||'').trim().toLocaleLowerCase('es');
-    if(!/^(m|metro|metros|m lineal|metro lineal|metros lineales)$/.test(unit))return {quantity:null,configurationIssue:'La variante no está medida en metros lineales'};
-    const waste=Math.max(0,Number(recipe.waste_percent)||0);
-    return {quantity:Math.ceil((basis/(width/100)*rate*(1+waste/100))*1000)/1000};
+    const demandRate=rate>0?rate:1;
+    const m2Demand=Math.ceil((basis*demandRate)*1000)/1000;
+    return {quantity:m2Demand,unitOverride:'m²',isPrinterAllocatedRoll:true};
   }
   return {quantity:Math.ceil((basis*rate)*1000)/1000};
 };
@@ -433,6 +431,9 @@ const findPOSRecipeShortages = (lines:any[],recipes:any[],branchId:string,invent
     const required=calculatePOSRecipeRequirement(line,recipe,stock,materialRequestsByLine);
     if(required.configurationIssue)return {line,recipe,stock,required:null,available:null,kind:'configuration',message:`${stock?.name||'Material'}: ${required.configurationIssue}.`};
     if(required.quantity===null||required.quantity<=0)return null;
+    if((required as any).isPrinterAllocatedRoll){
+      return {line,recipe,stock,required:required.quantity,available:null,kind:'pending',message:`${stock?.name||'Material en rollo'}: demanda ${required.quantity} m². El impresor elige el rollo y registra el % restante.`};
+    }
     const key=`${recipe.inventory_variant_id}:${branchId}:${location}`;
     const alreadyUsed=usedByStock.get(key)||0;
     const available=stock&&!stock.sourceStatus?Number(stock.availableQuantity??(Number(stock.quantity||0)-Number(stock.reservedQuantity||0))):null;
@@ -760,11 +761,21 @@ function POSMaterialUsage({ lines, recipes, inventory, branchId, values, status,
     .filter((recipe) => recipe.active && recipe.branch_id === branchId && recipe.catalog_product_id === line.catalog_product_id)
     .map((recipe) => ({ line, recipe })));
   if (!rows.length) return null;
+  const demandTotals = summarizePOSMaterialDemandM2(saleLines, recipes, inventory, branchId);
   return <section className="pos-material-usage" aria-label="Consumo de materiales por orden">
     <div className="pos-material-usage-heading">
-      <div><span className="eyebrow">CONTROL DE MATERIALES</span><b>Consumo por artículo</b></div>
-      <small>Los rollos y planchas muestran una estimación. El impresor confirma el saldo físico al terminar.</small>
+      <div><span className="eyebrow">CONTROL DE MATERIALES</span><b>Demanda por artículo y material</b></div>
+      <small>Los rollos registran los m² demandados. El impresor elige el rollo según acomodo y actualiza el % restante.</small>
     </div>
+    {demandTotals.length > 0 && (
+      <div className="pos-material-usage-summary" role="status" aria-label="Resumen de demanda en metros cuadrados">
+        {demandTotals.map((entry) => (
+          <span key={entry.key} className="pos-material-usage-chip">
+            <strong>{entry.materialName}:</strong> {entry.totalDemand} {entry.unit} ({entry.jobsCount} {entry.jobsCount === 1 ? 'trabajo' : 'trabajos'})
+          </span>
+        ))}
+      </div>
+    )}
     <div className="pos-material-usage-list">
       {rows.map(({ line, recipe }) => {
         const stock = inventory.find((item) => item.variantId === recipe.inventory_variant_id && item.branchId === recipe.branch_id && item.location === (recipe.location_code||'MAIN'));
@@ -773,15 +784,19 @@ function POSMaterialUsage({ lines, recipes, inventory, branchId, values, status,
         const available = stock ? Number(stock.availableQuantity ?? (Number(stock.quantity || 0) - Number(stock.reservedQuantity || 0))) : null;
         const requirement = calculatePOSRecipeRequirement(line,recipe,stock,values);
         const isExplicit = recipe.calculation_mode === 'explicit_quantity';
+        const isPrinterRoll = Boolean((requirement as any).isPrinterAllocatedRoll);
+        const displayUnit = (requirement as any).unitOverride || stock?.unit || 'unidades';
         const materialName = stock?.name || 'Material vinculado';
         const lineName = line.description || line.name || 'Artículo de la orden';
-        const availabilityLabel = !stock ? 'Material aún no asignado al inventario' : stock.sourceStatus ? 'Conteo físico pendiente · disponibilidad sin confirmar' : available === null || !Number.isFinite(available) ? 'Existencia no disponible para consulta' : `Disponible: ${available} ${stock.unit || ''}`;
-        const estimateLabel = requirement.configurationIssue ? requirement.configurationIssue : requirement.quantity!==null&&!isExplicit ? `Consumo estimado: ≈ ${requirement.quantity} ${stock?.unit||'unidades'} · el rendimiento depende del acomodo y la merma.` : '';
-        const enteredLabel = isExplicit&&quantity&&available!==null&&Number(quantity)>available ? `Cantidad indicada superior al saldo disponible (${available} ${stock?.unit||''}).` : '';
+        const availabilityLabel = isPrinterRoll
+          ? 'El impresor decide qué rollo usar y descuenta por % al terminar'
+          : !stock ? 'Material aún no asignado al inventario (se notificará sin bloquear la venta)' : stock.sourceStatus ? 'Conteo físico pendiente · se notificará sin bloquear la venta' : available === null || !Number.isFinite(available) ? 'Existencia no disponible para consulta' : `Disponible: ${available} ${stock.unit || ''}`;
+        const estimateLabel = requirement.configurationIssue ? requirement.configurationIssue : requirement.quantity!==null&&!isExplicit ? (isPrinterRoll ? `Demanda de impresión: ${requirement.quantity} m² · no bloquea la venta.` : `Consumo estimado: ≈ ${requirement.quantity} ${displayUnit} · el rendimiento depende del acomodo y la merma.`) : '';
+        const enteredLabel = isExplicit&&quantity&&available!==null&&Number(quantity)>available ? `Cantidad indicada superior al saldo disponible (${available} ${stock?.unit||''}). Se notificará sin bloquear.` : '';
         return <div className="pos-material-usage-row" key={`${line.line_key}:${recipe.id}`}>
           <span className="pos-material-usage-copy">
             <b>{lineName}</b>
-            <small>{materialName}{stock?.variant ? ` · ${stock.variant}` : ''} · {stock?.unit || 'unidad'} · {recipe.fulfillment_stage === 'production' ? 'se reserva para producción' : 'se descuenta al confirmar'}</small>
+            <small>{materialName}{stock?.variant ? ` · ${stock.variant}` : ''} · {displayUnit} · {isPrinterRoll ? 'rollo gestionado por Impresión' : recipe.fulfillment_stage === 'production' ? 'se reserva para producción' : 'se notifica al confirmar'}</small>
             <small className={stock?.sourceStatus||requirement.configurationIssue||enteredLabel?'pos-material-stock-pending':undefined}>{estimateLabel||availabilityLabel}</small>
             {estimateLabel&&<small className={stock?.sourceStatus?'pos-material-stock-pending':undefined}>{availabilityLabel}</small>}
             {enteredLabel&&<small className="pos-material-stock-pending">{enteredLabel}</small>}
@@ -789,7 +804,7 @@ function POSMaterialUsage({ lines, recipes, inventory, branchId, values, status,
           {isExplicit?<label className="pos-material-usage-input">
             <span>Cantidad total usada ({stock?.unit || 'unidad'})</span>
             <input type="number" min="0.001" max="1000000" step="0.001" inputMode="decimal" value={quantity} aria-label={`Cantidad total de ${materialName} usada para ${lineName}`} onChange={(event) => onChange(line.line_key, recipe.id, event.target.value)} />
-          </label>:<div className="pos-material-usage-input"><span>Consumo aproximado</span><b>{requirement.quantity===null?'Por confirmar':`≈ ${requirement.quantity} ${stock?.unit||'unidades'}`}</b></div>}
+          </label>:<div className="pos-material-usage-input"><span>{isPrinterRoll?'Demanda total':'Consumo aproximado'}</span><b>{requirement.quantity===null?'Por confirmar':isPrinterRoll?`${requirement.quantity} m²`:`≈ ${requirement.quantity} ${displayUnit}`}</b></div>}
         </div>;
       })}
     </div>
@@ -1775,7 +1790,8 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
   const previewRecipeConfigurationIssues=previewRecipeShortages.filter((issue)=>issue.kind==='configuration');
   const previewConfigurationIssues=[...previewShortages.filter((issue)=>issue.kind==='configuration'),...previewRecipeConfigurationIssues,...findPOSRecipeLinkConflicts(saleMaterialLines,catalogLinks,materialRecipes,selectedBranchId)];
   const allPreviewShortages=[...previewShortages.filter((issue)=>issue.kind!=='configuration'),...previewRecipeShortages.filter((issue)=>issue.kind!=='configuration')];
-  const backorderPermissionMissing=Boolean(allPreviewShortages.length&&!canManageBackorders&&!hasPendingBackorderAuthorization);
+  // Notify on missing stock/pending count without blocking the sale.
+  const backorderPermissionMissing=false;
   const refreshPOSDaySales=useCallback(async()=>{
     if(!supabase||!organizationId||!selectedBranchId){setPosDaySales([]);setPosSalesSummary({totalCount:0,totalAmount:0,totalBalance:0,commonMethod:'—'});setPosSalesStatus('loading');return;}
     if(!canViewPOSSales){setPosDaySales([]);setPosSalesSummary({totalCount:0,totalAmount:0,totalBalance:0,commonMethod:'—'});setPosSalesStatus('restricted');return;}

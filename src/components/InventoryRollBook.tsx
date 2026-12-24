@@ -44,6 +44,14 @@ import {
   type RollLogRecord,
   type RollRecord,
 } from './inventory/rolls';
+import { RollPresetsEditor } from './inventory/rolls/RollPresetsEditor';
+import {
+  BATCH_COUNT_QUICK_OPTIONS,
+  DEFAULT_ROLL_SPEC_PRESETS,
+  formatRollDisplaySpec,
+  mapDbPresetRow,
+  type RollSpecPreset,
+} from '../lib/rollSpecsCatalog';
 
 type Props = {
   organizationId: string;
@@ -68,15 +76,6 @@ const formatNumber = (value: number, digits = 2) =>
 
 const rollColumns =
   'id,organization_id,branch_id,variant_id,location_code,machine_name,material_name,material_family,roll_tag,standard_length_m,nominal_width_cm,remaining_m,remaining_percent,remaining_is_estimate,roll_state,status,operator_name,notes,last_measured_at,created_at,updated_at';
-
-const QUICK_ROLL_PRESETS = [
-  { id: 'vin-brill-127', label: 'Vinil Blanco Brillante', width: 127, length: 50, searchTerms: ['brillante', '127', 'vinil'] },
-  { id: 'vin-mate-127', label: 'Vinil Blanco Mate', width: 127, length: 50, searchTerms: ['mate', '127', 'vinil'] },
-  { id: 'lona-107', label: 'Lona Front 13oz 1.07m', width: 107, length: 50, searchTerms: ['lona', '107'] },
-  { id: 'lona-310', label: 'Lona Front 3.10m Gran Formato', width: 310, length: 50, searchTerms: ['lona', '310'] },
-  { id: 'micro-152', label: 'Vinil Microperforado 1.52m', width: 152, length: 50, searchTerms: ['microperforado'] },
-  { id: 'arenado-127', label: 'Vinil Arenado / Esmerilado', width: 127, length: 50, searchTerms: ['arenado', 'esmerilado'] },
-];
 
 export function InventoryRollBook({
   organizationId,
@@ -103,7 +102,74 @@ export function InventoryRollBook({
     operationLockRef.current = false;
     setBusy(null);
   };
-  const { hasPermission } = useAuth();
+  const { hasPermission, user } = useAuth();
+  const autoOperatorName = String(
+    user?.user_metadata?.full_name || user?.user_metadata?.name || user?.email || operatorDefaultName || 'Usuario autenticado',
+  ).trim();
+  const [rollPresets, setRollPresets] = useState<RollSpecPreset[]>(DEFAULT_ROLL_SPEC_PRESETS);
+  const loadRollPresets = useCallback(async () => {
+    if (!supabase || !organizationId) return;
+    try {
+      const { data, error } = await supabase
+        .from('inventory_roll_presets')
+        .select('*')
+        .eq('organization_id', organizationId)
+        .eq('active', true)
+        .order('material_name', { ascending: true })
+        .order('real_width_cm', { ascending: true });
+      if (!error && Array.isArray(data) && data.length > 0) {
+        setRollPresets(data.map(mapDbPresetRow));
+      }
+    } catch {
+      // Keep default presets if table is unavailable offline.
+    }
+  }, [organizationId]);
+  useEffect(() => { void loadRollPresets(); }, [loadRollPresets]);
+  const handleSavePreset = async (draft: Omit<RollSpecPreset, 'id'> & { id?: string }) => {
+    if (!supabase || !organizationId) return;
+    const payload = {
+      organization_id: organizationId,
+      material_name: draft.materialName,
+      material_family: draft.materialFamily,
+      standard_label: draft.standardLabel,
+      real_width_cm: draft.realWidthCm,
+      printable_width_cm: draft.isPrintable ? draft.printableWidthCm : null,
+      standard_length_m: draft.standardLengthM || 50,
+      is_printable: draft.isPrintable,
+      margin_each_side_cm: draft.isPrintable ? draft.marginEachSideCm : 0,
+      notes: draft.notes || '',
+      active: true,
+      updated_by: user?.id || null,
+      updated_at: new Date().toISOString(),
+    };
+    const { error } = draft.id && !/^(lona-|op-|micro-|vinil-|tela-|arenado-|backlight-|trasl-|transfer-)/.test(draft.id)
+      ? await supabase.from('inventory_roll_presets').update(payload).eq('id', draft.id).eq('organization_id', organizationId)
+      : await supabase.from('inventory_roll_presets').upsert({ ...payload, created_by: user?.id || null }, { onConflict: 'organization_id,lower(trim(material_name)),real_width_cm' });
+    if (error) {
+      // Fallback plain insert when unique expression conflict isn't accepted by PostgREST
+      const retry = await supabase.from('inventory_roll_presets').insert({ ...payload, created_by: user?.id || null });
+      if (retry.error) {
+        onNotice?.(`No se pudo guardar la medida: ${retry.error.message}`);
+        return;
+      }
+    }
+    await loadRollPresets();
+    onNotice?.(`Medida “${draft.materialName} ${draft.standardLabel}” guardada.`);
+  };
+  const handleDeletePreset = async (id: string) => {
+    if (!supabase || !organizationId) return;
+    if (/^(lona-|op-|micro-|vinil-|tela-|arenado-|backlight-|trasl-|transfer-)/.test(id)) {
+      setRollPresets((current) => current.filter((item) => item.id !== id));
+      return;
+    }
+    const { error } = await supabase.from('inventory_roll_presets').delete().eq('id', id).eq('organization_id', organizationId);
+    if (error) {
+      onNotice?.(`No se pudo eliminar la medida: ${error.message}`);
+      return;
+    }
+    await loadRollPresets();
+    onNotice?.('Medida de rollo eliminada.');
+  };
   const canEditBranch = (id: string) => Boolean(id && canEdit && hasPermission('inventory', 'edit', id));
   const editableBranches = branches.filter(branch => canEditBranch(branch.id));
   const canReceive = editableBranches.length > 0;
@@ -204,11 +270,17 @@ export function InventoryRollBook({
     return [...candidates.values()];
   }, [rollItems, materialSearchQuery, form.variantId]);
 
-  const availableQuickPresets = QUICK_ROLL_PRESETS.flatMap((preset) => {
-    const material = rollItems.find((item) => {
-      const text = [item.name, item.variant, item.sku, item.variantSku].join(' ').toLowerCase();
-      return preset.searchTerms.every((term) => text.includes(term));
+  const normalizeRollText = (value: string) =>
+    value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
+
+  const availableQuickPresets = rollPresets.flatMap((preset) => {
+    const target = normalizeRollText(preset.materialName);
+    const exactOrPartial = rollItems.find((item) => {
+      const text = normalizeRollText([item.name, item.variant, item.sku, item.variantSku].join(' '));
+      return text.includes(target) || target.split(' ').every((word) => word.length < 3 || text.includes(word));
     });
+    const byFamily = rollItems.find((item) => inferRollFamily(item.name || '') === preset.materialFamily);
+    const material = exactOrPartial || byFamily || rollItems[0];
     return material ? [{ preset, material }] : [];
   });
 
@@ -576,12 +648,14 @@ export function InventoryRollBook({
     setRollCondition('full');
   };
 
-  const applyQuickPreset = (preset: (typeof QUICK_ROLL_PRESETS)[0], item: InventoryItem) => {
+  const applyQuickPreset = (preset: RollSpecPreset, item: InventoryItem) => {
     handleSelectMaterial(item);
+    const lengthStr = String(preset.standardLengthM || 50);
     setForm((current) => ({
       ...current,
-      width: String(preset.width),
-      nominal: String(preset.length),
+      width: String(preset.realWidthCm),
+      nominal: lengthStr,
+      remaining: lengthStr,
     }));
   };
 
@@ -606,8 +680,8 @@ export function InventoryRollBook({
       return onNotice?.('Indica un metraje mayor que cero y que no supere el largo nominal.');
     }
 
-    if (!Number.isInteger(batchCount) || batchCount < 1 || batchCount > 20) {
-      return onNotice?.('Indica una cantidad de 1 a 20 rollos.');
+    if (!Number.isInteger(batchCount) || batchCount < 1 || batchCount > 100) {
+      return onNotice?.('Indica una cantidad de 1 a 100 rollos.');
     }
     if (!beginBusy('receive')) return;
     let receivedCount = 0;
@@ -630,7 +704,7 @@ export function InventoryRollBook({
         }
       }
       const locationCode = form.location.trim() || 'MAIN';
-      const operator = form.operator.trim() || operatorDefaultName || 'Taller';
+      const operator = autoOperatorName;
       const reason = form.reason.trim() || 'Ingreso de rollo nuevo en bodega';
 
       for (let i = 0; i < batchCount; i++) {
@@ -942,8 +1016,8 @@ export function InventoryRollBook({
           <section className="roll-book__receive vc-glass-frosted" aria-labelledby="roll-book-receive-title">
             <h2 id="roll-book-receive-title">Recibir en bodega</h2>
             {availableQuickPresets.length > 0 && (
-              <details className="roll-book__disclosure">
-                <summary>Usar plantilla de material</summary>
+              <details className="roll-book__disclosure" open>
+                <summary>Usar tipo de rollo confirmado ({availableQuickPresets.length})</summary>
                 <div className="roll-book__preset-options">
                   {availableQuickPresets.map(({ preset, material }) => (
                     <button
@@ -953,7 +1027,7 @@ export function InventoryRollBook({
                       disabled={Boolean(busy)}
                       onClick={() => applyQuickPreset(preset, material)}
                     >
-                      {preset.label} · {preset.width} cm × {preset.length} m
+                      {preset.materialName} {preset.standardLabel} · {preset.isPrintable && preset.printableWidthCm ? `${preset.printableWidthCm} cm imp.` : 'Solo transferencia'}
                     </button>
                   ))}
                 </div>
@@ -1030,10 +1104,22 @@ export function InventoryRollBook({
                     </label>
                   )}
                   <label>
-                    {rollCondition === 'full' ? 'Cantidad de rollos iguales' : 'Cantidad con el mismo saldo'}
-                    <input required type="number" min="1" max="20" step="1" value={Number.isNaN(batchCount) ? '' : batchCount}
+                    {rollCondition === 'full' ? 'Cantidad de rollos iguales (por lote)' : 'Cantidad con el mismo saldo'}
+                    <input required type="number" min="1" max="100" step="1" value={Number.isNaN(batchCount) ? '' : batchCount}
                       onChange={(event) => setBatchCount(event.target.valueAsNumber)} />
                   </label>
+                  <div className="roll-batch-chips" role="group" aria-label="Cantidades rápidas por lote">
+                    {BATCH_COUNT_QUICK_OPTIONS.map((count) => (
+                      <button
+                        key={count}
+                        type="button"
+                        className={`roll-batch-chip${batchCount === count ? ' is-selected' : ''}`}
+                        onClick={() => setBatchCount(count)}
+                      >
+                        {count}
+                      </button>
+                    ))}
+                  </div>
                 </div>
                 <details className="roll-book__disclosure">
                   <summary>Detalles de trazabilidad</summary>
@@ -1042,10 +1128,9 @@ export function InventoryRollBook({
                       Lote (automático si se deja vacío)
                       <input value={form.tag} onChange={(event) => setForm((current) => ({ ...current, tag: event.target.value }))} />
                     </label>
-                    <label>
-                      Operario
-                      <input value={form.operator} onChange={(event) => setForm((current) => ({ ...current, operator: event.target.value }))} />
-                    </label>
+                    <p className="roll-auto-operator-note" role="status">
+                      Registrado automáticamente por <strong>{autoOperatorName}</strong> · fecha y hora del sistema.
+                    </p>
                     <label>
                       Motivo
                       <input value={form.reason} onChange={(event) => setForm((current) => ({ ...current, reason: event.target.value }))} />
@@ -1180,6 +1265,13 @@ export function InventoryRollBook({
             </button>
           </div>
         )}
+
+        <RollPresetsEditor
+          presets={rollPresets}
+          canEdit={canReceive}
+          onSave={handleSavePreset}
+          onDelete={handleDeletePreset}
+        />
 
         {/* MONITOR EN VIVO + SPLIT STAGE CON INSPECTOR */}
         <section className="roll-book__inventory" aria-labelledby="roll-book-list-title">
@@ -1348,14 +1440,20 @@ export function InventoryRollBook({
                         </div>
                       </div>
 
-                      {/* Title */}
-                      <div className="roll-book__card-title-row">
-                        <h3 title={roll.material_name}>{roll.material_name}</h3>
-                        <p className="roll-book__variant">
-                          {branchName(roll.branch_id)} · {roll.location_code}
-                          {roll.roll_tag ? ` · Lote: ${roll.roll_tag}` : ' · Sin lote'}
-                        </p>
-                      </div>
+                      {/* Title: BIG standard measure + SMALL real/printable spec */}
+                      {(() => {
+                        const spec = formatRollDisplaySpec(roll, rollPresets);
+                        return (
+                          <div className="roll-book__card-title-row">
+                            <h3 className="roll-book__headline" title={spec.headline}>{spec.headline}</h3>
+                            <p className="roll-book__spec-subline">{spec.subline}</p>
+                            <p className="roll-book__variant">
+                              {branchName(roll.branch_id)} · {roll.location_code}
+                              {roll.roll_tag ? ` · Lote: ${roll.roll_tag}` : ' · Sin lote'}
+                            </p>
+                          </div>
+                        );
+                      })()}
 
                       {/* Live Visual Spool + Animated Metrics */}
                       <div className="roll-book__visual-hero">

@@ -550,7 +550,8 @@ export function InventoryWorkspace() {
   const transferAvailable=Number(transferItem?.availableQuantity??(Number(transferItem?.quantity||0)-Number(transferItem?.reservedQuantity||0)));
   const transferFromLocations=transferItem?locationsForBranch(transferItem.branch):[];
   const transferToLocations=movement?.toBranch?locationsForBranch(movement.toBranch):[];
-  const transferReady=Boolean(transferItem?.branchId&&canEditInventory(transferItem.branchId)&&editableBranchId(movement?.toBranch)&&transferAvailable>0&&movement?.toBranch&&movement.fromLocation&&movement.toLocation&&Number(movement.quantity)>0&&Number(movement.quantity)<=transferAvailable&&movement.actor?.trim()&&movement.reason?.trim());
+  const autoActorLabel = String(user?.user_metadata?.full_name || user?.user_metadata?.name || user?.email || 'Usuario autenticado').trim();
+  const transferReady=Boolean(transferItem?.branchId&&canEditInventory(transferItem.branchId)&&editableBranchId(movement?.toBranch)&&transferAvailable>0&&movement?.toBranch&&movement.fromLocation&&movement.toLocation&&Number(movement.quantity)>0&&Number(movement.quantity)<=transferAvailable&&movement.reason?.trim());
   React.useEffect(() => {
     const timer=window.setTimeout(()=>setImportSearchQuery(importSearch.trim()),250);
     return()=>window.clearTimeout(timer);
@@ -1498,7 +1499,7 @@ export function InventoryWorkspace() {
       await saveExpressMovement();
       return;
     }
-    const note=movement.type==='ajuste'?`${movement.reason.trim()}${movement.reference?`; ref: ${movement.reference}`:''}`:`${movement.reason.trim()}; responsable: ${movement.actor}${movement.reference?`; ref: ${movement.reference}`:''}`;
+    const note=movement.type==='ajuste'?`${movement.reason.trim()}${movement.reference?`; ref: ${movement.reference}`:''}`:`${movement.reason.trim()}; responsable: ${movement.actor?.trim() || autoActorLabel}${movement.reference?`; ref: ${movement.reference}`:''}`;
     movementSaveLock.current=true;setTransferBusy(true);
     try{
       let result;
