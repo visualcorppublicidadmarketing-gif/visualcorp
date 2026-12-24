@@ -559,3 +559,28 @@
     animation: none;
   }
 }
+
+/* Override global-cursor.css (cursor: none !important) so native cursor is always visible inside the editor */
+.rte-shell,
+.rte-fullscreen-dialog {
+  cursor: auto !important;
+}
+
+.rte-content,
+.rte-content * {
+  cursor: text !important;
+}
+
+.rte-shell button,
+.rte-shell a,
+.rte-shell select,
+.rte-fullscreen-dialog button,
+.rte-fullscreen-dialog a,
+.rte-fullscreen-dialog select {
+  cursor: pointer !important;
+}
+
+.rte-shell button:disabled,
+.rte-fullscreen-dialog button:disabled {
+  cursor: not-allowed !important;
+}
