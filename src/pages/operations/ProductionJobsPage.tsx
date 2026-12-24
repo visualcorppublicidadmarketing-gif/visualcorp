@@ -665,6 +665,7 @@ export function ProductionJobsPage() {
         jobId: item.job.id,
         saleId: item.job.sale_id,
         shortTitle: item.job.short_title ?? null,
+        advisorName: item.job.advisor_name ?? null,
         createdAt: item.job.created_at,
         lotStatus: item.job.fulfillment_status || null,
         hasLots: Boolean(item.job.lot_summary && item.job.lot_summary.total > 0),

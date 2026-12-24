@@ -6,6 +6,7 @@ import {
   CalendarClock,
   CalendarDays,
   CalendarRange,
+  Check,
   ChevronLeft,
   ChevronRight,
   CircleAlert,
@@ -44,6 +45,7 @@ import {
   filterSortAndGroupQueueItems,
 } from '../../lib/productionQueueQuery';
 import { toast } from 'sonner';
+import { useAuth } from '../../auth/AuthProvider';
 import { ToggleGroup } from '../../components/ui/OperationalKit';
 import {
   type ProductionJobMediaItem,
@@ -109,6 +111,7 @@ export type ProductionQueueViewItem<T = unknown> = {
   jobId?: string | null;
   saleId?: string | null;
   shortTitle?: string | null;
+  advisorName?: string | null;
   createdAt?: string | null;
   lotStatus?: string | null;
   hasLots?: boolean;
@@ -399,8 +402,30 @@ function DefaultQueueCard<T>({
   busyId?: string | null;
   canAct?: boolean | ((item: ProductionQueueViewItem<T>) => boolean);
 }) {
+  const { user } = useAuth();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [uploadingHere, setUploadingHere] = useState(false);
+  const [copiedTiff, setCopiedTiff] = useState(false);
+
+  const sessionFirstName = useMemo(() => {
+    const meta = (user?.user_metadata || {}) as Record<string, unknown>;
+    const raw = String(meta.full_name || meta.name || '').trim();
+    return raw ? raw.split(/\s+/)[0] : '';
+  }, [user]);
+
+  const smartTiffName = useMemo(() => {
+    const advisorCandidate =
+      item.advisorName ||
+      (item.ownerLabel === 'A mi cargo' ? sessionFirstName : item.ownerLabel);
+    return buildSmartPrintFilename({
+      materialCode: item.artMaterialCode || undefined,
+      batchName: item.shortTitle || undefined,
+      title: item.title,
+      customer: item.customer,
+      advisorName: advisorCandidate,
+      orderCode: item.code,
+    });
+  }, [item.advisorName, item.ownerLabel, item.artMaterialCode, item.shortTitle, item.title, item.customer, item.code, sessionFirstName]);
 
   const priority = extractPriority(item);
   const progress = extractProgress(item);
@@ -638,31 +663,31 @@ function DefaultQueueCard<T>({
             <button
               type="button"
               className="button button-outline pj-card-quick-action"
-              title="Copiar nombre estandarizado para archivo TIFF / RIP"
+              title={smartTiffName ? `Copiar TIFF: ${smartTiffName}` : 'Copiar nombre corto para TIFF / RIP'}
               onClick={(event) => {
                 event.stopPropagation();
-                const smartName = buildSmartPrintFilename({
-                  materialCode: item.artMaterialCode || undefined,
-                  title: item.title,
-                  customer: item.customer,
-                  advisorName: item.ownerLabel,
-                  orderCode: item.code,
-                });
-                if (!smartName) {
+                if (!smartTiffName) {
                   toast.error('No se pudo generar el nombre del archivo.');
                   return;
                 }
+                const markCopied = () => {
+                  setCopiedTiff(true);
+                  window.setTimeout(() => setCopiedTiff(false), 1800);
+                };
                 if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-                  void navigator.clipboard.writeText(smartName).then(
-                    () => toast.success(`Nombre TIFF copiado: ${smartName}`),
-                    () => toast.info(`Nombre TIFF: ${smartName}`),
+                  void navigator.clipboard.writeText(smartTiffName).then(
+                    () => {
+                      markCopied();
+                      toast.success(`Copiado: ${smartTiffName}`);
+                    },
+                    () => toast.info(`Nombre TIFF: ${smartTiffName}`),
                   );
                 } else {
-                  toast.info(`Nombre TIFF: ${smartName}`);
+                  toast.info(`Nombre TIFF: ${smartTiffName}`);
                 }
               }}
             >
-              <Copy size={13} /> Copiar TIFF
+              {copiedTiff ? <Check size={13} /> : <Copy size={13} />} {copiedTiff ? 'Copiado' : 'Copiar TIFF'}
             </button>
           )}
           {item.onOpenChatter && !compact && (

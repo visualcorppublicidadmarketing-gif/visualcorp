@@ -1124,6 +1124,7 @@ export function matchProductionJobsWithArtQueue<T extends ArtQueueLike>(
 
   for (const job of jobs) {
     const jOrder = String(job.order_code || '').trim().toLowerCase();
+    const jOrderShort = jOrder.includes('-') ? jOrder.split('-').pop() || '' : '';
     const jCode = String(job.job_code || '').trim().toLowerCase();
     const jTitle = normalizeMatchText(job.title);
     const jCustomer = normalizeMatchText(job.customer_name);
@@ -1136,10 +1137,15 @@ export function matchProductionJobsWithArtQueue<T extends ArtQueueLike>(
 
     for (const candidate of preparedArts) {
       let score = 0;
+      const candShort = candidate.orderKey.includes('-') ? candidate.orderKey.split('-').pop() || '' : candidate.orderKey;
       if (jOrder && candidate.orderKey && jOrder === candidate.orderKey) {
         score = 100;
+      } else if (jOrderShort.length >= 6 && candShort === jOrderShort) {
+        score = 96;
       } else if (jOrder && candidate.fileNorm.includes(jOrder)) {
         score = 85;
+      } else if (jOrderShort.length >= 6 && candidate.fileNorm.includes(`(${jOrderShort})`)) {
+        score = 82;
       } else if (jCode && (candidate.orderKey === jCode || candidate.fileNorm.includes(jCode))) {
         score = 80;
       } else if (jTitle && candidate.titleNorm && (candidate.titleNorm === jTitle || candidate.fileNorm === jTitle)) {

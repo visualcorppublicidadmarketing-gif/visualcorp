@@ -484,6 +484,7 @@ export function ProductionCoordinationPage() {
           jobId: job.id,
           saleId: job.sale_id,
           shortTitle: job.short_title ?? null,
+          advisorName: job.advisor_name ?? null,
           createdAt: job.created_at,
           lotStatus: job.fulfillment_status || null,
           hasLots: Boolean(job.lot_summary && job.lot_summary.total > 0),

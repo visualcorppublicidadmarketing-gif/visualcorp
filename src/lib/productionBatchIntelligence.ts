@@ -72,27 +72,104 @@ function stripDiacritics(value: string): string {
   return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 }
 
+const MATERIAL_ALIAS_NORMALIZATION: Record<string, string> = {
+  vinil_tr: 'vntr',
+  vinil_transparente: 'vntr',
+  vinil_mate: 'vnm',
+  reflectivo: 'vnr',
+  vinil_reflectivo: 'vnr',
+  vinil: 'vn',
+  traslucida: 'tr',
+  arenado: 'aren',
+  backlight: 'back',
+  subli: 'sub',
+  sublimacion: 'sub',
+  laser: 'las',
+};
+
+const IGNORED_OWNER_LABELS = new Set([
+  'sin responsable',
+  'por asignar',
+  'a mi cargo',
+  'responsable asignado',
+  'equipo',
+]);
+
+const REDUNDANT_TITLE_WORDS = [
+  /\bdise[ñn]ar\s+y\s+preparar\s+arte\b/gi,
+  /\bpreparar\s+arte\b/gi,
+  /\btejido\s+\d+\s*[x×]\s*\d+\b/gi,
+  /\b\d+(?:[.,]\d+)?\s*(?:oz|gr|g|mm|cm)\b/gi,
+  /\blona\b/gi,
+  /\bvinil\b/gi,
+  /\badhesiv[oa]\b/gi,
+  /\btransparente\b/gi,
+  /\breflectiv[oa]\b/gi,
+  /\bmicroperforad[oa]\b/gi,
+  /\btrasl[uú]cid[oa]\b/gi,
+  /\bpremium\b/gi,
+  /\bbrillante\b/gi,
+  /\bmate\b/gi,
+  /\best[aá]ndar\b/gi,
+  /\bec\b/gi,
+  /\bop\b/gi,
+  /\bsint[eé]tic[oa]\b/gi,
+  /\btela\b/gi,
+  /\barenad[oa]\b/gi,
+  /\bbacklight\b/gi,
+  /\(\s*\)/g,
+];
+
+/**
+ * Extracts the short unique suffix from a Visual Corp order code:
+ * `VC-261224-AB8F85` → `AB8F85`.
+ */
+export function formatShortOrderCode(orderCode: string | null | undefined): string {
+  const raw = String(orderCode || '').trim().toUpperCase();
+  if (!raw) return '';
+  const vcMatch = raw.match(/^VC-\d{6}-([A-Z0-9]{4,8})$/);
+  if (vcMatch) return vcMatch[1];
+  return raw.replace(/^VC-/, '');
+}
+
 /**
  * Maps a product or material description to the short alias used by Control/RIP.
  */
 export function inferMaterialAlias(text: string): string {
   const normalized = stripDiacritics(String(text || '').toLowerCase());
   if (!normalized) return '';
-  if (normalized.includes('vinil transparente')) return 'vinil_tr';
-  if (normalized.includes('vinil reflectivo') || normalized.includes('reflectivo')) return 'reflectivo';
-  if (normalized.includes('vinil mate')) return 'vinil_mate';
-  if (normalized.includes('vinil')) return 'vinil';
+  if (normalized.includes('vinil transparente')) return 'vntr';
+  if (normalized.includes('vinil reflectivo') || normalized.includes('reflectivo')) return 'vnr';
+  if (normalized.includes('vinil mate')) return 'vnm';
+  if (normalized.includes('vinil')) return 'vn';
   if (normalized.includes('microperforado') || /\bmicro\b/.test(normalized)) return 'micro';
   if (normalized.includes('op mate') || normalized.includes('lona mate')) return 'op';
   if (normalized.includes('lona ec') || normalized.includes('lona 13') || normalized.includes('lona premium') || /\blona\b/.test(normalized)) return 'ec';
-  if (normalized.includes('traslucida')) return 'traslucida';
+  if (normalized.includes('traslucida')) return 'tr';
   if (normalized.includes('tela sintetica') || /\btela\b/.test(normalized)) return 'tela';
-  if (normalized.includes('arenado')) return 'arenado';
-  if (normalized.includes('backlight')) return 'backlight';
+  if (normalized.includes('arenado')) return 'aren';
+  if (normalized.includes('backlight')) return 'back';
   if (normalized.includes('dtf')) return 'dtf';
-  if (normalized.includes('sublim')) return 'subli';
-  if (normalized.includes('laser')) return 'laser';
+  if (normalized.includes('sublim')) return 'sub';
+  if (normalized.includes('laser')) return 'las';
   return '';
+}
+
+function normalizeMaterialAlias(explicit: string, fallbackTitle: string): string {
+  const cleaned = stripDiacritics(String(explicit || '').trim().toLowerCase());
+  if (cleaned) return MATERIAL_ALIAS_NORMALIZATION[cleaned] || cleaned;
+  return inferMaterialAlias(fallbackTitle);
+}
+
+function stripRedundantMaterialWords(text: string): string {
+  let out = stripDiacritics(text.toLowerCase());
+  for (const pattern of REDUNDANT_TITLE_WORDS) {
+    out = out.replace(pattern, ' ');
+  }
+  return out
+    .replace(/[()[\]:,]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 function extractDimensionsFromText(text: string): { widthCm: string; heightCm: string } | null {
@@ -112,15 +189,15 @@ function extractQuantityFromText(text: string): number | null {
 }
 
 /**
- * Generates a standardized print/TIFF filename:
- * `[material] [nombre] [ancho]x[alto] [asesor] ([cantidad]v) ([codigo])`
+ * Generates a short, standardized print/TIFF filename:
+ * `[material] [nombre?] [ancho]x[alto] [asesora?] ([cantidad]v) ([CODIGO_CORTO])`
+ * Example: `ec spiderman 100x100 vicky (1v) (AB8F85)`
  */
 export function buildSmartPrintFilename(input: SmartPrintFilenameInput): string {
   const rawTitle = normalizeToken(String(input.title || ''));
   const rawBatch = normalizeToken(String(input.batchName || ''));
   const rawCustomer = normalizeToken(String(input.customer || ''));
-  const explicitMaterial = normalizeToken(String(input.materialCode || '')).toLowerCase();
-  const material = explicitMaterial || inferMaterialAlias(rawTitle);
+  const material = normalizeMaterialAlias(String(input.materialCode || ''), rawTitle);
 
   const dims =
     input.widthCm && input.heightCm
@@ -135,27 +212,34 @@ export function buildSmartPrintFilename(input: SmartPrintFilenameInput): string 
     : extractQuantityFromText(rawTitle);
 
   const customerFirst = rawCustomer && !/^cliente por consultar$/i.test(rawCustomer) && !/^venta de mostrador$/i.test(rawCustomer)
-    ? firstWord(rawCustomer)
+    ? stripDiacritics(firstWord(rawCustomer).toLowerCase())
     : '';
 
-  const baseNameSource = rawBatch || rawTitle.split('·')[0]?.trim() || '';
-  const cleanedNameParts: string[] = [];
-  if (customerFirst && !stripDiacritics(baseNameSource.toLowerCase()).includes(stripDiacritics(customerFirst.toLowerCase()))) {
-    cleanedNameParts.push(customerFirst);
+  let jobLabel = '';
+  if (rawBatch) {
+    const cleanedBatch = stripDiacritics(rawBatch.toLowerCase()).slice(0, 24).trim();
+    if (customerFirst && !cleanedBatch.includes(customerFirst)) {
+      jobLabel = `${cleanedBatch} ${customerFirst}`.slice(0, 32).trim();
+    } else {
+      jobLabel = cleanedBatch;
+    }
+  } else {
+    const titleCore = rawTitle.split('·')[0]?.trim() || '';
+    const strippedCore = material ? stripRedundantMaterialWords(titleCore) : stripDiacritics(titleCore.toLowerCase());
+    if (strippedCore && !/^demo\b/.test(strippedCore)) {
+      jobLabel = [customerFirst, strippedCore].filter(Boolean).join(' ').slice(0, 24).trim();
+    } else if (customerFirst) {
+      jobLabel = customerFirst;
+    }
   }
-  if (baseNameSource) {
-    cleanedNameParts.push(baseNameSource);
-  }
-  const jobLabel = normalizeToken(cleanedNameParts.join(' ')).toLowerCase();
 
-  const advisorRaw = String(input.advisorName || '').trim();
+  const advisorRaw = stripDiacritics(String(input.advisorName || '').trim().toLowerCase());
   const advisorFirst =
-    advisorRaw && !/^sin responsable$/i.test(advisorRaw) && !/^por asignar$/i.test(advisorRaw)
-      ? firstWord(advisorRaw).toLowerCase()
+    advisorRaw && !IGNORED_OWNER_LABELS.has(advisorRaw)
+      ? firstWord(advisorRaw)
       : '';
 
-  const codeMatch = String(input.orderCode || '').trim();
-  const orderCode = codeMatch ? codeMatch.toUpperCase() : '';
+  const shortCode = formatShortOrderCode(input.orderCode);
 
   const parts: string[] = [];
   if (material) parts.push(material);
@@ -163,17 +247,28 @@ export function buildSmartPrintFilename(input: SmartPrintFilenameInput): string 
   if (dims) parts.push(`${dims.widthCm}x${dims.heightCm}`);
   if (advisorFirst) parts.push(advisorFirst);
   if (rawQty && rawQty > 0) parts.push(`(${rawQty}v)`);
-  if (orderCode) parts.push(`(${orderCode})`);
+  if (shortCode) parts.push(`(${shortCode})`);
 
   return normalizeToken(parts.join(' '));
 }
 
 /**
- * Extracts a Visual Corp order code (e.g. VC-261224-C83CB3) from a TIFF/print filename.
+ * Extracts a Visual Corp order code from a TIFF/print filename, supporting both
+ * full codes (`VC-261224-C83CB3`) and short suffix codes (`(C83CB3)` or `#C83CB3`).
  */
 export function extractOrderCodeFromPrintFilename(filename: string): string | null {
-  const match = String(filename || '').match(/\(?\b(VC-\d{6}-[A-Z0-9]{4,8})\b\)?/i);
-  return match ? match[1].toUpperCase() : null;
+  const raw = String(filename || '');
+  const fullMatch = raw.match(/\(?\b(VC-\d{6}-[A-Z0-9]{4,8})\b\)?/i);
+  if (fullMatch) return fullMatch[1].toUpperCase();
+  const shortParenMatch = raw.match(/\(([A-Z0-9]{6})\)(?:\.[a-z0-9]+)?$/i);
+  if (shortParenMatch && /[A-Z]/i.test(shortParenMatch[1]) && /\d/.test(shortParenMatch[1])) {
+    return shortParenMatch[1].toUpperCase();
+  }
+  const hashMatch = raw.match(/#([A-Z0-9]{6})\b/i);
+  if (hashMatch && /[A-Z]/i.test(hashMatch[1]) && /\d/.test(hashMatch[1])) {
+    return hashMatch[1].toUpperCase();
+  }
+  return null;
 }
 
 /**
