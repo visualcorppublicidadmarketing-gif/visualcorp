@@ -19,24 +19,19 @@ function textToHtml(text: string) {
 }
 
 export function POSBriefEditor({ value, onChange }: { value: string; onChange: (value: string) => void }) {
-  const [rich, setRich] = useState(true);
   const [basicText, setBasicText] = useState<string | null>(null);
   const text = useMemo(() => plainText(value), [value]);
   const fallback = <label>Descripción del trabajo
     <textarea rows={6} value={basicText ?? text} placeholder="Describe el diseño, materiales, ubicación y acabados."
       onChange={event => { setBasicText(event.target.value); onChange(textToHtml(event.target.value)); }}/>
-    <small>Al editar en texto básico se reemplaza el formato enriquecido.</small>
+    <small>Editor simplificado de respaldo.</small>
   </label>;
   return <div style={{ minWidth: 0, maxWidth: '100%' }}>
-    {rich ? <POSOptionalPanel fallback={fallback}>
+    <POSOptionalPanel fallback={fallback}>
       <Suspense fallback={fallback}>
         <RichTextEditor label="Descripción enriquecida" value={value} onChange={onChange} minHeight={150}
           placeholder="Describe el diseño, materiales, ubicación o solicitudes del cliente…"/>
       </Suspense>
-    </POSOptionalPanel> : fallback}
-    <button type="button" className="button button-outline" onClick={() => {
-      setBasicText(null);
-      setRich(current => !current);
-    }}>{rich ? 'Usar texto básico' : 'Activar formato enriquecido'}</button>
+    </POSOptionalPanel>
   </div>;
 }

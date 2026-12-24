@@ -171,7 +171,7 @@ export function RichTextEditor({
 }: RichTextEditorProps) {
   const id = useId();
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [showMoreFormatting, setShowMoreFormatting] = useState(false);
+  const [showMoreFormatting, setShowMoreFormatting] = useState(true);
   const [insertMode, setInsertMode] = useState<InsertMode>(null);
   const [insertUrl, setInsertUrl] = useState('');
   const [insertError, setInsertError] = useState('');
