@@ -40,7 +40,8 @@ test('la sección de forma de pago vive en Etapa 3 para mantener Orden actual st
   assert.match(css, /@container pos-shell \(min-width: 920px\)/);
   assert.match(css, /\.work-app \.pos-checkout-form > \.pos-checkout-steps \{\s*grid-column: 1;/);
   assert.match(css, /\.work-app \.pos-checkout-form > \.pos-order-summary \{[\s\S]*?grid-row: 1 \/ span 10;/);
-  assert.match(css, /\.work-app \.pos-order-hero-summary label\.pos-invoice-toggle \{[\s\S]*?flex-direction: row;/);
+  assert.match(css, /\.pos-invoice-segmented/);
+  assert.match(checkout, /className="pos-invoice-segmented"/);
   assert.match(css, /\.pos-order-hero-summary/);
 });
 
