@@ -3190,3 +3190,193 @@
   font-size: 12px;
   white-space: nowrap;
 }
+
+/* Compact installation / delivery row + Free MapLibre picker + Invoice billing notice */
+.pos-fulfillment-top-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.pos-fulfillment-top-row h3 {
+  margin: 2px 0 0;
+  font-size: 15px;
+  color: var(--pos-ink);
+}
+
+.pos-install-segmented {
+  display: inline-grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--pos-line);
+  border-radius: 10px;
+  background: var(--pos-surface);
+}
+
+.pos-install-segmented button {
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--pos-muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.pos-install-segmented button.is-active {
+  border-color: var(--pos-line);
+  background: var(--pos-surface-soft);
+  color: var(--pos-ink);
+}
+
+.pos-install-segmented button.is-active.is-install {
+  border-color: color-mix(in srgb, var(--pos-accent) 55%, var(--pos-line));
+  background: color-mix(in srgb, var(--pos-accent) 12%, var(--pos-surface));
+  color: var(--pos-accent-strong);
+}
+
+.pos-fulfillment-dates-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px;
+}
+
+.pos-pin-badge {
+  font-size: 11px;
+  font-weight: 650;
+  color: var(--pos-success);
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--pos-success) 35%, var(--pos-line));
+  background: color-mix(in srgb, var(--pos-success) 9%, var(--pos-surface));
+}
+
+.pos-free-map-picker {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--pos-line);
+  border-radius: 10px;
+  background: var(--pos-surface);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.pos-free-map-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pos-free-map-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  color: var(--pos-muted);
+}
+
+.pos-free-map-locate-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 3px 9px;
+  font-size: 11.5px;
+}
+
+.pos-free-map-canvas {
+  width: 100%;
+  height: 220px;
+  border-radius: 8px;
+  border: 1px solid var(--pos-line);
+  overflow: hidden;
+}
+
+.pos-free-map-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--pos-muted);
+}
+
+.pos-free-map-error {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--pos-warning);
+}
+
+.pos-fulfillment-bottom-options {
+  display: grid;
+  gap: 8px;
+}
+
+.work-app .pos-fulfillment-fields label.pos-save-location-check {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--pos-ink);
+  cursor: pointer;
+}
+
+.work-app .pos-fulfillment-fields label.pos-save-location-check input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  min-height: 16px;
+  margin: 0;
+  accent-color: var(--pos-accent);
+}
+
+.pos-invoice-missing-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: 9px;
+  border: 1px solid color-mix(in srgb, var(--pos-warning) 45%, var(--pos-line));
+  background: color-mix(in srgb, var(--pos-warning) 10%, var(--pos-surface));
+  font-size: 12px;
+  color: var(--pos-ink);
+}
+
+/* Compact confirmed sales cards */
+.pos-recent-panel .pos-sale-card .sale-row > span:nth-child(2) {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pos-recent-panel .pos-sale-card .sale-row b {
+  font-size: 13.5px;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--pos-ink);
+}
+
+.pos-recent-panel .pos-sale-items-summary {
+  font-size: 11.5px;
+  line-height: 1.3;
+  color: var(--pos-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

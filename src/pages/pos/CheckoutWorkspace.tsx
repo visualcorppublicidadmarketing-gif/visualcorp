@@ -32,6 +32,8 @@ import { useTheme } from '../../app/ThemeProvider';
 import { CommercialAssetsEditor } from '../../components/commercial/CommercialAssetsEditor';
 import { CommercialAssetsGallery } from '../../components/commercial/CommercialAssetsGallery';
 const GoogleMapsPreview = lazy(() => import('../../components/commercial/GoogleMapsPreview').then((m) => ({ default: m.GoogleMapsPreview })));
+const FreeMapPinPicker = lazy(() => import('../../components/commercial/FreeMapPinPicker').then((m) => ({ default: m.FreeMapPinPicker })));
+import { buildGoogleMapsPinUrl, formatCompactSaleTitle } from '../../lib/posSalePresentation';
 import { POSOptionalPanel, POSBriefEditor } from './components/POSOptionalPanel';
 import { commercialAssetManifest, persistCommercialAssets, type CommercialAssetDraft } from '../../lib/commercialAssets';
 import { posSaleAssetRecovery } from '../../lib/posSaleAssetRecovery';
@@ -898,6 +900,8 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
   const [structureSpecs,setStructureSpecs]=useState({dimensions:'',structureType:'',materials:'',notes:''});
   const [installNotes,setInstallNotes]=useState('');
   const [showLocationPicker,setShowLocationPicker]=useState(false);
+  const [showFreeMapInline,setShowFreeMapInline]=useState(false);
+  const [saveLocationToCustomer,setSaveLocationToCustomer]=useState(true);
   const [mapLink,setMapLink]=useState('');
   const [clientBriefHtml,setClientBriefHtml]=useState('<p></p>');
   const [saleAssets,setSaleAssets]=useState<CommercialAssetDraft[]>([]);
@@ -1956,20 +1960,36 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
   const filteredRecentSales=salesToday;
   const missingCartAccessoryLink=cart.some(line=>trackedAccessoryProductIds.has(line.productId)&&!catalogLinks.some(link=>link.active&&link.branch_id===selectedBranchId&&link.catalog_product_id===line.productId));
   const saleAssetsNotDurable=saleAssets.length>0&&saleAssetsRecoveryStatus!=='ready';
-  const canSubmitSale=Boolean(supabase&&user&&organizationId&&selectedBranchId&&canEditPOSSales&&saleAssetsRecoveryStatus!=='loading'&&saleAssetsRecoveryStatus!=='saving'&&!saleAssetsRecoveryMustResolve&&!saleAssetsNotDurable&&catalogLinkStatus==='ready'&&workflowRouteStatus==='ready'&&(form.quoteId||taxConfigurationStatus==='ready')&&(!saleMaterialLines.some((line)=>line.catalog_product_id)||materialRecipesStatus==='ready')&&!previewConfigurationIssues.length&&!missingCartAccessoryLink&&!backorderPermissionMissing&&!pendingSaleRecoveryError&&(!pendingSaleSnapshotMissing||pendingSaleSnapshotReviewed)&&!pendingOperationChanged&&!duplicateCustomer&&!customerLookupPending&&!customerLookupFailed&&!customerNameMissing&&discountReasonValid&&activeTotal>0&&(form.quoteId||cart.length>0)&&!savingSale);
-  const submitBlockReason=pendingSaleRecoveryError||(pendingSaleSnapshotMissing&&!pendingSaleSnapshotReviewed?'Se perdió el snapshot. Reconstruye y coteja el pedido original; confirma la revisión para reintentar con la misma clave protegida.':!canEditPOSSales?'No tienes permiso para registrar ventas en esta sucursal.':saleAssetsRecoveryStatus==='loading'?'Recuperando los adjuntos guardados…':saleAssetsRecoveryStatus==='saving'?'Guardando copia recuperable de los adjuntos…':saleAssetsRecoveryMustResolve?'No continuaré con esta venta hasta comprobar o recuperar los adjuntos pendientes. Recarga para volver a intentarlo.':saleAssetsNotDurable?'No confirmaré con adjuntos hasta guardar su copia recuperable en este navegador.':pendingOperationChanged?'Los datos de la operación o de la cotización cambiaron mientras la venta estaba pendiente. Recarga para restaurar la versión original antes de reintentar.':savingSale?'Guardando la venta…':!discountReasonValid?'Escribe el motivo del descuento (mínimo 3 y máximo 300 caracteres).':!form.quoteId&&taxConfigurationStatus==='loading'?'Consultando la tasa de IVA de la organización…':!form.quoteId&&taxConfigurationStatus==='error'?'No se pudo verificar la tasa de IVA. Recarga antes de confirmar la venta.':!selectedBranchId?'Cargando la sucursal seleccionada…':catalogLinkStatus==='checking'?'Comprobando los vínculos de inventario…':catalogLinkStatus==='error'?'No se pudieron consultar los vínculos de inventario. Recarga antes de confirmarlo.':saleMaterialLines.some((line)=>line.catalog_product_id)&&materialRecipesStatus!=='ready'?(materialRecipesStatus==='checking'?'Comprobando las recetas de materiales de esta sucursal…':'No se pudieron verificar las recetas. Vuelve a Detalles del trabajo y reintenta la consulta.'):previewConfigurationIssues.length?'Corrige los vínculos y datos de inventario indicados antes de cobrar.':missingCartAccessoryLink?'Vincula los ojales con su variante de inventario antes de confirmar esta venta.':backorderPermissionMissing?'Hay artículos sin conteo o materiales con existencias insuficientes. Se requiere permiso de edición de compras para confirmar una compra urgente.':duplicateCustomer?`Ya existe ${duplicateCustomer.name} con ese teléfono, correo o identificación. Selecciónalo para evitar crear un duplicado.`:customerLookupFailed?'No se pudo verificar si el cliente ya existe. Reintenta la búsqueda antes de confirmar.':customerLookupPending?'Buscando coincidencias del cliente…':customerNameMissing?'Completa el nombre del cliente o limpia la búsqueda si será una venta de mostrador.':!form.quoteId&&!cart.length?'Agrega al menos un artículo al carrito para habilitar la venta.':activeTotal<=0?'La orden necesita un total mayor que cero.':!supabase||!user||!organizationId?'No se pudo validar la sesión para guardar la venta.':'');
+  const invoiceBillingMissing=Boolean(
+    requiresInvoice && !form.quoteId && (
+      !form.customer.trim() || !form.customerDocumentReference.trim() || !form.customerPhone.trim()
+    ),
+  );
+  const selectedCustomerSavedLocation=useMemo(()=>{
+    const loc=(selectedCustomer as any)?.preferences?.location;
+    if(!loc||typeof loc!=='object')return null;
+    const address=String(loc.address||'').trim();
+    const latitude=String(loc.latitude||'').trim();
+    const longitude=String(loc.longitude||'').trim();
+    const mapsUrl=String(loc.maps_url||loc.mapsUrl||'').trim()||(latitude&&longitude?buildGoogleMapsPinUrl(latitude,longitude):'');
+    if(!address&&!(latitude&&longitude)&&!mapsUrl)return null;
+    return {address,latitude,longitude,mapsUrl};
+  },[selectedCustomer]);
+  const canSubmitSale=Boolean(supabase&&user&&organizationId&&selectedBranchId&&canEditPOSSales&&saleAssetsRecoveryStatus!=='loading'&&saleAssetsRecoveryStatus!=='saving'&&!saleAssetsRecoveryMustResolve&&!saleAssetsNotDurable&&catalogLinkStatus==='ready'&&workflowRouteStatus==='ready'&&(form.quoteId||taxConfigurationStatus==='ready')&&(!saleMaterialLines.some((line)=>line.catalog_product_id)||materialRecipesStatus==='ready')&&!previewConfigurationIssues.length&&!missingCartAccessoryLink&&!backorderPermissionMissing&&!pendingSaleRecoveryError&&(!pendingSaleSnapshotMissing||pendingSaleSnapshotReviewed)&&!pendingOperationChanged&&!duplicateCustomer&&!customerLookupPending&&!customerLookupFailed&&!customerNameMissing&&!invoiceBillingMissing&&discountReasonValid&&activeTotal>0&&(form.quoteId||cart.length>0)&&!savingSale);
+  const submitBlockReason=pendingSaleRecoveryError||(pendingSaleSnapshotMissing&&!pendingSaleSnapshotReviewed?'Se perdió el snapshot. Reconstruye y coteja el pedido original; confirma la revisión para reintentar con la misma clave protegida.':!canEditPOSSales?'No tienes permiso para registrar ventas en esta sucursal.':saleAssetsRecoveryStatus==='loading'?'Recuperando los adjuntos guardados…':saleAssetsRecoveryStatus==='saving'?'Guardando copia recuperable de los adjuntos…':saleAssetsRecoveryMustResolve?'No continuaré con esta venta hasta comprobar o recuperar los adjuntos pendientes. Recarga para volver a intentarlo.':saleAssetsNotDurable?'No confirmaré con adjuntos hasta guardar su copia recuperable en este navegador.':pendingOperationChanged?'Los datos de la operación o de la cotización cambiaron mientras la venta estaba pendiente. Recarga para restaurar la versión original antes de reintentar.':savingSale?'Guardando la venta…':!discountReasonValid?'Escribe el motivo del descuento (mínimo 3 y máximo 300 caracteres).':!form.quoteId&&taxConfigurationStatus==='loading'?'Consultando la tasa de IVA de la organización…':!form.quoteId&&taxConfigurationStatus==='error'?'No se pudo verificar la tasa de IVA. Recarga antes de confirmar la venta.':!selectedBranchId?'Cargando la sucursal seleccionada…':catalogLinkStatus==='checking'?'Comprobando los vínculos de inventario…':catalogLinkStatus==='error'?'No se pudieron consultar los vínculos de inventario. Recarga antes de confirmarlo.':saleMaterialLines.some((line)=>line.catalog_product_id)&&materialRecipesStatus!=='ready'?(materialRecipesStatus==='checking'?'Comprobando las recetas de materiales de esta sucursal…':'No se pudieron verificar las recetas. Vuelve a Detalles del trabajo y reintenta la consulta.'):previewConfigurationIssues.length?'Corrige los vínculos y datos de inventario indicados antes de cobrar.':missingCartAccessoryLink?'Vincula los ojales con su variante de inventario antes de confirmar esta venta.':backorderPermissionMissing?'Hay artículos sin conteo o materiales con existencias insuficientes. Se requiere permiso de edición de compras para confirmar una compra urgente.':duplicateCustomer?`Ya existe ${duplicateCustomer.name} con ese teléfono, correo o identificación. Selecciónalo para evitar crear un duplicado.`:customerLookupFailed?'No se pudo verificar si el cliente ya existe. Reintenta la búsqueda antes de confirmar.':customerLookupPending?'Buscando coincidencias del cliente…':customerNameMissing?'Completa el nombre del cliente o limpia la búsqueda si será una venta de mostrador.':invoiceBillingMissing?'Para emitir factura ingresa nombre, cédula/RUC y teléfono del cliente.':!form.quoteId&&!cart.length?'Agrega al menos un artículo al carrito para habilitar la venta.':activeTotal<=0?'La orden necesita un total mayor que cero.':!supabase||!user||!organizationId?'No se pudo validar la sesión para guardar la venta.':'');
   const posCounterIssues=useMemo<POSCounterIssue[]>(()=>{
     const issues: POSCounterIssue[]=[];
     if(pendingSaleRecoveryMode||pendingSaleRecoveryError)issues.push({code:'recovery',stage:'payment',state:'blocking',label:'Hay una operación pendiente de confirmar'});
     if(catalogLinkStatus==='checking'||(!form.quoteId&&taxConfigurationStatus==='loading')||workflowRouteStatus==='loading')issues.push({code:'verification',stage:'order',state:'checking',label:'Verificando catálogo, IVA y rutas de producción'});
     if(saleMaterialLines.some((line)=>line.catalog_product_id)&&materialRecipesStatus==='checking')issues.push({code:'recipes',stage:'details',state:'checking',label:'Comprobando recetas de materiales'});
     if(customerNameMissing)issues.push({code:'customer',stage:'order',state:'blocking',label:'Completa el nombre del cliente o limpia la búsqueda',focusId:'.pos-customer-picker input[role="combobox"]'});
+    if(invoiceBillingMissing)issues.push({code:'invoice-billing',stage:'order',state:'blocking',label:'Para factura completa nombre, cédula/RUC y teléfono',focusId:'.pos-customer-picker input[role="combobox"]'});
     if(!discountReasonValid)issues.push({code:'discount',stage:'order',state:'blocking',label:'Escribe el motivo del descuento comercial',focusId:'#pos-discount-reason'});
     if(fulfillment.installationRequired&&!fulfillment.installationAddress.trim())issues.push({code:'installation',stage:'details',state:'blocking',label:'Indica la dirección de instalación',focusId:'.pos-fulfillment-fields input'});
     if(previewConfigurationIssues.length)issues.push({code:'inventory-config',stage:'details',state:'blocking',label:'Revisa los vínculos de inventario o recetas'});
     if(backorderPermissionMissing)issues.push({code:'backorder',stage:'payment',state:'blocking',label:'Falta permiso de compras para confirmar faltantes'});
     return issues;
-  },[pendingSaleRecoveryMode,pendingSaleRecoveryError,catalogLinkStatus,form.quoteId,taxConfigurationStatus,workflowRouteStatus,saleMaterialLines,materialRecipesStatus,customerNameMissing,discountReasonValid,fulfillment.installationRequired,fulfillment.installationAddress,previewConfigurationIssues.length,backorderPermissionMissing]);
+  },[pendingSaleRecoveryMode,pendingSaleRecoveryError,catalogLinkStatus,form.quoteId,taxConfigurationStatus,workflowRouteStatus,saleMaterialLines,materialRecipesStatus,customerNameMissing,invoiceBillingMissing,discountReasonValid,fulfillment.installationRequired,fulfillment.installationAddress,previewConfigurationIssues.length,backorderPermissionMissing]);
   const posCounterNextAction=useMemo(()=>getPOSCounterNextAction({
     hasOrder:Boolean(form.quoteId||cart.length>0),
     unresolvedAttempt:Boolean(pendingSaleRecoveryMode||pendingSaleRecoveryError),
@@ -3225,6 +3245,50 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
       if(error)throw error;
       if(saleAssets.length){const {count:existingAssets,error:assetsReadError}=await supabase.from('commercial_document_assets').select('id',{count:'exact',head:true}).eq('document_kind','sale').eq('document_id',sale.sale_id);if(assetsReadError)throw assetsReadError;if(existingAssets===null)throw new Error('No pude comprobar si los adjuntos ya se guardaron. Conservé la clave de recuperación.');await persistCommercialAssets({organizationId,documentId:sale.sale_id,kind:'sale',assets:saleAssets});await posSaleAssetRecovery.clear(posSaleAssetScopeKey);}
       window.dispatchEvent(new Event('visualcorp:production-changed'));
+      const savedCustomerId = form.customerId || String(sale.customer_id || '');
+      if (savedCustomerId && (
+        (saveLocationToCustomer && fulfillment.installationRequired && (fulfillment.installationAddress.trim() || (fulfillment.latitude && fulfillment.longitude))) ||
+        (requiresInvoice && (form.customerDocumentReference.trim() || form.customerPhone.trim() || form.customerEmail.trim()))
+      )) {
+        try {
+          const { data: existingCustomer } = await supabase
+            .from('customers')
+            .select('preferences,document_reference,phone,email')
+            .eq('id', savedCustomerId)
+            .maybeSingle();
+          const currentPrefs = (existingCustomer?.preferences && typeof existingCustomer.preferences === 'object' && !Array.isArray(existingCustomer.preferences))
+            ? (existingCustomer.preferences as Record<string, unknown>)
+            : {};
+          const patch: Record<string, unknown> = {};
+          if (form.customerDocumentReference.trim() && !String(existingCustomer?.document_reference || '').trim()) {
+            patch.document_reference = form.customerDocumentReference.trim();
+          }
+          if (form.customerPhone.trim() && !String(existingCustomer?.phone || '').trim()) {
+            patch.phone = form.customerPhone.trim();
+          }
+          if (form.customerEmail.trim() && !String(existingCustomer?.email || '').trim()) {
+            patch.email = form.customerEmail.trim();
+          }
+          if (saveLocationToCustomer && fulfillment.installationRequired && (fulfillment.installationAddress.trim() || (fulfillment.latitude && fulfillment.longitude))) {
+            const generatedMapsUrl = normalizedMapLink || (fulfillment.latitude && fulfillment.longitude ? buildGoogleMapsPinUrl(fulfillment.latitude, fulfillment.longitude) : '');
+            patch.preferences = {
+              ...currentPrefs,
+              location: {
+                address: fulfillment.installationAddress.trim(),
+                latitude: fulfillment.latitude.trim(),
+                longitude: fulfillment.longitude.trim(),
+                maps_url: generatedMapsUrl,
+                updated_at: new Date().toISOString(),
+              },
+            };
+          }
+          if (Object.keys(patch).length > 0) {
+            await supabase.from('customers').update(patch).eq('id', savedCustomerId);
+          }
+        } catch {
+          // Non-blocking: sale is already confirmed
+        }
+      }
       let materialBackorder=false;
       try{const {data:materialRows}=await supabase.from('sale_material_consumptions').select('backordered_quantity').eq('sale_id',sale.sale_id).gt('backordered_quantity',0);materialBackorder=Boolean(materialRows?.length);}catch{}
       const completingParkedOrder=activeParkedOrderId;
@@ -3901,7 +3965,104 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
           <div className="pos-stage-heading"><span className="eyebrow">ETAPA 2 DE 3</span><h3>Detalles del trabajo</h3><p>Completa producción, entrega y referencias cuando el pedido las necesite.</p></div>
           <POSMaterialUsage lines={saleMaterialLines} recipes={materialRecipes} inventory={commercialInventory} branchId={selectedBranchId} values={materialRequestsByLine} status={materialRecipesStatus} onChange={updateMaterialRequest} onRetry={()=>setMaterialRecipesReload((value)=>value+1)}/>
         <POSProductionDetails lines={productionLines} values={productionByLine} routeByProduct={recommendedWorkflowByProduct} routeSourceByProduct={workflowSourceByProduct} templates={workflowTemplates} routeStatus={workflowRouteStatus} onChange={(lineKey,value)=>setProductionByLine((current)=>({...current,[lineKey]:value}))}/>
-        <section className="pos-fulfillment-fields" aria-labelledby="pos-fulfillment-title"><div><span className="eyebrow">ENTREGA Y PRODUCCIÓN</span><h3 id="pos-fulfillment-title">Fechas y ubicación del pedido</h3><p>Se guardan con la venta para que Finanzas y Producción consulten la misma información.</p></div><label className="pos-install-toggle"><input type="checkbox" checked={fulfillment.installationRequired} onChange={(event)=>{const required=event.target.checked;setFulfillment((current)=>({...current,installationRequired:required}));setSelectedWorkAreas((current)=>required?[...new Set([...current,'install'])]:current.filter((area)=>area!=='install'));}}/> Requiere instalación</label>{fulfillment.installationRequired&&<><label>Ubicación de instalación<input value={fulfillment.installationAddress} onChange={(event)=>setFulfillment({...fulfillment,installationAddress:event.target.value})} placeholder="Dirección o referencia"/></label><div className="pos-location-tools"><button type="button" className="button button-outline" onClick={()=>setShowLocationPicker(true)}>Ubicar en Google Maps</button>{fulfillment.latitude&&fulfillment.longitude&&<span>Pin guardado · {fulfillment.latitude}, {fulfillment.longitude}</span>}</div><Suspense fallback={null}><GoogleMapsPreview url={mapLink} address={fulfillment.installationAddress} coordinates={fulfillment.latitude&&fulfillment.longitude?`${fulfillment.latitude},${fulfillment.longitude}`:""}/></Suspense><div className="pos-cart-inputs"><label>Latitud (opcional)<input inputMode="decimal" value={fulfillment.latitude} onChange={(event)=>setFulfillment({...fulfillment,latitude:event.target.value})} placeholder="-2.1234567"/></label><label>Longitud (opcional)<input inputMode="decimal" value={fulfillment.longitude} onChange={(event)=>setFulfillment({...fulfillment,longitude:event.target.value})} placeholder="-79.1234567"/></label></div><label>Instalación estimada<input type="datetime-local" value={fulfillment.installationAt} onChange={(event)=>setFulfillment({...fulfillment,installationAt:event.target.value})}/></label></>}<label>Fecha de entrega<input type="datetime-local" value={fulfillment.deliveryAt} onChange={(event)=>setFulfillment({...fulfillment,deliveryAt:event.target.value})}/></label></section>{showLocationPicker&&<div className="pos-map-backdrop" role="presentation" onMouseDown={(event)=>{if(event.target===event.currentTarget)setShowLocationPicker(false);}}><section className="pos-map-dialog" role="dialog" aria-modal="true" aria-labelledby="pos-map-title"><div className="panel-heading"><div><span className="eyebrow">UBICACIÓN DEL PEDIDO</span><h2 id="pos-map-title">Selecciona el lugar</h2></div><button className="icon-button" type="button" aria-label="Cerrar mapa" onClick={()=>setShowLocationPicker(false)}><X size={17}/></button></div><p>Abre Google Maps para buscar el sitio o colocar un pin. Puedes pegar el enlace compartido tal como lo copiaste, sin escribir https://.</p><label>Dirección o referencia<input value={fulfillment.installationAddress} onChange={(event)=>setFulfillment({...fulfillment,installationAddress:event.target.value})} placeholder="Busca la dirección o el sitio"/></label><label>Enlace compartido de Google Maps<input type="text" inputMode="url" autoCapitalize="off" autoCorrect="off" value={mapLink} onChange={(event)=>{setMapLink(event.target.value);const point=coordinatesFromMapLink(event.target.value);if(point)setFulfillment(current=>({...current,...point}));}} placeholder="maps.app.goo.gl/… o google.com/maps/…"/></label><Suspense fallback={null}><GoogleMapsPreview url={mapLink} address={fulfillment.installationAddress} coordinates={fulfillment.latitude&&fulfillment.longitude?`${fulfillment.latitude},${fulfillment.longitude}`:""}/></Suspense><div className="pos-map-coordinates"><label>Latitud<input inputMode="decimal" value={fulfillment.latitude} onChange={(event)=>setFulfillment({...fulfillment,latitude:event.target.value})}/></label><label>Longitud<input inputMode="decimal" value={fulfillment.longitude} onChange={(event)=>setFulfillment({...fulfillment,longitude:event.target.value})}/></label></div><div className="pos-submit-actions"><a className="button button-outline" href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(fulfillment.latitude&&fulfillment.longitude?`${fulfillment.latitude},${fulfillment.longitude}`:fulfillment.installationAddress||'Milagro, Ecuador')}`} target="_blank" rel="noreferrer">Abrir Google Maps</a><button className="button button-dark" type="button" onClick={()=>setShowLocationPicker(false)}>Guardar ubicación</button></div></section></div>}
+        <section className="pos-fulfillment-fields" aria-labelledby="pos-fulfillment-title">
+          <div className="pos-fulfillment-top-row">
+            <div>
+              <span className="eyebrow">ENTREGA Y PRODUCCIÓN</span>
+              <h3 id="pos-fulfillment-title">Fechas y ubicación</h3>
+            </div>
+            <div className="pos-install-segmented" role="group" aria-label="Tipo de entrega">
+              <button
+                type="button"
+                className={!fulfillment.installationRequired ? 'is-active' : ''}
+                aria-pressed={!fulfillment.installationRequired}
+                onClick={() => {
+                  setFulfillment((current) => ({ ...current, installationRequired: false }));
+                  setSelectedWorkAreas((current) => current.filter((area) => area !== 'install'));
+                  setShowFreeMapInline(false);
+                }}
+              >
+                Retiro / entrega
+              </button>
+              <button
+                type="button"
+                className={fulfillment.installationRequired ? 'is-active is-install' : ''}
+                aria-pressed={fulfillment.installationRequired}
+                onClick={() => {
+                  setFulfillment((current) => ({ ...current, installationRequired: true }));
+                  setSelectedWorkAreas((current) => [...new Set([...current, 'install'])]);
+                }}
+              >
+                Requiere instalación
+              </button>
+            </div>
+          </div>
+          <div className="pos-fulfillment-dates-row">
+            <label>Fecha de entrega<input type="datetime-local" value={fulfillment.deliveryAt} onChange={(event)=>setFulfillment({...fulfillment,deliveryAt:event.target.value})}/></label>
+            {fulfillment.installationRequired&&<label>Instalación estimada<input type="datetime-local" value={fulfillment.installationAt} onChange={(event)=>setFulfillment({...fulfillment,installationAt:event.target.value})}/></label>}
+          </div>
+          {fulfillment.installationRequired&&<>
+            <label>Ubicación de instalación<input value={fulfillment.installationAddress} onChange={(event)=>setFulfillment({...fulfillment,installationAddress:event.target.value})} placeholder="Dirección o referencia"/></label>
+            <div className="pos-location-tools">
+              {selectedCustomerSavedLocation&&(
+                <button
+                  type="button"
+                  className="button button-outline"
+                  onClick={()=>{
+                    setFulfillment((current)=>({
+                      ...current,
+                      installationAddress:selectedCustomerSavedLocation.address||current.installationAddress,
+                      latitude:selectedCustomerSavedLocation.latitude||current.latitude,
+                      longitude:selectedCustomerSavedLocation.longitude||current.longitude,
+                    }));
+                    if(selectedCustomerSavedLocation.mapsUrl)setMapLink(selectedCustomerSavedLocation.mapsUrl);
+                    flash('Ubicación del cliente aplicada a esta orden.');
+                  }}
+                >
+                  Usar ubicación del cliente
+                </button>
+              )}
+              <button type="button" className={`button ${showFreeMapInline?'button-dark':'button-outline'}`} onClick={()=>setShowFreeMapInline((open)=>!open)}>
+                {showFreeMapInline?'Ocultar mapa libre':'Mapa libre (pin)'}
+              </button>
+              <button type="button" className="button button-outline" onClick={()=>setShowLocationPicker(true)}>Enlace Google Maps</button>
+              {fulfillment.latitude&&fulfillment.longitude&&<span className="pos-pin-badge tabular-num">Pin: {fulfillment.latitude}, {fulfillment.longitude}</span>}
+            </div>
+            {showFreeMapInline&&(
+              <Suspense fallback={<p className="pos-field-help">Cargando mapa libre…</p>}>
+                <FreeMapPinPicker
+                  latitude={fulfillment.latitude}
+                  longitude={fulfillment.longitude}
+                  onPick={(value)=>{
+                    setFulfillment((current)=>({...current,latitude:value.latitude,longitude:value.longitude}));
+                    setMapLink(value.mapsUrl);
+                  }}
+                />
+              </Suspense>
+            )}
+            {!showFreeMapInline&&(fulfillment.latitude&&fulfillment.longitude||mapLink)&&(
+              <Suspense fallback={null}><GoogleMapsPreview url={mapLink} address={fulfillment.installationAddress} coordinates={fulfillment.latitude&&fulfillment.longitude?`${fulfillment.latitude},${fulfillment.longitude}`:""}/></Suspense>
+            )}
+            <div className="pos-fulfillment-bottom-options">
+              <div className="pos-cart-inputs">
+                <label>Latitud<input inputMode="decimal" value={fulfillment.latitude} onChange={(event)=>setFulfillment({...fulfillment,latitude:event.target.value})} placeholder="-2.134000"/></label>
+                <label>Longitud<input inputMode="decimal" value={fulfillment.longitude} onChange={(event)=>setFulfillment({...fulfillment,longitude:event.target.value})} placeholder="-79.594100"/></label>
+              </div>
+              {(form.customerId||form.customer.trim())&&(
+                <label className="pos-save-location-check">
+                  <input type="checkbox" checked={saveLocationToCustomer} onChange={(e)=>setSaveLocationToCustomer(e.target.checked)}/>
+                  <span>Guardar esta ubicación en la ficha del cliente</span>
+                </label>
+              )}
+            </div>
+          </>}
+          {invoiceBillingMissing&&(
+            <div className="pos-invoice-missing-notice" role="status">
+              <span>Para emitir factura completa nombre, cédula/RUC y teléfono del cliente.</span>
+              <button type="button" className="button button-outline" onClick={()=>setCheckoutStep('order')}>Ir a datos del cliente</button>
+            </div>
+          )}
+        </section>{showLocationPicker&&<div className="pos-map-backdrop" role="presentation" onMouseDown={(event)=>{if(event.target===event.currentTarget)setShowLocationPicker(false);}}><section className="pos-map-dialog" role="dialog" aria-modal="true" aria-labelledby="pos-map-title"><div className="panel-heading"><div><span className="eyebrow">UBICACIÓN DEL PEDIDO</span><h2 id="pos-map-title">Selecciona el lugar</h2></div><button className="icon-button" type="button" aria-label="Cerrar mapa" onClick={()=>setShowLocationPicker(false)}><X size={17}/></button></div><p>Abre Google Maps para buscar el sitio o colocar un pin. Puedes pegar el enlace compartido tal como lo copiaste, sin escribir https://.</p><label>Dirección o referencia<input value={fulfillment.installationAddress} onChange={(event)=>setFulfillment({...fulfillment,installationAddress:event.target.value})} placeholder="Busca la dirección o el sitio"/></label><label>Enlace compartido de Google Maps<input type="text" inputMode="url" autoCapitalize="off" autoCorrect="off" value={mapLink} onChange={(event)=>{setMapLink(event.target.value);const point=coordinatesFromMapLink(event.target.value);if(point)setFulfillment(current=>({...current,...point}));}} placeholder="maps.app.goo.gl/… o google.com/maps/…"/></label><Suspense fallback={null}><GoogleMapsPreview url={mapLink} address={fulfillment.installationAddress} coordinates={fulfillment.latitude&&fulfillment.longitude?`${fulfillment.latitude},${fulfillment.longitude}`:""}/></Suspense><div className="pos-map-coordinates"><label>Latitud<input inputMode="decimal" value={fulfillment.latitude} onChange={(event)=>setFulfillment({...fulfillment,latitude:event.target.value})}/></label><label>Longitud<input inputMode="decimal" value={fulfillment.longitude} onChange={(event)=>setFulfillment({...fulfillment,longitude:event.target.value})}/></label></div><div className="pos-submit-actions"><a className="button button-outline" href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(fulfillment.latitude&&fulfillment.longitude?`${fulfillment.latitude},${fulfillment.longitude}`:fulfillment.installationAddress||'Milagro, Ecuador')}`} target="_blank" rel="noreferrer">Abrir Google Maps</a><button className="button button-dark" type="button" onClick={()=>setShowLocationPicker(false)}>Guardar ubicación</button></div></section></div>}
         <label>Notas internas<textarea rows={2} value={form.description} onChange={(event)=>setForm({...form,description:event.target.value})} placeholder="Detalles acordados para esta orden"/></label><section className="panel"><div className="panel-heading"><div><span className="eyebrow">BRIEF DEL TRABAJO</span><h3>Descripción e indicaciones</h3></div></div><POSBriefEditor value={clientBriefHtml} onChange={setClientBriefHtml}/></section>{form.quoteId&&<CommercialAssetsGallery kind="quote" documentId={form.quoteId}/>}{saleAssetsRecoveryNotice&&<UiNotice tone={saleAssetsRecoveryStatus==='error'?'warning':'info'} title={saleAssetsRecoveryStatus==='error'?'Adjuntos conservados localmente':'Adjuntos recuperados'}><p>{saleAssetsRecoveryNotice}</p></UiNotice>}<div id="pos-assets-section" className={`pos-artwork-preflight-badge${artworkPreflightSummary.readyForProduction?' is-ready':' is-pending'}`} role="status"><strong>{artworkPreflightSummary.revisionLabel}</strong><span>{artworkPreflightSummary.latestFileName||artworkPreflightSummary.nextStepLabel}</span></div>{saleAssetsRecoveryStatus==='loading'?<UiNotice tone="info" title="Recuperando adjuntos"><p>Estoy comprobando los archivos guardados antes de habilitar otra venta.</p></UiNotice>:<CommercialAssetsEditor value={saleAssets} onChange={handleSaleAssetsChange} label="Fotos del sitio, referencias y diseños"/>}
           <div className="pos-step-actions"><button className="button button-outline" type="button" onClick={()=>setCheckoutStep('order')}>Volver al pedido</button><button className="button button-dark" type="button" onClick={continueToPayment}>Revisar y cobrar <ChevronRight size={15}/></button></div>
         </section>}
@@ -4170,14 +4331,14 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
             <button type="button" className={recentSalesFilter==='paid'?'is-active':''} aria-pressed={recentSalesFilter==='paid'} onClick={()=>{setRecentSalesFilter('paid');setPosSalesPage(0);}}>Pagadas</button>
           </div>
         </div>
-        {balancePaymentRecoveryMatches&&balancePaymentRecovery.status==='error'&&<div className="pos-sales-state" role="alert">No se puede registrar otro abono hasta resolver la recuperación guardada: {balancePaymentRecovery.error}</div>}{posSalesStatus==='loading'?<div className="pos-sales-state" role="status">Consultando ventas para {branchName}…</div>:posSalesStatus==='restricted'?<div className="pos-sales-state">Tu perfil no tiene permiso para consultar ventas.</div>:posSalesStatus==='error'?<div className="pos-sales-state" role="alert"><span>No se pudieron cargar las ventas de esta sucursal.</span><button className="button button-outline" type="button" onClick={()=>void refreshPOSDaySales()}>Reintentar</button></div>:salesToday.length===0?<EmptyState icon={Wallet} title="Todavía no hay ventas" text={`Las ventas confirmadas del periodo seleccionado en ${branchName} aparecerán aquí.`}/>:filteredRecentSales.length===0?<div className="pos-sales-state"><span>No hay ventas que coincidan con el filtro actual.</span><button className="button button-outline" type="button" onClick={()=>{setRecentSalesQuery('');setRecentSalesFilter('all');setPosSalesPage(0);}}>Ver todas</button></div>:<div className="activity-list">{filteredRecentSales.map((sale)=><article className="sale-activity" key={sale.id}><div className="sale-row"><span className="sale-icon"><ShoppingCart size={17}/></span><span><b>{sale.customer||sale.description||'Venta'}</b><small>{pendingBalancePaymentBySale[sale.id]?<>Abono pendiente · {sale.code} · {new Date(sale.date).toLocaleDateString('es-EC')}</>:<>{sale.method} · {new Date(sale.date).toLocaleTimeString('es-EC',{hour:'2-digit',minute:'2-digit'})} · {sale.code}</>}</small></span><strong>{formatMoney(sale.adjustedTotal)}</strong></div>{(Number(sale.returnedValue)>0||Number(sale.settledRefund)>0)&&<div className="sale-payment-summary pos-sale-return-summary"><span>Venta original: <b>{formatMoney(sale.total)}</b></span>{Number(sale.returnedValue)>0&&<span>Devoluciones: <b>−{formatMoney(sale.returnedValue)}</b></span>}{Number(sale.settledRefund)>0&&<span>Reembolsado: <b>−{formatMoney(sale.settledRefund)}</b></span>}</div>}<div className="sale-payment-summary"><span>Pagado neto: <b>{formatMoney(sale.paid||0)}</b></span><span className={pendingBalancePaymentBySale[sale.id]?'pos-sale-balance-tag is-due':Number(sale.balance)>0?'pos-sale-balance-tag is-due':'pos-sale-balance-tag is-paid'}>Saldo{pendingBalancePaymentBySale[sale.id]?' consultado':''}: <b>{formatMoney(sale.balance||0)}</b></span>{Number(sale.customerCredit)>0&&<span className="pos-sale-balance-tag is-paid">Saldo a favor: <b>{formatMoney(sale.customerCredit)}</b></span>}{pendingBalancePaymentBySale[sale.id]&&<span className="inventory-status pending">Abono por confirmar</span>}{sale.urgent&&<span className="inventory-status pending">Compra urgente pendiente</span>}</div><div className="pos-sale-card-actions"><button className="button button-outline pos-sale-detail-trigger" type="button" onClick={()=>setDetailTarget({kind:'sale',id:sale.id,code:sale.code})}>Ver ficha completa</button><button className="button button-outline pos-sale-detail-trigger pos-sale-edit-btn" type="button" onClick={()=>setEditingSaleId(sale.id)}><Pencil size={13}/> Editar venta</button>{(Number(sale.balance)>0||pendingBalancePaymentBySale[sale.id])&&<button className="button button-outline pos-sale-detail-trigger" type="button" disabled={!balancePaymentRecoveryReady} onClick={()=>toggleBalancePayment(sale)}>{pendingBalancePaymentBySale[sale.id]?'Reintentar abono pendiente':'Registrar abono'}</button>}{canDeleteSales&&<button className="button button-outline pos-sale-detail-trigger" style={{color:'#dc2626',borderColor:'rgba(239,68,68,0.45)'}} type="button" onClick={()=>setAdminDeleteTarget({kind:'sale',saleId:sale.id,saleCode:sale.code,customerName:sale.customer,total:sale.total,status:sale.status,paymentMethod:sale.method,createdAt:sale.date})}><Trash2 size={13}/> Eliminar</button>}</div>{(Number(sale.balance)>0||pendingBalancePaymentBySale[sale.id])&&paymentTarget===sale.id&&<form className="payment-form" onSubmit={(event)=>registerBalancePayment(event,sale)}>{pendingBalancePaymentBySale[sale.id]&&<p className="pos-calculation-warning" role="status">Este abono conserva el intento original para evitar duplicarlo. Reinténtalo con los mismos datos; no edites el monto, método, referencia ni nota.</p>}
+        {balancePaymentRecoveryMatches&&balancePaymentRecovery.status==='error'&&<div className="pos-sales-state" role="alert">No se puede registrar otro abono hasta resolver la recuperación guardada: {balancePaymentRecovery.error}</div>}{posSalesStatus==='loading'?<div className="pos-sales-state" role="status">Consultando ventas para {branchName}…</div>:posSalesStatus==='restricted'?<div className="pos-sales-state">Tu perfil no tiene permiso para consultar ventas.</div>:posSalesStatus==='error'?<div className="pos-sales-state" role="alert"><span>No se pudieron cargar las ventas de esta sucursal.</span><button className="button button-outline" type="button" onClick={()=>void refreshPOSDaySales()}>Reintentar</button></div>:salesToday.length===0?<EmptyState icon={Wallet} title="Todavía no hay ventas" text={`Las ventas confirmadas del periodo seleccionado en ${branchName} aparecerán aquí.`}/>:filteredRecentSales.length===0?<div className="pos-sales-state"><span>No hay ventas que coincidan con el filtro actual.</span><button className="button button-outline" type="button" onClick={()=>{setRecentSalesQuery('');setRecentSalesFilter('all');setPosSalesPage(0);}}>Ver todas</button></div>:<div className="activity-list">{filteredRecentSales.map((sale)=>{const compact=formatCompactSaleTitle(sale);return <article className="sale-activity pos-sale-card" key={sale.id}><div className="sale-row"><span className="sale-icon"><ShoppingCart size={17}/></span><span><b title={sale.description||sale.customer||'Venta'}>{compact.primaryTitle}</b>{compact.itemsSummary&&<small className="pos-sale-items-summary">{compact.itemsSummary}</small>}<small>{pendingBalancePaymentBySale[sale.id]?<>Abono pendiente · {sale.code} · {new Date(sale.date).toLocaleDateString('es-EC')}</>:<>{sale.method} · {new Date(sale.date).toLocaleTimeString('es-EC',{hour:'2-digit',minute:'2-digit'})} · {sale.code}</>}</small></span><strong>{formatMoney(sale.adjustedTotal)}</strong></div>{(Number(sale.returnedValue)>0||Number(sale.settledRefund)>0)&&<div className="sale-payment-summary pos-sale-return-summary"><span>Venta original: <b>{formatMoney(sale.total)}</b></span>{Number(sale.returnedValue)>0&&<span>Devoluciones: <b>−{formatMoney(sale.returnedValue)}</b></span>}{Number(sale.settledRefund)>0&&<span>Reembolsado: <b>−{formatMoney(sale.settledRefund)}</b></span>}</div>}<div className="sale-payment-summary"><span>Pagado neto: <b>{formatMoney(sale.paid||0)}</b></span><span className={pendingBalancePaymentBySale[sale.id]?'pos-sale-balance-tag is-due':Number(sale.balance)>0?'pos-sale-balance-tag is-due':'pos-sale-balance-tag is-paid'}>Saldo{pendingBalancePaymentBySale[sale.id]?' consultado':''}: <b>{formatMoney(sale.balance||0)}</b></span>{Number(sale.customerCredit)>0&&<span className="pos-sale-balance-tag is-paid">Saldo a favor: <b>{formatMoney(sale.customerCredit)}</b></span>}{pendingBalancePaymentBySale[sale.id]&&<span className="inventory-status pending">Abono por confirmar</span>}{sale.urgent&&<span className="inventory-status pending">Compra urgente pendiente</span>}</div><div className="pos-sale-card-actions"><button className="button button-outline pos-sale-detail-trigger" type="button" onClick={()=>setDetailTarget({kind:'sale',id:sale.id,code:sale.code})}>Ver ficha completa</button><button className="button button-outline pos-sale-detail-trigger pos-sale-edit-btn" type="button" onClick={()=>setEditingSaleId(sale.id)}><Pencil size={13}/> Editar venta</button>{(Number(sale.balance)>0||pendingBalancePaymentBySale[sale.id])&&<button className="button button-outline pos-sale-detail-trigger" type="button" disabled={!balancePaymentRecoveryReady} onClick={()=>toggleBalancePayment(sale)}>{pendingBalancePaymentBySale[sale.id]?'Reintentar abono pendiente':'Registrar abono'}</button>}{canDeleteSales&&<button className="button button-outline pos-sale-detail-trigger" style={{color:'#dc2626',borderColor:'rgba(239,68,68,0.45)'}} type="button" onClick={()=>setAdminDeleteTarget({kind:'sale',saleId:sale.id,saleCode:sale.code,customerName:sale.customer,total:sale.total,status:sale.status,paymentMethod:sale.method,createdAt:sale.date})}><Trash2 size={13}/> Eliminar</button>}</div>{(Number(sale.balance)>0||pendingBalancePaymentBySale[sale.id])&&paymentTarget===sale.id&&<form className="payment-form" onSubmit={(event)=>registerBalancePayment(event,sale)}>{pendingBalancePaymentBySale[sale.id]&&<p className="pos-calculation-warning" role="status">Este abono conserva el intento original para evitar duplicarlo. Reinténtalo con los mismos datos; no edites el monto, método, referencia ni nota.</p>}
           <label>{paymentForm.method==='Efectivo'?'Monto recibido':'Monto aplicado'}<input type="number" min={0.01} max={pendingBalancePaymentBySale[sale.id]?undefined:(paymentForm.method==='Efectivo'?undefined:sale.balance)} step={0.01} required disabled={Boolean(pendingBalancePaymentBySale[sale.id])} value={paymentForm.amount} onChange={(event)=>setPaymentForm({...paymentForm,amount:event.target.value})}/></label>
           {paymentForm.method==='Efectivo'&&<small className="pos-balance-change-preview">{pendingBalancePaymentBySale[sale.id]?<>Se aplicará {formatMoney(pendingBalancePaymentBySale[sale.id].appliedCents/100)} · Vuelto {formatMoney(Math.max(0,pendingBalancePaymentBySale[sale.id].receivedCents-pendingBalancePaymentBySale[sale.id].appliedCents)/100)}</>:<>Se aplicará {formatMoney(Math.min(Number(paymentForm.amount)||0,Number(sale.balance)))} · Vuelto {formatMoney(Math.max(0,(Number(paymentForm.amount)||0)-Number(sale.balance)))}</>}</small>}
           <label>Forma de pago<select disabled={Boolean(pendingBalancePaymentBySale[sale.id])} value={paymentForm.method} onChange={(event)=>setPaymentForm({...paymentForm,method:event.target.value as PendingPOSBalancePayment['method']})}><option>Efectivo</option><option>Transferencia</option><option>Tarjeta</option><option>Otro</option></select></label>
           {(paymentForm.method==='Transferencia'||paymentForm.method==='Tarjeta')&&<label>Referencia (opcional)<input disabled={Boolean(pendingBalancePaymentBySale[sale.id])} value={paymentForm.reference} onChange={(event)=>setPaymentForm({...paymentForm,reference:event.target.value})} placeholder="Código o últimos dígitos"/></label>}
           <label>Nota (opcional)<input disabled={Boolean(pendingBalancePaymentBySale[sale.id])} value={paymentForm.note} onChange={(event)=>setPaymentForm({...paymentForm,note:event.target.value})} placeholder="Detalle del abono"/></label>
           <button className="button button-dark" type="submit" disabled={savingBalancePayment===sale.id||!balancePaymentRecoveryReady}>{savingBalancePayment===sale.id?'Guardando…':pendingBalancePaymentBySale[sale.id]?'Reintentar abono pendiente':'Guardar abono'}</button>
-         </form>}</article>)}</div>}
+         </form>}</article>;})}</div>}
         {posSalesStatus==='ready'&&posSalesHasMore&&<div className="pos-recent-pagination"><span>Mostrando {posSalesPage*40+salesToday.length} de {posSalesSummary.totalCount}</span><button type="button" className="button button-outline" onClick={()=>setPosSalesPage((page)=>page+1)}>Cargar más ventas</button></div>}
       </section>
       <section className="panel pos-quotes-panel" aria-label="Cotizaciones recientes">
