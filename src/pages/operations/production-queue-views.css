@@ -2114,3 +2114,92 @@
     transition: none !important;
   }
 }
+
+/* Coordinator batch & bottleneck radar */
+.coord-batch-bottleneck-panel {
+  border: 1px solid var(--line, #e7e3eb);
+  border-radius: 12px;
+  background: var(--panel, #fff);
+  padding: 10px 14px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.coord-batch-bottleneck-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  list-style: none;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ink, #1f1b24);
+}
+
+.coord-batch-bottleneck-summary::-webkit-details-marker {
+  display: none;
+}
+
+.coord-batch-bottleneck-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.coord-batch-bottleneck-hint {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted, #716b78);
+}
+
+.coord-batch-bottleneck-body {
+  display: grid;
+  gap: 10px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line, #e7e3eb);
+}
+
+.coord-batch-list,
+.coord-bottleneck-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 8px;
+}
+
+.coord-batch-card,
+.coord-bottleneck-card {
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--line, #e7e3eb);
+  background: color-mix(in srgb, var(--ink, #1f1b24) 3%, var(--panel, #fff));
+  font-size: 12px;
+}
+
+.coord-batch-card small,
+.coord-bottleneck-card small {
+  color: var(--muted, #716b78);
+  font-size: 11px;
+}
+
+.coord-bottleneck-card.is-critical {
+  border-color: color-mix(in srgb, #dc2626 45%, var(--line, #e7e3eb));
+}
+
+.coord-bottleneck-card.is-warning {
+  border-color: color-mix(in srgb, #d97706 45%, var(--line, #e7e3eb));
+}
+
+:where([data-theme='dark'], [data-vc-theme='dark'], .work-app.theme-dark) .coord-batch-bottleneck-panel {
+  background: rgba(24, 24, 34, 0.9);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+:where([data-theme='dark'], [data-vc-theme='dark'], .work-app.theme-dark) .coord-batch-bottleneck-summary {
+  color: #f4f4f8;
+}
