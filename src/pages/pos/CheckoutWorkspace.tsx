@@ -4007,19 +4007,26 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
               </div>
             )}
             {!form.quoteId&&(
-              <label className={`pos-invoice-toggle${requiresInvoice?' is-active':''}`}>
-                <input
-                  type="checkbox"
-                  checked={requiresInvoice}
+              <div className="pos-invoice-segmented" role="group" aria-label="Facturación e IVA">
+                <button
+                  type="button"
+                  className={!requiresInvoice ? 'is-active' : ''}
+                  aria-pressed={!requiresInvoice}
                   disabled={pendingSaleRecoveryMode}
-                  onChange={(event)=>setRequiresInvoice(event.target.checked)}
-                />
-                <span className="pos-invoice-toggle-copy">
-                  <b>{requiresInvoice ? 'Con factura' : 'Sin factura'}</b>
-                  <small>{requiresInvoice ? `Incluye IVA (${configuredTaxRate}%)` : 'No cobra IVA · marca si el cliente pide factura'}</small>
-                </span>
-                <span className="pos-invoice-toggle-pill">{requiresInvoice ? `+${configuredTaxRate}%` : '0% IVA'}</span>
-              </label>
+                  onClick={() => setRequiresInvoice(false)}
+                >
+                  Sin factura · 0%
+                </button>
+                <button
+                  type="button"
+                  className={requiresInvoice ? 'is-active is-invoiced' : ''}
+                  aria-pressed={requiresInvoice}
+                  disabled={pendingSaleRecoveryMode}
+                  onClick={() => setRequiresInvoice(true)}
+                >
+                  Con factura · +{configuredTaxRate}% IVA
+                </button>
+              </div>
             )}
             {!form.quoteId&&cart.length>0&&(
               <section className={`pos-discount-editor${discountControlsVisible?' is-open':' is-collapsed'}`} aria-labelledby="pos-discount-title">
