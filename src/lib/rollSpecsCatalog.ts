@@ -57,6 +57,22 @@ export const DEFAULT_ROLL_SPEC_PRESETS: RollSpecPreset[] = [
 
 export const BATCH_COUNT_QUICK_OPTIONS = [1, 5, 10, 20, 30] as const;
 
+export const PRINTING_AREA_LABEL = 'Área de Impresión';
+
+export function getCompatibleMachinesForRoll(
+  widthCm: number | null | undefined,
+  availableMachines: readonly string[],
+): string[] {
+  const machines = availableMachines.filter((name) => Boolean(String(name || '').trim()));
+  if (machines.length === 0) return [];
+  const width = Number(widthCm);
+  if (Number.isFinite(width) && width >= 200) {
+    const wideMatches = machines.filter((name) => /3\.?20|320|gran formato|lona/i.test(name));
+    return wideMatches.length > 0 ? wideMatches : machines;
+  }
+  return machines;
+}
+
 const normalizeName = (value: unknown) =>
   String(value || '')
     .toLowerCase()

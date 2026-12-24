@@ -430,6 +430,12 @@ export function InventoryLiveInkMonitor({
   areas = [],
 }: InventoryLiveInkMonitorProps) {
   const { user, allowedBranchIds } = useAuth();
+  const autoOperatorName = useMemo(() => {
+    const meta = user?.user_metadata as Record<string, unknown> | undefined;
+    const fullName = typeof meta?.full_name === 'string' ? meta.full_name.trim() : '';
+    const name = typeof meta?.name === 'string' ? meta.name.trim() : '';
+    return fullName || name || user?.email?.trim() || operatorDefaultName.trim() || 'Usuario autenticado';
+  }, [user, operatorDefaultName]);
   const [loadError, setLoadError] = useState('');
   const [printerSaving, setPrinterSaving] = useState(false);
   const [quickEntryRequestId, setQuickEntryRequestId] = useState('');
@@ -729,7 +735,7 @@ export function InventoryLiveInkMonitor({
         ...ink,
         remaining_percent: percent,
         status: getInkLevelStatus(percent),
-        operator_name: operatorDefaultName || ink.operator_name || 'Operario de taller',
+        operator_name: autoOperatorName,
         last_measured_at: now,
       };
     }));
@@ -747,7 +753,7 @@ export function InventoryLiveInkMonitor({
       const { error } = await supabase.rpc('record_ink_daily_percent', {
         p_ink_id: ink.id,
         p_percent: newPercent,
-        p_operator: operatorDefaultName || ink.operator_name || 'Operario de taller',
+        p_operator: autoOperatorName,
         p_notes: `Medición de tinta: ${newPercent}%`,
       });
       if (error) throw error;
@@ -775,7 +781,7 @@ export function InventoryLiveInkMonitor({
       const { data, error } = await supabase.rpc('refill_active_ink', {
         p_ink_id: ink.id,
         p_consume_warehouse_bottle: consumeWarehouse,
-        p_operator: operatorDefaultName || ink.operator_name || 'Operario de taller',
+        p_operator: autoOperatorName,
         p_notes: 'Tanque rellenado al 100%',
       });
       if (error) throw error;
@@ -875,7 +881,7 @@ export function InventoryLiveInkMonitor({
     try {
       const { error } = await supabase.rpc('batch_record_machine_inks', {
         p_updates: changed.map(([id, percent]) => ({ id, percent })),
-        p_operator: operatorDefaultName || 'Operario de taller',
+        p_operator: autoOperatorName,
         p_notes: `Medición por máquina: ${batchMachine}`,
       });
       if (error) throw error;
@@ -948,7 +954,7 @@ export function InventoryLiveInkMonitor({
         ink_type: createForm.inkType,
         tank_capacity_ml: ch.capacityMl || createForm.defaultCapacityMl || 1000,
         remaining_percent: ch.initialPercent,
-        operator_name: operatorDefaultName || 'Taller',
+        operator_name: autoOperatorName,
         notes: createForm.notes.trim() || `Instalado en ${machineName}`,
         status: getInkLevelStatus(ch.initialPercent),
         last_measured_at: new Date().toISOString(),
@@ -1051,7 +1057,7 @@ export function InventoryLiveInkMonitor({
           tank_capacity_ml: channel.capacityMl,
           variant_id: channel.variantId || null,
           remaining_percent: channel.initialPercent,
-          operator_name: operatorDefaultName || 'Taller',
+          operator_name: autoOperatorName,
         })),
         p_removed_ids: removedIds,
       });
@@ -2801,7 +2807,7 @@ export function InventoryLiveInkMonitor({
                     const time = new Date().toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit' });
                     setMachineNozzleCheck((prev) => ({
                       ...prev,
-                      [`${currentBranchId}:${nozzleCheckModalMachine}`]: { status: 'ok', time, operator: operatorDefaultName || 'Taller' },
+                      [`${currentBranchId}:${nozzleCheckModalMachine}`]: { status: 'ok', time, operator: autoOperatorName },
                     }));
                     onNotice?.(`Test de inyectores para “${nozzleCheckModalMachine}”: 100% OK.`);
                     setNozzleCheckModalMachine(null);
@@ -2820,7 +2826,7 @@ export function InventoryLiveInkMonitor({
                     const time = new Date().toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit' });
                     setMachineNozzleCheck((prev) => ({
                       ...prev,
-                      [`${currentBranchId}:${nozzleCheckModalMachine}`]: { status: 'warning', time, operator: operatorDefaultName || 'Taller' },
+                      [`${currentBranchId}:${nozzleCheckModalMachine}`]: { status: 'warning', time, operator: autoOperatorName },
                     }));
                     onNotice?.(
                       `Test de inyectores para “${nozzleCheckModalMachine}”: Desvíos leves (Limpieza cabezal recomendada).`
@@ -2841,7 +2847,7 @@ export function InventoryLiveInkMonitor({
                     const time = new Date().toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit' });
                     setMachineNozzleCheck((prev) => ({
                       ...prev,
-                      [`${currentBranchId}:${nozzleCheckModalMachine}`]: { status: 'error', time, operator: operatorDefaultName || 'Taller' },
+                      [`${currentBranchId}:${nozzleCheckModalMachine}`]: { status: 'error', time, operator: autoOperatorName },
                     }));
                     onNotice?.(
                       `Test de inyectores para “${nozzleCheckModalMachine}”: Inyectores tapados (Limpieza profunda / Flush).`

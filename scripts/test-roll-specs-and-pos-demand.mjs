@@ -5,6 +5,7 @@ import {
   computePrintableWidthCm,
   DEFAULT_ROLL_SPEC_PRESETS,
   formatRollDisplaySpec,
+  getCompatibleMachinesForRoll,
   summarizePOSMaterialDemandM2,
 } from '../src/lib/rollSpecsCatalog.ts';
 
@@ -66,4 +67,24 @@ test('POS no bloquea por ancho de rollo sin confirmar y movimientos no piden Res
   const modal = await readFile(new URL('../src/components/InventoryMovementModal.tsx', import.meta.url), 'utf8');
   assert.equal(modal.includes('ACTOR_PRESETS'), false);
   assert.match(modal, /registrado automáticamente a nombre de/);
+});
+
+test('getCompatibleMachinesForRoll filtra máquinas de 3.20m para lonas anchas y permite todas para angostos', () => {
+  const machines = ['Plotter Gran Formato 3.20m', 'Plotter Roland 1.60m', 'Plotter EcoSolvente 1.60m'];
+  const wide = getCompatibleMachinesForRoll(320, machines);
+  assert.deepEqual(wide, ['Plotter Gran Formato 3.20m']);
+
+  const narrow = getCompatibleMachinesForRoll(106, machines);
+  assert.equal(narrow.length, 3);
+});
+
+test('RollInspectorPanel siempre abre como Sheet flotante e InventoryRollBook incluye slider inline y envío a impresión', async () => {
+  const inspector = await readFile(new URL('../src/components/inventory/rolls/RollInspectorPanel.tsx', import.meta.url), 'utf8');
+  assert.equal(inspector.includes('roll-inspector--desktop'), false);
+  assert.match(inspector, /<Sheet/);
+
+  const rollBook = await readFile(new URL('../src/components/InventoryRollBook.tsx', import.meta.url), 'utf8');
+  assert.match(rollBook, /type="range"/);
+  assert.match(rollBook, /Enviar a Impresión/);
+  assert.match(rollBook, /PRINTING_AREA_LABEL/);
 });

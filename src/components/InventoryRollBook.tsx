@@ -49,7 +49,9 @@ import {
   BATCH_COUNT_QUICK_OPTIONS,
   DEFAULT_ROLL_SPEC_PRESETS,
   formatRollDisplaySpec,
+  getCompatibleMachinesForRoll,
   mapDbPresetRow,
+  PRINTING_AREA_LABEL,
   type RollSpecPreset,
 } from '../lib/rollSpecsCatalog';
 
@@ -190,6 +192,7 @@ export function InventoryRollBook({
 
   // Unified Inspector state
   const [inspectedRollId, setInspectedRollId] = useState<string | null>(null);
+  const [draftPercentByRoll, setDraftPercentByRoll] = useState<Record<string, number>>({});
   const [inspectorTab, setInspectorTab] = useState<RollInspectorTab>('config');
   const [historyRows, setHistoryRows] = useState<RollLogRecord[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
@@ -767,7 +770,7 @@ export function InventoryRollBook({
         p_remaining_m: null,
         p_remaining_percent: clamped,
         p_reason: `Ajuste rápido en vivo: ${clamped}%`,
-        p_operator: operatorDefaultName || roll.operator_name || 'Taller',
+        p_operator: autoOperatorName,
         p_work_reference: '',
       });
       if (error) throw error;
@@ -775,6 +778,11 @@ export function InventoryRollBook({
       await onRefreshInventory?.();
       if (inspectedRollId === roll.id) void loadHistory(roll);
       const estMeters = computeMetersForPercent(roll.standard_length_m, clamped);
+      setDraftPercentByRoll((current) => {
+        const next = { ...current };
+        delete next[roll.id];
+        return next;
+      });
       onNotice?.(
         `Rollo “${roll.material_name}” ajustado al ${clamped}% (~${formatNumber(estMeters ?? 0, 2)} m estimados).`
       );
@@ -795,7 +803,7 @@ export function InventoryRollBook({
         p_remaining_m: nextMeters,
         p_remaining_percent: null,
         p_reason: label,
-        p_operator: operatorDefaultName || roll.operator_name || 'Taller',
+        p_operator: autoOperatorName,
         p_work_reference: '',
       });
       if (error) throw error;
@@ -823,7 +831,7 @@ export function InventoryRollBook({
         p_remaining_m: payload.meters,
         p_remaining_percent: null,
         p_reason: payload.reason,
-        p_operator: operatorDefaultName || roll.operator_name || 'Taller',
+        p_operator: autoOperatorName,
         p_work_reference: payload.workReference,
       });
       if (error) throw error;
@@ -851,7 +859,7 @@ export function InventoryRollBook({
       destination === 'machine'
         ? `Carga directa a ${machine} para producción`
         : 'Retorno de rollo a bodega tras producción';
-    const operator = operatorDefaultName || roll.operator_name || 'Taller';
+    const operator = autoOperatorName;
 
     try {
       const { error } = await supabase.rpc('move_inventory_roll', {
@@ -908,7 +916,7 @@ export function InventoryRollBook({
         p_clear_standard_length: payload.clearStandardLength,
         p_location_code: payload.locationCode,
         p_notes: payload.notes,
-        p_operator: operatorDefaultName || roll.operator_name || 'Taller',
+        p_operator: autoOperatorName,
         p_reason: payload.reason,
       });
       if (error) throw error;
@@ -945,7 +953,7 @@ export function InventoryRollBook({
         p_roll_id: roll.id,
         p_consume_warehouse_roll: false,
         p_new_tag: '',
-        p_operator: operatorDefaultName || roll.operator_name || 'Taller',
+        p_operator: autoOperatorName,
         p_notes: 'Intercambio físico de rollos: usado a bodega y nuevo a máquina',
       });
       if (error) throw error;
@@ -1423,7 +1431,9 @@ export function InventoryRollBook({
                         <span className={`roll-book__location ${roll.roll_state}`}>
                           <span className="roll-book__location-pulse" aria-hidden="true" />
                           {roll.roll_state === 'machine'
-                            ? `En máquina: ${roll.machine_name || 'Plotter'}`
+                            ? (roll.machine_name === PRINTING_AREA_LABEL
+                              ? PRINTING_AREA_LABEL
+                              : `En máquina: ${roll.machine_name || 'Plotter'}`)
                             : `En bodega · ${roll.location_code}`}
                         </span>
 
@@ -1542,6 +1552,97 @@ export function InventoryRollBook({
                         {roll.operator_name && <span>Por {roll.operator_name}</span>}
                       </div>
 
+                      {/* Direct inline percentage slider + 1-click print dispatch */}
+                      {canEditBranch(roll.branch_id) && baseMetrics.nominalM && baseMetrics.nominalM > 0 && (() => {
+                        const savedPct = displayPercent !== null ? Math.round(displayPercent) : 0;
+                        const draftPct = draftPercentByRoll[roll.id] ?? savedPct;
+                        const isDirty = Math.abs(draftPct - savedPct) >= 1;
+                        const draftMeters = computeMetersForPercent(baseMetrics.nominalM, draftPct) ?? 0;
+                        const compatibleMachines = getCompatibleMachinesForRoll(baseMetrics.widthCm, availableMachineNames);
+                        return (
+                          <div className="roll-inline-controls" aria-label={`Control rápido de ${roll.material_name}`}>
+                            <div className="roll-inline-slider-head">
+                              <label htmlFor={`roll-slider-${roll.id}`}>Restante del rollo</label>
+                              <strong className="tabular-num">{draftPct}% · {formatNumber(draftMeters, 1)} m</strong>
+                            </div>
+                            <input
+                              id={`roll-slider-${roll.id}`}
+                              type="range"
+                              min={0}
+                              max={100}
+                              step={5}
+                              value={draftPct}
+                              disabled={Boolean(busy)}
+                              className="roll-inline-slider"
+                              onChange={(event) => {
+                                const nextVal = Number(event.target.value);
+                                setDraftPercentByRoll((current) => ({ ...current, [roll.id]: nextVal }));
+                              }}
+                            />
+                            <div className="roll-inline-pct-row">
+                              <div className="roll-inline-pct-chips" role="group" aria-label="Porcentajes rápidos">
+                                {[100, 75, 50, 25, 10, 0].map((pct) => (
+                                  <button
+                                    key={pct}
+                                    type="button"
+                                    disabled={Boolean(busy)}
+                                    className={`roll-inline-pct-chip${draftPct === pct ? ' is-active' : ''}`}
+                                    onClick={() => setDraftPercentByRoll((current) => ({ ...current, [roll.id]: pct }))}
+                                  >
+                                    {pct}%
+                                  </button>
+                                ))}
+                              </div>
+                              {isDirty && (
+                                <button
+                                  type="button"
+                                  className="roll-book__inspect-btn is-primary"
+                                  disabled={Boolean(busy)}
+                                  onClick={() => void applyQuickPercent(roll, draftPct)}
+                                >
+                                  Guardar {draftPct}%
+                                </button>
+                              )}
+                            </div>
+                            <div className="roll-inline-dispatch">
+                              {roll.roll_state === 'bodega' ? (
+                                <button
+                                  type="button"
+                                  className="roll-book__inspect-btn is-primary roll-dispatch-btn"
+                                  disabled={Boolean(busy) || tier === 'exhausted'}
+                                  onClick={() => void quickMoveRoll(roll, 'machine', PRINTING_AREA_LABEL)}
+                                >
+                                  Enviar a Impresión
+                                </button>
+                              ) : (
+                                <>
+                                  <select
+                                    className="roll-machine-select"
+                                    aria-label={`Máquina asignada para ${roll.material_name}`}
+                                    disabled={Boolean(busy)}
+                                    value={roll.machine_name || PRINTING_AREA_LABEL}
+                                    onChange={(event) => void quickMoveRoll(roll, 'machine', event.target.value)}
+                                  >
+                                    <option value={PRINTING_AREA_LABEL}>Área de Impresión (sin montar)</option>
+                                    {compatibleMachines.map((machine) => (
+                                      <option key={machine} value={machine}>{machine}</option>
+                                    ))}
+                                  </select>
+                                  <button
+                                    type="button"
+                                    className="roll-book__inspect-btn"
+                                    disabled={Boolean(busy)}
+                                    onClick={() => void quickMoveRoll(roll, 'bodega')}
+                                  >
+                                    <Warehouse size={14} aria-hidden="true" /> Devolver a bodega
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })()}
+
                       <div className="roll-book__card-actions-foot">
                         {canEditBranch(roll.branch_id) && (
                           <>
@@ -1594,7 +1695,98 @@ export function InventoryRollBook({
                       {canEditBranch(roll.branch_id) && (tier !== 'exhausted' || replacements.length > 0 && roll.roll_state === 'machine') && (
                         <details className="roll-book__disclosure roll-book__card-more">
                           <summary>Más acciones</summary>
-                          <div className="roll-book__card-actions-foot">
+                          {/* Direct inline percentage slider + 1-click print dispatch */}
+                      {canEditBranch(roll.branch_id) && baseMetrics.nominalM && baseMetrics.nominalM > 0 && (() => {
+                        const savedPct = displayPercent !== null ? Math.round(displayPercent) : 0;
+                        const draftPct = draftPercentByRoll[roll.id] ?? savedPct;
+                        const isDirty = Math.abs(draftPct - savedPct) >= 1;
+                        const draftMeters = computeMetersForPercent(baseMetrics.nominalM, draftPct) ?? 0;
+                        const compatibleMachines = getCompatibleMachinesForRoll(baseMetrics.widthCm, availableMachineNames);
+                        return (
+                          <div className="roll-inline-controls" aria-label={`Control rápido de ${roll.material_name}`}>
+                            <div className="roll-inline-slider-head">
+                              <label htmlFor={`roll-slider-${roll.id}`}>Restante del rollo</label>
+                              <strong className="tabular-num">{draftPct}% · {formatNumber(draftMeters, 1)} m</strong>
+                            </div>
+                            <input
+                              id={`roll-slider-${roll.id}`}
+                              type="range"
+                              min={0}
+                              max={100}
+                              step={5}
+                              value={draftPct}
+                              disabled={Boolean(busy)}
+                              className="roll-inline-slider"
+                              onChange={(event) => {
+                                const nextVal = Number(event.target.value);
+                                setDraftPercentByRoll((current) => ({ ...current, [roll.id]: nextVal }));
+                              }}
+                            />
+                            <div className="roll-inline-pct-row">
+                              <div className="roll-inline-pct-chips" role="group" aria-label="Porcentajes rápidos">
+                                {[100, 75, 50, 25, 10, 0].map((pct) => (
+                                  <button
+                                    key={pct}
+                                    type="button"
+                                    disabled={Boolean(busy)}
+                                    className={`roll-inline-pct-chip${draftPct === pct ? ' is-active' : ''}`}
+                                    onClick={() => setDraftPercentByRoll((current) => ({ ...current, [roll.id]: pct }))}
+                                  >
+                                    {pct}%
+                                  </button>
+                                ))}
+                              </div>
+                              {isDirty && (
+                                <button
+                                  type="button"
+                                  className="roll-book__inspect-btn is-primary"
+                                  disabled={Boolean(busy)}
+                                  onClick={() => void applyQuickPercent(roll, draftPct)}
+                                >
+                                  Guardar {draftPct}%
+                                </button>
+                              )}
+                            </div>
+                            <div className="roll-inline-dispatch">
+                              {roll.roll_state === 'bodega' ? (
+                                <button
+                                  type="button"
+                                  className="roll-book__inspect-btn is-primary roll-dispatch-btn"
+                                  disabled={Boolean(busy) || tier === 'exhausted'}
+                                  onClick={() => void quickMoveRoll(roll, 'machine', PRINTING_AREA_LABEL)}
+                                >
+                                  Enviar a Impresión
+                                </button>
+                              ) : (
+                                <>
+                                  <select
+                                    className="roll-machine-select"
+                                    aria-label={`Máquina asignada para ${roll.material_name}`}
+                                    disabled={Boolean(busy)}
+                                    value={roll.machine_name || PRINTING_AREA_LABEL}
+                                    onChange={(event) => void quickMoveRoll(roll, 'machine', event.target.value)}
+                                  >
+                                    <option value={PRINTING_AREA_LABEL}>Área de Impresión (sin montar)</option>
+                                    {compatibleMachines.map((machine) => (
+                                      <option key={machine} value={machine}>{machine}</option>
+                                    ))}
+                                  </select>
+                                  <button
+                                    type="button"
+                                    className="roll-book__inspect-btn"
+                                    disabled={Boolean(busy)}
+                                    onClick={() => void quickMoveRoll(roll, 'bodega')}
+                                  >
+                                    <Warehouse size={14} aria-hidden="true" /> Devolver a bodega
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })()}
+
+                      <div className="roll-book__card-actions-foot">
                             {tier !== 'exhausted' && (
                               <button
                                 type="button"

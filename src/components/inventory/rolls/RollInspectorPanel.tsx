@@ -1172,51 +1172,20 @@ export function RollInspectorPanel({
     );
   }
 
-  if (viewportMode === 'tablet') {
-    return (
-      <Sheet
-        open={open}
-        onOpenChange={(nextOpen) => {
-          if (!nextOpen) onClose();
-        }}
-        eyebrow={`${familyMeta.shortTag} · ${roll.roll_tag || 'Sin lote'}`}
-        title={roll.material_name}
-        description={`${branchName} · ${roll.location_code}`}
-        icon={<Settings2 size={18} />}
-        size="md"
-        className="roll-inspector-sheet"
-      >
-        <div className="roll-inspector roll-inspector--sheet">{inspectorBody}</div>
-      </Sheet>
-    );
-  }
-
   return (
-    <aside
-      className="roll-inspector roll-inspector--desktop vc-glass-blur"
-      aria-label={`Inspector y configuración de ${roll.material_name}`}
+    <Sheet
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) onClose();
+      }}
+      eyebrow={`${familyMeta.shortTag} · ${roll.roll_tag || 'Sin lote'}`}
+      title={roll.material_name}
+      description={`${branchName} · ${roll.location_code}`}
+      icon={<Settings2 size={18} />}
+      size="md"
+      className="roll-inspector-sheet"
     >
-      <div className="roll-inspector__head">
-        <div className="roll-inspector__head-title">
-          <span className="roll-inspector__eyebrow">
-            {familyMeta.shortTag} · {roll.roll_tag || 'Sin lote'}
-          </span>
-          <h3 className="roll-inspector__title">{roll.material_name}</h3>
-          <p className="roll-inspector__subtitle">
-            <MapPin size={12} aria-hidden="true" /> {branchName} · {roll.location_code}
-          </p>
-        </div>
-        <button
-          type="button"
-          className="roll-inspector__close-btn"
-          onClick={onClose}
-          aria-label="Cerrar inspector de rollo"
-          title="Cerrar inspector (Esc)"
-        >
-          <X size={16} aria-hidden="true" />
-        </button>
-      </div>
-      <div className="roll-inspector__scroll">{inspectorBody}</div>
-    </aside>
+      <div className="roll-inspector roll-inspector--sheet">{inspectorBody}</div>
+    </Sheet>
   );
 }
