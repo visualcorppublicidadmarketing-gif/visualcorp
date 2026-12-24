@@ -68,7 +68,6 @@ const REASON_PRESETS: Record<string, string[]> = {
   transferencia: ['Reubicación por producción', 'Solicitud de sucursal', 'Equilibrio de stock'],
 };
 
-const ACTOR_PRESETS = ['Esteban', 'Taller', 'Impresión', 'Sublimación', 'Diseño', 'Recepción'];
 const MAX_EXPRESS_QUANTITY = 99_999_999_999.999;
 
 export function InventoryMovementModal({
@@ -690,35 +689,12 @@ export function InventoryMovementModal({
             </div>
           )}
 
-          {/* Count authorship comes from the authenticated Supabase user. */}
-          {isExpress ? null : isCount ? (
+          {/* Authorship always comes from the authenticated Supabase user and timestamp. */}
+          {isExpress ? null : (
             <p className="inventory-movement-actor-auto" role="status">
-              Conteo registrado automáticamente a nombre de <strong>{currentUserLabel}</strong>.
+              {isCount ? 'Conteo' : 'Movimiento'} registrado automáticamente a nombre de{' '}
+              <strong>{currentUserLabel}</strong> · fecha y hora del sistema.
             </p>
-          ) : (
-            <div className="inventory-movement-field">
-              <label>
-                Responsable
-                <input
-                  required
-                  value={movement.actor}
-                  onChange={(e) => onChange({ ...movement, actor: e.target.value })}
-                  placeholder="Quién entrega o utiliza"
-                />
-              </label>
-              <div className="inventory-movement-chips" aria-label="Responsables frecuentes">
-                {ACTOR_PRESETS.map((name) => (
-                  <button
-                    key={name}
-                    type="button"
-                    className={`inventory-chip ${movement.actor === name ? 'is-selected' : ''}`}
-                    onClick={() => onChange({ ...movement, actor: name })}
-                  >
-                    {name}
-                  </button>
-                ))}
-              </div>
-            </div>
           )}
 
           {isExpress ? (
