@@ -91,10 +91,10 @@ const stablePOSJson = (value: unknown): string => {
 const pluralizePOSUnit = (unit:string) => /^(?:m|mm|cm|km|m2|m²|cm2|cm²|m3|m³|cm3|cm³|kg|g|mg|l|lt|ml|hz)$/i.test(unit.trim())||/s$/i.test(unit)||/[^\p{L}]$/u.test(unit) ? unit : /[aeiouáéó]$/i.test(unit) ? `${unit}s` : `${unit}es`;
 const isPOSServiceProduct = (product:any) => product?.productKind==='service'||String(product?.productType||'').trim().toLocaleLowerCase('es')==='service';
 const catalogContexts = [
-  { kind: 'product', mode: 'quantity', label: 'Productos por cantidad' },
-  { kind: 'product', mode: 'area', label: 'Productos por m²' },
-  { kind: 'service', mode: 'quantity', label: 'Servicios por cantidad' },
-  { kind: 'service', mode: 'area', label: 'Servicios por m²' },
+  { kind: 'product', mode: 'quantity', label: 'Prod. unid.' },
+  { kind: 'product', mode: 'area', label: 'Prod. m²' },
+  { kind: 'service', mode: 'quantity', label: 'Serv. unid.' },
+  { kind: 'service', mode: 'area', label: 'Serv. m²' },
 ] as const;
 const POS_WORK_AREA_OPTIONS = [
   { key: 'design', label: 'Diseño', code: 'DIS' },
@@ -3727,10 +3727,10 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
           <section className="pos-cart-builder" aria-label="Agregar artículos">
             <div className="pos-cart-builder-heading"><span className="eyebrow">CATÁLOGO Y CONCEPTOS CONECTADOS</span><span>Precios en USD · {requiresInvoice?`Con factura (+IVA ${configuredTaxRate}%)`:'Sin factura (sin IVA)'}</span></div>
             <div className="pos-entry-kind" role="group" aria-label="Tipo de artículo que deseas añadir">
-              <button type="button" className={cartEntryType==='catalog'?'is-active':''} aria-pressed={cartEntryType==='catalog'} onClick={()=>{setCartEntryType('catalog');setCartProductId('');setCartUnitPrice('');setCartCustomUnitPrice('');}}><Package size={15}/> Añadir producto del catálogo</button>
-              <button type="button" className={cartEntryType==='custom-quantity'?'is-active':''} aria-pressed={cartEntryType==='custom-quantity'} onClick={()=>{setCartEntryType('custom-quantity');setCartMode('quantity');setCartProductId('');setCartUnitPrice('');setCartCustomUnitPrice('');}}><Plus size={15}/> Añadir concepto libre (unidad)</button>
-              <button type="button" className={cartEntryType==='custom-area'?'is-active':''} aria-pressed={cartEntryType==='custom-area'} onClick={()=>{setCartEntryType('custom-area');setCartMode('area');setCartProductId('');setCartUnitPrice('');setCartCustomUnitPrice('');}}><Ruler size={15}/> Añadir concepto libre por medidas (m²)</button>
-              <button type="button" className={showLabelStudio?'is-active':''} onClick={()=>setShowLabelStudio(true)}><Tag size={15}/> Etiquetas y planchas</button>
+              <button type="button" title="Añadir producto del catálogo" className={cartEntryType==='catalog'?'is-active':''} aria-pressed={cartEntryType==='catalog'} onClick={()=>{setCartEntryType('catalog');setCartProductId('');setCartUnitPrice('');setCartCustomUnitPrice('');}}><Package size={14}/> Catálogo</button>
+              <button type="button" title="Añadir concepto libre por unidad" className={cartEntryType==='custom-quantity'?'is-active':''} aria-pressed={cartEntryType==='custom-quantity'} onClick={()=>{setCartEntryType('custom-quantity');setCartMode('quantity');setCartProductId('');setCartUnitPrice('');setCartCustomUnitPrice('');}}><Plus size={14}/> Libre (unid.)</button>
+              <button type="button" title="Añadir concepto libre por medidas (m²)" className={cartEntryType==='custom-area'?'is-active':''} aria-pressed={cartEntryType==='custom-area'} onClick={()=>{setCartEntryType('custom-area');setCartMode('area');setCartProductId('');setCartUnitPrice('');setCartCustomUnitPrice('');}}><Ruler size={14}/> Libre (m²)</button>
+              <button type="button" title="Estudio de etiquetas y planchas" className={showLabelStudio?'is-active':''} onClick={()=>setShowLabelStudio(true)}><Tag size={14}/> Etiquetas</button>
             </div>
             {cartEntryType!=='catalog'&&<p className="pos-entry-kind-note">Concepto manual · no descuenta inventario · precio confirmado por el asesor.</p>}
             {cartEntryType==='catalog'&&<>
@@ -3739,8 +3739,9 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
                 onClick={()=>changeCatalogContext('all')}>Todo ({data.catalog.length})</button>
               {catalogContexts.map(({kind,mode,label},index)=>{
                 const selected=!catalogSearchAll&&catalogKind===kind&&cartMode===mode;
+                if(!catalogContextCounts[index]&&!selected) return null;
                 return <button key={`${kind}:${mode}`} type="button" className={selected?'active':''}
-                  aria-pressed={selected} disabled={!catalogContextCounts[index]&&!selected}
+                  aria-pressed={selected}
                   onClick={()=>changeCatalogContext(kind,mode)}>{label} ({catalogContextCounts[index]})</button>;
               })}
             </div>
