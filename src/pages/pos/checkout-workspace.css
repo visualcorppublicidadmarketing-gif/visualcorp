@@ -3181,3 +3181,33 @@
     contain-intrinsic-size: auto 96px;
   }
 }
+
+/* Compact entry-kind buttons and catalog context tabs (single clean row). */
+.work-app .pos-entry-kind {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.work-app .pos-entry-kind button {
+  min-height: 34px;
+  padding: 5px 11px;
+  font-size: 12px;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.work-app .pos-catalog-contexts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+}
+
+.work-app .pos-catalog-contexts button {
+  flex: 0 1 auto;
+  min-height: 32px;
+  padding: 4px 10px;
+  font-size: 12px;
+  white-space: nowrap;
+}
