@@ -228,7 +228,7 @@ export function RichTextEditor({
   const toolbarState = useEditorState({
     editor,
     selector: ({ editor: currentEditor }) => {
-      if (!currentEditor || !currentEditor.isInitialized || currentEditor.isDestroyed) return null;
+      if (!currentEditor || currentEditor.isDestroyed) return null;
       const paragraphAttributes = currentEditor.getAttributes('paragraph');
       const headingAttributes = currentEditor.getAttributes('heading');
       const listAttributes = currentEditor.getAttributes('orderedList');
@@ -275,7 +275,7 @@ export function RichTextEditor({
 
   useEffect(() => {
     const safeValue = sanitizeRichTextHtml(value);
-    if (editor && editor.isInitialized && !editor.isDestroyed && !editor.isFocused && safeValue !== editor.getHTML()) {
+    if (editor && !editor.isDestroyed && !editor.isFocused && safeValue !== editor.getHTML()) {
       editor.commands.setContent(safeValue, { emitUpdate: false });
     }
   }, [value, editor]);
