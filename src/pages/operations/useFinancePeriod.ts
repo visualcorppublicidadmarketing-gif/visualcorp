@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { supabase } from '../../lib/supabaseClient';
+import { useAuth } from '../../auth/AuthProvider';
 import { reportAdvisorId } from '../../lib/financeAdvisorPrivacy';
 import { businessDayBoundary } from './weeklyFinanceSummaryModel';
 
@@ -59,6 +60,10 @@ type FinancePeriodOptions = {
 export function useFinancePeriod({
   organizationId, start, end, branchFilter, canSeeRefunds, canSeeTeam, scope,
 }: FinancePeriodOptions) {
+  const { user, roles } = useAuth();
+  const selfId = user?.id;
+  const selfName = user?.user_metadata?.full_name || user?.user_metadata?.name || user?.email || 'Mi cuenta';
+  const selfRole = roles[0] || '';
   const instanceId = useId();
   const [reloadCount, setReloadCount] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -177,7 +182,11 @@ export function useFinancePeriod({
         extraSaleRows.flat().forEach((sale: SaleRow) => knownSales.set(sale.id, sale));
 
         if (!active) return;
-        const visibleAdvisors = new Set<string>((teamResult.data || []).map((member: any) => member.user_id));
+        const team = teamResult.data || [];
+        const self = selfId && !team.some((member: any) => member.user_id === selfId)
+          ? [{ user_id: selfId, full_name: selfName, active: true, role: selfRole }] : [];
+        const roster = [...team, ...self];
+        const visibleAdvisors = new Set<string>(roster.map((member: any) => member.user_id));
         const redact = (sale: SaleRow): SaleRow => ({ ...sale, advisor_id: sale.advisor_id ? reportAdvisorId(sale.advisor_id, visibleAdvisors) : null });
         setSnapshot({
           sales: (sales as SaleRow[]).map(redact),
@@ -185,7 +194,7 @@ export function useFinancePeriod({
           refunds: refunds as RefundRow[],
           saleContext: [...knownSales.values()].map(redact),
           branches: branchesResult.data || [],
-          team: teamResult.data || [],
+          team: roster,
         });
         if (teamResult.error) {
           setRosterError('No se pudo cargar el directorio completo de asesoras. Los movimientos sin identidad visible se conservan en los totales.');
@@ -201,7 +210,7 @@ export function useFinancePeriod({
     };
     void load();
     return () => { active = false; };
-  }, [organizationId, start, end, branchFilter, reloadCount, canSeeRefunds, canSeeTeam]);
+  }, [organizationId, start, end, branchFilter, reloadCount, canSeeRefunds, canSeeTeam, selfId, selfName, selfRole]);
 
   return { snapshot, loading, error, rosterError, refresh: () => setReloadCount((value) => value + 1) };
 }
