@@ -16,7 +16,6 @@ import {
   type ArtQueueLike,
   buildWhatsAppReadyUrl,
   computeItemSqm,
-  matchProductionJobsWithArtQueue,
 } from '../../features/tools/printer-remote/fleetProductionIntel';
 import './area-automation-bar.css';
 
@@ -79,16 +78,27 @@ export function useLinkedArtQueue(
 
   const matchedByJob = useMemo(() => {
     if (!jobs.length || !artRows.length) return {};
-    return matchProductionJobsWithArtQueue(
-      jobs.map((j) => ({
-        id: j.id,
-        job_code: j.sale_code ?? j.order_code ?? null,
-        order_code: j.sale_code ?? j.order_code ?? null,
-        title: j.title ?? null,
-        customer_name: j.customer_name ?? null,
-      })),
-      artRows,
-    );
+    // RIP data is displayed as part of the order, so require an explicit,
+    // unambiguous order code instead of matching generic product names.
+    const jobsByCode = new Map<string, number>();
+    for (const job of jobs) {
+      const code = String(job.sale_code ?? job.order_code ?? '').trim().toLowerCase();
+      if (code) jobsByCode.set(code, (jobsByCode.get(code) || 0) + 1);
+    }
+    const matches: Record<string, LinkedArtRow> = {};
+    for (const job of jobs) {
+      const code = String(job.sale_code ?? job.order_code ?? '').trim().toLowerCase();
+      if (!code || jobsByCode.get(code) !== 1) continue;
+      const suffix = code.split('-').pop() || '';
+      const candidates = artRows.filter((art) => {
+        const artCode = String(art.order_code || '').trim().toLowerCase();
+        const file = String(art.file_name || '').trim().toLowerCase();
+        return artCode === code || (suffix.length >= 6 && (artCode === suffix || file.includes(`(${suffix})`)));
+      });
+      if (candidates.length !== 1) continue;
+      matches[job.id] = candidates[0];
+    }
+    return matches;
   }, [jobs, artRows]);
 
   useEffect(() => {
