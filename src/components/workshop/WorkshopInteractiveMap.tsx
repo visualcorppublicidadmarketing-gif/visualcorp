@@ -1,3 +1,4 @@
+import { parseWorkOrderTitle } from '../../lib/productionJobMediaModel';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AttributionControl,
@@ -112,7 +113,7 @@ function makePopup(
   const state = appendText(header, 'span', 'vc-map-popup-tag', job.status.replaceAll('_', ' '));
   state.dataset.status = job.status;
   content.append(header);
-  appendText(content, 'h3', 'vc-map-popup-title', job.title);
+  appendText(content, 'h3', 'vc-map-popup-title', parseWorkOrderTitle(job.title).headline);
   appendText(content, 'p', 'vc-map-popup-client', job.clientName || 'Cliente pendiente');
   appendText(content, 'div', 'vc-map-popup-address', job.address || 'Ubicación sin dirección detallada');
   const date = job.executionDate || job.scheduledDate;
@@ -612,7 +613,7 @@ export function WorkshopInteractiveMap({
         <aside className="vc-map-selected-job-card" aria-label="Trabajo seleccionado en el mapa">
           <div className="vc-map-selected-job-info">
             <span className="vc-map-selected-job-code">{selectedJob.code}</span>
-            <strong className="vc-map-selected-job-title">{selectedJob.title}</strong>
+            <strong className="vc-map-selected-job-title">{parseWorkOrderTitle(selectedJob.title).headline}</strong>
             <span className="vc-map-selected-job-meta">
               {selectedJob.clientName} · {selectedJob.address || 'Sin dirección específica'}
             </span>
@@ -665,7 +666,7 @@ export function WorkshopInteractiveMap({
           <li key={job.id}>
             <div className="vc-map-acc-item">
               <button type="button" className="vc-map-acc-title-btn" onClick={() => onSelectJob?.(job)}>
-                {job.code} · {job.title} · {job.address || 'Ubicación guardada'}
+                {job.code} · {parseWorkOrderTitle(job.title).headline} · {job.address || 'Ubicación guardada'}
               </button>
               <div className="vc-map-acc-actions">
                 {onViewDetail && (
