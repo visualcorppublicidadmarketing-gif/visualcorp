@@ -311,6 +311,24 @@ export function useWorkshopSchedule(): WorkshopScheduleData {
           ...(lat !== undefined && lng !== undefined ? { lat, lng } : {}),
         };
       });
+      const shortLinks = [...new Set(nextJobs.filter((job) => job.requiresInstallation && !hasWorkshopMapLocation(job) && /^https:\/\/maps\.app\.goo\.gl\/[a-zA-Z0-9]+\/?$/.test(job.mapsUrl || '')).map((job) => job.mapsUrl as string))];
+      const resolved = new Map<string, { lat: number; lng: number }>();
+      await Promise.all(shortLinks.map(async (url) => {
+        try {
+          const response = await fetch(`/api/resolve-map-link?url=${encodeURIComponent(url)}`);
+          if (!response.ok) return;
+          const data = await response.json();
+          const point = parseCoordinatesInput(String(data.coordinates || ''));
+          if (point) resolved.set(url, point);
+        } catch {
+          // Keep the job in the unmapped list when the link cannot be resolved.
+        }
+      }));
+      if (request !== requestId.current) return;
+      for (const job of nextJobs) {
+        const point = job.mapsUrl ? resolved.get(job.mapsUrl) : undefined;
+        if (point) { job.lat = point.lat; job.lng = point.lng; }
+      }
       const nextEvents = nextJobs.flatMap((job) => createEvents(
         job,
         stepsByJob.get(job.id) || [],
