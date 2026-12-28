@@ -75,5 +75,5 @@ export function buildGoogleMapsPinUrl(lat: number | string, lng: number | string
   const lngNum = typeof lng === 'number' ? lng : Number(String(lng).trim());
   if (!Number.isFinite(latNum) || !Number.isFinite(lngNum)) return '';
   if (latNum < -90 || latNum > 90 || lngNum < -180 || lngNum > 180) return '';
-  return `https://www.google.com/maps?q=${latNum.toFixed(6)},${lngNum.toFixed(6)}`;
+  return `https://www.google.com/maps/?q=${latNum.toFixed(6)},${lngNum.toFixed(6)}`;
 }
