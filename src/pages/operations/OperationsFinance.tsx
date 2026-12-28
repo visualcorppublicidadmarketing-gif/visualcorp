@@ -54,6 +54,7 @@ import { FinanceCashRegisters } from './FinanceCashRegisters';
 import { AdvisorFinance } from './AdvisorFinance';
 import { netSaleAmount } from './financeSales';
 import { normalizePersonName } from '../../lib/personName';
+import { PRIVATE_ADVISOR_LABEL, reportAdvisorId } from '../../lib/financeAdvisorPrivacy';
 import { canAdminDeleteCash, canAdminDeleteSales, canManageCashControl } from '../../lib/adminCashSalesControl';
 import { AdminDeleteRecordModal, type AdminDeleteTarget } from '../../components/AdminDeleteRecordModal';
 import { CommercialDocumentDetails } from '../../components/CommercialDocumentDetails';
@@ -67,7 +68,7 @@ export type FinanceTab = 'resumen' | 'ventas' | 'cajas' | 'flujo' | 'cartera' | 
 
 const BUSINESS_TIME_ZONE = 'America/Guayaquil';
 const PAGE_SIZE = 500;
-const isSalesAdvisor = (person) => person.active && (person.role === 'advisor' || person.access_profile_key === 'asesoras');
+const isSalesAdvisor = (person) => person.active && (['owner', 'admin', 'manager', 'advisor'].includes(person.role) || person.access_profile_key === 'asesoras');
 type InventoryCostSummary = { inventory_lines: number; missing_inventory_cost_lines: number; non_inventory_lines: number; cost_total: number; restocked_return_units: number; restocked_return_cost: number };
 type MaterialCostSummary = { consumption_movements: number; costed_movements: number; missing_cost_movements: number; material_cost_total: number };
 type InventoryCatalogCostSummary = { active_variants: number; configured_variants: number; missing_variants: any[] };
@@ -782,7 +783,7 @@ export function OperationsFinance() {
 
   const advisorNames = useMemo(() => new Map(advisors.map((person) => [
     person.user_id,
-    normalizePersonName(person.full_name) || person.email || `Usuario ${String(person.user_id).slice(0, 8)}`,
+    normalizePersonName(person.full_name) || person.email || 'Equipo',
   ])), [advisors]);
   const financeAdvisorOptions = [...new Map(
     advisors
@@ -1261,7 +1262,7 @@ export function OperationsFinance() {
 
   const grouped = new Map();
   salesInPeriod.forEach((sale) => {
-    const id = sale.advisor_id || 'unassigned';
+    const id = reportAdvisorId(sale.advisor_id, advisorNames);
     const item = grouped.get(id) || { id, sold: 0, collected: 0, count: 0 };
     item.sold += netSaleAmount(sale, returnsBySale);
     item.count += 1;
@@ -1269,7 +1270,7 @@ export function OperationsFinance() {
   });
   paymentsInPeriod.forEach((payment) => {
     const sale = salesById.get(payment.sale_id);
-    const id = sale?.advisor_id || 'unassigned';
+    const id = reportAdvisorId(sale?.advisor_id, advisorNames);
     const item = grouped.get(id) || { id, sold: 0, collected: 0, count: 0 };
     item.collected += Number(payment.amount || 0);
     grouped.set(id, item);
@@ -1299,8 +1300,8 @@ export function OperationsFinance() {
   const paymentMethods = [...new Set([...PAYMENT_METHOD_ORDER, ...payments.map((payment) => normalizePaymentMethod(payment.method))])]
     .sort((a, b) => paymentMethodSortOrder(a) - paymentMethodSortOrder(b) || paymentMethodLabel(a).localeCompare(paymentMethodLabel(b), 'es'));
   const activeFilterCount = Number(advisor !== 'all') + Number(branch !== 'all') + Number(method !== 'all') + Number(familyFilter !== 'all') + Number(canSeeQuotes && saleOriginFilter !== 'all');
-  const personName = (id) => advisorNames.get(id) || `Usuario ${String(id || '').slice(0, 8) || 'sin asignar'}`;
-  const advisorDisplayName = (id) => id === 'unassigned' ? 'Sin asesora asignada' : personName(id);
+  const personName = (id) => advisorNames.get(id) || 'Equipo';
+  const advisorDisplayName = (id) => id === 'unassigned' ? 'Sin asesora asignada' : (advisorNames.has(id) ? personName(id) : PRIVATE_ADVISOR_LABEL);
 
   const downloadCsv = () => {
     const rows = [
@@ -1734,7 +1735,7 @@ export function OperationsFinance() {
                 <option value="all">Todas las asesoras</option>
                 {financeAdvisorOptions.map((person) => (
                   <option key={person.user_id} value={person.user_id}>
-                    {normalizePersonName(person.full_name) || person.email || person.user_id.slice(0, 8)}
+                    {normalizePersonName(person.full_name) || person.email || 'Equipo'}
                   </option>
                 ))}
                 {(sales.some((sale) => !sale.advisor_id) || payments.some((payment) => !salesById.get(payment.sale_id)?.advisor_id)) && (

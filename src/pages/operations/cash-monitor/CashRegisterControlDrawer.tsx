@@ -261,7 +261,7 @@ export function CashRegisterControlDrawer({
                     <option value="">Selecciona responsable…</option>
                     {team.map((m) => (
                       <option key={m.user_id} value={m.user_id}>
-                        {normalizePersonName(m.full_name || m.email || m.user_id.slice(0, 8))}
+                        {normalizePersonName(m.full_name || m.email || 'Equipo')}
                       </option>
                     ))}
                   </select>
@@ -325,7 +325,7 @@ export function CashRegisterControlDrawer({
                               <option value="">Sin asesor fijo</option>
                               {team.map((m) => (
                                 <option key={m.user_id} value={m.user_id}>
-                                  {normalizePersonName(m.full_name || m.email || m.user_id.slice(0, 8))}
+                                  {normalizePersonName(m.full_name || m.email || 'Equipo')}
                                 </option>
                               ))}
                             </select>

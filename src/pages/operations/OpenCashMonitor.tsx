@@ -521,7 +521,7 @@ export function OpenCashMonitor() {
         );
         return selfName ? `${selfName} (tu sesión)` : 'Tu usuario';
       }
-      return `Usuario ${shortId(userId)}`;
+      return 'Equipo';
     },
     [team, user]
   );
@@ -608,8 +608,8 @@ export function OpenCashMonitor() {
 
   const activeAdvisorOptions = useMemo(() => {
     const ids = new Set<string>([...sessions, ...closedSessions].map((s) => s.opened_by));
-    return [...ids].map((id) => ({ id, label: openerName(id) }));
-  }, [sessions, closedSessions, openerName]);
+    return [...ids].filter((id) => id === user?.id || team.some((member) => member.user_id === id)).map((id) => ({ id, label: openerName(id) }));
+  }, [sessions, closedSessions, openerName, user?.id, team]);
 
   const applyQuickPreset = (value: number) => {
     setNewShiftOpening(String(value));
@@ -1366,7 +1366,7 @@ export function OpenCashMonitor() {
                       .filter((m) => m.user_id !== user?.id)
                       .map((m) => (
                         <option key={m.user_id} value={m.user_id}>
-                          {normalizePersonName(m.full_name || m.email || m.user_id.slice(0, 8))}
+                          {normalizePersonName(m.full_name || m.email || 'Equipo')}
                         </option>
                       ))}
                   </select>
@@ -2199,7 +2199,7 @@ export function OpenCashMonitor() {
                       .filter((m) => m.user_id !== editingSession.opened_by)
                       .map((m) => (
                         <option key={m.user_id} value={m.user_id}>
-                          {normalizePersonName(m.full_name || m.email || m.user_id.slice(0, 8))}
+                          {normalizePersonName(m.full_name || m.email || 'Equipo')}
                         </option>
                       ))}
                   </select>

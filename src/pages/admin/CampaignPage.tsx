@@ -243,7 +243,7 @@ export function CampaignPage({ area = 'admin', initialSection }: { area?: 'admin
         readAll('marketing_lead_tracking', organizationId, 'created_at'),
         readAll('marketing_sales_snapshots', organizationId, 'imported_at'),
         readAll('marketing_post_events', organizationId, 'created_at'),
-        readAll('marketing_reviews', organizationId, 'created_at'),
+        readAll('directory_marketing_reviews', organizationId, 'created_at'),
         readAll('marketing_nonproduction_days', organizationId, 'day'),
         supabase.rpc('list_marketing_assignees', { p_organization_id: organizationId }),
       ]);

@@ -688,7 +688,7 @@ export function InventoryLiveInkMonitor({
       }
 
       const { data, error } = await supabase
-        .from('inventory_active_inks')
+        .from('directory_inventory_active_inks')
         .select('*')
         .eq('organization_id', organizationId)
         .order('machine_name', { ascending: true })

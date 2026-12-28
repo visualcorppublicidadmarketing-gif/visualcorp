@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { supabase } from '../../lib/supabaseClient';
+import { reportAdvisorId } from '../../lib/financeAdvisorPrivacy';
 import { businessDayBoundary } from './weeklyFinanceSummaryModel';
 
 const PAGE_SIZE = 500;
@@ -176,16 +177,18 @@ export function useFinancePeriod({
         extraSaleRows.flat().forEach((sale: SaleRow) => knownSales.set(sale.id, sale));
 
         if (!active) return;
+        const visibleAdvisors = new Set<string>((teamResult.data || []).map((member: any) => member.user_id));
+        const redact = (sale: SaleRow): SaleRow => ({ ...sale, advisor_id: sale.advisor_id ? reportAdvisorId(sale.advisor_id, visibleAdvisors) : null });
         setSnapshot({
-          sales: sales as SaleRow[],
+          sales: (sales as SaleRow[]).map(redact),
           payments: payments as PaymentRow[],
           refunds: refunds as RefundRow[],
-          saleContext: [...knownSales.values()],
+          saleContext: [...knownSales.values()].map(redact),
           branches: branchesResult.data || [],
           team: teamResult.data || [],
         });
         if (teamResult.error) {
-          setRosterError('No se pudo cargar el directorio completo de asesoras. Se muestran las personas con movimientos en este periodo.');
+          setRosterError('No se pudo cargar el directorio completo de asesoras. Los movimientos sin identidad visible se conservan en los totales.');
         }
       } catch (loadError: any) {
         if (active) {

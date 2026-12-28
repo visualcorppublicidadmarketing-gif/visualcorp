@@ -5138,7 +5138,7 @@ export function PrinterRemoteControl({
             aria-labelledby="vc-pr-tab-art-queue"
           >
             <Suspense fallback={<div className="vc-pr-loading">Cargando cola de artes…</div>}>
-              <ArtQueuePanel organizationId={organizationId} branchId={branchId} />
+              <ArtQueuePanel organizationId={organizationId} branchId={branchId} userId={user?.id} />
             </Suspense>
           </div>
         )}
