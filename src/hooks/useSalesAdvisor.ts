@@ -34,9 +34,10 @@ export function useSalesAdvisor(enabled = true) {
     };
   }, [key]);
 
-  if (!key || result?.key !== key) return { name: 'Visual Corp', email: '', delegated: false, resolved: false };
+  if (!key || result?.key !== key) return { id: null, name: 'Visual Corp', email: '', delegated: false, resolved: false };
   const advisor = result.advisor;
   return {
+    id: advisor?.id || null,
     name: advisor ? advisor.full_name || 'Visual Corp' : user?.user_metadata?.full_name || user?.user_metadata?.name || user?.email || 'Visual Corp',
     email: advisor ? advisor.email || '' : user?.email || '',
     delegated: Boolean(advisor),

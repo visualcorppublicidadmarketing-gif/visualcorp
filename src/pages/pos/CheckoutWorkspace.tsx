@@ -79,6 +79,7 @@ import { summarizePOSArtworkPreflight } from '../../lib/posArtworkPreflight';
 import { groupParkedOrdersByBranch } from '../../lib/posParkedBoard';
 import { summarizePOSMaterialDemandM2 } from '../../lib/rollSpecsCatalog';
 import { resolvePOSScanIntent } from '../../lib/posScanIntent';
+import { normalizePOSWorkMetadata } from '../../lib/posOrderMetadata';
 import { buildPOSAttemptContentSignature, claimPOSAttemptLock, createPOSTabId, releasePOSAttemptLock } from '../../lib/posSaleAttemptCoordination';
 import './pos-fulfillment.css';
 import './checkout-workspace.css';
@@ -362,6 +363,7 @@ function POSApprovedQuoteSummary({ lines, quoteCode, total, emptyDescription, va
   </section>;
 }
 const pendingSaleSignature = (snapshot: any) => JSON.stringify({
+  ...normalizePOSWorkMetadata(snapshot),
     form: {
     total:String(snapshot?.form?.total||''),amountPaid:String(snapshot?.form?.amountPaid||''),method:String(snapshot?.form?.method||''),customer:String(snapshot?.form?.customer||''),customerId:String(snapshot?.form?.customerId||''),customerPhone:String(snapshot?.form?.customerPhone||''),customerEmail:String(snapshot?.form?.customerEmail||''),customerDocumentReference:String(snapshot?.form?.customerDocumentReference||''),description:String(snapshot?.form?.description||''),productId:String(snapshot?.form?.productId||''),branchCode:String(snapshot?.form?.branchCode||''),quantity:String(snapshot?.form?.quantity||''),advisorId:String(snapshot?.form?.advisorId||''),quoteId:String(snapshot?.form?.quoteId||''),
   },
@@ -436,7 +438,7 @@ const findPOSRecipeShortages = (lines:any[],recipes:any[],branchId:string,invent
     if(required.configurationIssue)return {line,recipe,stock,required:null,available:null,kind:'configuration',message:`${stock?.name||'Material'}: ${required.configurationIssue}.`};
     if(required.quantity===null||required.quantity<=0)return null;
     if((required as any).isPrinterAllocatedRoll){
-      return {line,recipe,stock,required:required.quantity,available:null,kind:'pending',message:`${stock?.name||'Material en rollo'}: demanda ${required.quantity} m². El impresor elige el rollo y registra el % restante.`};
+      return {line,recipe,stock,required:required.quantity,available:null,kind:'roll-allocation',message:`${stock?.name||'Material en rollo'}: demanda ${required.quantity} m². El impresor elige el rollo y registra el % restante.`};
     }
     const key=`${recipe.inventory_variant_id}:${branchId}:${location}`;
     const alreadyUsed=usedByStock.get(key)||0;
@@ -1051,7 +1053,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
   const saleAssetPreviewRef=useRef(saleAssets);
   useEffect(()=>{saleAssetPreviewRef.current=saleAssets;},[saleAssets]);
   useEffect(()=>()=>saleAssetPreviewRef.current.forEach(asset=>asset.previewUrl&&URL.revokeObjectURL(asset.previewUrl)),[]);
-  const pendingSaleSnapshot={form,cart,discountPercent,discountReason,materialRequestsByLine,fulfillment,mapLink,payments,chargeNow,requiresInvoice,activeParkedOrderId,allowBackorder:pendingSaleSnapshotRef.current?.allowBackorder,saleLines:pendingSaleSnapshotRef.current?.saleLines,saleNote:pendingSaleSnapshotRef.current?.saleNote,productionByLine,clientBriefHtml};
+  const pendingSaleSnapshot={form,cart,discountPercent,discountReason,materialRequestsByLine,fulfillment,mapLink,payments,chargeNow,requiresInvoice,activeParkedOrderId,allowBackorder:pendingSaleSnapshotRef.current?.allowBackorder,saleLines:pendingSaleSnapshotRef.current?.saleLines,saleNote:pendingSaleSnapshotRef.current?.saleNote,productionByLine,workOrderShortName,selectedWorkAreas,structureSpecs,installNotes,saveLocationToCustomer,clientBriefHtml};
   const pendingSaleChanged=Boolean(pendingSaleRecoveryMode&&pendingSaleSnapshotRef.current&&pendingSaleSignature(pendingSaleSnapshot)!==pendingSaleSignature(pendingSaleSnapshotRef.current));
   const saleAssetRecoveryPromiseRef=useRef<Promise<{idempotencyKey:string|null;error:unknown|null;hasRecord:boolean;checkedSale?:{id:string;sale_code:string|null}|null}>>(
     Promise.resolve({idempotencyKey:null,error:null,hasRecord:false,checkedSale:undefined}),
@@ -1120,7 +1122,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
     try{localStorage.setItem(pendingSaleStorageKey,stored);}catch{}
     let snapshotRaw='';
     try{snapshotRaw=sessionStorage.getItem(pendingSaleSnapshotStorageKey)||'';}catch{}
-    const verifyKeyWithoutSnapshot=async()=>{
+    const verifyKeyWithoutSnapshot=async(hasSnapshot=false)=>{
       const assetRecovery=await saleAssetRecoveryPromiseRef.current;
       if(!active)return;
       if(assetRecovery.error){setPendingSaleRecoveryError('No pude verificar que los adjuntos correspondan a esta venta. La clave quedó protegida; recarga cuando vuelva la conexión para reintentar.');return;}
@@ -1128,8 +1130,8 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
       let existingSale=assetRecovery.hasRecord&&assetRecovery.idempotencyKey===stored?assetRecovery.checkedSale:undefined;
       if(existingSale===undefined){const {data:queriedSale,error}=await supabase.from('sales').select('id,sale_code').eq('organization_id',organizationId).eq('idempotency_key',stored).maybeSingle();if(!active)return;if(error){setPendingSaleRecoveryError('No se pudo comprobar si la venta pendiente quedó registrada. Revisa las ventas antes de continuar.');flash(`No pude verificar la operación protegida: ${error.message}. No vuelvas a cobrarla hasta revisar las ventas.`);return;}existingSale=queriedSale;}
       if(existingSale&&assetRecovery.hasRecord&&assetRecovery.idempotencyKey!==stored){setPendingSaleRecoveryError('Encontré una venta pendiente, pero sus adjuntos tienen otra clave. Conservé ambos datos para evitar asignar archivos a otra venta.');return;}
-      if(existingSale){clearPendingSaleStorage();pendingSaleKey.current='';pendingSaleSnapshotRef.current=null;setPendingSaleRecoveryMode(false);setPendingSaleRecoveryError('');setPendingSaleSnapshotMissing(false);setPendingSaleSnapshotReviewed(false);flash(`La venta ${existingSale.sale_code||existingSale.id} ya quedó registrada. No la repetí; revisa sus archivos adjuntos.`);void refreshPOSDaySales();}
-      else{
+      if(existingSale){clearPendingSaleStorage();resetCheckout();pendingSaleKey.current='';pendingSaleSnapshotRef.current=null;setPendingSaleRecoveryMode(false);setPendingSaleRecoveryError('');setPendingSaleSnapshotMissing(false);setPendingSaleSnapshotReviewed(false);flash(`La venta ${existingSale.sale_code||existingSale.id} ya quedó registrada. No la repetí; revisa sus archivos adjuntos.`);void refreshPOSDaySales();}
+      else if(!hasSnapshot){
         // A negative lookup is only a point-in-time observation. Keep the key and its
         // IndexedDB attachment association so a later retry serializes on that key.
         pendingSaleSnapshotRef.current=null;setPendingSaleRecoveryMode(true);setPendingSaleRecoveryError('');setPendingSaleSnapshotMissing(true);setPendingSaleSnapshotReviewed(false);
@@ -1152,14 +1154,15 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
       const restoredMaterialRequests=sanitizePOSMaterialRequestMap(snapshot.materialRequestsByLine);
       const restoredDiscountPercent=String(Math.min(40,Math.max(0,Math.round(Number(snapshot.discountPercent)||0))));
       const restoredDiscountReason=String(snapshot.discountReason||'').slice(0,300);
-      const restoredSnapshot={form:restoredForm,cart:restoredCart,discountPercent:restoredDiscountPercent,discountReason:restoredDiscountReason,materialRequestsByLine:restoredMaterialRequests,fulfillment:snapshot.fulfillment,mapLink:snapshot.mapLink,workOrderShortName:String(snapshot.workOrderShortName||''),selectedWorkAreas:Array.isArray(snapshot.selectedWorkAreas)?snapshot.selectedWorkAreas:[],structureSpecs:snapshot.structureSpecs||{dimensions:'',structureType:'',materials:'',notes:''},installNotes:String(snapshot.installNotes||''),payments:restoredPayments,chargeNow:snapshot.chargeNow,requiresInvoice:snapshot.requiresInvoice===true,activeParkedOrderId:snapshot.activeParkedOrderId,allowBackorder:snapshot.allowBackorder,saleLines:Array.isArray(snapshot.saleLines)?sanitizePOSSaleLines(snapshot.saleLines):undefined,saleNote:String(snapshot.saleNote||''),productionByLine:restoredProductionByLine,productionJobs:Array.isArray(snapshot.productionJobs)?snapshot.productionJobs:undefined,clientBriefHtml:String(snapshot.clientBriefHtml||'<p></p>')};
+      const restoredSnapshot={form:restoredForm,cart:restoredCart,discountPercent:restoredDiscountPercent,discountReason:restoredDiscountReason,materialRequestsByLine:restoredMaterialRequests,fulfillment:snapshot.fulfillment,mapLink:snapshot.mapLink,payments:restoredPayments,chargeNow:snapshot.chargeNow,requiresInvoice:snapshot.requiresInvoice===true,activeParkedOrderId:snapshot.activeParkedOrderId,allowBackorder:snapshot.allowBackorder,saleLines:Array.isArray(snapshot.saleLines)&&sanitizePOSSaleLines(snapshot.saleLines).length===snapshot.saleLines.length?snapshot.saleLines:undefined,saleNote:String(snapshot.saleNote||''),productionByLine:restoredProductionByLine,productionJobs:Array.isArray(snapshot.productionJobs)?snapshot.productionJobs:undefined,...normalizePOSWorkMetadata(snapshot)};
       pendingSaleSnapshotRef.current=restoredSnapshot;setPendingSaleRecoveryMode(true);
       setForm((current)=>({...current,...restoredForm}));
-      setCart(restoredCart);setSelectedQuoteVariants(restoredSnapshot.form.quoteId?Object.fromEntries((restoredSnapshot.saleLines||[]).map((line:any)=>[line.line_key,String(line.variant_id||'')])):{});setDiscountPercent(restoredDiscountPercent);setDiscountReason(restoredDiscountReason);setDiscountControlsVisible(Number(restoredDiscountPercent)>0);setRequiresInvoice(snapshot.requiresInvoice===true);setMaterialRequestsByLine(restoredMaterialRequests);setProductionByLine(restoredProductionByLine);setFulfillment(snapshot.fulfillment||{installationRequired:false,installationAddress:'',latitude:'',longitude:'',installationAt:'',deliveryAt:''});setMapLink(String(snapshot.mapLink||''));setWorkOrderShortName(String(snapshot.workOrderShortName||''));setSelectedWorkAreas(Array.isArray(snapshot.selectedWorkAreas)?snapshot.selectedWorkAreas:[]);setStructureSpecs(snapshot.structureSpecs||{dimensions:'',structureType:'',materials:'',notes:''});setInstallNotes(String(snapshot.installNotes||''));setClientBriefHtml(String(snapshot.clientBriefHtml||'<p></p>'));
+      setCart(restoredCart);setSelectedQuoteVariants(restoredSnapshot.form.quoteId?Object.fromEntries((restoredSnapshot.saleLines||[]).map((line:any)=>[line.line_key,String(line.variant_id||'')])):{});setDiscountPercent(restoredDiscountPercent);setDiscountReason(restoredDiscountReason);setDiscountControlsVisible(Number(restoredDiscountPercent)>0);setRequiresInvoice(snapshot.requiresInvoice===true);setMaterialRequestsByLine(restoredMaterialRequests);setProductionByLine(restoredProductionByLine);setFulfillment(snapshot.fulfillment||{installationRequired:false,installationAddress:'',latitude:'',longitude:'',installationAt:'',deliveryAt:''});setMapLink(String(snapshot.mapLink||''));setWorkOrderShortName(restoredSnapshot.workOrderShortName);setSelectedWorkAreas(restoredSnapshot.selectedWorkAreas);setStructureSpecs(restoredSnapshot.structureSpecs);setInstallNotes(restoredSnapshot.installNotes);setClientBriefHtml(restoredSnapshot.clientBriefHtml);setSaveLocationToCustomer(restoredSnapshot.saveLocationToCustomer);
       setPayments(restoredPayments);
       setChargeNow(snapshot.chargeNow!==false);setActiveParkedOrderId(String(snapshot.activeParkedOrderId||''));setCustomerQuery(String(restoredForm.customer||''));setSelectedCustomerSnapshot(restoredForm.customerId?{id:String(restoredForm.customerId),name:String(restoredForm.customer||''),phone:String(restoredForm.customerPhone||''),email:String(restoredForm.customerEmail||''),documentReference:String(restoredForm.customerDocumentReference||'')}:null);setDraftLoadedKey(posDraftStorageKey);
       setPendingSaleRecoveryError('');
       flash('Recuperé una operación pendiente. Confirma de nuevo para completar sus vínculos sin duplicar la venta.');
+      void verifyKeyWithoutSnapshot(true);
     }catch{setPendingSaleSnapshotMissing(true);setPendingSaleSnapshotReviewed(false);void verifyKeyWithoutSnapshot();}
    return ()=>{active=false;};
   },[organizationId,user?.id,pendingSaleStorageKey,pendingSaleSnapshotStorageKey,posDraftStorageKey,idbRecoveredPendingSaleKey]);
@@ -1201,7 +1204,8 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
           setMaterialRequestsByLine(sanitizePOSMaterialRequestMap(attempt.payload.materialRequestsByLine));
           setProductionByLine(sanitizeProductionDetails(attempt.payload.productionByLine));setFulfillment(attempt.payload.fulfillment||{installationRequired:false,installationAddress:'',latitude:'',longitude:'',installationAt:'',deliveryAt:''});
           setMapLink(String(attempt.payload.mapLink||''));setPayments(sanitizePOSPayments(attempt.payload.payments));setChargeNow(attempt.payload.chargeNow!==false);setRequiresInvoice(attempt.payload.requiresInvoice===true);setDiscountControlsVisible(Number(attempt.payload.discountPercent||0)>0);
-          setClientBriefHtml(String(attempt.payload.clientBriefHtml||'<p></p>'));setCustomerQuery(String(restoredForm.customer||''));
+          const workMetadata=normalizePOSWorkMetadata(attempt.payload);
+          setWorkOrderShortName(workMetadata.workOrderShortName);setSelectedWorkAreas(workMetadata.selectedWorkAreas);setStructureSpecs(workMetadata.structureSpecs);setInstallNotes(workMetadata.installNotes);setSaveLocationToCustomer(workMetadata.saveLocationToCustomer);setClientBriefHtml(workMetadata.clientBriefHtml);setCustomerQuery(String(restoredForm.customer||''));
           setSelectedCustomerSnapshot(restoredForm.customerId?{id:String(restoredForm.customerId),name:String(restoredForm.customer||''),phone:String(restoredForm.customerPhone||''),email:String(restoredForm.customerEmail||''),documentReference:String(restoredForm.customerDocumentReference||'')}:null);
           setDraftLoadedKey(posDraftStorageKey);flash('Recuperé una orden que pudo guardarse en espera. Reintenta sin modificar sus datos para evitar duplicarla.');return;
         }
@@ -1245,7 +1249,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
     setForm((current)=>({total:'',amountPaid:'',method:'Efectivo',customer:'',customerId:'',customerPhone:'',customerEmail:'',customerDocumentReference:'',description:'',productId:'',branchCode:current.branchCode,quantity:'1',advisorId:'',quoteId:''}));
     setCustomerQuery('');setSelectedCustomerSnapshot(null);setCart([]);setDiscountPercent('0');setDiscountReason('');setMaterialRequestsByLine({});setProductionByLine({});setActiveParkedOrderId('');setChargeNow(true);setPayments([{id:'payment-1',method:'Efectivo',amount:'',reference:'',note:''}]);
     setCartProductId('');setCartVariantId('');setSelectedQuoteVariants({});setCartItemName('');setCartQuantity('1');setCartUnitPrice('');setCartWidthCm('100');setCartHeightCm('100');setCartPriceTier('pvp');setCartOptionChoice('');setCartCustomUnitPrice('');
-    setFulfillment({installationRequired:false,installationAddress:'',latitude:'',longitude:'',installationAt:'',deliveryAt:''});setWorkOrderShortName('');setSelectedWorkAreas([]);setStructureSpecs({dimensions:'',structureType:'',materials:'',notes:''});setInstallNotes('');setMapLink('');setClientBriefHtml('<p></p>');saleAssets.forEach(asset=>asset.previewUrl&&URL.revokeObjectURL(asset.previewUrl));setSaleAssets([]);setMobileSummaryOpen(false);setPaymentTarget(null);
+    setFulfillment({installationRequired:false,installationAddress:'',latitude:'',longitude:'',installationAt:'',deliveryAt:''});setWorkOrderShortName('');setSelectedWorkAreas([]);setStructureSpecs({dimensions:'',structureType:'',materials:'',notes:''});setInstallNotes('');setMapLink('');setSaveLocationToCustomer(true);setClientBriefHtml('<p></p>');saleAssets.forEach(asset=>asset.previewUrl&&URL.revokeObjectURL(asset.previewUrl));setSaleAssets([]);setMobileSummaryOpen(false);setPaymentTarget(null);
     setSourceRequestId('');setQuoteNotes('');setRequiresInvoice(false);setDiscountControlsVisible(false);
     setCheckoutStep('order');
   };
@@ -1847,7 +1851,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
   const previewRecipeShortages=findPOSRecipeShortages(saleMaterialLines,materialRecipes,selectedBranchId,commercialInventory,materialRequestsByLine);
   const previewRecipeConfigurationIssues=previewRecipeShortages.filter((issue)=>issue.kind==='configuration');
   const previewConfigurationIssues=[...previewShortages.filter((issue)=>issue.kind==='configuration'),...previewRecipeConfigurationIssues,...findPOSRecipeLinkConflicts(saleMaterialLines,catalogLinks,materialRecipes,selectedBranchId)];
-  const allPreviewShortages=[...previewShortages.filter((issue)=>issue.kind!=='configuration'),...previewRecipeShortages.filter((issue)=>issue.kind!=='configuration')];
+  const allPreviewShortages=[...previewShortages.filter((issue)=>issue.kind!=='configuration'),...previewRecipeShortages.filter((issue)=>issue.kind!=='configuration'&&issue.kind!=='roll-allocation')];
   // Notify on missing stock/pending count without blocking the sale.
   const backorderPermissionMissing=false;
   const refreshPOSDaySales=useCallback(async()=>{
@@ -2390,7 +2394,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
     if(!activeTotal||activeTotal<=0){flash('La orden necesita un total mayor que cero para guardarse en espera.');return;}
     setParking(true);
     try{
-      const payload={form:{...form},cart,discountPercent:manualDiscountPercent,discountReason,materialRequestsByLine,productionByLine,fulfillment,mapLink,payments,chargeNow,requiresInvoice,clientBriefHtml};
+      const payload={form:{...form},cart,discountPercent:manualDiscountPercent,discountReason,materialRequestsByLine,productionByLine,fulfillment,mapLink,payments,chargeNow,requiresInvoice,workOrderShortName,selectedWorkAreas,structureSpecs,installNotes,saveLocationToCustomer,clientBriefHtml};
       if(activeParkedOrderId){
         const {error}=await supabase.rpc('update_parked_pos_order',{p_parked_order:activeParkedOrderId,p_payload:payload,p_total:activeTotal});
         if(error)throw error;
@@ -2400,7 +2404,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
       }
       const totalCents=Math.round(activeTotal*100);
       let attempt=parkedOrderRetryRef.current;
-      if(attempt&&(stablePOSJson(attempt.payload)!==stablePOSJson(payload)||Number(attempt.totalCents)!==totalCents)){
+      if(attempt&&(stablePOSJson({...attempt.payload,...normalizePOSWorkMetadata(attempt.payload)})!==stablePOSJson({...payload,...normalizePOSWorkMetadata(payload)})||Number(attempt.totalCents)!==totalCents)){
         throw new Error('Hay un intento de guardado que pudo completarse. No cambies el pedido; recarga para recuperar exactamente los datos guardados o verifica si ya aparece en Órdenes en espera.');
       }
       if(!attempt){
@@ -2470,9 +2474,10 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
     const restoredMaterialRequests=sanitizePOSMaterialRequestMap(payload.materialRequestsByLine);
     const restoredDiscountPercent=String(Math.min(40,Math.max(0,Math.round(Number(payload.discountPercent)||0))));
     const restoredDiscountReason=String(payload.discountReason||'').slice(0,300);
-    const recoveredSnapshot={form:savedForm,cart:restoredCart,discountPercent:restoredDiscountPercent,discountReason:restoredDiscountReason,materialRequestsByLine:restoredMaterialRequests,productionByLine:restoredProductionByLine,fulfillment:restoredFulfillment,mapLink:restoredMapLink,payments:restoredPayments,chargeNow:restoredChargeNow,requiresInvoice:restoredRequiresInvoice,activeParkedOrderId:order.id};
+    const recoveredSnapshot={form:savedForm,cart:restoredCart,discountPercent:restoredDiscountPercent,discountReason:restoredDiscountReason,materialRequestsByLine:restoredMaterialRequests,productionByLine:restoredProductionByLine,fulfillment:restoredFulfillment,mapLink:restoredMapLink,payments:restoredPayments,chargeNow:restoredChargeNow,requiresInvoice:restoredRequiresInvoice,activeParkedOrderId:order.id,...normalizePOSWorkMetadata(payload)};
     try{localStorage.setItem(pendingSaleStorageKey,order.idempotency_key);sessionStorage.setItem(pendingSaleStorageKey,order.idempotency_key);sessionStorage.setItem(pendingSaleSnapshotStorageKey,JSON.stringify({version:1,savedAt:Date.now(),...recoveredSnapshot}));}
     catch{if(!pendingSaleKey.current)clearPendingSaleStorage();flash('No se pudo guardar la recuperación de esta orden. No se envió la venta.');return;}
+    setWorkOrderShortName(recoveredSnapshot.workOrderShortName);setSelectedWorkAreas(recoveredSnapshot.selectedWorkAreas);setStructureSpecs(recoveredSnapshot.structureSpecs);setInstallNotes(recoveredSnapshot.installNotes);setSaveLocationToCustomer(recoveredSnapshot.saveLocationToCustomer);setClientBriefHtml(recoveredSnapshot.clientBriefHtml);
     setFulfillment(restoredFulfillment);setMapLink(restoredMapLink);setPayments(restoredPayments);setChargeNow(restoredChargeNow);setRequiresInvoice(restoredRequiresInvoice);setDiscountControlsVisible(Number(restoredDiscountPercent)>0);setCustomerQuery(String(savedForm.customer||''));setSelectedCustomerSnapshot(savedForm.customerId?{id:String(savedForm.customerId),name:String(savedForm.customer||''),phone:String(savedForm.customerPhone||''),email:String(savedForm.customerEmail||''),documentReference:String(savedForm.customerDocumentReference||'')}:null);
     setForm(savedForm);setCart(restoredCart);setDiscountPercent(restoredDiscountPercent);setDiscountReason(restoredDiscountReason);setMaterialRequestsByLine(restoredMaterialRequests);setProductionByLine(restoredProductionByLine);
     setCartProductId('');setCartItemName('');setCartUnitPrice('');setCartQuantity('1');setActiveParkedOrderId(order.id);
@@ -3133,7 +3138,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
     if(chargeNow&&paymentState.nonCashOverpayment>0){flash('Los pagos que no son en efectivo superan el total. Ajusta los importes; el vuelto solo se calcula para efectivo.');return;}
     if(chargeNow&&paymentState.cashWithoutBalance){flash('Tarjeta o transferencia ya cubren el total. Quita el efectivo adicional para no registrar un cobro innecesario.');return;}
     const currentQuoteLinesForSale=form.quoteId===quote?.id?currentQuoteLines:getPOSQuoteSaleLines(quote);
-    const recoveredSaleLines=pendingSaleRecoveryMode&&pendingSaleKey.current&&Array.isArray(pendingSaleSnapshotRef.current?.saleLines)&&pendingSaleSnapshotRef.current.saleLines.length?sanitizePOSSaleLines(pendingSaleSnapshotRef.current.saleLines):null;
+    const recoveredSaleLines=pendingSaleRecoveryMode&&pendingSaleKey.current&&Array.isArray(pendingSaleSnapshotRef.current?.saleLines)&&pendingSaleSnapshotRef.current.saleLines.length&&sanitizePOSSaleLines(pendingSaleSnapshotRef.current.saleLines).length===pendingSaleSnapshotRef.current.saleLines.length?pendingSaleSnapshotRef.current.saleLines as ReturnType<typeof sanitizePOSSaleLines>:null;
     const quoteLines=recoveredSaleLines||currentQuoteLinesForSale;
     if(form.quoteId&&(!quoteLines.length||quoteLines.some(line=>!Number.isFinite(line.quantity)||line.quantity<=0||!Number.isFinite(line.unit_price)||line.unit_price<0))){flash('La cotización no tiene conceptos completos para crear la venta. Corrige sus artículos antes de cobrar.');return;}
     if(quoteLines.some(line=>line.catalog_product_id&&trackedAccessoryProductIds.has(line.catalog_product_id)&&!catalogLinks.some(link=>link.active&&link.branch_id===selectedBranchId&&link.catalog_product_id===line.catalog_product_id))){flash('La cotización incluye ojales sin vínculo de inventario en esta sucursal. Corrige el vínculo antes de confirmar para no registrar una venta sin descuento de stock.');return;}
@@ -3145,7 +3150,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
     const missingMaterialUsage=saleMaterialLines.flatMap((line)=>materialRecipes.filter((recipe)=>recipe.active&&recipe.branch_id===selectedBranchId&&recipe.catalog_product_id===line.catalog_product_id&&recipe.calculation_mode==='explicit_quantity').filter((recipe)=>{const entry=(materialRequestsByLine[line.line_key]||[]).find((request)=>request.recipeId===recipe.id);const quantity=Number(entry?.quantity);return !Number.isFinite(quantity)||quantity<=0||quantity>1000000;}).map((recipe)=>({line,recipe})));
     if(missingMaterialUsage.length){flash(`Ingresa la cantidad total usada de cada acabado variable antes de confirmar (${missingMaterialUsage.length} pendiente${missingMaterialUsage.length===1?'':'s'}).`);return;}
     const requestsForLine=(line)=>({ ...line,material_requests:(materialRequestsByLine[line.line_key]||[]).filter((request)=>materialRecipes.some((recipe)=>recipe.id===request.recipeId&&recipe.active&&recipe.branch_id===selectedBranchId&&recipe.catalog_product_id===line.catalog_product_id&&recipe.calculation_mode==='explicit_quantity')).map((request)=>({recipe_id:request.recipeId,quantity:Number(request.quantity)})) });
-    const lines=form.quoteId?sanitizePOSSaleLines(quoteLines).map((line,index)=>{
+    const lines=recoveredSaleLines||(form.quoteId?sanitizePOSSaleLines(quoteLines).map((line,index)=>{
       const sourceLine=quoteLines[index];
       const pieces=Number(sourceLine.pieceQuantity)||line.quantity;
       const finishing=calculateCommercialFinishing(sourceLine.finishing_options,pieces);
@@ -3171,27 +3176,31 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
         unit_price:line.unitPrice,
         finishing_options:{...snapshotCommercialFinishing(line.finishing,line.quantity,data.calculatorSettings||{}),eyelet_total_count:finishing.eyeletTotalCount,eyelet_unit_price:finishing.eyeletUnitPrice,eyelet_total:finishing.eyeletTotal,design_label:finishing.designLabel,design_total:finishing.designTotal,total:finishing.total},
       });
-    });
+    }));
     const saleNote=pendingSaleRecoveryMode&&pendingSaleKey.current&&typeof pendingSaleSnapshotRef.current?.saleNote==='string'?pendingSaleSnapshotRef.current.saleNote:[form.description,quote?`Cotización ${quote.quote_code}`:cart.map(line=>`${line.name} × ${line.quantity}`).join(' · ')].filter(Boolean).join(' · ');
     const discountAuditNote=!form.quoteId&&manualDiscountAmount>0?`Descuento comercial (${manualDiscountPercent}%): ${discountReason.trim()}`:'';
     const quoteDiscountAuditNote=form.quoteId&&quoteDiscount>0?`Descuento comercial (${Math.round(Number(quoteFinancial?.discount_percent)||0)}%): ${String(quoteFinancial?.discount_reason||'Descuento aprobado en cotización').trim()}`:'';
     const saleNoteWithDiscount=[discountAuditNote,quoteDiscountAuditNote,saleNote].filter(Boolean).join('\n');
     const recipeShortages=findPOSRecipeShortages(lines,materialRecipes,selectedBranchId,commercialInventory,materialRequestsByLine);
     const directStockIssues=findPOSStockShortages(lines,catalogLinks,selectedBranchId,commercialInventory);
-    const configurationIssues=[...directStockIssues.filter((issue)=>issue.kind==='configuration'),...recipeShortages.filter((issue)=>issue.kind==='configuration'),...findPOSRecipeLinkConflicts(lines,catalogLinks,materialRecipes,selectedBranchId)];
-    if(configurationIssues.length){flash(configurationIssues[0].message||'Corrige los vínculos y datos de inventario antes de cobrar.');return;}
-    const shortages=[
-      ...directStockIssues,
-      ...recipeShortages,
-    ];
-    if(shortages.length&&!canManageBackorders&&!hasPendingBackorderAuthorization){flash('Hay productos sin conteo o con existencias insuficientes. Se requiere permiso de edición de compras para confirmar una compra urgente.');return;}
-    if(shortages.length){const accepted=await confirmDialog({eyebrow:'VENTA CON FALTANTE DE INVENTARIO',title:'¿Confirmar la orden como compra urgente?',description:`${shortages.length} producto(s) o material(es) tienen conteo pendiente o existencias insuficientes en esta sucursal.`,tone:'warning',confirmLabel:'Confirmar y solicitar compra',cancelLabel:'Volver a revisar',summaryItems:[{label:'Faltantes estimados',value:String(shortages.length)},...shortages.slice(0,4).map((issue:any,index:number)=>({label:`Detalle ${index+1}`,value:issue.message}))],consequences:['La venta continuará y los faltantes quedarán señalados para compra urgente.','Los metros consumidos se estiman por área y ancho; el impresor ajustará el saldo con la medición física del rollo.']});if(!accepted)return;}
     const hadPendingSaleKey=Boolean(pendingSaleKey.current);
     let saleRequestStarted=false;
     let quoteAlreadyLinked=false;
     setSavingSale(true);
     try{
-      if(form.quoteId&&quote?.status==='converted'&&pendingSaleRecoveryMode&&pendingSaleKey.current){const {data:existingSale,error:existingSaleError}=await supabase.from('sales').select('id,central_quote_id').eq('organization_id',organizationId).eq('idempotency_key',pendingSaleKey.current).maybeSingle();if(existingSaleError){flash(`No pude comprobar si la cotización ya quedó vinculada: ${existingSaleError.message}. La operación permanece protegida.`);return;}quoteAlreadyLinked=Boolean(existingSale?.central_quote_id===form.quoteId);}
+      let existingProtectedSale=false;
+      if(pendingSaleRecoveryMode&&pendingSaleKey.current){
+        const {data:existingSale,error:existingSaleError}=await supabase.from('sales').select('id,central_quote_id').eq('organization_id',organizationId).eq('idempotency_key',pendingSaleKey.current).maybeSingle();
+        if(existingSaleError)throw existingSaleError;
+        existingProtectedSale=Boolean(existingSale);
+        quoteAlreadyLinked=Boolean(existingSale&&existingSale.central_quote_id===form.quoteId);
+      }
+      const configurationIssues=[...directStockIssues.filter((issue)=>issue.kind==='configuration'),...recipeShortages.filter((issue)=>issue.kind==='configuration'),...findPOSRecipeLinkConflicts(lines,catalogLinks,materialRecipes,selectedBranchId)];
+      if(!existingProtectedSale&&configurationIssues.length){flash(configurationIssues[0].message||'Corrige los vínculos y datos de inventario antes de cobrar.');return;}
+      // Roll allocation is recorded for the printer without an urgent purchase.
+      const shortages=[...directStockIssues,...recipeShortages].filter((issue)=>issue.kind!=='roll-allocation');
+      if(!existingProtectedSale&&shortages.length&&!canManageBackorders&&!hasPendingBackorderAuthorization){flash('Hay productos sin conteo o con existencias insuficientes. Se requiere permiso de edición de compras para confirmar una compra urgente.');return;}
+      if(!existingProtectedSale&&shortages.length){const accepted=await confirmDialog({eyebrow:'VENTA CON FALTANTE DE INVENTARIO',title:'¿Confirmar la orden como compra urgente?',description:`${shortages.length} producto(s) o material(es) tienen conteo pendiente o existencias insuficientes en esta sucursal.`,tone:'warning',confirmLabel:'Confirmar y solicitar compra',cancelLabel:'Volver a revisar',summaryItems:[{label:'Faltantes estimados',value:String(shortages.length)},...shortages.slice(0,4).map((issue:any,index:number)=>({label:`Detalle ${index+1}`,value:issue.message}))],consequences:['La venta continuará y los faltantes quedarán señalados para compra urgente.']});if(!accepted)return;}
       if(form.quoteId&&(!quote||(!quoteAlreadyLinked&&quote.status!=='accepted')||!quote.price_confirmed||Math.round(Number(quote.selected_total)*100)!==Math.round(total*100))){flash('La cotización debe seguir aceptada y el total debe coincidir exactamente antes de confirmar.');return;}
       if(salePayments.some(payment=>payment.method==='cash')&&!(pendingSaleRecoveryMode&&pendingSaleKey.current&&!pendingSaleSnapshotMissing)){
         await ensureOpenCashSession(form.branchCode);
@@ -3243,7 +3252,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
         installation_estimated_at:fulfillment.installationAt?new Date(fulfillment.installationAt).toISOString():null,
         delivery_due_at:fulfillment.deliveryAt?new Date(fulfillment.deliveryAt).toISOString():null,
       };
-      const currentSnapshot={form,cart,discountPercent:manualDiscountPercent,discountReason:discountReason.trim(),materialRequestsByLine,productionByLine,productionJobs,fulfillment,mapLink:normalizedMapLink,workOrderShortName,selectedWorkAreas,structureSpecs,installNotes,payments,chargeNow,requiresInvoice,activeParkedOrderId,allowBackorder:typeof pendingSaleSnapshotRef.current?.allowBackorder==='boolean'?pendingSaleSnapshotRef.current.allowBackorder:canManageBackorders,saleLines:lines,saleNote,clientBriefHtml};
+      const currentSnapshot={form,cart,discountPercent:manualDiscountPercent,discountReason:discountReason.trim(),materialRequestsByLine,productionByLine,productionJobs,fulfillment,mapLink:normalizedMapLink,workOrderShortName,selectedWorkAreas,structureSpecs,installNotes,saveLocationToCustomer,payments,chargeNow,requiresInvoice,activeParkedOrderId,allowBackorder:typeof pendingSaleSnapshotRef.current?.allowBackorder==='boolean'?pendingSaleSnapshotRef.current.allowBackorder:canManageBackorders,saleLines:lines,saleNote,clientBriefHtml};
       sessionStorage.setItem(pendingSaleSnapshotStorageKey,JSON.stringify({version:1,savedAt:Date.now(),...currentSnapshot}));
       pendingSaleSnapshotRef.current=currentSnapshot;setPendingSaleRecoveryMode(true);
       const lockClaim=claimPOSAttemptLock({
@@ -3276,7 +3285,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
         p_idempotency_key:pendingSaleKey.current,
         p_branch_code:form.branchCode,
         p_customer_id:form.customerId||null,
-        p_customer_data:{full_name:form.customer.trim(),phone:form.customerPhone.trim(),email:form.customerEmail.trim(),document_reference:form.customerDocumentReference.trim(),central_quote_id:form.quoteId||null,requires_invoice:form.quoteId?quoteTaxApplied:requiresInvoice,apply_tax:form.quoteId?quoteTaxApplied:requiresInvoice,...(!form.quoteId&&salesAdvisor.resolved&&!salesAdvisor.delegated&&form.advisorId?{advisor_id:form.advisorId}:{})},
+        p_customer_data:{full_name:form.customer.trim(),phone:form.customerPhone.trim(),email:form.customerEmail.trim(),document_reference:form.customerDocumentReference.trim(),central_quote_id:form.quoteId||null,requires_invoice:form.quoteId?quoteTaxApplied:requiresInvoice,apply_tax:form.quoteId?quoteTaxApplied:requiresInvoice,save_location_to_customer:saveLocationToCustomer,...(!form.quoteId&&salesAdvisor.resolved&&!salesAdvisor.delegated&&form.advisorId?{advisor_id:form.advisorId}:{})},
         p_discount:form.quoteId?quoteDiscount:manualDiscountAmount,
         p_note:saleNoteWithDiscount,
         p_allow_backorder:Boolean(currentSnapshot.allowBackorder),
@@ -3291,52 +3300,8 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
       if(error)throw error;
       if(saleAssets.length){const {count:existingAssets,error:assetsReadError}=await supabase.from('commercial_document_assets').select('id',{count:'exact',head:true}).eq('document_kind','sale').eq('document_id',sale.sale_id);if(assetsReadError)throw assetsReadError;if(existingAssets===null)throw new Error('No pude comprobar si los adjuntos ya se guardaron. Conservé la clave de recuperación.');await persistCommercialAssets({organizationId,documentId:sale.sale_id,kind:'sale',assets:saleAssets});await posSaleAssetRecovery.clear(posSaleAssetScopeKey);}
       window.dispatchEvent(new Event('visualcorp:production-changed'));
-      const savedCustomerId = form.customerId || String(sale.customer_id || '');
-      if (savedCustomerId && (
-        (saveLocationToCustomer && fulfillment.installationRequired && (fulfillment.installationAddress.trim() || (fulfillment.latitude && fulfillment.longitude))) ||
-        (requiresInvoice && (form.customerDocumentReference.trim() || form.customerPhone.trim() || form.customerEmail.trim()))
-      )) {
-        try {
-          const { data: existingCustomer } = await supabase
-            .from('customers')
-            .select('preferences,document_reference,phone,email')
-            .eq('id', savedCustomerId)
-            .maybeSingle();
-          const currentPrefs = (existingCustomer?.preferences && typeof existingCustomer.preferences === 'object' && !Array.isArray(existingCustomer.preferences))
-            ? (existingCustomer.preferences as Record<string, unknown>)
-            : {};
-          const patch: Record<string, unknown> = {};
-          if (form.customerDocumentReference.trim() && !String(existingCustomer?.document_reference || '').trim()) {
-            patch.document_reference = form.customerDocumentReference.trim();
-          }
-          if (form.customerPhone.trim() && !String(existingCustomer?.phone || '').trim()) {
-            patch.phone = form.customerPhone.trim();
-          }
-          if (form.customerEmail.trim() && !String(existingCustomer?.email || '').trim()) {
-            patch.email = form.customerEmail.trim();
-          }
-          if (saveLocationToCustomer && fulfillment.installationRequired && (fulfillment.installationAddress.trim() || (fulfillment.latitude && fulfillment.longitude))) {
-            const generatedMapsUrl = normalizedMapLink || (fulfillment.latitude && fulfillment.longitude ? buildGoogleMapsPinUrl(fulfillment.latitude, fulfillment.longitude) : '');
-            patch.preferences = {
-              ...currentPrefs,
-              location: {
-                address: fulfillment.installationAddress.trim(),
-                latitude: fulfillment.latitude.trim(),
-                longitude: fulfillment.longitude.trim(),
-                maps_url: generatedMapsUrl,
-                updated_at: new Date().toISOString(),
-              },
-            };
-          }
-          if (Object.keys(patch).length > 0) {
-            await supabase.from('customers').update(patch).eq('id', savedCustomerId);
-          }
-        } catch {
-          // Non-blocking: sale is already confirmed
-        }
-      }
       let materialBackorder=false;
-      try{const {data:materialRows}=await supabase.from('sale_material_consumptions').select('backordered_quantity').eq('sale_id',sale.sale_id).gt('backordered_quantity',0);materialBackorder=Boolean(materialRows?.length);}catch{}
+      try{const {data:materialRows}=await supabase.from('sale_material_consumptions').select('backordered_quantity').eq('sale_id',sale.sale_id).neq('calculation_mode','area_to_linear').gt('backordered_quantity',0);materialBackorder=Boolean(materialRows?.length);}catch{}
       const completingParkedOrder=activeParkedOrderId;
       if(form.quoteId)setCentralQuotes(rows=>rows.map(q=>q.id===form.quoteId?{...q,status:'converted'}:q));
       await refreshRemote();
@@ -3346,7 +3311,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
       setLastSaleConfirmation({code:sale.sale_code||sale.sale_id,customer:form.customer?.trim()||'CLIENTE',total:Number(sale.total??total),paid:Number(sale.paid??paymentState.applied),balance:Number(sale.balance??Math.max(0,total-paymentState.applied)),branch:branchName,change:paymentState.change,deliveryAt:fulfillment.deliveryAt||''});
       releasePOSAttemptLock({storage:typeof window!=='undefined'?window.localStorage:null,organizationId,userId:user.id,resource:'checkout',tabId:posTabIdRef.current,idempotencyKey:pendingSaleKey.current});
       resetCheckout();clearPendingSaleStorage();pendingSaleKey.current='';pendingSaleSnapshotRef.current=null;setPendingSaleRecoveryMode(false);
-      flash(shortages.length||sale.backordered_quantity||materialBackorder?'Orden confirmada; el faltante de producto o material quedó como compra urgente.':`Venta ${sale.sale_code||''} confirmada con sus datos de entrega e instalación.`);
+      flash(existingProtectedSale?`La venta ${sale.sale_code||''} ya estaba registrada. Se verificaron sus vínculos sin repetir el cobro.`:shortages.length||sale.backordered_quantity||materialBackorder?'Orden confirmada; el faltante de producto o material quedó como compra urgente.':`Venta ${sale.sale_code||''} confirmada con sus datos de entrega e instalación.`);
     }catch(error){if(!saleRequestStarted&&!hadPendingSaleKey){pendingSaleKey.current='';pendingSaleSnapshotRef.current=null;setPendingSaleRecoveryMode(false);clearPendingSaleStorage();}flash(saleRequestStarted?`La orden puede haberse registrado antes de la falla. Se conserva la clave de recuperación y los datos locales de esta sesión para reintentar sin duplicarla: ${error.message}`:`No se envió la venta porque no se pudo preparar la recuperación de la sesión: ${error.message}`);}
     finally{setSavingSale(false);}
   };

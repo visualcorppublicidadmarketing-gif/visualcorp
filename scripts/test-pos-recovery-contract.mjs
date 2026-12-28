@@ -142,5 +142,5 @@ test('al faltar el snapshot, restaura adjuntos visibles y protege el reintento c
   assert.match(checkout, /!pendingSaleSnapshotMissing\|\|pendingSaleSnapshotReviewed/);
   assert.match(checkout, /[Rr]econstruye y coteja cliente, artículos, cantidades, descuentos, pagos y datos del trabajo/);
   assert.match(checkout, /if\(existingSale\)\{clearPendingSaleStorage\(\)/);
-  assert.match(checkout, /else\{\s*\/\/ A negative lookup is only a point-in-time observation/);
+  assert.match(checkout, /else if\(!hasSnapshot\)\{\s*\/\/ A negative lookup is only a point-in-time observation/);
 });
