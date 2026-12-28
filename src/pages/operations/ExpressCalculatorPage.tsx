@@ -1,3 +1,4 @@
+import { useSalesAdvisor } from '../../hooks/useSalesAdvisor';
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -52,6 +53,7 @@ const roundMoney = (value: number) => Math.round((Number(value) + Number.EPSILON
 export function ExpressCalculatorPage() {
   const navigate = useNavigate();
   const { organizationId, user } = useAuth();
+  const salesAdvisor = useSalesAdvisor();
   const { data } = useWorkspace();
   const { favoriteIds, toggleFavorite } = useAdvisorProductFavorites(organizationId, user?.id);
 
@@ -197,11 +199,11 @@ export function ExpressCalculatorPage() {
     if (!selectedProduct || subtotal === null || grandTotal === null || taxAmount === null) return;
     setCopyError('');
     try {
-      const advisor = user?.user_metadata?.full_name || user?.user_metadata?.name || user?.email || 'Visual Corp';
       const tierLabel = quoteTiers.find((t) => t.id === priceTier)?.label || 'Normal';
       const catalogBase = calculateQuotePrice(selectedProduct, priceTier, basis, '');
       const message = buildOperationalQuoteWhatsAppMessage({
-        advisor,
+        advisor: salesAdvisor.name,
+        advisorEmail: salesAdvisor.email,
         customer: '',
         tierLabel,
         items: [

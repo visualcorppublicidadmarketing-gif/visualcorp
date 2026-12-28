@@ -2519,3 +2519,61 @@
   min-height: 36px;
   flex: none;
 }
+
+.directory-controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr));
+  gap: 12px 24px;
+  min-width: 0;
+  padding-block: 12px;
+  border-block: 1px solid var(--team-border);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.directory-controls > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px 10px;
+  min-width: 0;
+}
+.directory-controls small {
+  grid-column: 1 / -1;
+  color: var(--vc-muted, var(--muted));
+  font-size: 13px;
+}
+.directory-controls span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.directory-controls svg { flex: none; }
+.directory-controls button {
+  min-height: 44px;
+  max-width: 100%;
+  padding: 8px 12px;
+  border: 1px solid var(--team-border);
+  border-radius: 8px;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.directory-controls > div:first-child:not(.directory-visibility) button {
+  padding-inline: 0;
+  border: 0;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.directory-controls button:hover { background: var(--bg); }
+.directory-controls button:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+.directory-controls button:disabled { cursor: wait; }
+.directory-note, .directory-status, .directory-me {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.directory-me { justify-self: start; padding: 2px 8px; border-radius: 6px; background: #ffe5d2; color: #953608; }
+.directory-status:empty { margin: 0; }
+@media (max-width: 380px) {
+  .directory-controls > div { grid-template-columns: minmax(0, 1fr); justify-items: start; }
+}

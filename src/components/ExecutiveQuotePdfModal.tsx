@@ -13,6 +13,7 @@ import {
   WalletCards,
   X,
 } from 'lucide-react';
+import { useSalesAdvisor } from '../hooks/useSalesAdvisor';
 import { useWorkspace, formatMoney } from '../app/workspace';
 import { resolveDocumentBrand } from '../lib/documentBrand';
 import './executive-quote-pdf.css';
@@ -53,6 +54,7 @@ export interface QuoteData {
   createdAt?: string;
   valid_until?: string;
   validUntil?: string;
+  advisor_email?: string;
   advisor_name?: string;
   advisor?: string;
   customer_name?: string;
@@ -148,6 +150,7 @@ export function ExecutiveQuotePdfModal({
 }: ExecutiveQuotePdfModalProps) {
   const visible = isOpen ?? open ?? false;
   const { data } = useWorkspace();
+  const salesAdvisor = useSalesAdvisor(visible);
   const [copied, setCopied] = useState(false);
   const sheetRef = useRef<HTMLElement>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -355,10 +358,14 @@ export function ExecutiveQuotePdfModal({
     }
   }, [isPublicQuote, verificationUrl]);
 
+  const signatureName = salesAdvisor.delegated || !salesAdvisor.resolved ? salesAdvisor.name : advisor || salesAdvisor.name;
+  const signatureEmail = salesAdvisor.delegated || !salesAdvisor.resolved ? salesAdvisor.email : activeDoc.advisor_email || (advisor && advisor !== salesAdvisor.name ? '' : salesAdvisor.email);
   // Acciones: Compartir por WhatsApp
   const handleShareWhatsApp = useCallback(() => {
     const lines = [
       `*${docBrand.whatsappTitle}*`,
+      `*Asesor comercial:* ${signatureName}`,
+      ...(signatureEmail ? [`Correo del asesor: ${signatureEmail}`] : []),
       `*N°:* ${quoteCode || 'Borrador'}`,
       `*Cliente:* ${activeDoc.customer_name || 'Estimado Cliente'}`,
       `*Fecha de emisión:* ${issueDateFormatted}`,
@@ -415,6 +422,8 @@ export function ExecutiveQuotePdfModal({
 
     window.open(waUrl, '_blank', 'noopener,noreferrer');
   }, [
+    signatureName,
+    signatureEmail,
     activeDoc.customer_name,
     activeDoc.customer_phone,
     corporateSettings.validityDays,
@@ -569,7 +578,7 @@ export function ExecutiveQuotePdfModal({
                       <User size={11} aria-hidden="true" style={{ display: 'inline', verticalAlign: 'middle', marginRight: 4 }} />
                       Asesor comercial:
                     </dt>
-                    <dd className="eq-pdf-meta-val">{advisor || '—'}</dd>
+                    <dd className="eq-pdf-meta-val">{signatureName}</dd>
                   </div>
                   <div className="eq-pdf-meta-row">
                     <dt className="eq-pdf-meta-label">Moneda:</dt>
@@ -771,7 +780,7 @@ export function ExecutiveQuotePdfModal({
                 <div className="eq-pdf-signature-line" />
                 <h5 className="eq-pdf-signature-title">{corporateSettings.legalName || corporateSettings.brandName}</h5>
                 <p className="eq-pdf-signature-sub">
-                  {advisor}
+                  {signatureName}
                   <br />
                   Asesor comercial
                 </p>

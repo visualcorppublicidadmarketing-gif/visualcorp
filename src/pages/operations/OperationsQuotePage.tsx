@@ -9,6 +9,7 @@ import {
   Sparkles, Store, Tag, Trash2, Users, Wallet, X,
 } from 'lucide-react';
 import { useWorkspace, formatMoney, formatDate } from '../../app/workspace';
+import { useSalesAdvisor } from '../../hooks/useSalesAdvisor';
 import { useAuth } from '../../auth/AuthProvider';
 import { AppFrame, PageHeading, StatCard } from '../../app/layout';
 import { EmptyState } from '../../components/feedback';
@@ -910,11 +911,12 @@ export function OperationsQuotePage() {
     && discountReason.length <= 300
     && (discountRate === 0 || discountReason.trim().length >= 3);
 
+  const salesAdvisor = useSalesAdvisor();
   const buildWhatsAppText = () => {
     if (!selectedFinancials || !allItemsSelected || !pricesConfirmed) return '';
-    const advisor = user?.user_metadata?.full_name || user?.user_metadata?.name || user?.email || 'Visual Corp';
     return buildOperationalQuoteWhatsAppMessage({
-      advisor,
+      advisor: salesAdvisor.name,
+      advisorEmail: salesAdvisor.email,
       customer,
       tierLabel: quoteTiers.find((tier) => tier.id === priceTier)?.label || 'Normal',
       items: configuredLines.map((line) => {
