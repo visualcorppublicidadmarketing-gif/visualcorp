@@ -83,6 +83,7 @@ export function FreeMapPinPicker({ latitude = '', longitude = '', onPick }: Free
       zoom: hasCoords ? 16 : 14,
     });
 
+    map.getCanvas().style.cursor = 'crosshair';
     map.addControl(new NavigationControl({ showCompass: false }), 'top-right');
 
     const placeMarker = (lat: number, lng: number) => {
