@@ -1,3 +1,4 @@
+import { GoogleMapsPreview } from '../../components/commercial/GoogleMapsPreview';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -435,6 +436,11 @@ function DefaultQueueCard<T>({
   const isBusy = busyId === item.id;
   const canActItem = isItemActionable(item, canAct);
   const parsed = useMemo(() => parseWorkOrderTitle(item.title, stage), [item.title, stage]);
+  const original = item.original as any;
+  const job = original?.job || original?.order || original;
+  const installation = job?.specifications?.installation_specs || {};
+  const locationUrl = String(installation.maps_url || job?.specifications?.installation_maps_url || '');
+  const locationAddress = String(installation.address || job?.specifications?.installation_address || '');
 
   const cardMedia = useMemo(
     () =>
@@ -532,6 +538,13 @@ function DefaultQueueCard<T>({
                 </span>
               ))}
             </div>
+          )}
+
+          {(locationUrl || locationAddress) && (
+            <details className="pj-card-location">
+              <summary>Ver mapa</summary>
+              <GoogleMapsPreview url={locationUrl} address={/^https?:\/\//i.test(locationAddress) ? '' : locationAddress} />
+            </details>
           )}
 
           {(item.artStatus || Number(item.artSqm) > 0 || Number(item.artInkMl) > 0 || item.artMaterialCode) && (
