@@ -3804,7 +3804,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
               </div>
               {(fulfillment.installationAddress||mapLink||(fulfillment.latitude&&fulfillment.longitude))&&(
                 <Suspense fallback={<p className="pos-field-help">Cargando mapa…</p>}>
-                  <GoogleMapsPreview url={mapLink} address={fulfillment.installationAddress} coordinates={fulfillment.latitude&&fulfillment.longitude?`${fulfillment.latitude},${fulfillment.longitude}:''}/>
+                  <GoogleMapsPreview url={mapLink} address={fulfillment.installationAddress} coordinates={fulfillment.latitude&&fulfillment.longitude?`${fulfillment.latitude},${fulfillment.longitude}`:''}/>
                 </Suspense>
               )}
               <label>Altura, escalera/andamio, horario o notas de instalación
