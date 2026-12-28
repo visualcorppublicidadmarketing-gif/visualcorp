@@ -81,10 +81,10 @@ export function buildQuoteWhatsAppMessage({ reference, customer, items = [], sub
   return lines.join('\n');
 }
 
-export function buildOperationalQuoteWhatsAppMessage({ advisor, customer, items = [], tierLabel, subtotal, discountAmount, discountPercent, discountReason, taxRate, taxAmount, otherCharges, total, deliveryDate }: {
-  advisor: string; customer?: string; items?: Array<Record<string, any>>; tierLabel: string; subtotal: number; discountAmount: number; discountPercent: number; discountReason?: string; taxRate: number; taxAmount: number; otherCharges: number; total: number; deliveryDate?: string;
+export function buildOperationalQuoteWhatsAppMessage({ advisor, advisorEmail, customer, items = [], tierLabel, subtotal, discountAmount, discountPercent, discountReason, taxRate, taxAmount, otherCharges, total, deliveryDate }: {
+  advisor: string; advisorEmail?: string; customer?: string; items?: Array<Record<string, any>>; tierLabel: string; subtotal: number; discountAmount: number; discountPercent: number; discountReason?: string; taxRate: number; taxAmount: number; otherCharges: number; total: number; deliveryDate?: string;
 }) {
-  const lines = [`*COTIZACIÓN ${String(advisor || 'VISUAL CORP').toLocaleUpperCase('es')}*`, '', `Cliente: ${customer?.trim() || 'Por definir'}`];
+  const lines = [`*COTIZACIÓN ${String(advisor || 'VISUAL CORP').toLocaleUpperCase('es')}*`, ...(advisorEmail ? [`Correo del asesor: ${advisorEmail}`] : []), '', `Cliente: ${customer?.trim() || 'Por definir'}`];
   items.forEach((item, index) => {
     lines.push('', `${index === 0 ? '' : `${index + 1}. `}*Producto:* ${item.name || 'Producto'}`);
     if (item.dimensions) lines.push(`Medidas: ${item.dimensions}${item.areaPerPiece ? ` (${Number(item.areaPerPiece).toLocaleString('es-EC')} m² por pieza${item.totalArea ? ` · ${Number(item.totalArea).toLocaleString('es-EC')} m² total` : ''})` : ''}`);
@@ -125,10 +125,10 @@ export async function copyTextToClipboard(value: string) {
   if (!copied) throw new Error('El navegador no permitió copiar el mensaje.');
 }
 
-export function buildPOSWhatsAppMessage({ advisor, customer, branch, reference, items = [], total, quoteFinancial, subtotal, discountAmount = 0, discountPercent = 0, discountReason, taxRate = 0, taxAmount = 0 }: {
-  advisor: string; customer?: string; branch?: string; reference?: string; items?: Array<Record<string, any>>; total: number; quoteFinancial?: Record<string, any> | null; subtotal?: number; discountAmount?: number; discountPercent?: number; discountReason?: string; taxRate?: number; taxAmount?: number;
+export function buildPOSWhatsAppMessage({ advisor, advisorEmail, customer, branch, reference, items = [], total, quoteFinancial, subtotal, discountAmount = 0, discountPercent = 0, discountReason, taxRate = 0, taxAmount = 0 }: {
+  advisor: string; advisorEmail?: string; customer?: string; branch?: string; reference?: string; items?: Array<Record<string, any>>; total: number; quoteFinancial?: Record<string, any> | null; subtotal?: number; discountAmount?: number; discountPercent?: number; discountReason?: string; taxRate?: number; taxAmount?: number;
 }) {
-  const lines = [`*PEDIDO ${String(advisor || 'VISUAL CORP').toLocaleUpperCase('es')}*`, '', `Cliente: ${customer?.trim() || 'Venta de mostrador'}`, `Sucursal: ${branch || 'Por confirmar'}`];
+  const lines = [`*PEDIDO ${String(advisor || 'VISUAL CORP').toLocaleUpperCase('es')}*`, ...(advisorEmail ? [`Correo del asesor: ${advisorEmail}`] : []), '', `Cliente: ${customer?.trim() || 'Venta de mostrador'}`, `Sucursal: ${branch || 'Por confirmar'}`];
   if (reference) lines.push(`Cotización: ${reference}`);
   lines.push('', '*Productos:*');
   items.forEach((item, index) => {

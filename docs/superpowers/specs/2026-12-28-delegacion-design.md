@@ -1,0 +1,2 @@
+# Delegación comercial y directorio
+Decisión del titular en el chat y maqueta aceptada el 28 de diciembre. Solo el titular verificado vincula varias cuentas desde Usuarios. La asignación automática evita elegir en cada cobro. La alternativa manual permitiría omisiones. La visibilidad se administra aparte. Las nuevas ventas y la firma comercial de WhatsApp usan al titular. Caja y auditoría conservan a quien opera. Desvincular afecta solo a operaciones futuras. Sin reparto automático de comisiones.

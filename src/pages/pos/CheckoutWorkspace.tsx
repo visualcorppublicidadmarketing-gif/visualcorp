@@ -8,6 +8,7 @@ import { ArrowDownRight, ArrowUpRight, BadgeCheck, Boxes, BriefcaseBusiness, Cal
 import { AppFrame, PageHeading, StatCard } from '../../app/layout';
 import { EmptyState, StageBadge } from '../../components/feedback';
 import { formatDate, formatMoney, useWorkspace } from '../../app/workspace';
+import { useSalesAdvisor } from '../../hooks/useSalesAdvisor';
 import { useAuth } from '../../auth/AuthProvider';
 import { supabase } from '../../lib/supabaseClient';
 import { buildProductWorkflowRecommendations, type FamilyWorkflowRouteRule } from '../../lib/productWorkflowRoutes';
@@ -1764,7 +1765,13 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
   const canViewPOSSales=hasPermission('sales','view');
   const canManageBackorders=hasPermission('purchases','edit');
   const hasPendingBackorderAuthorization=Boolean(pendingSaleRecoveryMode&&pendingSaleSnapshotRef.current?.allowBackorder===true);
-  const advisorDisplayName=user?.user_metadata?.full_name||user?.user_metadata?.name||user?.email||'Visual Corp';
+  const salesAdvisor = useSalesAdvisor();
+  const useSessionAdvisor = salesAdvisor.delegated || !salesAdvisor.resolved;
+  const selectedAdvisorId = useSessionAdvisor ? null : form.quoteId ? quotePreview?.advisor_id : form.advisorId;
+  const selectedAdvisor = commercialAdvisors.find((member:any) => member.user_id === selectedAdvisorId);
+  const advisorDisplayName = selectedAdvisor?.full_name || (!useSessionAdvisor && form.quoteId && quotePreview?.advisor_name) || salesAdvisor.name;
+  const advisorEmail = selectedAdvisor?.email || (!useSessionAdvisor && form.quoteId && quotePreview?.advisor_email)
+    || (selectedAdvisorId && selectedAdvisorId !== user?.id ? '' : salesAdvisor.email);
   const posPreviewItems=form.quoteId?currentQuoteLines.map((line:any)=>({
     id:line.line_key,
     name:line.name||line.description,
@@ -1804,6 +1811,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
     status:'Vista previa',
     created_at:quotePreview?.created_at,
     advisor_name:advisorDisplayName,
+    advisor_email:advisorEmail,
     customer_name:form.customer||quotePreview?.customer_name||'',
     customer_document:form.customerDocumentReference||quotePreview?.customer_document||quotePreview?.customer_ruc||'',
     customer_phone:form.customerPhone||quotePreview?.customer_phone||'',
@@ -1823,7 +1831,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
   const copyPOSWhatsApp=async()=>{
     const messageItems=form.quoteId?currentQuoteLines.map((line:any)=>{const pieces=Number(line.pieceQuantity)||Number(line.quantity)||0;const finishing=calculateCommercialFinishing(line.finishing_options,pieces,data.calculatorSettings||{});return{name:line.description,quantity:line.quantity,pieceQuantity:line.pieceQuantity,pieceUnit:'piezas',totalArea:line.totalArea,unit:line.unit,dimensions:line.widthCm&&line.heightCm?`${line.widthCm} × ${line.heightCm} cm`:undefined,unitPrice:line.unit_price,lineTotal:line.line_total??line.unit_price*line.quantity,finishingSummary:finishing.summary};}):cart.map((line:any)=>{const finishing=calculateCommercialFinishing(line.finishing,line.quantity,data.calculatorSettings||{});return{name:line.name,quantity:line.mode==='area'?line.billingQuantity:line.quantity,pieceQuantity:line.mode==='area'?line.quantity:undefined,pieceUnit:'piezas',totalArea:line.mode==='area'?line.areaTotal:undefined,unit:line.mode==='area'?'m²':line.unit,dimensions:line.widthCm&&line.heightCm?`${line.widthCm} × ${line.heightCm} cm`:undefined,unitPrice:line.unitPrice,lineTotal:line.total,finishingSummary:finishing.summary};});
     if(!messageItems.length){flash('Agrega un artículo o una cotización antes de copiar.');return;}
-    const message=buildPOSWhatsAppMessage({advisor:advisorDisplayName,customer:form.customer,branch:branchName,reference:quotePreview?.quote_code,items:messageItems,total:activeTotal,quoteFinancial,subtotal:form.quoteId?undefined:cartTotal,discountAmount:manualDiscountAmount,discountPercent:manualDiscountPercent,discountReason,taxRate:activeTaxRate,taxAmount:activeTaxAmount});
+    const message=buildPOSWhatsAppMessage({advisor:advisorDisplayName,advisorEmail,customer:form.customer,branch:branchName,reference:quotePreview?.quote_code,items:messageItems,total:activeTotal,quoteFinancial,subtotal:form.quoteId?undefined:cartTotal,discountAmount:manualDiscountAmount,discountPercent:manualDiscountPercent,discountReason,taxRate:activeTaxRate,taxAmount:activeTaxAmount});
     try{await copyTextToClipboard(message);flash('Resumen de la orden copiado para WhatsApp.');}catch(error:any){flash(error?.message||'No se pudo copiar el mensaje.');}
   };
   const saleMaterialLines=form.quoteId&&pendingSaleRecoveryMode&&Array.isArray(pendingSaleSnapshotRef.current?.saleLines)&&pendingSaleSnapshotRef.current.saleLines.length?sanitizePOSSaleLines(pendingSaleSnapshotRef.current.saleLines):form.quoteId?currentQuoteLines:cart.map((line)=>({line_key:line.key,catalog_product_id:line.productId||null,description:line.description||line.name,quantity:Number(line.billingQuantity)||line.quantity}));
@@ -2618,6 +2626,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
     const grandVal = roundMoney(itemSubtotal + taxAmountVal);
     const message = buildOperationalQuoteWhatsAppMessage({
       advisor: advisorDisplayName,
+      advisorEmail,
       customer: form.customer.trim(),
       tierLabel,
       items: [{
@@ -3230,7 +3239,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
         p_idempotency_key:pendingSaleKey.current,
         p_branch_code:form.branchCode,
         p_customer_id:form.customerId||null,
-        p_customer_data:{full_name:form.customer.trim(),phone:form.customerPhone.trim(),email:form.customerEmail.trim(),document_reference:form.customerDocumentReference.trim(),central_quote_id:form.quoteId||null,requires_invoice:form.quoteId?quoteTaxApplied:requiresInvoice,apply_tax:form.quoteId?quoteTaxApplied:requiresInvoice,...(!form.quoteId&&form.advisorId?{advisor_id:form.advisorId}:{})},
+        p_customer_data:{full_name:form.customer.trim(),phone:form.customerPhone.trim(),email:form.customerEmail.trim(),document_reference:form.customerDocumentReference.trim(),central_quote_id:form.quoteId||null,requires_invoice:form.quoteId?quoteTaxApplied:requiresInvoice,apply_tax:form.quoteId?quoteTaxApplied:requiresInvoice,...(!form.quoteId&&salesAdvisor.resolved&&!salesAdvisor.delegated&&form.advisorId?{advisor_id:form.advisorId}:{})},
         p_discount:form.quoteId?quoteDiscount:manualDiscountAmount,
         p_note:saleNoteWithDiscount,
         p_allow_backorder:Boolean(currentSnapshot.allowBackorder),
@@ -4094,7 +4103,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
               </div>
             );
           })()}
-          {form.quoteId?<p>Asesor comercial: {commercialAdvisors.find((member:any)=>member.user_id===quotePreview?.advisor_id)?.full_name||'Asignado en la cotización'}</p>:roles.some(role=>['owner','admin','manager'].includes(role))&&<label>Asesor comercial<select value={form.advisorId||''} onChange={event=>setForm(current=>({...current,advisorId:event.target.value}))} disabled={pendingSaleRecoveryMode}><option value="">Yo</option>{commercialAdvisors.filter((member:any)=>member.user_id!==user?.id&&(!member.branch_id||member.branch_id===selectedBranchId)).map((member:any)=><option key={member.user_id} value={member.user_id}>{member.full_name||member.email||member.user_id}</option>)}</select></label>}<dl className="pos-review-grid"><div><dt>Cliente</dt><dd>{form.customer||'Venta de mostrador'}</dd></div><div><dt>Sucursal</dt><dd>{branchName}</dd></div><div><dt>Artículos</dt><dd>{form.quoteId?'Cotización '+(centralQuotes.find((quote)=>quote.id===form.quoteId)?.quote_code||''):cart.length+' '+(cart.length===1?'artículo':'artículos')}</dd></div><div><dt>Entrega</dt><dd>{fulfillment.deliveryAt?new Date(fulfillment.deliveryAt).toLocaleString('es-EC',{dateStyle:'medium',timeStyle:'short'}):'Sin fecha indicada'}</dd></div><div><dt>Instalación</dt><dd>{fulfillment.installationRequired?fulfillment.installationAddress||'Dirección pendiente':'No solicitada'}</dd></div><div><dt>Cobro</dt><dd>{chargeNow?'Aplicado '+formatMoney(paymentBreakdown.applied)+' · Saldo '+formatMoney(paymentBreakdown.balance):'Pendiente de cobro'}</dd></div></dl>
+          {useSessionAdvisor ? <p>Asesor comercial: {advisorDisplayName}</p> : form.quoteId?<p>Asesor comercial: {selectedAdvisor?.full_name||'Asignado en la cotización'}</p>:roles.some(role=>['owner','admin','manager'].includes(role))&&<label>Asesor comercial<select value={form.advisorId||''} onChange={event=>setForm(current=>({...current,advisorId:event.target.value}))} disabled={pendingSaleRecoveryMode}><option value="">Yo</option>{commercialAdvisors.filter((member:any)=>member.user_id!==user?.id&&(!member.branch_id||member.branch_id===selectedBranchId)).map((member:any)=><option key={member.user_id} value={member.user_id}>{member.full_name||member.email||member.user_id}</option>)}</select></label>}<dl className="pos-review-grid"><div><dt>Cliente</dt><dd>{form.customer||'Venta de mostrador'}</dd></div><div><dt>Sucursal</dt><dd>{branchName}</dd></div><div><dt>Artículos</dt><dd>{form.quoteId?'Cotización '+(centralQuotes.find((quote)=>quote.id===form.quoteId)?.quote_code||''):cart.length+' '+(cart.length===1?'artículo':'artículos')}</dd></div><div><dt>Entrega</dt><dd>{fulfillment.deliveryAt?new Date(fulfillment.deliveryAt).toLocaleString('es-EC',{dateStyle:'medium',timeStyle:'short'}):'Sin fecha indicada'}</dd></div><div><dt>Instalación</dt><dd>{fulfillment.installationRequired?fulfillment.installationAddress||'Dirección pendiente':'No solicitada'}</dd></div><div><dt>Cobro</dt><dd>{chargeNow?'Aplicado '+formatMoney(paymentBreakdown.applied)+' · Saldo '+formatMoney(paymentBreakdown.balance):'Pendiente de cobro'}</dd></div></dl>
           {(form.quoteId||cart.length>0)&&<POSFinancialBreakdown subtotal={activeSubtotal} lineDiscount={activeLineDiscount} discount={activeDiscount} discountLabel={form.quoteId?'Descuento':'Descuento de la venta'} taxRate={activeTaxRate} taxAmount={activeTaxAmount} total={activeTotal} shipping={activeShipping} taxApplied={activeTaxApplied} taxLabel={activeTaxLabel} className="pos-review-financial pos-review-financial--mobile-only"/>}
           <section className="pos-payment-section pos-payment-section--review" aria-label="Forma de pago y recaudación">
             <div className="pos-payment-title"><div><span className="eyebrow">COBRO Y RECAUDACIÓN</span><h3>Forma de pago</h3></div><label className="pos-charge-toggle"><input type="checkbox" checked={chargeNow} onChange={(event)=>setChargeNow(event.target.checked)}/> Cobrar ahora</label></div>

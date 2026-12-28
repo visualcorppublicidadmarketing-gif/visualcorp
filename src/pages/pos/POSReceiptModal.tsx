@@ -1,3 +1,4 @@
+import { useSalesAdvisor } from '../../hooks/useSalesAdvisor';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   X,
@@ -12,6 +13,7 @@ import { DocumentImageActions } from '../../components/DocumentImageActions';
 import { POSPackageLabelModal } from './POSPackageLabelModal';
 
 export function POSReceiptModal({ order, items = [], advisor, isOpen, onClose }) {
+  const salesAdvisor = useSalesAdvisor(isOpen);
   const [receiptWidth, setReceiptWidth] = useState('80mm'); // '80mm' | '58mm'
   const [showLabelModal, setShowLabelModal] = useState(false);
   const [isEditingHeader, setIsEditingHeader] = useState(false);
@@ -59,7 +61,8 @@ export function POSReceiptModal({ order, items = [], advisor, isOpen, onClose })
       order.customerIdentification ? `*RUC/CI:* ${order.customerIdentification}` : null,
       `*Trabajo:* ${order.jobName}`,
       `*Fecha:* ${order.orderDate} | *Entrega:* ${order.deliveryDate || 'Por coordinar'}`,
-      `*Asesora:* ${advisor?.name || 'Ventas'}`,
+      `*Asesor comercial:* ${salesAdvisor.delegated || !salesAdvisor.resolved ? salesAdvisor.name : advisor?.name || salesAdvisor.name}`,
+      ...(salesAdvisor.email && (salesAdvisor.delegated || !advisor?.name || advisor.name === salesAdvisor.name) ? [`Correo del asesor: ${salesAdvisor.email}`] : []),
       `================================`,
       `*DETALLE:*`
     ];
@@ -314,7 +317,7 @@ export function POSReceiptModal({ order, items = [], advisor, isOpen, onClose })
               {order.customerPhone && <div><b>Tel:</b> {order.customerPhone}</div>}
               <div><b>Trabajo:</b> {order.jobName}</div>
               <div><b>Fecha:</b> {order.orderDate} | <b>Entrega:</b> {order.deliveryDate || 'Por coordinar'}</div>
-              <div><b>Asesora:</b> {advisor?.name || 'Ventas'}</div>
+              <div><b>Asesor comercial:</b> {salesAdvisor.delegated || !salesAdvisor.resolved ? salesAdvisor.name : advisor?.name || salesAdvisor.name}</div>
             </div>
 
             <div style={{ margin: '12px 0' }}>
