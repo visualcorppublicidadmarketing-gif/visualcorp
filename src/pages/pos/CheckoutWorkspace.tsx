@@ -1977,15 +1977,25 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
     ),
   );
   const selectedCustomerSavedLocation=useMemo(()=>{
-    const loc=(selectedCustomer as any)?.preferences?.location;
-    if(!loc||typeof loc!=='object')return null;
-    const address=String(loc.address||'').trim();
-    const latitude=String(loc.latitude||'').trim();
-    const longitude=String(loc.longitude||'').trim();
-    const mapsUrl=String(loc.maps_url||loc.mapsUrl||'').trim()||(latitude&&longitude?buildGoogleMapsPinUrl(latitude,longitude):'');
-    if(!address&&!(latitude&&longitude)&&!mapsUrl)return null;
-    return {address,latitude,longitude,mapsUrl};
-  },[selectedCustomer]);
+    const preferences=(selectedCustomer as any)?.preferences;
+    const snapshotPreferences=selectedCustomerSnapshot?.id===form.customerId?(selectedCustomerSnapshot as any)?.preferences:null;
+    for(const loc of [preferences?.location,preferences,snapshotPreferences?.location,snapshotPreferences]){
+      if(!loc||typeof loc!=='object')continue;
+      const address=String(loc.address??'').trim();
+      const latitude=String(loc.latitude??'').trim();
+      const longitude=String(loc.longitude??'').trim();
+      const mapsUrl=String(loc.maps_url||loc.mapsUrl||'').trim()||(latitude&&longitude?buildGoogleMapsPinUrl(latitude,longitude):'');
+      if(address||(latitude&&longitude)||mapsUrl)return {address,latitude,longitude,mapsUrl};
+    }
+    return null;
+  },[selectedCustomer,selectedCustomerSnapshot,form.customerId]);
+  const applyCustomerSavedLocation=()=>{
+    if(!selectedCustomerSavedLocation)return;
+    const {address,latitude,longitude,mapsUrl}=selectedCustomerSavedLocation;
+    setFulfillment(current=>({...current,installationAddress:address,latitude,longitude}));
+    setMapLink(mapsUrl);
+    flash('Ubicación del cliente aplicada a esta orden.');
+  };
   const canSubmitSale=Boolean(supabase&&user&&organizationId&&selectedBranchId&&canEditPOSSales&&saleAssetsRecoveryStatus!=='loading'&&saleAssetsRecoveryStatus!=='saving'&&!saleAssetsRecoveryMustResolve&&!saleAssetsNotDurable&&catalogLinkStatus==='ready'&&workflowRouteStatus==='ready'&&(form.quoteId||taxConfigurationStatus==='ready')&&(!saleMaterialLines.some((line)=>line.catalog_product_id)||materialRecipesStatus==='ready')&&!previewConfigurationIssues.length&&!missingCartAccessoryLink&&!backorderPermissionMissing&&!pendingSaleRecoveryError&&(!pendingSaleSnapshotMissing||pendingSaleSnapshotReviewed)&&!pendingOperationChanged&&!duplicateCustomer&&!customerLookupPending&&!customerLookupFailed&&!customerNameMissing&&!invoiceBillingMissing&&discountReasonValid&&activeTotal>0&&(form.quoteId||cart.length>0)&&!savingSale);
   const submitBlockReason=pendingSaleRecoveryError||(pendingSaleSnapshotMissing&&!pendingSaleSnapshotReviewed?'Se perdió el snapshot. Reconstruye y coteja el pedido original; confirma la revisión para reintentar con la misma clave protegida.':!canEditPOSSales?'No tienes permiso para registrar ventas en esta sucursal.':saleAssetsRecoveryStatus==='loading'?'Recuperando los adjuntos guardados…':saleAssetsRecoveryStatus==='saving'?'Guardando copia recuperable de los adjuntos…':saleAssetsRecoveryMustResolve?'No continuaré con esta venta hasta comprobar o recuperar los adjuntos pendientes. Recarga para volver a intentarlo.':saleAssetsNotDurable?'No confirmaré con adjuntos hasta guardar su copia recuperable en este navegador.':pendingOperationChanged?'Los datos de la operación o de la cotización cambiaron mientras la venta estaba pendiente. Recarga para restaurar la versión original antes de reintentar.':savingSale?'Guardando la venta…':!discountReasonValid?'Escribe el motivo del descuento (mínimo 3 y máximo 300 caracteres).':!form.quoteId&&taxConfigurationStatus==='loading'?'Consultando la tasa de IVA de la organización…':!form.quoteId&&taxConfigurationStatus==='error'?'No se pudo verificar la tasa de IVA. Recarga antes de confirmar la venta.':!selectedBranchId?'Cargando la sucursal seleccionada…':catalogLinkStatus==='checking'?'Comprobando los vínculos de inventario…':catalogLinkStatus==='error'?'No se pudieron consultar los vínculos de inventario. Recarga antes de confirmarlo.':saleMaterialLines.some((line)=>line.catalog_product_id)&&materialRecipesStatus!=='ready'?(materialRecipesStatus==='checking'?'Comprobando las recetas de materiales de esta sucursal…':'No se pudieron verificar las recetas. Vuelve a Detalles del trabajo y reintenta la consulta.'):previewConfigurationIssues.length?'Corrige los vínculos y datos de inventario indicados antes de cobrar.':missingCartAccessoryLink?'Vincula los ojales con su variante de inventario antes de confirmar esta venta.':backorderPermissionMissing?'Hay artículos sin conteo o materiales con existencias insuficientes. Se requiere permiso de edición de compras para confirmar una compra urgente.':duplicateCustomer?`Ya existe ${duplicateCustomer.name} con ese teléfono, correo o identificación. Selecciónalo para evitar crear un duplicado.`:customerLookupFailed?'No se pudo verificar si el cliente ya existe. Reintenta la búsqueda antes de confirmar.':customerLookupPending?'Buscando coincidencias del cliente…':customerNameMissing?'Completa el nombre del cliente o limpia la búsqueda si será una venta de mostrador.':invoiceBillingMissing?'Para emitir factura ingresa nombre, cédula/RUC y teléfono del cliente.':!form.quoteId&&!cart.length?'Agrega al menos un artículo al carrito para habilitar la venta.':activeTotal<=0?'La orden necesita un total mayor que cero.':!supabase||!user||!organizationId?'No se pudo validar la sesión para guardar la venta.':'');
   const posCounterIssues=useMemo<POSCounterIssue[]>(()=>{
@@ -3784,6 +3794,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
             <div className="pos-work-subcard">
               <strong>Orden de Instalación en sitio</strong>
               <div className="pos-work-subcard-grid">
+                {selectedCustomerSavedLocation&&<button type="button" className="button button-outline" onClick={applyCustomerSavedLocation}>Usar ubicación del cliente</button>}
                 <label>Ubicación / Dirección exacta *
                   <input type="text" value={fulfillment.installationAddress} onChange={(e)=>setFulfillment((c)=>({...c,installationAddress:e.target.value}))} placeholder="Dirección y referencia visible"/>
                 </label>
@@ -4019,16 +4030,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
                 <button
                   type="button"
                   className="button button-outline"
-                  onClick={()=>{
-                    setFulfillment((current)=>({
-                      ...current,
-                      installationAddress:selectedCustomerSavedLocation.address||current.installationAddress,
-                      latitude:selectedCustomerSavedLocation.latitude||current.latitude,
-                      longitude:selectedCustomerSavedLocation.longitude||current.longitude,
-                    }));
-                    if(selectedCustomerSavedLocation.mapsUrl)setMapLink(selectedCustomerSavedLocation.mapsUrl);
-                    flash('Ubicación del cliente aplicada a esta orden.');
-                  }}
+                  onClick={applyCustomerSavedLocation}
                 >
                   Usar ubicación del cliente
                 </button>
