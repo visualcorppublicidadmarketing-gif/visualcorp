@@ -3802,6 +3802,11 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
                   <input type="text" inputMode="url" value={mapLink} onChange={(e)=>{setMapLink(e.target.value);const pt=coordinatesFromMapLink(e.target.value);if(pt)setFulfillment((c)=>({...c,...pt}));}} placeholder="maps.app.goo.gl/…"/>
                 </label>
               </div>
+              {(fulfillment.installationAddress||mapLink||(fulfillment.latitude&&fulfillment.longitude))&&(
+                <Suspense fallback={<p className="pos-field-help">Cargando mapa…</p>}>
+                  <GoogleMapsPreview url={mapLink} address={fulfillment.installationAddress} coordinates={fulfillment.latitude&&fulfillment.longitude?`${fulfillment.latitude},${fulfillment.longitude}:''}/>
+                </Suspense>
+              )}
               <label>Altura, escalera/andamio, horario o notas de instalación
                 <input type="text" value={installNotes} onChange={(e)=>setInstallNotes(e.target.value)} placeholder="Ej.: Segundo piso, llevar andamio, instalar 08:30 AM"/>
               </label>
