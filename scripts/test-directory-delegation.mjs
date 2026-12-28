@@ -7,7 +7,7 @@ const migration = prefix => readFileSync('supabase/migrations/'+readdirSync('sup
 const owner='00000000-0000-0000-0000-000000000001'
 const actor='00000000-0000-0000-0000-000000000002'
 const org='00000000-0000-0000-0000-000000000003'
-const email=migration('20261228183000').match(/'([^']+@gmail.com)'/)[1]
+const email=migration('20261228161433').match(/'([^']+@gmail.com)'/)[1]
 const scalar=async sql=>(await db.query(sql)).rows[0].answer
 const login=id=>db.exec(`set test.uid='${id}'`)
 try {
@@ -34,8 +34,8 @@ try {
     grant insert,select on public.sales,public.central_quotes to authenticated;
     grant usage on sequence public.sales_id_seq to authenticated;
   `)
-  await db.exec(migration('20261228183000'))
-  await db.exec(migration('20261228183100'))
+  await db.exec(migration('20261228161433'))
+  await db.exec(migration('20261228161441'))
   await db.exec('set role authenticated')
   await login(owner)
   const link=state=>db.exec(`select public.set_directory_delegate('${actor}',${state})`)
