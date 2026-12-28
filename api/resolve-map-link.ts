@@ -1,6 +1,7 @@
-import type { VercelRequest, VercelResponse } from '@vercel/node';
+type Request = { method?: string; query: Record<string, string | string[] | undefined> };
+type Response = { status: (code: number) => Response; end: () => void; json: (data: unknown) => void; setHeader: (name: string, value: string) => void };
 
-export default async function handler(req: VercelRequest, res: VercelResponse) {
+export default async function handler(req: Request, res: Response) {
   if (req.method !== 'GET') return res.status(405).end();
   const input = typeof req.query.url === 'string' ? req.query.url : '';
   let url: URL;
