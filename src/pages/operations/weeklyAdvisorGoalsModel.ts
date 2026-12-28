@@ -1,3 +1,5 @@
+import { PRIVATE_ADVISOR, PRIVATE_ADVISOR_LABEL } from '../../lib/financeAdvisorPrivacy.ts';
+
 export type WeeklyGoalRow = {
   advisor_id: string;
   advisor_name: string | null;
@@ -35,8 +37,9 @@ export function aggregateWeeklyGoals(rows: WeeklyGoalRow[], advisors: GoalAdviso
   const groups = new Map<string, WeeklyGoalRow[]>();
   advisors.forEach(advisor => groups.set(advisor.id, []));
   rows.forEach(row => {
-    if (!groups.has(row.advisor_id)) groups.set(row.advisor_id, []);
-    groups.get(row.advisor_id)!.push(row);
+    const id = directory.has(row.advisor_id) || row.advisor_name ? row.advisor_id : PRIVATE_ADVISOR;
+    if (!groups.has(id)) groups.set(id, []);
+    groups.get(id)!.push(id === PRIVATE_ADVISOR ? { ...row, advisor_id: id, advisor_name: null } : row);
   });
   return [...groups.entries()].map(([id, branches]) => {
     const configured = branches.filter(row => row.register_id && toCents(row.goal_amount) > 0);
@@ -45,7 +48,7 @@ export function aggregateWeeklyGoals(rows: WeeklyGoalRow[], advisors: GoalAdviso
     const allSales = branches.reduce((sum, row) => sum + toCents(row.net_sales), 0);
     const progress = goalProgress(totalTarget / 100, eligible / 100);
     return {
-      id, name: directory.get(id) || branches.find(row => row.advisor_name)?.advisor_name || 'Asesora ' + id.slice(0, 8),
+      id, name: directory.get(id) || branches.find(row => row.advisor_name)?.advisor_name || PRIVATE_ADVISOR_LABEL,
       ...progress, totalSales: allSales / 100, saleCount: branches.reduce((sum, row) => sum + Number(row.sale_count || 0), 0),
       missing: branches.filter(row => !row.register_id || toCents(row.goal_amount) === 0).length,
       branches: branches.map(row => ({ ...row, progress: goalProgress(row.goal_amount, row.net_sales) })),

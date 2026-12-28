@@ -144,7 +144,7 @@ export function ProductionAttention() {
         .select('id,job_id,step_id,notification_type,title,message,created_at')
         .eq('organization_id', organizationId).eq('recipient_user_id', user.id).is('read_at', null)
         .order('created_at', { ascending: false }).limit(DISPLAY_LIMIT);
-      const artNotificationRequest = client.from('fleet_art_notifications')
+      const artNotificationRequest = client.from('directory_fleet_art_notifications')
         .select('id,art_queue_id,notification_type,advisor_name,title,message,created_at')
         .eq('organization_id', organizationId).eq('recipient_user_id', user.id).is('read_at', null)
         .order('created_at', { ascending: false }).limit(20);

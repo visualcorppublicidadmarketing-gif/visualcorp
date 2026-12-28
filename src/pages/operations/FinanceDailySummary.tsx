@@ -1,5 +1,6 @@
 import { FinancialReportButton } from '../../components/FinancialReportDocument';
 import { useEffect, useMemo, useState } from 'react';
+import { PRIVATE_ADVISOR, PRIVATE_ADVISOR_LABEL } from '../../lib/financeAdvisorPrivacy';
 import { Link } from 'react-router-dom';
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import {
@@ -73,20 +74,20 @@ function DailyFinanceView({ today, hour, organizationId, canSeeRefunds, canSeeTe
   const directory = useMemo(() => {
     const names = new Map<string, string>();
     for (const member of snapshot.team) {
-      if (member.active && (member.role === 'advisor' || member.access_profile_key === 'asesoras') && member.user_id) {
+      if (member.active && (['owner', 'admin', 'manager', 'advisor'].includes(member.role) || member.access_profile_key === 'asesoras') && member.user_id) {
         const name = String(member.full_name || '').trim();
         if (name) names.set(member.user_id, name);
       }
     }
     for (const sale of snapshot.saleContext) {
       const id = sale.advisor_id || unassignedAdvisor;
-      if (!names.has(id)) names.set(id, id === unassignedAdvisor ? 'Sin asesora asignada' : 'Usuario ' + id.slice(0, 8));
+      if (!names.has(id)) names.set(id, id === unassignedAdvisor ? 'Sin asesora asignada' : PRIVATE_ADVISOR_LABEL);
     }
     return names;
   }, [snapshot.team, snapshot.saleContext]);
-  const advisors = [...directory].sort((a, b) => a[1].localeCompare(b[1], 'es'));
+  const advisors = [...directory].filter(([id]) => id !== PRIVATE_ADVISOR).sort((a, b) => a[1].localeCompare(b[1], 'es'));
   const activeBranch = snapshot.branches.some((item) => item.id === branch) ? branch : 'all';
-  const activeAdvisor = directory.has(advisor) ? advisor : 'all';
+  const activeAdvisor = advisor !== PRIVATE_ADVISOR && directory.has(advisor) ? advisor : 'all';
   const summary = useMemo(() => summarizeFinanceDay(snapshot, activeBranch, activeAdvisor), [snapshot, activeBranch, activeAdvisor]);
   const advisorRows = [...summary.advisors].sort((a, b) => b.collected - a.collected || b.sales - a.sales);
   const movements = summary.movements.filter((movement) => movementType === 'all' || movement.type === movementType);

@@ -340,7 +340,7 @@ export function InventoryRollBook({
     setLoadError('');
     try {
       let query = supabase
-        .from('inventory_active_rolls')
+        .from('directory_inventory_active_rolls')
         .select(rollColumns)
         .eq('organization_id', organizationId);
       const allowedBranchIds = branches.map((branch) => branch.id).filter(Boolean);
@@ -591,7 +591,7 @@ export function InventoryRollBook({
       setHistoryLoading(true);
       try {
         const { data, error } = await supabase
-          .from('inventory_roll_logs')
+          .from('directory_inventory_roll_logs')
           .select(
             'id,event_type,previous_m,new_m,previous_percent,new_percent,previous_state,new_state,reason,work_reference,operator_name,recorded_at,notes'
           )

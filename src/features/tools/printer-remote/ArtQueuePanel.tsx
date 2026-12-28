@@ -106,6 +106,7 @@ interface ArtNotificationRow {
 }
 
 interface ArtQueuePanelProps {
+  userId?: string;
   organizationId?: string;
   branchId?: string;
 }
@@ -214,8 +215,8 @@ function statusBadgeMeta(status: ArtQueueRow['status']): { label: string; classN
   }
 }
 
-export function ArtQueuePanel({ organizationId, branchId }: ArtQueuePanelProps) {
-  const cacheKey = `art-queue-v2:${organizationId || 'all'}:${branchId || 'all'}`;
+export function ArtQueuePanel({ organizationId, branchId, userId }: ArtQueuePanelProps) {
+  const cacheKey = `art-queue-v3:${userId || 'session'}:${organizationId || 'all'}:${branchId || 'all'}`;
   const [rows, setRows] = useState<ArtQueueRow[]>(() => getMemoryCache<ArtQueueRow[]>(cacheKey) || []);
   const [notifications, setNotifications] = useState<ArtNotificationRow[]>([]);
   const [loading, setLoading] = useState(() => !getMemoryCache<ArtQueueRow[]>(cacheKey));
@@ -335,7 +336,7 @@ export function ArtQueuePanel({ organizationId, branchId }: ArtQueuePanelProps) 
     try {
       const cutoff7dIso = new Date(Date.now() - 7 * 86400000).toISOString();
       let query = supabase
-        .from('fleet_art_queue')
+        .from('directory_fleet_art_queue')
         .select(
           'id,organization_id,branch_id,queue_date,share_key,file_key,file_name,file_ext,file_size_bytes,detected_at,printed_at,printed_folder,material_code,material_label,job_title,width_cm,height_cm,copies,total_sqm,advisor_name,designer_name,source_hostname,is_urgent,delivery_time_text,finish_tags,status,thumb_path,worker_hostname,last_error,order_code,sale_id,customer_name,customer_phone,payment_status,sale_total,sale_paid,sale_balance,preflight_warnings,kanban_column,scheduled_start_at,tiff_meta',
         )
@@ -348,7 +349,7 @@ export function ArtQueuePanel({ organizationId, branchId }: ArtQueuePanelProps) 
       if (branchId) query = query.eq('branch_id', branchId);
 
       let notifQuery = supabase
-        .from('fleet_art_notifications')
+        .from('directory_fleet_art_notifications')
         .select('id,art_queue_id,notification_type,advisor_name,title,message,created_at,read_at')
         .is('read_at', null)
         .order('created_at', { ascending: false })

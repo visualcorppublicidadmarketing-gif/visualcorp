@@ -1,3 +1,4 @@
+import { PRIVATE_ADVISOR, PRIVATE_ADVISOR_LABEL } from '../../lib/financeAdvisorPrivacy';
 import { FinancialReportButton } from '../../components/FinancialReportDocument';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
@@ -51,7 +52,7 @@ function dateTimeLabel(value: string) {
 }
 
 function advisorFallback(id: string) {
-  return id === 'unassigned' ? 'Sin asesora asignada' : `Usuario ${id.slice(0, 8)}`;
+  return id === 'unassigned' ? 'Sin asesora asignada' : PRIVATE_ADVISOR_LABEL;
 }
 
 export function FinanceWeeklySummary() {
@@ -65,7 +66,7 @@ export function FinanceWeeklySummary() {
   const lastCurrentWeek = useRef(currentWeekStart);
   const [mobileDate, setMobileDate] = useState(currentWeekStart);
   const [branchFilter, setBranchFilter] = useState('all');
-  const [advisorFilter, setAdvisorFilter] = useState('all');
+  const [selectedAdvisorFilter, setAdvisorFilter] = useState('all');
   const [selectedMethod, setSelectedMethod] = useState<PaymentMethodId | 'all'>('all');
   const [sortBy, setSortBy] = useState<'sales' | 'collections'>('sales');
   const [detailFilter, setDetailFilter] = useState<DetailFilter | null>(null);
@@ -108,7 +109,7 @@ export function FinanceWeeklySummary() {
   const advisorNames = useMemo(() => {
     const names = new Map<string, string>();
     snapshot.team.forEach((member: any) => {
-      if (member.active && (member.role === 'advisor' || member.access_profile_key === 'asesoras') && member.user_id) {
+      if (member.active && (['owner', 'admin', 'manager', 'advisor'].includes(member.role) || member.access_profile_key === 'asesoras') && member.user_id) {
         const fullName = String(member.full_name || '').trim();
         if (fullName && !names.has(member.user_id)) names.set(member.user_id, fullName);
       }
@@ -126,6 +127,8 @@ export function FinanceWeeklySummary() {
       || snapshot.refunds.some((refund) => !saleContextById.get(refund.sale_id)?.advisor_id);
     return hasUnassigned ? [{ id: 'unassigned', name: 'Sin asesora asignada' }, ...sorted] : sorted;
   }, [advisorNames, snapshot.saleContext, snapshot.sales, snapshot.payments, snapshot.refunds, saleContextById]);
+
+  const advisorFilter = selectedAdvisorFilter !== PRIVATE_ADVISOR && directory.some(({id}) => id === selectedAdvisorFilter) ? selectedAdvisorFilter : 'all';
 
   const sales = useMemo(() => snapshot.sales.filter((sale) => (
     advisorFilter === 'all' || (sale.advisor_id || 'unassigned') === advisorFilter
@@ -296,7 +299,7 @@ export function FinanceWeeklySummary() {
         </select></label>
         <label><span>Asesora</span><select value={advisorFilter} onChange={(event) => setAdvisorFilter(event.target.value)}>
           <option value="all">Todas las asesoras</option>
-          {directory.map((advisor) => <option key={advisor.id} value={advisor.id}>{advisor.name}</option>)}
+          {directory.filter((advisor) => advisor.id !== PRIVATE_ADVISOR).map((advisor) => <option key={advisor.id} value={advisor.id}>{advisor.name}</option>)}
         </select></label>
         {selectedMethod !== 'all' && <button type="button" className="weekly-finance-clear-filter" onClick={() => setSelectedMethod('all')}>Quitar filtro: {PAYMENT_LABELS[selectedMethod]} <span aria-hidden="true">×</span></button>}
       </div>
