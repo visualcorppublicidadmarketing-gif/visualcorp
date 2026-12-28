@@ -36,12 +36,12 @@ type Step = {
   area_id: string | null; assigned_to: string | null; due_at: string | null;
   areas?: { name?: string; code?: string } | null;
 };
-type Props = { advisorId: string; advisorName?: string; weekStart: string; weekEnd: string; refreshKey?: number; };
+type Props = { delegatedAdvisorId?: string | null; advisorId: string; advisorName?: string; weekStart: string; weekEnd: string; refreshKey?: number; };
 
 function textValue(value: unknown) { return typeof value === 'string' ? value.trim() : ''; }
 function displayValue(value: unknown) { return typeof value === 'number' && Number.isFinite(value) ? String(value) : textValue(value); }
 function isClosed(status: string) { return status === 'completed' || status === 'cancelled'; }
-export function AdvisorJobsSection({ advisorId, advisorName, weekStart, weekEnd, refreshKey = 0 }: Props) {
+export function AdvisorJobsSection({ advisorId, delegatedAdvisorId, advisorName, weekStart, weekEnd, refreshKey = 0 }: Props) {
   const { organizationId, user, hasPermission } = useAuth();
   const [jobs, setJobs] = useState<Job[]>([]);
   const [stepsByJob, setStepsByJob] = useState<Record<string, Step[]>>({});
@@ -67,11 +67,14 @@ export function AdvisorJobsSection({ advisorId, advisorName, weekStart, weekEnd,
     setError('');
     try {
       const end = `${weekEnd}T23:59:59.999999-05:00`;
+      const scope = delegatedAdvisorId && advisorId === user?.id
+        ? `advisor_id.eq.${advisorId},and(advisor_id.eq.${delegatedAdvisorId},created_by.eq.${advisorId})`
+        : `advisor_id.eq.${advisorId}`;
       const countJobs = () => supabase!.from('production_jobs').select('id', { count: 'exact', head: true })
-        .eq('organization_id', organizationId).eq('advisor_id', advisorId);
+        .eq('organization_id', organizationId).or(scope);
       let query = supabase.from('production_jobs')
         .select('id,organization_id,branch_id,sale_id,sale_line_id,advisor_id,workflow_code,sale_code,customer_name,customer_phone,title,specifications,spec_version,status,due_at,created_at,updated_at,design_group_id,design_entered_at,design_status,design_revision')
-        .eq('organization_id', organizationId).eq('advisor_id', advisorId);
+        .eq('organization_id', organizationId).or(scope);
       if (filter === 'design') {
         query = query.gte('design_entered_at', `${weekStart}T00:00:00-05:00`)
           .lte('design_entered_at', end);
@@ -124,7 +127,7 @@ export function AdvisorJobsSection({ advisorId, advisorName, weekStart, weekEnd,
     } finally {
       if (activeRequest === requestId.current) { setLoading(false); setLoadingMore(false); }
     }
-  }, [organizationId, advisorId, filter, weekStart, weekEnd]);
+  }, [organizationId, advisorId, delegatedAdvisorId, user?.id, filter, weekStart, weekEnd]);
 
   useEffect(() => {
     requestId.current += 1;
