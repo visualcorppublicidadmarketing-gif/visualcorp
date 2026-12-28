@@ -23,7 +23,7 @@ export function GoogleMapsPreview({ url = '', address = '', coordinates = '' }: 
       .catch(() => {});
     return () => controller.abort();
   }, [normalizedUrl]);
-  const query = queryFromUrl(parsed) || coordinates || address.trim() || (resolved.url === normalizedUrl ? resolved.coordinates : '');
+  const query = queryFromUrl(parsed) || coordinates || (resolved.url === normalizedUrl ? resolved.coordinates : '') || address.trim();
   if (!query && !url.trim()) return null;
   return <section className="commercial-map-preview" aria-label="Vista previa de ubicación">
     {query ? <iframe title={`Mapa: ${address || query}`} src={`https://maps.google.com/maps?q=${encodeURIComponent(query)}&output=embed`} loading="lazy" referrerPolicy="no-referrer-when-downgrade"/> : <div className="commercial-map-fallback"><MapPin size={18}/><span>Google Maps oculta el destino en este enlace corto. Ábrelo para ver la ubicación.</span></div>}

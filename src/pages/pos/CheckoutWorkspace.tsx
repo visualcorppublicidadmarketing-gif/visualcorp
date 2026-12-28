@@ -2006,11 +2006,11 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
     if(customerNameMissing)issues.push({code:'customer',stage:'order',state:'blocking',label:'Completa el nombre del cliente o limpia la búsqueda',focusId:'.pos-customer-picker input[role="combobox"]'});
     if(invoiceBillingMissing)issues.push({code:'invoice-billing',stage:'order',state:'blocking',label:'Para factura completa nombre, cédula/RUC y teléfono',focusId:'.pos-customer-picker input[role="combobox"]'});
     if(!discountReasonValid)issues.push({code:'discount',stage:'order',state:'blocking',label:'Escribe el motivo del descuento comercial',focusId:'#pos-discount-reason'});
-    if(fulfillment.installationRequired&&!fulfillment.installationAddress.trim())issues.push({code:'installation',stage:'details',state:'blocking',label:'Indica la dirección de instalación',focusId:'.pos-fulfillment-fields input'});
+    if(fulfillment.installationRequired&&!fulfillment.installationAddress.trim()&&!(fulfillment.latitude.trim()&&fulfillment.longitude.trim())&&!normalizeGoogleMapsUrl(mapLink))issues.push({code:'installation',stage:'details',state:'blocking',label:'Indica una dirección o ubicación en el mapa',focusId:'.pos-fulfillment-fields input'});
     if(previewConfigurationIssues.length)issues.push({code:'inventory-config',stage:'details',state:'blocking',label:'Revisa los vínculos de inventario o recetas'});
     if(backorderPermissionMissing)issues.push({code:'backorder',stage:'payment',state:'blocking',label:'Falta permiso de compras para confirmar faltantes'});
     return issues;
-  },[pendingSaleRecoveryMode,pendingSaleRecoveryError,catalogLinkStatus,form.quoteId,taxConfigurationStatus,workflowRouteStatus,saleMaterialLines,materialRecipesStatus,customerNameMissing,invoiceBillingMissing,discountReasonValid,fulfillment.installationRequired,fulfillment.installationAddress,previewConfigurationIssues.length,backorderPermissionMissing]);
+  },[pendingSaleRecoveryMode,pendingSaleRecoveryError,catalogLinkStatus,form.quoteId,taxConfigurationStatus,workflowRouteStatus,saleMaterialLines,materialRecipesStatus,customerNameMissing,invoiceBillingMissing,discountReasonValid,fulfillment.installationRequired,fulfillment.installationAddress,fulfillment.latitude,fulfillment.longitude,mapLink,previewConfigurationIssues.length,backorderPermissionMissing]);
   const posCounterNextAction=useMemo(()=>getPOSCounterNextAction({
     hasOrder:Boolean(form.quoteId||cart.length>0),
     unresolvedAttempt:Boolean(pendingSaleRecoveryMode||pendingSaleRecoveryError),
@@ -2328,8 +2328,8 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
   const focusCheckoutField=(selector:string)=>requestAnimationFrame(()=>document.querySelector<HTMLInputElement>(selector)?.focus());
   const validateWorkDetails=()=>{
     if(cart.some((line:any)=>line.pricingTier==='instalacion')&&!fulfillment.installationRequired){setCheckoutStep('details');flash('Activa la instalación para los artículos con esta tarifa.');return false;}
-    if(fulfillment.installationRequired&&!fulfillment.installationAddress.trim()){
-      setCheckoutStep('details');focusCheckoutField('.pos-fulfillment-fields input[placeholder="Dirección o referencia"]');flash('Indica la dirección de instalación antes de cobrar.');return false;
+    if(fulfillment.installationRequired&&!fulfillment.installationAddress.trim()&&!(fulfillment.latitude.trim()&&fulfillment.longitude.trim())&&!normalizeGoogleMapsUrl(mapLink)){
+      setCheckoutStep('details');focusCheckoutField('.pos-fulfillment-fields input[placeholder="Dirección o referencia"]');flash('Indica una dirección o ubicación en el mapa antes de cobrar.');return false;
     }
     if(Boolean(fulfillment.latitude)!==Boolean(fulfillment.longitude)||fulfillment.latitude&&(!Number.isFinite(Number(fulfillment.latitude))||Math.abs(Number(fulfillment.latitude))>90)||fulfillment.longitude&&(!Number.isFinite(Number(fulfillment.longitude))||Math.abs(Number(fulfillment.longitude))>180)){
       setCheckoutStep('details');focusCheckoutField('.pos-fulfillment-fields .pos-cart-inputs input');flash('Revisa las coordenadas de instalación.');return false;
@@ -3135,7 +3135,7 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
     const total=activeTotal;
     if(!total||total<=0||!user||!organizationId)return;
     if(cart.some((line:any)=>line.pricingTier==='instalacion')&&!fulfillment.installationRequired){setCheckoutStep('details');flash('Activa la instalación para los artículos con esta tarifa.');return false;}
-    if(fulfillment.installationRequired&&!fulfillment.installationAddress.trim()){flash('Agrega la dirección de instalación antes de confirmar.');return;}
+    if(fulfillment.installationRequired&&!fulfillment.installationAddress.trim()&&!(fulfillment.latitude.trim()&&fulfillment.longitude.trim())&&!normalizeGoogleMapsUrl(mapLink)){flash('Agrega una dirección o ubicación en el mapa antes de confirmar.');return;}
     if(Boolean(fulfillment.latitude)!==Boolean(fulfillment.longitude)){flash('Completa ambas coordenadas del pin o deja los dos campos vacíos.');return;}
     if(fulfillment.latitude&&(!Number.isFinite(Number(fulfillment.latitude))||Math.abs(Number(fulfillment.latitude))>90)||fulfillment.longitude&&(!Number.isFinite(Number(fulfillment.longitude))||Math.abs(Number(fulfillment.longitude))>180)){flash('Revisa las coordenadas del pin; latitud y longitud están fuera de rango.');return;}
     const normalizedMapLink=mapLink?normalizeGoogleMapsUrl(mapLink):'';
@@ -3248,14 +3248,14 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
             ...(hasStructureData?{structure_specs:structureClean}:{}),
             ...((fulfillment.installationRequired||normalizedWorkAreas.includes('install'))?{installation_specs:installSpecsClean}:{}),
             installation_required:fulfillment.installationRequired,
-            installation_address:fulfillment.installationAddress,
+            installation_address:fulfillment.installationAddress.trim()||normalizeGoogleMapsUrl(mapLink)||(fulfillment.latitude&&fulfillment.longitude?buildGoogleMapsPinUrl(fulfillment.latitude,fulfillment.longitude):''),
           },
         };
       });
       const fulfillmentPayload={
         ...(workShortClean?{work_order_short_name:workShortClean}:{}),
         installation_required:fulfillment.installationRequired,
-        installation_address:fulfillment.installationAddress,
+        installation_address:fulfillment.installationAddress.trim()||normalizeGoogleMapsUrl(mapLink)||(fulfillment.latitude&&fulfillment.longitude?buildGoogleMapsPinUrl(fulfillment.latitude,fulfillment.longitude):''),
         installation_maps_url:normalizedMapLink,
         installation_latitude:fulfillment.latitude,
         installation_longitude:fulfillment.longitude,
