@@ -16,6 +16,7 @@ export interface InstallationWorkOrder extends Partial<GeoCoordinates> {
   id: string;
   code: string;                 // ej. "OT-2026-104", "COT-842"
   title: string;                // ej. "Lona translúcida con estructura 3x2m"
+  installationAt?: string | null;
   clientName: string;
   clientPhone?: string;
   address: string;

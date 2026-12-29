@@ -765,3 +765,60 @@
     animation: none !important;
   }
 }
+
+.vc-job-preview, .vc-job-preview .maplibregl-popup-content { pointer-events: none !important; }
+.vc-job-preview .maplibregl-popup-content {
+  background: linear-gradient(145deg,#28253f,#191e30) !important;
+  border: 1px solid #9581ca !important;
+  border-radius: 15px !important;
+  box-shadow: 0 9px 26px #110c3240 !important;
+}
+.vc-job-preview .maplibregl-popup-tip { border-block-color: #1d2033 !important; }
+.vc-pin-preview {
+  width: min(280px, 76vw);
+  box-sizing: border-box;
+  padding: 14px;
+  display: grid;
+  grid-template-columns: 36px minmax(0,1fr);
+  gap: 3px 10px;
+  color: #fafaff;
+  font: 13px/1.35 system-ui,sans-serif;
+}
+.vc-preview-avatar {
+  grid-row: span 2;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(135deg,#774cb1,#483171);
+  border-radius: 11px;
+  font-weight: 750;
+}
+.vc-preview-name, .vc-preview-title, .vc-preview-code {
+  margin: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.vc-preview-name { font-size: 16px; color: white; }
+.vc-preview-code { color: #cbb8ff; font-size: 11px; font-weight: 650; }
+.vc-preview-title { grid-column: 1/-1; margin: 7px 0 9px; font-weight: 600; }
+.vc-preview-date {
+  grid-column: 1/-1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+  justify-content: space-between;
+  background: #ffffff0e;
+  padding: 9px;
+  border-radius: 9px;
+  color: #dddcea;
+  font-size: 12px;
+}
+.vc-preview-date span { font-weight: 700; color: #8ce8cc; }
+.vc-preview-date .pending { color: #ffcd82; }
+@media (prefers-reduced-motion: no-preference) {
+  .vc-pin-preview { animation: vc-pin-enter 140ms ease-out; }
+}
+@keyframes vc-pin-enter {
+  from { opacity: 0; transform: translateY(3px); }
+}
