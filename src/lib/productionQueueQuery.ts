@@ -39,6 +39,26 @@ export const DEFAULT_QUEUE_FILTER_STATE: QueueFilterState = {
   customerFilter: 'all',
 };
 
+/** Decode only supported queue preferences from a shared link. */
+export function parseQueueFilters(raw: string | null): QueueFilterState {
+  if (!raw || raw.length > 2000) return { ...DEFAULT_QUEUE_FILTER_STATE };
+  try {
+    const value = JSON.parse(raw) as Record<string, unknown>;
+    if (!value || typeof value !== 'object') return { ...DEFAULT_QUEUE_FILTER_STATE };
+    const oneOf = <T extends string>(candidate: unknown, allowed: readonly T[], fallback: T): T =>
+      typeof candidate === 'string' && allowed.includes(candidate as T) ? candidate as T : fallback;
+    return {
+      query: typeof value.query === 'string' ? value.query.slice(0, 200) : '',
+      customerFilter: typeof value.customerFilter === 'string' ? value.customerFilter.slice(0, 200) : 'all',
+      sortBy: oneOf(value.sortBy, ['recent','priority','due_asc','due_desc','customer_asc','title_asc','code_desc'], 'recent'),
+      groupBy: oneOf(value.groupBy, ['none','date','customer','lot','area','status'], 'none'),
+      mediaFilter: oneOf(value.mediaFilter, ['all','with_media','without_media'], 'all'),
+      dateFilter: oneOf(value.dateFilter, ['all','today','overdue','upcoming','undated'], 'all'),
+      lotFilter: oneOf(value.lotFilter, ['all','with_lots','quality_check','ready_for_delivery'], 'all'),
+    };
+  } catch { return { ...DEFAULT_QUEUE_FILTER_STATE }; }
+}
+
 export interface QueryableQueueItem {
   id: string;
   code: string;

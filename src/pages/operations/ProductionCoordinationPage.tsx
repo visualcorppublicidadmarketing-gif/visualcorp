@@ -33,6 +33,7 @@ import {
 } from 'lucide-react';
 import { AppFrame } from '../../app/layout';
 import { useAuth } from '../../auth/AuthProvider';
+import { useProductionViewSession } from '../../hooks/useProductionViewSession';
 import { EmptyState } from '../../components/feedback';
 import { ChatterDrawer360 } from '../../components/ui/ChatterDrawer360';
 import { ProductionWorkspaceHeader } from '../../components/ui/ProductionWorkspaceHeader';
@@ -172,10 +173,15 @@ export function ProductionCoordinationPage() {
   const [page, setPage] = useState(0);
   const [totalCount, setTotalCount] = useState(0);
   const [serverCounts, setServerCounts] = useState<Record<CoordinationFilter, number>>({ all: 0, attention: 0, blocked: 0, overdue: 0, files: 0, quality: 0, delivery: 0, balance: 0 });
-  const queryKey = JSON.stringify([organizationId, searchQuery, areaFilter, activeFilter]);
+  const queryKey = JSON.stringify([organizationId, auth.user?.id, auth.branchScopes, auth.designGroups, searchQuery, areaFilter, activeFilter]);
+  const currentQuery = useRef(queryKey);
+  currentQuery.current = queryKey;
+  const loadedKeyRef = useRef<string | null>(null);
+  const loadedPageRef = useRef(0);
   const [loadedQueryKey, setLoadedQueryKey] = useState<string | null>(null);
   const hasLoaded = Boolean(organizationId && loadedQueryKey === queryKey);
   const [loading, setLoading] = useState(true);
+  useProductionViewSession({ organizationId, userId: auth.user?.id, ready: hasLoaded && !loading });
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState('');
   const [balanceUnavailable, setBalanceUnavailable] = useState(false);
@@ -240,24 +246,32 @@ export function ProductionCoordinationPage() {
   // Carga de página con paginación
   const loadPage = useCallback(
     async (nextPage: number, replace: boolean) => {
-      if (!supabase || !organizationId || !canView) return;
+      if (!supabase || !organizationId || !canView) return false;
       const request = ++requestVersion.current;
-      if (replace) setLoading(true);
-      else setLoadingMore(true);
+      if (replace) {
+        if (loadedKeyRef.current !== queryKey) setLoading(true);
+      } else setLoadingMore(true);
       setError('');
 
       try {
-        const from = nextPage * PAGE_SIZE;
-        const boardResult = await supabase.rpc('list_production_coordination_jobs_filtered', {
-          p_organization_id: organizationId,
-          p_limit: PAGE_SIZE,
-          p_offset: from,
-          p_search: searchQuery,
-          p_area: areaFilter,
-          p_filter: activeFilter,
-        });
-
-        if (boardResult.error) throw boardResult.error;
+        // Refresh every already-loaded page together so a background update keeps
+        // the user's place in a long queue.
+        const throughPage = replace && nextPage === 0 && loadedKeyRef.current === queryKey
+          ? loadedPageRef.current : nextPage;
+        const pageNumbers = replace && nextPage === 0
+          ? Array.from({ length: throughPage + 1 }, (_, index) => index) : [nextPage];
+        const boardResults = await Promise.all(pageNumbers.map((pageNumber) =>
+          supabase!.rpc('list_production_coordination_jobs_filtered', {
+            p_organization_id: organizationId,
+            p_limit: PAGE_SIZE,
+            p_offset: pageNumber * PAGE_SIZE,
+            p_search: searchQuery,
+            p_area: areaFilter,
+            p_filter: activeFilter,
+          })
+        ));
+        for (const result of boardResults) if (result.error) throw result.error;
+        const boardResult = boardResults[0];
 
         const board = (boardResult.data || { total: 0, items: [] }) as {
           total: number;
@@ -271,6 +285,8 @@ export function ProductionCoordinationPage() {
           }>;
         };
 
+        board.items = boardResults.flatMap((result) => (result.data?.items || []) as typeof board.items);
+
         const pageJobs = board.items
           .filter((item) => item.source === 'job' && item.job)
           .map((item) => item.job!) as ProductionJob[];
@@ -283,7 +299,9 @@ export function ProductionCoordinationPage() {
           .filter((item) => item.source === 'legacy' && item.order)
           .map((item) => item.order!) as LegacyProductionOrder[];
 
-        if (request !== requestVersion.current) return;
+        if (request !== requestVersion.current || currentQuery.current !== queryKey) return false;
+        loadedKeyRef.current = queryKey;
+        loadedPageRef.current = throughPage;
         setJobs((current) => (replace ? pageJobs : [...current, ...pageJobs]));
         setSteps((current) => (replace ? pageSteps : [...current, ...pageSteps]));
         setLegacyOrders((current) =>
@@ -291,16 +309,18 @@ export function ProductionCoordinationPage() {
         );
         setTotalCount(board.total || 0);
         setServerCounts(board.counts);
-        setLoadedQueryKey(JSON.stringify([organizationId, searchQuery, areaFilter, activeFilter]));
+        setLoadedQueryKey(queryKey);
         setBalanceUnavailable(board.balance_unavailable);
-        setPage(nextPage);
+        setPage(throughPage);
+        return true;
       } catch (cause) {
-        if (request !== requestVersion.current) return;
+        if (request !== requestVersion.current || currentQuery.current !== queryKey) return false;
         setError(
           cause instanceof Error
             ? cause.message
             : 'No se pudo cargar la coordinación de trabajos.'
         );
+        return false;
       } finally {
         if (request === requestVersion.current) {
           setLoading(false);
@@ -308,20 +328,24 @@ export function ProductionCoordinationPage() {
         }
       }
     },
-    [canView, organizationId, searchQuery, areaFilter, activeFilter]
+    [canView, organizationId, searchQuery, areaFilter, activeFilter, queryKey]
   );
 
-  useDesignQueueUpdates(canView ? organizationId : null, () => void loadPage(0, true));
-
   // useProductionSync para revalidación automática
-  const { refreshing, isStale, triggerRefresh } = useProductionSync({
-    onRefresh: () => loadPage(0, true),
+  const { refreshing, isStale, triggerRefresh, markSynced } = useProductionSync({
+    onRefresh: async () => {
+      if (!await loadPage(0, true)) throw new Error('No se pudo sincronizar la coordinación.');
+    },
     staleAfterMs: 120000,
   });
 
+  useDesignQueueUpdates(canView ? organizationId : null, () => void triggerRefresh());
+
   useEffect(() => {
-    void loadPage(0, true);
-  }, [loadPage]);
+    let active = true;
+    void loadPage(0, true).then((success) => { if (active && success) markSynced(); });
+    return () => { active = false; };
+  }, [loadPage, markSynced]);
 
   // Manejadores de URL y filtros
   const handleFilterChange = (filterKey: CoordinationFilter) => {
@@ -851,18 +875,24 @@ export function ProductionCoordinationPage() {
         {/* Vistas unificadas de cola de producción */}
         {loading && (!hasLoaded || !queueViewItems.length) ? (
           <ProductionQueueSkeleton />
-        ) : hasLoaded && !error ? (
+        ) : hasLoaded ? (
           <ProductionQueueViews
             areaSlug="coordinacion"
             areaName="Coordinación de trabajos"
             items={queueViewItems}
             today={todayKey()}
-            loading={loading || refreshing}
+            loading={loading}
             mode={activeViewMode}
             onModeChange={handleViewModeChange}
             storageScope="coordinacion"
             overviewVariant="compact"
             emptyState={<div className="pc-empty">No hay coincidencias entre los trabajos cargados para los filtros seleccionados.</div>}
+            anchorDate={searchParams.get('anchor') || undefined}
+            onAnchorChange={(date) => {
+              const next = new URLSearchParams(searchParams);
+              next.set('anchor', date);
+              setSearchParams(next, { replace: true });
+            }}
             selectedDate={selectedDate}
             onSelectDate={handleSelectDate}
             onOpenItem={handleOpenItem}

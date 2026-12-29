@@ -213,11 +213,13 @@ export interface WorkshopScheduleData {
   error: string;
   isWorkshopView: boolean;
   canView: boolean;
+  hasData: boolean;
   reload: () => Promise<void>;
+  lastSuccessfulLoad: object | null;
 }
 
 export function useWorkshopSchedule(): WorkshopScheduleData {
-  const { organizationId, user, hasPermission } = useAuth();
+  const { organizationId, user, hasPermission, branchScopes, designGroups } = useAuth();
   const canViewWorkshop = hasPermission('workshop', 'view');
   const canViewSales = hasPermission('sales', 'view');
   const canViewClients = hasPermission('crm', 'view');
@@ -226,19 +228,29 @@ export function useWorkshopSchedule(): WorkshopScheduleData {
   const [events, setEvents] = useState<WorkshopScheduleEvent[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [errorScope, setErrorScope] = useState('');
+  const [dataScope, setDataScope] = useState('');
+  const [lastSuccess, setLastSuccess] = useState<{ scope: string } | null>(null);
   const requestId = useRef(0);
+  const scope = JSON.stringify([organizationId, user?.id, branchScopes, designGroups, canViewWorkshop, canViewSales, canViewClients]);
+  const currentScope = useRef(scope);
+  currentScope.current = scope;
+  const dataScopeRef = useRef('');
 
   const reload = useCallback(async () => {
     const request = ++requestId.current;
+    const isCurrent = () => request === requestId.current && currentScope.current === scope;
+    const ensureCurrent = () => { if (!isCurrent()) throw new Error('La consulta fue reemplazada.'); };
     if (!supabase || !organizationId || !user?.id || !canView) {
       setJobs([]);
       setEvents([]);
       setError('');
       setLoading(false);
-      return;
+      throw new Error('No hay acceso disponible para cargar el calendario.');
     }
 
-    setLoading(true);
+    if (dataScopeRef.current !== scope) setLoading(true);
+    setErrorScope(scope);
     setError('');
     try {
       const jobRows = await readAllPages<JobRow>((from, to) => {
@@ -271,7 +283,7 @@ export function useWorkshopSchedule(): WorkshopScheduleData {
           .select('step_id,starts_at,ends_at,fixed').in('job_id',ids).order('step_id',{ascending:true}).range(from,to)))),
       ]);
 
-      if (request !== requestId.current) return;
+      ensureCurrent();
       const stepsByJob = new Map<string, StepRow[]>();
       stepGroups.flat().forEach((step) => stepsByJob.set(step.job_id, [...(stepsByJob.get(step.job_id) || []), step]));
       const blocksByStep = new Map(blockGroups.flat().map(b => [b.step_id,b]));
@@ -286,7 +298,7 @@ export function useWorkshopSchedule(): WorkshopScheduleData {
         const { data } = await supabase.from('profiles').select('user_id,full_name').in('user_id', owners.slice(i, i + CHUNK_SIZE));
         for (const profile of data || []) names.set(profile.user_id, profile.full_name);
       }
-      if (request !== requestId.current) return;
+      ensureCurrent();
       const nextJobs = jobRows.map((row): WorkshopScheduleJob => {
         const specs = row.specifications || {};
         const steps = (stepsByJob.get(row.id) || []).sort((a, b) => a.step_order - b.step_order);
@@ -370,7 +382,7 @@ export function useWorkshopSchedule(): WorkshopScheduleData {
           // Keep the job in the unmapped list when the link cannot be resolved.
         }
       }));
-      if (request !== requestId.current) return;
+      ensureCurrent();
       for (const job of nextJobs) {
         const point = job.mapsUrl ? resolved.get(job.mapsUrl) : undefined;
         if (point) { job.lat = point.lat; job.lng = point.lng; }
@@ -383,6 +395,9 @@ export function useWorkshopSchedule(): WorkshopScheduleData {
       nextEvents.sort((a, b) => a.date.localeCompare(b.date) || (a.time || '').localeCompare(b.time || '') || a.code.localeCompare(b.code));
       setJobs(nextJobs);
       setEvents(nextEvents);
+      dataScopeRef.current = scope;
+      setDataScope(scope);
+      setLastSuccess({ scope });
 
       if (canViewClients && canViewSales && nextJobs.some(job => job.requiresInstallation)) {
         const db = supabase;
@@ -391,7 +406,8 @@ export function useWorkshopSchedule(): WorkshopScheduleData {
           Promise.all(saleChunks.map(ids => db.from('sales').select('id,customer_id')
             .eq('organization_id', organizationId).in('id', ids))),
         ]).catch(() => [null, []] as const);
-        if (request !== requestId.current || !avatars?.data?.length) return;
+        ensureCurrent();
+        if (!avatars?.data?.length) return;
         const photos = new Map<string, string>();
         for (const row of avatars.data) {
           if (row.avatar_url) photos.set(row.customer_id, row.avatar_url);
@@ -408,20 +424,26 @@ export function useWorkshopSchedule(): WorkshopScheduleData {
         })));
       }
     } catch (cause) {
-      if (request === requestId.current) {
-        setJobs([]);
-        setEvents([]);
+      if (isCurrent()) {
         setError(cause instanceof Error ? cause.message : 'No se pudieron cargar los trabajos del taller.');
       }
+      throw cause;
     } finally {
-      if (request === requestId.current) setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
-  }, [canView, canViewWorkshop, canViewClients, canViewSales, organizationId, user?.id]);
+  }, [canView, canViewWorkshop, canViewClients, canViewSales, organizationId, user?.id, scope]);
 
   useEffect(() => {
-    void reload();
+    void reload().catch(() => {});
     return () => { requestId.current += 1; };
   }, [reload]);
 
-  return { jobs, events, loading, error, isWorkshopView: canViewWorkshop, canView, reload };
+  const hasCurrentData = dataScope === scope && canView && Boolean(organizationId && user?.id);
+  const currentError = errorScope === scope ? error : '';
+  return {
+    jobs: hasCurrentData ? jobs : [], events: hasCurrentData ? events : [],
+    loading: !hasCurrentData && (loading || (canView && Boolean(organizationId && user?.id) && !currentError)),
+    error: currentError, isWorkshopView: canViewWorkshop, canView, hasData: hasCurrentData, reload,
+    lastSuccessfulLoad: lastSuccess?.scope === scope ? lastSuccess : null,
+  };
 }

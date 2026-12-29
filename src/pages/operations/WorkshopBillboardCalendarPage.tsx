@@ -21,6 +21,7 @@ import {
 import { AppFrame } from '../../app/layout';
 import { ProductionWorkspaceHeader } from '../../components/ui/ProductionWorkspaceHeader';
 import { useAuth } from '../../auth/AuthProvider';
+import { useProductionViewSession } from '../../hooks/useProductionViewSession';
 import { LocationEditorModal } from '../../components/workshop/LocationEditorModal';
 import { WorkshopScheduleCalendar } from '../../components/workshop/WorkshopScheduleCalendar';
 import { ProductionJobDetailSheet } from './ProductionJobDetailSheet';
@@ -66,14 +67,29 @@ function normalizeScope(value: string | null): DateScope {
 }
 
 export function WorkshopBillboardCalendarPage() {
+  const { organizationId, user, hasPermission, branchScopes, designGroups } = useAuth();
+  const scope = JSON.stringify([
+    organizationId, user?.id, branchScopes, designGroups, hasPermission('workshop', 'view'),
+    hasPermission('workshop', 'edit'), hasPermission('sales', 'view'),
+    hasPermission('sales', 'edit'), hasPermission('crm', 'view'),
+  ]);
+  return <WorkshopBillboardCalendarContent key={scope} />;
+}
+
+function WorkshopBillboardCalendarContent() {
   const { hasPermission, organizationId, roles, user } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const schedule = useWorkshopSchedule();
+  useProductionViewSession({ organizationId, userId: user?.id, ready: schedule.hasData && !schedule.loading });
 
   const sync = useProductionSync({
     onRefresh: schedule.reload,
     staleAfterMs: 120000,
   });
+
+  useEffect(() => {
+    if (schedule.lastSuccessfulLoad) sync.markSynced();
+  }, [schedule.lastSuccessfulLoad, sync.markSynced]);
 
   // Estado unificado elevado a URL searchParams
   const viewMode = normalizeView(searchParams.get('tab'));
@@ -99,6 +115,8 @@ export function WorkshopBillboardCalendarPage() {
     } catch { /* Keep the current filters if storage is unavailable. */ }
   };
   useEffect(()=>{
+    // A session restore may already have replaced the URL during layout.
+    if (new URLSearchParams(window.location.search).toString() !== searchParams.toString()) return;
     if(!organizationId || !user?.id || searchParams.has('tipo') || searchParams.has('vencidos') || searchParams.has('instalacion'))return;
     const next=new URLSearchParams(searchParams);
     applySavedFilters(areaFilter,next);
@@ -141,7 +159,7 @@ export function WorkshopBillboardCalendarPage() {
     if (action === 'block' && (!note || note.trim().length < 3)) return;
     const {error} = await supabase.rpc('transition_production_job_step',{p_step_id:id,p_action:action,p_note:note || '',p_assigned_to:null});
     setMoveMessage(error?.message || 'Etapa actualizada.');
-    if (!error) await schedule.reload();
+    if (!error) await sync.triggerRefresh();
   };
   const canViewSales = hasPermission('sales', 'view');
   const canEditLocations = hasPermission('workshop', 'edit');
@@ -258,8 +276,8 @@ export function WorkshopBillboardCalendarPage() {
       next.delete('ficha');
       return next;
     });
-    void schedule.reload();
-  }, [schedule, setSearchParams]);
+    void sync.triggerRefresh();
+  }, [sync.triggerRefresh, setSearchParams]);
 
   // Filtros unificados compartidos entre Calendario, Mapa y Resumen de pendientes
   const visibleJobs = useMemo(() => {
@@ -375,17 +393,15 @@ export function WorkshopBillboardCalendarPage() {
     if (error) throw error;
     setLocationDraftJob(null);
     setPickedCoordinates(null);
-    await schedule.reload();
-    sync.markSynced();
-  }, [organizationId, schedule, sync]);
+    await sync.triggerRefresh();
+  }, [organizationId, sync.triggerRefresh]);
 
   const handleManualRefresh = async () => {
     await sync.triggerRefresh();
   };
 
   const handleDetailChanged = async () => {
-    await schedule.reload();
-    sync.markSynced();
+    await sync.triggerRefresh();
   };
 
   const title = schedule.isWorkshopView ? 'Agenda del taller' : 'Calendario de mis trabajos';
@@ -561,7 +577,7 @@ export function WorkshopBillboardCalendarPage() {
           <p className="ws-empty">Tu perfil no tiene permiso para consultar el calendario de taller.</p>
         )}
 
-        {!schedule.loading && !schedule.error && schedule.canView && (
+        {!schedule.loading && (!schedule.error || schedule.hasData) && schedule.canView && (
           <>
             <WorkshopSupportPanel refreshKey={schedule.jobs} />
             <WorkshopRouteReplanner refreshKey={schedule.jobs} picked={routePicked} onConsumed={()=>setRoutePicked(null)} onChanged={handleDetailChanged}

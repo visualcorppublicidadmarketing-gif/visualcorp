@@ -1049,29 +1049,43 @@ export function useProductionSync({
   const [refreshing, setRefreshing] = useState(false);
   const [isStale, setIsStale] = useState(false);
   const onRefreshRef = useRef(onRefresh);
+  const lastSyncedAtRef = useRef<Date | null>(null);
+  const refreshInFlightRef = useRef<Promise<void> | null>(null);
+  const refreshAgainRef = useRef(false);
   onRefreshRef.current = onRefresh;
 
   const markSynced = useCallback(() => {
-    setLastSyncedAt(new Date());
+    const syncedAt = new Date();
+    lastSyncedAtRef.current = syncedAt;
+    setLastSyncedAt(syncedAt);
     setIsStale(false);
-    setRefreshing(false);
   }, []);
 
   const markSyncError = useCallback((_err?: unknown) => {
     setIsStale(true);
-    setRefreshing(false);
   }, []);
 
-  const triggerRefresh = useCallback(async () => {
-    if (!onRefreshRef.current) return;
+  const triggerRefresh = useCallback((): Promise<void> => {
+    if (refreshInFlightRef.current) return refreshInFlightRef.current;
+    if (!onRefreshRef.current) return Promise.resolve();
     setRefreshing(true);
-    try {
-      await onRefreshRef.current();
-      markSynced();
-    } catch (err) {
-      markSyncError(err);
-      throw err;
-    }
+    const request = Promise.resolve().then(async () => {
+      try {
+        do {
+          refreshAgainRef.current = false;
+          await onRefreshRef.current?.();
+        } while (refreshAgainRef.current);
+        markSynced();
+      } catch (err) {
+        markSyncError(err);
+      } finally {
+        refreshAgainRef.current = false;
+        refreshInFlightRef.current = null;
+        setRefreshing(false);
+      }
+    });
+    refreshInFlightRef.current = request;
+    return request;
   }, [markSynced, markSyncError]);
 
   useEffect(() => {
@@ -1088,14 +1102,17 @@ export function useProductionSync({
     if (typeof window === 'undefined') return undefined;
 
     const handleProductionChange = () => {
-      void triggerRefresh();
+      // A change during an active request may not be included in its result.
+      if (refreshInFlightRef.current) refreshAgainRef.current = true;
+      void triggerRefresh().catch(() => {});
     };
 
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
-        if (!lastSyncedAt || Date.now() - lastSyncedAt.getTime() > staleAfterMs) {
+        const syncedAt = lastSyncedAtRef.current;
+        if (!syncedAt || Date.now() - syncedAt.getTime() > staleAfterMs) {
           setIsStale(true);
-          void triggerRefresh();
+          void triggerRefresh().catch(() => {});
         }
       }
     };
@@ -1109,7 +1126,7 @@ export function useProductionSync({
       window.removeEventListener('focus', handleVisibility);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [triggerRefresh, lastSyncedAt, staleAfterMs]);
+  }, [triggerRefresh, staleAfterMs]);
 
   return {
     lastSyncedAt,
