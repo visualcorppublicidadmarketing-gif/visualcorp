@@ -822,3 +822,10 @@
 @keyframes vc-pin-enter {
   from { opacity: 0; transform: translateY(3px); }
 }
+
+.vc-preview-avatar img {
+  width: 36px;
+  height: 36px;
+  border-radius: inherit;
+  object-fit: cover;
+}

@@ -372,7 +372,15 @@ export function WorkshopInteractiveMap({
         const card = document.createElement('div');
         card.className = 'vc-pin-preview';
         const initials = client.split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase();
-        appendText(card, 'span', 'vc-preview-avatar', initials);
+        const avatar = appendText(card, 'span', 'vc-preview-avatar', initials);
+        avatar.setAttribute('aria-hidden', 'true');
+        if (job.clientAvatarUrl?.startsWith('https://')) {
+          const image = document.createElement('img');
+          image.alt = '';
+          image.referrerPolicy = 'no-referrer';
+          image.addEventListener('load', () => avatar.replaceChildren(image), { once: true });
+          image.src = job.clientAvatarUrl;
+        }
         appendText(card, 'h3', 'vc-preview-name', client);
         appendText(card, 'span', 'vc-preview-code', job.code);
         appendText(card, 'p', 'vc-preview-title', title);
