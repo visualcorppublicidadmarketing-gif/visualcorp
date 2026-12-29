@@ -498,7 +498,7 @@ export function ProductionCoordinationPage() {
           progressTotal: totalSteps,
           canAct: true,
           kanbanStep: current && permissions.canCoordinate && auth.hasPermission('workshop', 'edit', job.branch_id)
-            ? { id: current.id, handoffPending: current.handoff_status === 'pending',
+            ? { id: current.id, updatedAt: current.updated_at, handoffPending: current.handoff_status === 'pending',
                 design: stepAreaCode === 'DIS' ? { jobId: job.id, revision: job.design_revision } : undefined }
             : undefined,
           actionLabel: 'Ver ficha',

@@ -685,7 +685,7 @@ export function ProductionJobsPage() {
             : Boolean(stepArea && permissions.canActInArea(stepArea) &&
               (!shownStep.assigned_to || shownStep.assigned_to === user?.id || permissions.canCoordinate));
           if (!canMove || !auth.hasPermission(stepArea === 'ASE' && !permissions.canEditWorkshop ? 'sales' : 'workshop', 'edit', item.job.branch_id)) return undefined;
-          return { id: shownStep.id, handoffPending: shownStep.handoff_status === 'pending',
+          return { id: shownStep.id, updatedAt: shownStep.updated_at, handoffPending: shownStep.handoff_status === 'pending',
             design: isDesign ? { jobId: item.job.id, revision: item.job.design_revision } : undefined };
         })(),
         actionLabel,

@@ -125,7 +125,7 @@ export type ProductionQueueViewItem<T = unknown> = {
   clientPortalHref?: string | null;
   goToAreaHref?: string | null;
   isLegacy?: boolean;
-  kanbanStep?: { id: string; handoffPending: boolean; design?: { jobId: string; revision: number } };
+  kanbanStep?: { id: string; updatedAt: string; handoffPending: boolean; design?: { jobId: string; revision: number } };
 
 };
 
@@ -901,6 +901,7 @@ export function ProductionQueueViews<T>({
   const activeMode: ProductionQueueViewMode = controlledMode || internalMode;
   const askBlockReason = usePrompt();
   const [draggedItemId, setDraggedItemId] = useState<string | null>(null);
+  const draggedItemRef = useRef<string | null>(null);
   const [dropColumn, setDropColumn] = useState<string | null>(null);
   const [movingItemId, setMovingItemId] = useState<string | null>(null);
   const movingRef = useRef(false);
@@ -931,9 +932,13 @@ export function ProductionQueueViews<T>({
           const { error } = await supabase.rpc('receive_production_job_step', { p_step_id: step.id, p_note: '' });
           if (error) throw error;
         }
-        const { error } = await supabase.rpc('transition_production_job_step', {
-          p_step_id: step.id, p_action: transition.action, p_note: note, p_assigned_to: null,
-        });
+        const { error } = transition.action === 'return'
+          ? await supabase.rpc('return_production_job_step', {
+              p_step_id: step.id, p_expected_updated_at: step.updatedAt,
+            })
+          : await supabase.rpc('transition_production_job_step', {
+              p_step_id: step.id, p_action: transition.action, p_note: note, p_assigned_to: null,
+            });
         if (error) throw error;
         emitProductionChanged();
       }
@@ -1802,7 +1807,7 @@ export function ProductionQueueViews<T>({
                       data-drop-active={dropColumn === column.key || undefined}
                       data-drop-valid={Boolean(draggedItemId && queriedItems.some(item => item.id === draggedItemId && transitionsFor(item).some(move => move.target === column.key))) || undefined}
                       onDragOver={(event) => {
-                        if (draggedItemId && queriedItems.some(item => item.id === draggedItemId && transitionsFor(item).some(move => move.target === column.key))) {
+                        if (draggedItemRef.current && queriedItems.some(item => item.id === draggedItemRef.current && transitionsFor(item).some(move => move.target === column.key))) {
                           event.preventDefault();
                           event.dataTransfer.dropEffect = 'move';
                           setDropColumn(column.key);
@@ -1811,7 +1816,8 @@ export function ProductionQueueViews<T>({
                       onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropColumn(null); }}
                       onDrop={(event) => {
                         event.preventDefault();
-                        const item = queriedItems.find(entry => entry.id === draggedItemId);
+                        const item = queriedItems.find(entry => entry.id === draggedItemRef.current);
+                        draggedItemRef.current = null;
                         setDraggedItemId(null);
                         setDropColumn(null);
                         if (item) void moveKanbanItem(item, column.key);
@@ -1831,9 +1837,10 @@ export function ProductionQueueViews<T>({
                               onDragStart: event => {
                                 event.dataTransfer.effectAllowed = 'move';
                                 event.dataTransfer.setData('text/plain', item.id);
+                                draggedItemRef.current = item.id;
                                 setDraggedItemId(item.id);
                               },
-                              onDragEnd: () => { setDraggedItemId(null); setDropColumn(null); },
+                              onDragEnd: () => { draggedItemRef.current = null; setDraggedItemId(null); setDropColumn(null); },
                             }} />;
                         })}
                         {columnItems.length === 0 && (

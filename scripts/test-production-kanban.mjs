@@ -4,7 +4,7 @@ import { getKanbanTransitions } from '../src/lib/productionKanban.ts';
 
 test('active production steps only allow supported transitions', () => {
   assert.deepEqual(getKanbanTransitions('ready').map(x => x.target), ['in_progress', 'blocked']);
-  assert.deepEqual(getKanbanTransitions('in_progress').map(x => x.target), ['completed', 'blocked']);
+  assert.deepEqual(getKanbanTransitions('in_progress').map(x => x.target), ['completed', 'blocked', 'ready']);
   assert.deepEqual(getKanbanTransitions('blocked'), [{ target: 'ready', action: 'unblock' }]);
   for (const status of ['waiting', 'completed', 'cancelled', 'unknown']) assert.deepEqual(getKanbanTransitions(status), []);
 });
