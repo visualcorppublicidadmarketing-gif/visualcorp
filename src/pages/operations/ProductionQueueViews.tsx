@@ -48,7 +48,10 @@ import {
 } from '../../lib/productionQueueQuery';
 import { toast } from 'sonner';
 import { useAuth } from '../../auth/AuthProvider';
-import { ToggleGroup } from '../../components/ui/OperationalKit';
+import { ToggleGroup, usePrompt } from '../../components/ui/OperationalKit';
+import { getKanbanTransitions, type KanbanTransition } from '../../lib/productionKanban';
+import { supabase } from '../../lib/supabaseClient';
+import { changeDesignWorkflow, emitProductionChanged } from '../../lib/productionHub';
 import {
   type ProductionJobMediaItem,
   extractClipboardImages,
@@ -122,6 +125,8 @@ export type ProductionQueueViewItem<T = unknown> = {
   clientPortalHref?: string | null;
   goToAreaHref?: string | null;
   isLegacy?: boolean;
+  kanbanStep?: { id: string; handoffPending: boolean; design?: { jobId: string; revision: number } };
+
 };
 
 export type ProductionQueueViewsProps<T = unknown> = {
@@ -388,6 +393,8 @@ function QueueSignals<T>({ item }: { item: ProductionQueueViewItem<T> }) {
 export function DefaultQueueCard<T>({
   item,
   compact = false,
+  kanbanPreview = false,
+  kanbanControls,
   areaName,
   onOpen,
   onStepAction,
@@ -398,6 +405,8 @@ export function DefaultQueueCard<T>({
 }: {
   item: ProductionQueueViewItem<T>;
   compact?: boolean;
+  kanbanPreview?: boolean;
+  kanbanControls?: { moves: KanbanTransition[]; moving: boolean; disabled: boolean; onMove: (target: string) => void; onDragStart: (event: React.DragEvent<HTMLElement>) => void; onDragEnd: () => void };
   areaName: string;
   onOpen: (item: ProductionQueueViewItem<T>) => void;
   onStepAction?: (item: ProductionQueueViewItem<T>, actionKey?: string) => void;
@@ -487,6 +496,33 @@ export function DefaultQueueCard<T>({
       : item.status === 'blocked'
       ? 'Reanudar'
       : null);
+
+  if (kanbanPreview) {
+    const title = item.shortTitle || parsed.headline;
+    const image = cardMedia[0]?.url;
+    const moves = kanbanControls?.moves || [];
+    return (
+      <article className="pj-kanban-card" data-moving={kanbanControls?.moving || undefined}
+        draggable={kanbanControls ? moves.length > 0 && !kanbanControls.disabled : undefined}
+        onDragStart={kanbanControls?.onDragStart} onDragEnd={kanbanControls?.onDragEnd}>
+        <button type="button" className="pj-kanban-card-open" onClick={() => onOpen(item)} aria-label={`Abrir ficha ${item.code}: ${title}`}>
+          <span className="pj-kanban-card-code">{item.code}</span>
+          {image && <img src={image} alt="" loading="lazy" />}
+          <strong>{title}</strong>
+          <span className="pj-kanban-card-customer">{item.customer}</span>
+          {item.dueKey && <span className="pj-kanban-card-date" data-overdue={item.overdue}>{item.dueKey}</span>}
+          {item.materialBlocked && <span className="pj-kanban-card-warning">Falta material</span>}
+        </button>
+        {kanbanControls && moves.length > 0 && <label className="pj-kanban-card-move">
+          <span>Mover etapa</span>
+          <select aria-label={`Mover ${item.code}`} value="" disabled={kanbanControls.disabled} onChange={(event) => kanbanControls.onMove(event.target.value)}>
+            <option value="">Mover…</option>
+            {moves.map(move => <option key={move.target} value={move.target}>{KANBAN_STATUS_COLUMNS.find(column => column.key === move.target)?.label}</option>)}
+          </select>
+        </label>}
+      </article>
+    );
+  }
 
   const visibleThumbs = cardMedia.slice(0, compact ? 2 : 4);
   const extraCount = Math.max(0, cardMedia.length - visibleThumbs.length);
@@ -863,6 +899,54 @@ export function ProductionQueueViews<T>({
   }, [effectiveScope, fallbackSlug, controlledMode]);
 
   const activeMode: ProductionQueueViewMode = controlledMode || internalMode;
+  const askBlockReason = usePrompt();
+  const [draggedItemId, setDraggedItemId] = useState<string | null>(null);
+  const [dropColumn, setDropColumn] = useState<string | null>(null);
+  const [movingItemId, setMovingItemId] = useState<string | null>(null);
+  const movingRef = useRef(false);
+  const transitionsFor = (item: ProductionQueueViewItem<T>) =>
+    item.kanbanStep && !item.isLegacy
+      ? getKanbanTransitions(item.status, Boolean(item.kanbanStep.design)) : [];
+  const moveKanbanItem = async (item: ProductionQueueViewItem<T>, target: string) => {
+    const transition = transitionsFor(item).find((entry) => entry.target === target);
+    const step = item.kanbanStep;
+    if (!transition || !step || !supabase || movingRef.current) return;
+    movingRef.current = true;
+    setMovingItemId(item.id);
+    try {
+      let note = '';
+      if (transition.action === 'block') {
+        const reason = await askBlockReason({
+          title: 'Bloquear etapa', label: 'Motivo del bloqueo', required: true,
+          minLength: 3, confirmLabel: 'Bloquear',
+        });
+        if (!reason?.trim()) return;
+        note = reason.trim();
+      }
+      if (step.design) {
+        const status = transition.action === 'start' ? 1 : transition.action === 'complete' ? 2 : 0;
+        await changeDesignWorkflow(step.design.jobId, step.design.revision, status);
+      } else {
+        if (transition.action === 'start' && step.handoffPending) {
+          const { error } = await supabase.rpc('receive_production_job_step', { p_step_id: step.id, p_note: '' });
+          if (error) throw error;
+        }
+        const { error } = await supabase.rpc('transition_production_job_step', {
+          p_step_id: step.id, p_action: transition.action, p_note: note, p_assigned_to: null,
+        });
+        if (error) throw error;
+        emitProductionChanged();
+      }
+      toast.success('Etapa actualizada');
+    } catch (cause) {
+      emitProductionChanged();
+      toast.error(cause && typeof cause === 'object' && 'message' in cause ? String(cause.message) : 'No se pudo mover el trabajo.');
+    } finally {
+      movingRef.current = false;
+      setMovingItemId(null);
+    }
+  };
+
   const { organizationId: viewOrganizationId, user: viewUser } = useAuth();
   const scrollKey = viewOrganizationId && viewUser?.id
     ? ['vc:production-queue-scroll:v1', viewOrganizationId, viewUser.id, effectiveScope, activeMode].map(encodeURIComponent).join(':')
@@ -1715,6 +1799,23 @@ export function ProductionQueueViews<T>({
                       data-state={column.key}
                       key={column.key}
                       aria-label={`${column.label}: ${columnItems.length}`}
+                      data-drop-active={dropColumn === column.key || undefined}
+                      data-drop-valid={Boolean(draggedItemId && queriedItems.some(item => item.id === draggedItemId && transitionsFor(item).some(move => move.target === column.key))) || undefined}
+                      onDragOver={(event) => {
+                        if (draggedItemId && queriedItems.some(item => item.id === draggedItemId && transitionsFor(item).some(move => move.target === column.key))) {
+                          event.preventDefault();
+                          event.dataTransfer.dropEffect = 'move';
+                          setDropColumn(column.key);
+                        }
+                      }}
+                      onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropColumn(null); }}
+                      onDrop={(event) => {
+                        event.preventDefault();
+                        const item = queriedItems.find(entry => entry.id === draggedItemId);
+                        setDraggedItemId(null);
+                        setDropColumn(null);
+                        if (item) void moveKanbanItem(item, column.key);
+                      }}
                     >
                       <header>
                         <h3>{column.label}</h3>
@@ -1722,9 +1823,19 @@ export function ProductionQueueViews<T>({
                       </header>
                       <small className="pj-kanban-col-desc">{column.description}</small>
                       <div className="pj-kanban-column-items">
-                        {columnItems.map((item) => (
-                          <div key={item.id}>{renderCardItem(item, true)}</div>
-                        ))}
+                        {columnItems.map((item) => {
+                          return <DefaultQueueCard key={item.id} item={item} areaName={areaName} kanbanPreview onOpen={handleOpen}
+                            kanbanControls={{
+                              moves: transitionsFor(item), moving: movingItemId === item.id, disabled: Boolean(movingItemId),
+                              onMove: target => void moveKanbanItem(item, target),
+                              onDragStart: event => {
+                                event.dataTransfer.effectAllowed = 'move';
+                                event.dataTransfer.setData('text/plain', item.id);
+                                setDraggedItemId(item.id);
+                              },
+                              onDragEnd: () => { setDraggedItemId(null); setDropColumn(null); },
+                            }} />;
+                        })}
                         {columnItems.length === 0 && (
                           <p className="pj-kanban-empty">Sin trabajos en esta etapa.</p>
                         )}

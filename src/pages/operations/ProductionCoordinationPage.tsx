@@ -497,6 +497,10 @@ export function ProductionCoordinationPage() {
           progressCompleted: completedSteps,
           progressTotal: totalSteps,
           canAct: true,
+          kanbanStep: current && permissions.canCoordinate && auth.hasPermission('workshop', 'edit', job.branch_id)
+            ? { id: current.id, handoffPending: current.handoff_status === 'pending',
+                design: stepAreaCode === 'DIS' ? { jobId: job.id, revision: job.design_revision } : undefined }
+            : undefined,
           actionLabel: 'Ver ficha',
           thumbUrl: linkedArt?.thumbUrl ?? null,
           artStatus: linkedArt?.artStatus ?? null,
@@ -584,7 +588,7 @@ export function ProductionCoordinationPage() {
     );
 
     return [...mappedJobs, ...mappedLegacy];
-  }, [visibleJobs, visibleLegacy, auth.user?.id, artByJobId, mediaByJobId]);
+  }, [visibleJobs, visibleLegacy, auth.user?.id, auth.hasPermission, permissions.canCoordinate, artByJobId, mediaByJobId]);
 
   const coordAutomationData = useMemo(() => {
     const pendingHandoffStepIds: string[] = [];

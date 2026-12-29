@@ -677,6 +677,17 @@ export function ProductionJobsPage() {
         progressCompleted: progress?.completed,
         progressTotal: progress?.total,
         canAct: areaConfig.code !== 'DIS' && permissions.canActInArea(areaConfig.code) && isStepOpen(status),
+        kanbanStep: shownStep && (() => {
+          const stepArea = areas.find(area => area.id === shownStep.area_id)?.code || shownStep.area_code;
+          const isDesign = stepArea === 'DIS';
+          const canMove = isDesign
+            ? permissions.canCoordinate || Boolean(item.job.design_group_id && auth.designGroups.some(group => group.id === item.job.design_group_id && group.role === 'designer'))
+            : Boolean(stepArea && permissions.canActInArea(stepArea) &&
+              (!shownStep.assigned_to || shownStep.assigned_to === user?.id || permissions.canCoordinate));
+          if (!canMove || !auth.hasPermission(stepArea === 'ASE' && !permissions.canEditWorkshop ? 'sales' : 'workshop', 'edit', item.job.branch_id)) return undefined;
+          return { id: shownStep.id, handoffPending: shownStep.handoff_status === 'pending',
+            design: isDesign ? { jobId: item.job.id, revision: item.job.design_revision } : undefined };
+        })(),
         actionLabel,
         thumbUrl: linkedArt?.thumbUrl ?? null,
         artStatus: linkedArt?.artStatus ?? null,
@@ -698,6 +709,9 @@ export function ProductionJobsPage() {
   }, [
     visibleItems,
     areaConfig,
+    areas,
+    auth.hasPermission,
+    auth.designGroups,
     user?.id,
     stageProgressMap,
     balanceFlags,
