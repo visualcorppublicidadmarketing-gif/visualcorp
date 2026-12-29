@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../auth/AuthProvider';
 import { supabase } from '../../lib/supabaseClient';
 import { parseCoordinatesInput } from '../../lib/geospatialProximity';
+import { serviceType } from '../../lib/workshopAgenda';
 import type { AreaCode } from '../../lib/productionHub';
 import { hasWorkshopMapLocation, type WorkshopScheduleEvent, type WorkshopScheduleJob } from './workshopTypes';
 
@@ -35,6 +36,7 @@ type JobRow = {
 };
 
 type StepRow = {
+  assigned_to: string | null;
   id: string;
   job_id: string;
   step_order: number;
@@ -249,7 +251,7 @@ export function useWorkshopSchedule(): WorkshopScheduleData {
       const saleChunks = Array.from({ length: Math.ceil(saleIds.length / CHUNK_SIZE) }, (_, index) => saleIds.slice(index * CHUNK_SIZE, (index + 1) * CHUNK_SIZE));
       const [stepGroups, fulfillmentGroups] = await Promise.all([
         Promise.all(stepChunks.map((ids) => readAllPages<StepRow>((from, to) => supabase.from('production_job_steps')
-          .select('id,job_id,step_order,title,status,due_at,areas(name,code)')
+          .select('id,job_id,step_order,title,status,assigned_to,due_at,areas(name,code)')
           .eq('organization_id', organizationId).in('job_id', ids)
           .order('step_order', { ascending: true }).range(from, to)))),
         Promise.all(saleChunks.map((ids) => readAllPages<FulfillmentRow>((from, to) => supabase.from('sale_fulfillment_details')
@@ -264,6 +266,13 @@ export function useWorkshopSchedule(): WorkshopScheduleData {
       const fulfillmentBySale = new Map(fulfillmentGroups.flat().map((detail) => [detail.sale_id, detail]));
       const jobRowById = new Map(jobRows.map((row) => [row.id, row]));
 
+      const owners = [...new Set(stepGroups.flat().map(step => step.assigned_to).filter((id): id is string => Boolean(id)))];
+      const names = new Map<string, string>();
+      for (let i = 0; i < owners.length; i += CHUNK_SIZE) {
+        const { data } = await supabase.from('profiles').select('user_id,full_name').in('user_id', owners.slice(i, i + CHUNK_SIZE));
+        for (const profile of data || []) names.set(profile.user_id, profile.full_name);
+      }
+      if (request !== requestId.current) return;
       const nextJobs = jobRows.map((row): WorkshopScheduleJob => {
         const specs = row.specifications || {};
         const steps = (stepsByJob.get(row.id) || []).sort((a, b) => a.step_order - b.step_order);
@@ -304,6 +313,14 @@ export function useWorkshopSchedule(): WorkshopScheduleData {
           areaCode: areaCodeFromCode(area.code),
           areaLabel: area.name,
           currentStepTitle: step?.title,
+          installationDay: dateKey(installationAt),
+          deliveryDay: dateKey(deliveryDueAt),
+          serviceType: serviceType(requiresInstallation, specs.delivery_method),
+          tasks: steps.filter(item => ['waiting','ready','in_progress','blocked'].includes(item.status)).map(item => ({
+            id: item.id, area: areaForStep(item).name, areaCode: areaCodeFromCode(areaForStep(item).code),
+            ownerId: item.assigned_to, owner: item.assigned_to ? names.get(item.assigned_to) || 'Asignado · ' + item.assigned_to.slice(0, 6) : 'Sin asignar',
+            date: dateKey(item.due_at), title: item.title, status: item.status,
+          })),
           requiresInstallation,
           installationAt,
           deliveryDueAt,
