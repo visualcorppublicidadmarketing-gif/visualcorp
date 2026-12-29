@@ -2411,3 +2411,138 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* User directory: consistent action hierarchy and touch targets. */
+.team-access-section-usuarios .team-panel-heading {
+  gap: 12px;
+  margin-bottom: 20px;
+}
+.team-access-section-usuarios .team-panel-heading h2 { font-size: 1.125rem; font-weight: 600; }
+.team-access-section-usuarios .team-access-list { gap: 16px; }
+.team-access-section-usuarios .team-account-row {
+  padding: 16px;
+  gap: 16px;
+  background: var(--vc-surface, var(--panel));
+  border-radius: 12px;
+}
+.team-access-section-usuarios .team-account-row.is-hidden-account {
+  border-style: solid;
+  border-color: var(--vc-line, var(--line));
+  box-shadow: inset 3px 0 0 var(--vc-brand, #a51091);
+}
+.team-access-section-usuarios .team-hidden-badge,
+.team-access-section-usuarios .directory-me {
+  border-radius: 6px;
+  background: var(--vc-surface-soft, var(--bg));
+  border: 1px solid var(--vc-line, var(--line));
+  color: var(--vc-ink, var(--ink));
+  font-weight: 500;
+}
+.team-access-section-usuarios .team-person-name-line b { font-size: 1rem; font-weight: 600; }
+.team-access-section-usuarios .directory-controls {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 12px;
+  padding: 12px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--vc-surface-soft, var(--bg));
+}
+.team-access-section-usuarios .directory-control-block {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--vc-line, var(--line));
+  border-radius: 8px;
+  background: var(--vc-surface, var(--panel));
+}
+.team-access-section-usuarios .directory-control-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--vc-muted, var(--muted));
+  font-size: .8125rem;
+  font-weight: 500;
+}
+.team-access-section-usuarios .directory-control-label svg,
+.team-access-section-usuarios .directory-control-value svg { flex-shrink: 0; }
+.team-access-section-usuarios .directory-control-value {
+  min-height: 24px;
+  font-size: .875rem;
+  align-items: center;
+  color: var(--vc-ink, var(--ink));
+}
+.team-access-section-usuarios .directory-control-value.is-hidden { color: var(--vc-brand-strong, #7e1977); }
+.directory-state-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+  margin: 0 4px;
+  background: var(--vc-muted, var(--muted));
+}
+.directory-control-value.is-hidden .directory-state-dot { background: var(--vc-brand, #a51091); }
+.team-access-section-usuarios .directory-action-btn {
+  width: 100%;
+  min-height: 44px;
+  margin-top: auto;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: .8125rem;
+  font-weight: 600;
+  white-space: normal;
+  background: var(--vc-surface, var(--panel));
+  transition: color 140ms ease, background-color 140ms ease, border-color 140ms ease;
+}
+.team-access-section-usuarios .directory-action-btn.is-active,
+.team-access-section-usuarios .team-preview-toggle.active {
+  background: var(--vc-brand-soft, #f5eefa);
+  color: var(--vc-brand-strong, #7e1977);
+  border-color: var(--vc-brand, #a51091);
+}
+.team-access-section-usuarios :is(.team-preview-toggle, .team-filter-pill, .team-undo-btn, .team-undo-close, .team-member-toggle, .team-inline-assign button, .team-account-risk-actions button, .team-inline-assign select, .team-account-state select) {
+  min-height: 44px;
+  border-radius: 8px;
+}
+.team-access-section-usuarios :is(button, select, input, a):focus-visible,
+.team-delegate-dialog-footer button:focus-visible {
+  outline: 2px solid var(--vc-brand, #a51091);
+  outline-offset: 2px;
+}
+.team-access-section-usuarios .team-quick-filter-pills { gap: 8px; }
+.team-access-section-usuarios .team-filter-pill { padding: 8px 12px; font-weight: 500; }
+.team-access-section-usuarios .team-account-actions { gap: 12px; padding-top: 12px; }
+.team-access-section-usuarios .team-account-risk-actions { gap: 8px; }
+.team-delegate-dialog-footer button,
+.team-delegate-form select,
+.team-delegate-form input { min-height: 44px; }
+@media (min-width: 641px) and (max-width: 1260px) {
+  .team-access-section-usuarios .team-subpages { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .team-access-section-usuarios .team-panel-heading { margin-bottom: 16px; }
+  .team-access-section-usuarios .team-account-row { padding: 12px; gap: 12px; }
+  .team-access-section-usuarios .directory-controls { grid-template-columns: minmax(0, 1fr); padding: 8px; gap: 8px; }
+  .team-access-section-usuarios .directory-control-block { padding: 12px; }
+  .team-access-section-usuarios .team-preview-toggle { width: 100%; justify-content: center; white-space: normal; }
+  .team-access-section-usuarios .team-filter-pill { flex: 0 1 auto; max-width: 100%; white-space: normal; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .team-access-section-usuarios :is(button, a, input, select) { transition: none; }
+}
+
+.team-access-section-usuarios .team-account-search { min-height: 44px; }
+.team-access-section-usuarios .team-account-search input { min-height: 42px; font-weight: 400; }
+.team-access-section-usuarios .team-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 1260px) {
+  .team-access-section-usuarios .team-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .team-access-section-usuarios .team-account-search { flex: 0 0 auto; width: 100%; }
+  .team-access-section-usuarios .team-metric-item { gap: 8px; padding: 12px; min-width: 0; }
+  .team-access-section-usuarios .team-metric-item small { overflow-wrap: anywhere; }
+  .team-access-section-usuarios .team-account-header { display: grid; grid-template-columns: auto minmax(0, 1fr); }
+  .team-access-section-usuarios .team-account-header .team-access-role { grid-column: 2; justify-self: start; width: auto; }
+}
