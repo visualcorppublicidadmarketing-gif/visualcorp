@@ -99,6 +99,16 @@ function prefersReducedMotion(): boolean {
     && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
+function installationLabel(value?: string | null) {
+  if (!value) return 'Sin programar';
+  const date = new Date(value.length === 10 ? value + 'T12:00:00-05:00' : value);
+  if (!Number.isFinite(date.getTime())) return 'Sin programar';
+  return date.toLocaleString('es-EC', {
+    timeZone: 'America/Guayaquil', day: 'numeric', month: 'short', year: 'numeric',
+    ...(value.length > 10 ? { hour: '2-digit', minute: '2-digit', hour12: false } : {}),
+  });
+}
+
 function makePopup(
   job: InstallationWorkOrder,
   onSelectJob?: (job: InstallationWorkOrder) => void,
@@ -116,8 +126,8 @@ function makePopup(
   appendText(content, 'h3', 'vc-map-popup-title', parseWorkOrderTitle(job.title).headline);
   appendText(content, 'p', 'vc-map-popup-client', job.clientName || 'Cliente pendiente');
   appendText(content, 'div', 'vc-map-popup-address', job.address || 'Ubicación sin dirección detallada');
-  const date = job.executionDate || job.scheduledDate;
-  if (date) appendText(content, 'div', 'vc-map-popup-date', `Fecha registrada: ${date}`);
+  const date = installationLabel(job.installationAt);
+  if (date) appendText(content, 'div', 'vc-map-popup-date', `Instalación: ${date}`);
 
   const actions = document.createElement('div');
   actions.className = 'vc-map-popup-actions';
@@ -328,6 +338,11 @@ export function WorkshopInteractiveMap({
     specialMarkersRef.current.clear();
     const bounds = new LngLatBounds();
 
+    const preview = new MapLibrePopup({
+      className: 'vc-job-preview', closeButton: false, focusAfterOpen: false,
+      maxWidth: '100%', offset: { center: [0, 0], bottom: [0, -42], top: [0, 6], left: [20, -20], right: [-20, -20],
+        'bottom-left': [-12, -42], 'bottom-right': [12, -42], 'top-left': [-12, 6], 'top-right': [12, 6] },
+    });
     currentJobs.forEach((job) => {
       bounds.extend([job.lng, job.lat]);
       const clustered = derivedClusters.some((cluster) => cluster.jobs.some((item) => item.id === job.id));
@@ -348,7 +363,33 @@ export function WorkshopInteractiveMap({
       tip.className = 'vc-pin-tip';
       wrapper.append(head, tip);
       markerButton.append(wrapper);
+      const dateLabel = installationLabel(job.installationAt);
+      const client = job.clientName.trim() || 'Cliente pendiente';
+      const title = parseWorkOrderTitle(job.title).headline;
+      markerButton.setAttribute('aria-label', `${client}, ${job.code}, ${title}. Instalación: ${dateLabel}`);
+      const showPreview = () => {
+        if (pickingMode || popup.isOpen()) return;
+        const card = document.createElement('div');
+        card.className = 'vc-pin-preview';
+        const initials = client.split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase();
+        appendText(card, 'span', 'vc-preview-avatar', initials);
+        appendText(card, 'h3', 'vc-preview-name', client);
+        appendText(card, 'span', 'vc-preview-code', job.code);
+        appendText(card, 'p', 'vc-preview-title', title);
+        const row = appendText(card, 'div', 'vc-preview-date', 'Instalación');
+        appendText(row, 'span', job.installationAt ? 'scheduled' : 'pending', dateLabel);
+        preview.setLngLat([job.lng, job.lat]).setDOMContent(card).addTo(map);
+      };
+      const hidePreview = () => preview.remove();
+      markerButton.addEventListener('mouseenter', showPreview);
+      markerButton.addEventListener('mouseleave', hidePreview);
+      markerButton.addEventListener('focusin', showPreview);
+      markerButton.addEventListener('focusout', hidePreview);
+      markerButton.addEventListener('keydown', event => {
+        if (event.key === 'Escape') hidePreview();
+      });
       markerButton.addEventListener('click', (event) => {
+        hidePreview();
         event.stopPropagation();
         dataRef.current.onSelectJob?.(job);
       });
@@ -405,6 +446,7 @@ export function WorkshopInteractiveMap({
       map.fitBounds(bounds, { padding: 64, maxZoom: 16, duration: 0 });
       hasFitInitialBoundsRef.current = true;
     }
+    return () => { preview.remove(); };
   }, [jobs, derivedClusters, derivedPairs, selectedJobId, showHalos, showLines, pickingMode, onSelectJob, onEditLocation, onViewDetail, proximityThresholdMeters, specialPins, specialPinsReady, canEditSpecialPins, onMoveSpecialPin]);
 
   // Vuelo controlado con soporte estricto de prefers-reduced-motion
@@ -615,7 +657,7 @@ export function WorkshopInteractiveMap({
             <span className="vc-map-selected-job-code">{selectedJob.code}</span>
             <strong className="vc-map-selected-job-title">{parseWorkOrderTitle(selectedJob.title).headline}</strong>
             <span className="vc-map-selected-job-meta">
-              {selectedJob.clientName} · {selectedJob.address || 'Sin dirección específica'}
+              {selectedJob.clientName} · Instalación: {installationLabel(selectedJob.installationAt)}
             </span>
           </div>
           <div className="vc-map-selected-job-actions">
