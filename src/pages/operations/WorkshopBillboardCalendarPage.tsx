@@ -1,5 +1,6 @@
 import { WorkshopTaskEditor } from '../../components/workshop/WorkshopTaskEditor';
 import { WorkshopSupportPanel } from '../../components/workshop/WorkshopSupportPanel';
+import { WorkshopRouteReplanner } from '../../components/workshop/WorkshopRouteReplanner';
 import { WorkshopRouteInbox } from '../../components/workshop/WorkshopRouteInbox';
 import { WorkshopRoutePlanner, type RoutePreviewPoint } from '../../components/workshop/WorkshopRoutePlanner';
 import { WorkshopVisitEditor } from '../../components/workshop/WorkshopVisitEditor';
@@ -125,6 +126,8 @@ export function WorkshopBillboardCalendarPage() {
   const [specialMapPinsReady, setSpecialMapPinsReady] = useState(false);
 
   const [routePreview,setRoutePreview]=useState<RoutePreviewPoint[]>([]);
+  const [routePicking,setRoutePicking]=useState(false);
+  const [routePicked,setRoutePicked]=useState<GeoCoordinates|null>(null);
   const [visitJob, setVisitJob] = useState<import('../../components/workshop/workshopTypes').WorkshopScheduleJob | null>(null);
   const [taskEdit,setTaskEdit] = useState<{job:import('../../components/workshop/workshopTypes').WorkshopScheduleJob;step:string;day?:string}|null>(null);
   const [moveMessage, setMoveMessage] = useState('');
@@ -561,6 +564,8 @@ export function WorkshopBillboardCalendarPage() {
         {!schedule.loading && !schedule.error && schedule.canView && (
           <>
             <WorkshopSupportPanel refreshKey={schedule.jobs} />
+            <WorkshopRouteReplanner refreshKey={schedule.jobs} picked={routePicked} onConsumed={()=>setRoutePicked(null)} onChanged={handleDetailChanged}
+              onPick={()=>{setRoutePicked(null);setRoutePicking(true);setViewMode('map');}} />
             {(viewMode === 'week' || viewMode === 'day' || viewMode === 'kanban') && (
               <WorkshopAgenda jobs={visibleJobs} mode={viewMode} date={selectedDate} area={areaFilter}
                 onDate={setSelectedDate} onOpen={openJobDetail} onPlan={setVisitJob} canPlan={canPlan}
@@ -618,9 +623,9 @@ export function WorkshopBillboardCalendarPage() {
                       onSelectJob={selectMapJob}
                       onEditLocation={canEditLocations ? openLocationEditor : undefined}
                       onViewDetail={openJobDetail}
-                      pickingMode={Boolean(pickingLocationFor)}
-                      onLocationPick={receiveMapPick}
-                      onCancelLocationPick={() => setPickingLocationFor(null)}
+                      pickingMode={Boolean(pickingLocationFor) || routePicking}
+                      onLocationPick={coordinates=>{if(routePicking){setRoutePicked(coordinates);setRoutePicking(false);}else receiveMapPick(coordinates);}}
+                      onCancelLocationPick={() => {setPickingLocationFor(null);setRoutePicking(false);}}
                       specialPins={specialMapPins}
                       specialPinsReady={specialMapPinsReady}
                       canEditSpecialPins={isOrganizationOwner}

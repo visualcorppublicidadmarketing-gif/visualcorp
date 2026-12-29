@@ -8,7 +8,7 @@ import './workshop-visit-editor.css';
 
 export type RoutePreviewPoint = {lat:number;lng:number;jobId?:string};
 type SavedRoute = {id:string; name:string; origin:{lat:number;lng:number;name?:string}; destination:{lat:number;lng:number;name?:string;travel_minutes?:number}|null;
-  departure_at:string; stops:{visit_id:string;travel_minutes?:number}[]; priority:RoutePriority; status:'draft'|'confirmed'|'active'|'completed'; updated_at:string};
+  departure_at:string; stops:{visit_id:string;travel_minutes?:number}[]; priority:RoutePriority; status:'draft'|'confirmed'|'active'|'awaiting'|'completed'; leader_id:string|null; updated_at:string};
 const priorities: {value:RoutePriority;label:string}[] = [
   {value:'balanced',label:'Equilibrado'}, {value:'more_today',label:'Más instalaciones hoy'}, {value:'fewer_trips',label:'Menos viajes'}
 ];
@@ -35,6 +35,7 @@ export function WorkshopRoutePlanner({jobs,pins,onChanged,onPreview}: {jobs:Work
   const [busy,setBusy]=useState(false);
   const [cancelVisit,setCancelVisit]=useState('');
   const [cancelNote,setCancelNote]=useState('');
+  const [leader,setLeader]=useState('');
   const load=useCallback(async () => {
     if(!supabase) return;
     const {data,error:e}=await supabase.from('workshop_routes').select('*').order('updated_at',{ascending:false}).limit(100);
@@ -64,7 +65,7 @@ export function WorkshopRoutePlanner({jobs,pins,onChanged,onPreview}: {jobs:Work
     setCurrent(null);setName('Nueva ruta');setIds([]);setTimes({});setFixed(new Set());setOptions([]);setRoad(null);setRoadStatus('');setError('');
   }
   function restore(r:SavedRoute) {
-    reset();setCurrent(r);setName(r.name);setDeparture(visitLocalTime(r.departure_at));setPriority(r.priority);
+    reset();setCurrent(r);setLeader(r.leader_id || '');setName(r.name);setDeparture(visitLocalTime(r.departure_at));setPriority(r.priority);
     const op=pins.find(p=>p.lat===r.origin.lat && p.lng===r.origin.lng);
     const dp=pins.find(p=>p.lat===r.destination?.lat && p.lng===r.destination?.lng);
     if(!op) setCustomOrigin({lat:String(r.origin.lat),lng:String(r.origin.lng)});
@@ -116,6 +117,18 @@ export function WorkshopRoutePlanner({jobs,pins,onChanged,onPreview}: {jobs:Work
         p_action:action,p_visit:action==='cancel_stop'?cancelVisit:null,p_note:action==='cancel_stop'?cancelNote:''});
       if(e)throw e;reset();await load();await onChanged();
     } catch(e){setError((e as Error).message || 'No se pudo actualizar la salida.');} finally{setBusy(false);}
+  }
+  async function saveLeader() {
+    if(!supabase || !current)return;
+    setBusy(true);setError('');
+    try {
+      const {error}=await supabase.rpc('set_workshop_route_leader',{p_route:current.id,p_expected:current.updated_at,p_leader:leader || null});
+      if(error)throw error;
+      const result=await supabase.from('workshop_routes').select('*').eq('id',current.id).single();
+      if(result.error)throw result.error;
+      setCurrent(result.data as SavedRoute);await load();
+    } catch(e){setError((e as Error).message || 'No se pudo asignar la jefatura.');}
+    finally{setBusy(false);}
   }
   function recalculateHere() {
     if(!navigator.geolocation || !selected.length) {setError('Ubicación no disponible. Usa un origen manual.');return;}
@@ -200,6 +213,14 @@ export function WorkshopRoutePlanner({jobs,pins,onChanged,onPreview}: {jobs:Work
         <div className="visit-actions"><button disabled={busy || Boolean(current && current.status!=='draft')} onClick={()=>void save(false)}>Guardar borrador</button>
           <button disabled={busy || Boolean(current && current.status!=='draft')} onClick={()=>void save(true)}>Confirmar ruta</button></div>
       </>}
+      {current && ['confirmed','active','awaiting'].includes(current.status) && <fieldset>
+        <legend>Responsable de la cuadrilla</legend>
+        <select value={leader} onChange={e=>setLeader(e.target.value)}><option value="">Sin asignar</option>
+          {[...new Set(selected.flatMap(s=>s.visit.assigned_users))].map(id=><option key={id} value={id}>
+            {selected.find(s=>s.job.personNames?.[id])?.job.personNames?.[id] || 'Personal · '+id.slice(0,6)}</option>)}
+        </select>
+        <button disabled={busy} onClick={()=>void saveLeader()}>Guardar responsable</button>
+      </fieldset>}
       {current && current.status==='confirmed' && <button disabled={busy} onClick={()=>void routeAction('start')}>Iniciar salida</button>}
       {current && current.status==='active' && <button disabled={busy} onClick={()=>void routeAction('complete')}>Cerrar salida</button>}
       {current && ['confirmed','active'].includes(current.status) && <fieldset><legend>Cancelar una parada</legend>
@@ -209,7 +230,7 @@ export function WorkshopRoutePlanner({jobs,pins,onChanged,onPreview}: {jobs:Work
         <button disabled={busy || !cancelVisit || !cancelNote.trim()} onClick={()=>void routeAction('cancel_stop')}>Cancelar parada y revisar ruta</button>
       </fieldset>}
       <button onClick={reset}>Nueva ruta</button>
-      {saved.map(r=><button key={r.id} onClick={()=>restore(r)}>{r.name} · {({confirmed:'Confirmada',draft:'Borrador',active:'En ruta',completed:'Cerrada'})[r.status]}</button>)}
+      {saved.map(r=><button key={r.id} onClick={()=>restore(r)}>{r.name} · {({confirmed:'Confirmada',draft:'Borrador',active:'En ruta',awaiting:'Esperando instrucciones',completed:'Cerrada'})[r.status]}</button>)}
     </>}
   </section>;
 }
