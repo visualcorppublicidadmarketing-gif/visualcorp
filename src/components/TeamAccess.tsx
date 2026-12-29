@@ -20,16 +20,19 @@ import {
   Save,
   Search,
   ShieldCheck,
-  Sparkles,
+  SlidersHorizontal,
+  Undo2,
+  Unlink2,
   UserCheck,
   UserPlus,
   UserRoundX,
   Users,
+  X,
 } from 'lucide-react';
 import { useAuth } from '../auth/AuthProvider';
 import { DesignWorkgroupsManager } from './DesignWorkgroupsManager';
 import { Avatar } from './ui/Avatar';
-import { useConfirm } from './ui/OperationalKit';
+import { Dialog, useConfirm } from './ui/OperationalKit';
 import { supabase } from '../lib/supabaseClient';
 import { normalizePersonName } from '../lib/personName';
 import {
@@ -47,12 +50,30 @@ import './team-access.css';
 const modules = permissionModules;
 const specialActions = specialPermissionActions;
 const roleNames = legacyRoleNames;
+const DELEGATE_ELIGIBLE_ROLES = new Set(['owner', 'admin', 'manager', 'advisor']);
 
 interface BranchOption {
   id: string;
   code: string;
   name: string;
   active?: boolean;
+}
+
+interface DelegateInfo {
+  user_id: string;
+  advisor_id: string | null;
+  advisor_email: string;
+  advisor_name: string;
+  display_name?: string | null;
+  contact_email?: string | null;
+  linked_at?: string | null;
+}
+
+interface UndoVisibilityState {
+  userId: string;
+  email: string;
+  fullName: string;
+  previousHidden: boolean;
 }
 
 interface RolePreset {
@@ -71,7 +92,7 @@ const ROLE_PRESETS: RolePreset[] = [
     name: 'Asesora Comercial y POS',
     keySuggestion: 'asesora_comercial_pos',
     baseRole: 'advisor',
-    badge: 'Ventas · POS · Turno propio',
+    badge: 'Ventas, POS y turno propio',
     description: 'Atiende clientes, emite cotizaciones, registra ventas en POS (descuento comercial máx. 40% justificado) y abre su propio turno de caja.',
     permissions: [
       'dashboard.view',
@@ -91,7 +112,7 @@ const ROLE_PRESETS: RolePreset[] = [
     name: 'Cajero y Recaudación',
     keySuggestion: 'cajero_recaudacion',
     baseRole: 'advisor',
-    badge: 'Cajero · Movimientos · Devoluciones',
+    badge: 'Cajero, movimientos y devoluciones',
     description: 'Rol operativo de caja: controla aperturas, movimientos de caja, cobros de saldos y liquidación de devoluciones sin gestión financiera global.',
     permissions: [
       'dashboard.view',
@@ -111,7 +132,7 @@ const ROLE_PRESETS: RolePreset[] = [
     name: 'Jefe de Taller y Producción',
     keySuggestion: 'jefe_taller_produccion',
     baseRole: 'production',
-    badge: 'Taller · OT · Flota de impresión',
+    badge: 'Taller, OT y flota de impresión',
     description: 'Coordina órdenes de trabajo, asigna responsables de producción, cambia etapas, cierra órdenes, consume materiales y gestiona flota/QR de impresión.',
     permissions: [
       'dashboard.view',
@@ -131,7 +152,7 @@ const ROLE_PRESETS: RolePreset[] = [
     name: 'Impresor',
     keySuggestion: 'impresor_control',
     baseRole: 'production',
-    badge: 'Impresión · Control remoto',
+    badge: 'Impresión y control remoto',
     description: 'Opera impresoras y envía comandos remotos desde web o celular sin calibrar perfiles, programas ni aprobar equipos QR.',
     permissions: [
       'dashboard.view',
@@ -146,7 +167,7 @@ const ROLE_PRESETS: RolePreset[] = [
     name: 'Bodega, Compras y Costos',
     keySuggestion: 'bodega_compras_costos',
     baseRole: 'warehouse',
-    badge: 'Stock · Costos · Proveedores',
+    badge: 'Stock, costos y proveedores',
     description: 'Controla existencias físicas, ajustes de conteo, costos unitarios de inventario y órdenes de compra a proveedores.',
     permissions: [
       'dashboard.view',
@@ -168,7 +189,7 @@ const ROLE_PRESETS: RolePreset[] = [
     name: 'Marketing y Sitio Web',
     keySuggestion: 'marketing_contenido_web',
     baseRole: 'marketing',
-    badge: 'Campañas · Web · Catálogo',
+    badge: 'Campañas, web y catálogo',
     description: 'Gestiona campañas publicitarias, publicaciones del sitio web, portafolio y fichas comerciales del catálogo.',
     permissions: [
       'dashboard.view',
@@ -187,7 +208,7 @@ const ROLE_PRESETS: RolePreset[] = [
     name: 'Gestión de Personal y Horarios',
     keySuggestion: 'gestion_personal_horarios',
     baseRole: 'manager',
-    badge: 'Personal · Horarios · Turnos',
+    badge: 'Personal, horarios y turnos',
     description: 'Gestiona fichas laborales, horarios y turnos, sin acceso a remuneraciones ni finanzas.',
     permissions: [
       'dashboard.view',
@@ -202,7 +223,7 @@ const ROLE_PRESETS: RolePreset[] = [
     name: 'Encargado de Local / Gerencia',
     keySuggestion: 'encargado_local_gerencia',
     baseRole: 'manager',
-    badge: 'Local · Operación · Flota/QR',
+    badge: 'Local, operación y flota QR',
     description: 'Coordina atención comercial, caja operativa, seguimiento de taller, horarios del equipo y gestión completa de flota/QR de impresión.',
     permissions: [
       'dashboard.view',
@@ -231,7 +252,7 @@ const ROLE_PRESETS: RolePreset[] = [
     name: 'Supervisor: Administración, RR.HH. y Finanzas',
     keySuggestion: 'admin_rrhh_finanzas',
     baseRole: 'manager',
-    badge: 'Supervisor · Finanzas · Nómina · Caja',
+    badge: 'Supervisor, finanzas, nómina y caja',
     description: 'Supervisa flujo financiero, movimientos de caja, fichas laborales, salarios base, descuentos de nómina, asistencia, tarifas y flota de impresión.',
     permissions: [
       'dashboard.view',
@@ -337,9 +358,19 @@ export function TeamAccess() {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
-  const [directoryStatus, setDirectoryStatus] = useState('');
+  const [directoryAnnouncement, setDirectoryAnnouncement] = useState('');
   const [hiddenIds, setHiddenIds] = useState<string[] | null>(null);
-  const [delegateIds, setDelegateIds] = useState<string[] | null>(null);
+  const [canControlDelegates, setCanControlDelegates] = useState(false);
+  const [delegatesByUserId, setDelegatesByUserId] = useState<Record<string, DelegateInfo>>({});
+  const [undoVisibility, setUndoVisibility] = useState<UndoVisibilityState | null>(null);
+  const [hideHiddenPreview, setHideHiddenPreview] = useState(false);
+  const [delegateTargetAccount, setDelegateTargetAccount] = useState<any | null>(null);
+  const [delegateEmailInput, setDelegateEmailInput] = useState('');
+  const [delegateDisplayNameInput, setDelegateDisplayNameInput] = useState('');
+  const [delegateContactEmailInput, setDelegateContactEmailInput] = useState('');
+  const [delegateDialogError, setDelegateDialogError] = useState('');
+  const [delegateDialogSaving, setDelegateDialogSaving] = useState(false);
+  const delegateEmailFieldRef = useRef<HTMLInputElement | null>(null);
   const [accountQuery, setAccountQuery] = useState('');
   const [accountState, setAccountState] = useState<'all' | 'active' | 'blocked' | 'unassigned' | 'with_personnel' | 'without_personnel' | 'hidden' | 'visible' | 'linked'>('all');
   const [accountSort, setAccountSort] = useState<'name' | 'last_sign_in_desc'>('name');
@@ -359,10 +390,11 @@ export function TeamAccess() {
     setLoading(true);
     setLoadFailed(false);
     setError('');
-    const [profileResult, permissionResult, visibilityResult, delegatesResult, memberResult, branchResult, googleResult, invitationResult, personnelResult, requestsResult] = await Promise.all([
+    const [profileResult, permissionResult, visibilityResult, delegatesListResult, delegatesResult, memberResult, branchResult, googleResult, invitationResult, personnelResult, requestsResult] = await Promise.all([
       supabase.from('access_profiles').select('id,profile_key,name,description,base_role,is_system,active').eq('organization_id', organizationId).order('name'),
       supabase.from('access_profile_permissions').select('profile_id,module_key,action_key,enabled'),
       supabase.rpc('directory_visibility'),
+      Promise.resolve(supabase.rpc('list_directory_delegates')).catch(() => ({ data: null, error: true })),
       supabase.rpc('directory_delegates'),
       supabase.rpc('list_visualcorp_team_members'),
       supabase.from('branches').select('id,code,name,active').eq('organization_id', organizationId).eq('active', true).order('name'),
@@ -380,14 +412,44 @@ export function TeamAccess() {
       setLoading(false);
       return;
     }
-    setDirectoryStatus('');
-    setHiddenIds(visibilityResult.error ? null : visibilityResult.data);
-    setDelegateIds(delegatesResult.error ? null : delegatesResult.data);
-    if (visibilityResult.error) setError('No se pudo consultar la visibilidad del directorio.');
-    else if (visibilityResult.data && delegatesResult.error) setError('No se pudo consultar la vinculación de ventas.');
-    setAccountState(current => {
-      if (current === 'linked' && !delegatesResult.data) return 'all';
-      if ((current === 'visible' || current === 'hidden') && !visibilityResult.data) return 'all';
+    setDirectoryAnnouncement('');
+    const visibilityData = !visibilityResult.error && Array.isArray(visibilityResult.data) ? (visibilityResult.data as string[]) : null;
+    setHiddenIds(visibilityData);
+    const hasDelegateControl = Boolean(visibilityData) && (!delegatesListResult.error || !delegatesResult.error);
+    setCanControlDelegates(hasDelegateControl);
+    if (hasDelegateControl) {
+      const nextMap: Record<string, DelegateInfo> = {};
+      if (!delegatesListResult.error && Array.isArray(delegatesListResult.data)) {
+        for (const row of delegatesListResult.data as any[]) {
+          nextMap[String(row.user_id)] = {
+            user_id: String(row.user_id),
+            advisor_id: row.advisor_id ? String(row.advisor_id) : null,
+            advisor_email: String(row.advisor_email || ''),
+            advisor_name: normalizePersonName(row.advisor_name) || String(row.advisor_email || ''),
+            display_name: row.display_name || null,
+            contact_email: row.contact_email || null,
+            linked_at: row.linked_at || null,
+          };
+        }
+      } else if (!delegatesResult.error && Array.isArray(delegatesResult.data)) {
+        for (const uid of delegatesResult.data as string[]) {
+          nextMap[String(uid)] = {
+            user_id: String(uid),
+            advisor_id: user?.id || null,
+            advisor_email: user?.email || '',
+            advisor_name: normalizePersonName((user?.user_metadata as any)?.full_name) || user?.email || 'Cuenta principal',
+          };
+        }
+      }
+      setDelegatesByUserId(nextMap);
+    } else {
+      setDelegatesByUserId({});
+      if (visibilityResult.error) setError('No se pudo consultar la visibilidad del directorio.');
+      else if (visibilityData && delegatesResult.error) setError('No se pudo consultar la vinculación de ventas.');
+    }
+    setAccountState((current) => {
+      if (current === 'linked' && !hasDelegateControl) return 'all';
+      if ((current === 'visible' || current === 'hidden') && !visibilityData) return 'all';
       return current;
     });
     setProfiles(profileRows);
@@ -425,7 +487,7 @@ export function TeamAccess() {
       );
     }
     setLoading(false);
-  }, [organizationId, user?.id]);
+  }, [organizationId, user?.id, user?.email, user?.user_metadata]);
 
   const reloadAccessRequests = useCallback(async (showSpinner = false) => {
     if (!organizationId || !supabase || !canManageOrgWideMembers) return;
@@ -673,68 +735,206 @@ export function TeamAccess() {
     return counts;
   }, [members]);
 
+  const delegateIds = useMemo(() => Object.keys(delegatesByUserId), [delegatesByUserId]);
+
+  const delegateCandidateAccounts = useMemo(() => {
+    const excludeId = delegateTargetAccount?.user_id || '';
+    return accountDirectory.filter(
+      (account) =>
+        account.user_id !== excludeId &&
+        Boolean(account.email) &&
+        account.memberships.some((m: any) => m.active && DELEGATE_ELIGIBLE_ROLES.has(String(m.role))),
+    );
+  }, [accountDirectory, delegateTargetAccount]);
+
+  const unassignedCount = useMemo(
+    () => accountDirectory.filter((account) => account.memberships.length === 0).length,
+    [accountDirectory],
+  );
+  const withoutPersonnelCount = Math.max(0, accountDirectory.length - linkedPersonnelAccountsCount);
+
   const [changingDirectory, setChangingDirectory] = useState<string | null>(null);
   const directoryFilter = useRef<HTMLSelectElement>(null);
 
-  async function changeDirectory(account: typeof accountDirectory[number], field: 'visibility' | 'delegate') {
+  const applyVisibility = async (
+    account: { user_id: string; email?: string; full_name?: string },
+    nextHidden: boolean,
+    recordUndo = true,
+  ) => {
+    if (!supabase || !hiddenIds || changingDirectory) return;
     const id = account.user_id;
-    const visibility = field === 'visibility';
-    const ids = visibility ? hiddenIds : delegateIds;
-    if (!supabase || !ids || changingDirectory || (!visibility && id === user?.id)) return;
-    const enabled = !ids.includes(id);
-    const email = account.email || id;
-    const action = visibility ? (enabled ? 'Ocultar' : 'Mostrar') : (enabled ? 'Vincular a mí' : 'Desvincular');
-    const description = visibility
-      ? enabled
-        ? `Solo tú verás a ${email} en Gestión de usuarios. La cuenta conservará sus permisos.`
-        : `El equipo podrá encontrar a ${email} en Gestión de usuarios.`
-      : enabled
-        ? `Las próximas ventas de ${email} se asignarán a Esteban Nicola (${user?.email || accountDirectory.find(item => item.user_id === user?.id)?.email || 'tu cuenta principal'}). WhatsApp mostrará esos mismos datos. La cuenta conservará sus permisos.`
-        : `Las próximas ventas de ${email} volverán a su propia cuenta. El historial se conserva.`;
-    if (!await confirm({
-      title: `${action} · ${account.full_name || email}`,
-      description,
-      confirmLabel: action,
-      cancelLabel: 'Cancelar',
-      tone: 'warning',
-    })) return;
+    const emailLabel = account.email || id;
+    const fullNameLabel = account.full_name || emailLabel;
+    const previousHidden = hiddenIds.includes(id);
 
-    setChangingDirectory(field + id);
-    setDirectoryStatus('');
+    setChangingDirectory(`visibility-${id}`);
+    setDirectoryAnnouncement('');
     setError('');
+    setHiddenIds((current) => {
+      if (!current) return null;
+      return nextHidden ? [...new Set([...current, id])] : current.filter((value) => value !== id);
+    });
+
     try {
-      const result = visibility
-        ? await supabase.rpc('set_directory_hidden', { p_user_id: id, p_hidden: enabled })
-        : await supabase.rpc('set_directory_delegate', { p_user_id: id, p_linked: enabled });
+      const result = await supabase.rpc('set_directory_hidden', { p_user_id: id, p_hidden: nextHidden });
       if (result.error) throw result.error;
-      const updateIds = visibility ? setHiddenIds : setDelegateIds;
-      updateIds(current => {
-        if (!current) return null;
-        return enabled ? [...new Set([...current, id])] : current.filter(value => value !== id);
-      });
-      const status = visibility
-        ? (enabled ? 'Oculta en el directorio' : 'Visible en el directorio')
-        : (enabled ? 'Ventas a nombre de Esteban Nicola' : 'Ventas con cuenta propia');
-      setDirectoryStatus(`${email} · ${status}`);
+      setDirectoryAnnouncement(
+        nextHidden
+          ? `${fullNameLabel} (${emailLabel}) ocultada en el directorio del equipo.`
+          : `${fullNameLabel} (${emailLabel}) visible nuevamente en el directorio.`,
+      );
+      if (recordUndo) {
+        setUndoVisibility({
+          userId: id,
+          email: emailLabel,
+          fullName: fullNameLabel,
+          previousHidden,
+        });
+      } else {
+        setUndoVisibility(null);
+      }
     } catch {
-      setError('No se pudo confirmar el cambio. Actualiza el directorio e inténtalo de nuevo.');
+      setHiddenIds((current) => {
+        if (!current) return null;
+        return previousHidden ? [...new Set([...current, id])] : current.filter((value) => value !== id);
+      });
+      setError('No se pudo actualizar la visibilidad. Actualiza el directorio e inténtalo de nuevo.');
     } finally {
       setChangingDirectory(null);
       requestAnimationFrame(() => {
-        const target = document.getElementById(`directory-${field}-${id}`);
+        const target = document.getElementById(`directory-visibility-${id}`);
         (target || directoryFilter.current)?.focus({ preventScroll: true });
       });
     }
-  }
+  };
+
+  const openDelegateDialog = (account: (typeof accountDirectory)[number]) => {
+    const existing = delegatesByUserId[account.user_id];
+    setDelegateTargetAccount(account);
+    setDelegateEmailInput(existing?.advisor_email || '');
+    setDelegateDisplayNameInput(existing?.display_name || '');
+    setDelegateContactEmailInput(existing?.contact_email || '');
+    setDelegateDialogError('');
+  };
+
+  const closeDelegateDialog = () => {
+    if (delegateDialogSaving) return;
+    const prevId = delegateTargetAccount?.user_id;
+    setDelegateTargetAccount(null);
+    setDelegateDialogError('');
+    if (prevId) {
+      requestAnimationFrame(() => {
+        document.getElementById(`directory-delegate-${prevId}`)?.focus({ preventScroll: true });
+      });
+    }
+  };
+
+  const saveDelegateTarget = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!supabase || !delegateTargetAccount || delegateDialogSaving) return;
+    const targetEmail = delegateEmailInput.trim().toLowerCase();
+    const displayName = delegateDisplayNameInput.trim();
+    const contactEmail = delegateContactEmailInput.trim();
+
+    if (!targetEmail || !targetEmail.includes('@')) {
+      setDelegateDialogError('Selecciona o escribe un correo válido del equipo.');
+      return;
+    }
+    if (contactEmail && (!contactEmail.includes('@') || /\s/.test(contactEmail))) {
+      setDelegateDialogError('El correo de contacto visible no tiene un formato válido.');
+      return;
+    }
+
+    setDelegateDialogSaving(true);
+    setDelegateDialogError('');
+    setError('');
+    try {
+      const { data, error: saveError } = await supabase.rpc('set_directory_delegate_target', {
+        p_user_id: delegateTargetAccount.user_id,
+        p_advisor_email: targetEmail,
+        p_display_name: displayName || null,
+        p_contact_email: contactEmail || null,
+      });
+      if (saveError) throw saveError;
+      const saved = data as any;
+      setDelegatesByUserId((current) => ({
+        ...current,
+        [delegateTargetAccount.user_id]: {
+          user_id: delegateTargetAccount.user_id,
+          advisor_id: saved?.advisor_id || null,
+          advisor_email: saved?.advisor_email || targetEmail,
+          advisor_name: normalizePersonName(saved?.advisor_name) || saved?.advisor_email || targetEmail,
+          display_name: saved?.display_name || null,
+          contact_email: saved?.contact_email || null,
+          linked_at: new Date().toISOString(),
+        },
+      }));
+      const shownName = saved?.display_name || normalizePersonName(saved?.advisor_name) || saved?.advisor_email || targetEmail;
+      setDirectoryAnnouncement(`Ventas de ${delegateTargetAccount.email || delegateTargetAccount.full_name} vinculadas a ${shownName}.`);
+      setMessage(`Vinculación guardada para ${delegateTargetAccount.email || delegateTargetAccount.full_name}.`);
+      setDelegateTargetAccount(null);
+      requestAnimationFrame(() => {
+        document.getElementById(`directory-delegate-${delegateTargetAccount.user_id}`)?.focus({ preventScroll: true });
+      });
+    } catch (rpcError: any) {
+      setDelegateDialogError(rpcError?.message || 'No se pudo guardar la vinculación.');
+    } finally {
+      setDelegateDialogSaving(false);
+    }
+  };
+
+  const unlinkDelegateTarget = async () => {
+    if (!supabase || !delegateTargetAccount || delegateDialogSaving) return;
+    setDelegateDialogSaving(true);
+    setDelegateDialogError('');
+    setError('');
+    try {
+      const { error: unlinkError } = await supabase.rpc('set_directory_delegate_target', {
+        p_user_id: delegateTargetAccount.user_id,
+        p_advisor_email: null,
+        p_display_name: null,
+        p_contact_email: null,
+      });
+      if (unlinkError) throw unlinkError;
+      const targetId = delegateTargetAccount.user_id;
+      const targetEmail = delegateTargetAccount.email || delegateTargetAccount.full_name;
+      setDelegatesByUserId((current) => {
+        const next = { ...current };
+        delete next[targetId];
+        return next;
+      });
+      setDirectoryAnnouncement(`${targetEmail} volvió a registrar ventas con su propia cuenta.`);
+      setMessage(`Se quitó la vinculación de ${targetEmail}.`);
+      setDelegateTargetAccount(null);
+      requestAnimationFrame(() => {
+        document.getElementById(`directory-delegate-${targetId}`)?.focus({ preventScroll: true });
+      });
+    } catch (rpcError: any) {
+      setDelegateDialogError(rpcError?.message || 'No se pudo desvincular la cuenta.');
+    } finally {
+      setDelegateDialogSaving(false);
+    }
+  };
+
+  const resetFilters = () => {
+    setAccountQuery('');
+    setAccountState('all');
+    setProfileFilterId('all');
+    setBranchFilterId('all');
+    setHideHiddenPreview(false);
+  };
 
   const filteredAccounts = useMemo(() => {
     const query = accountQuery.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('es').trim();
     return accountDirectory.filter((account) => {
       const active = account.memberships.some((membership: any) => membership.active);
       const hasPersonnel = Boolean(account.linkedPersonnel || account.googleAccount?.linked_personnel_name);
-      if (accountState === 'linked' && !delegateIds?.includes(account.user_id)) return false;
-      if (accountState === 'visible' && hiddenIds?.includes(account.user_id)) return false;
-      if (accountState === 'hidden' && !hiddenIds?.includes(account.user_id)) return false;
+      const isHidden = Boolean(hiddenIds?.includes(account.user_id));
+      const isLinked = Boolean(delegatesByUserId[account.user_id]);
+      if (hideHiddenPreview && isHidden && accountState !== 'hidden') return false;
+      if (accountState === 'linked' && !isLinked) return false;
+      if (accountState === 'visible' && isHidden) return false;
+      if (accountState === 'hidden' && !isHidden) return false;
       if (accountState === 'active' && !active) return false;
       if (accountState === 'blocked' && (active || !account.memberships.length)) return false;
       if (accountState === 'unassigned' && account.memberships.length > 0) return false;
@@ -749,7 +949,8 @@ export function TeamAccess() {
       if (branchFilterId !== 'all' && branchFilterId !== 'global' && !account.memberships.some((m: any) => m.branch_id === branchFilterId)) {
         return false;
       }
-      const haystack = `${account.full_name} ${account.email} ${account.linkedPersonnel?.full_name || ''} ${account.linkedPersonnel?.job_title || ''} ${account.linkedPersonnel?.department || ''} ${account.memberships
+      const delegateInfo = delegatesByUserId[account.user_id];
+      const haystack = `${account.full_name} ${account.email} ${delegateInfo?.advisor_email || ''} ${delegateInfo?.display_name || ''} ${account.linkedPersonnel?.full_name || ''} ${account.linkedPersonnel?.job_title || ''} ${account.linkedPersonnel?.department || ''} ${account.memberships
         .map((membership: any) => `${membership.access_profiles?.name || roleNames[membership.role] || membership.role} ${membership.branch_name || 'Todas las sucursales'} ${membership.branch_code || ''}`)
         .join(' ')}`
         .normalize('NFD')
@@ -757,7 +958,7 @@ export function TeamAccess() {
         .toLocaleLowerCase('es');
       return !query || haystack.includes(query);
     });
-  }, [accountDirectory, accountQuery, accountState, profileFilterId, branchFilterId, hiddenIds, delegateIds]);
+  }, [accountDirectory, accountQuery, accountState, profileFilterId, branchFilterId, hiddenIds, delegatesByUserId, hideHiddenPreview]);
 
   const sortedAccounts = useMemo(() => {
     const compareNames = (left: (typeof filteredAccounts)[number], right: (typeof filteredAccounts)[number]) =>
@@ -779,7 +980,7 @@ export function TeamAccess() {
 
   useEffect(() => {
     setAccountPage(1);
-  }, [accountQuery, accountState, profileFilterId, branchFilterId, accountSort, accountPageSize]);
+  }, [accountQuery, accountState, profileFilterId, branchFilterId, accountSort, accountPageSize, hideHiddenPreview]);
 
   const accountPageCount = Math.max(1, Math.ceil(sortedAccounts.length / accountPageSize));
   const safeAccountPage = Math.min(accountPage, accountPageCount);
@@ -1263,46 +1464,50 @@ export function TeamAccess() {
     return { viewCount, editCount, deleteCount, specialCount };
   }, [matrix]);
 
+  const selectedDelegateCandidate = useMemo(() => {
+    const clean = delegateEmailInput.trim().toLowerCase();
+    return delegateCandidateAccounts.find((a) => String(a.email).toLowerCase() === clean) || null;
+  }, [delegateCandidateAccounts, delegateEmailInput]);
+
   if (pathname.startsWith('/operaciones/equipo/') && !['usuarios', 'perfiles', 'permisos'].includes(lastPathPart)) {
     return <Navigate to="/operaciones/equipo/usuarios" replace />;
   }
+
+  const previewAdvisorName =
+    delegateDisplayNameInput.trim() || selectedDelegateCandidate?.full_name || delegateEmailInput.trim() || 'Asesor seleccionado';
+  const previewAdvisorEmail =
+    delegateContactEmailInput.trim() || selectedDelegateCandidate?.email || delegateEmailInput.trim() || 'correo@visualcorp.com';
+  const delegateTargetHasExisting = Boolean(delegateTargetAccount && delegatesByUserId[delegateTargetAccount.user_id]);
+  const hasActiveFilters = Boolean(
+    accountQuery.trim() || accountState !== 'all' || profileFilterId !== 'all' || branchFilterId !== 'all' || hideHiddenPreview,
+  );
 
   return (
     <div className={`team-access team-access-section-${section}`}>
       <header className="team-page-heading">
         <div>
-          <div className="eyebrow">ADMINISTRACIÓN · EQUIPO, ROLES Y GOBERNANZA</div>
           <h1>{sectionTitles[section]}</h1>
           <p>{sectionDescriptions[section]}</p>
         </div>
-        {!loading && !loadFailed && (
-          <div className="team-heading-badges">
-            <span className="team-live-summary">
-              <Users size={15} />
-              <b>{activeMembers}</b>
-              <span>usuarios con acceso</span>
-            </span>
-            <Link className="button button-outline team-personnel-shortcut" to="/operaciones/personal">
-              <Briefcase size={15} />
-              Ir a Personal, Salarios y Asistencia
-            </Link>
-          </div>
-        )}
+        <div className="team-heading-actions">
+          <Link className="button button-outline team-personnel-shortcut" to="/operaciones/personal">
+            <Briefcase size={15} aria-hidden="true" />
+            Personal y Salarios
+          </Link>
+        </div>
       </header>
 
-      <nav className="team-subpages team-subpages-4" aria-label="Administración de usuarios, roles, permisos y personal">
+      <nav className="team-subpages" aria-label="Secciones de equipo, roles, permisos y personal">
         <Link className={section === 'usuarios' ? 'active' : ''} aria-current={section === 'usuarios' ? 'page' : undefined} to={teamPage('usuarios')}>
-          <span className="team-subpage-index">01</span>
-          <Users size={18} />
+          <Users size={17} aria-hidden="true" />
           <span className="team-subpage-copy">
             <b>Usuarios</b>
-            <small>Cuentas, sucursales y fichas</small>
+            <small>Cuentas, sucursales y vínculos</small>
           </span>
           <span className="team-subpage-count">{loading || loadFailed ? '—' : accountDirectory.length}</span>
         </Link>
         <Link className={section === 'perfiles' ? 'active' : ''} aria-current={section === 'perfiles' ? 'page' : undefined} to={teamPage('perfiles')}>
-          <span className="team-subpage-index">02</span>
-          <IdCard size={18} />
+          <IdCard size={17} aria-hidden="true" />
           <span className="team-subpage-copy">
             <b>Perfiles y Roles</b>
             <small>Funciones y plantillas</small>
@@ -1310,8 +1515,7 @@ export function TeamAccess() {
           <span className="team-subpage-count">{loading || loadFailed ? '—' : visibleProfiles.length}</span>
         </Link>
         <Link className={section === 'permisos' ? 'active' : ''} aria-current={section === 'permisos' ? 'page' : undefined} to={teamPage('permisos')}>
-          <span className="team-subpage-index">03</span>
-          <ShieldCheck size={18} />
+          <ShieldCheck size={17} aria-hidden="true" />
           <span className="team-subpage-copy">
             <b>Permisos y Descuentos</b>
             <small>Matriz y gobernanza</small>
@@ -1319,8 +1523,7 @@ export function TeamAccess() {
           <span className="team-subpage-count">{modules.length} mód.</span>
         </Link>
         <Link to="/operaciones/personal">
-          <span className="team-subpage-index">04</span>
-          <Briefcase size={18} />
+          <Briefcase size={17} aria-hidden="true" />
           <span className="team-subpage-copy">
             <b>Personal y Salarios</b>
             <small>Nómina, asistencia y KPIs</small>
@@ -1365,64 +1568,46 @@ export function TeamAccess() {
         <>
           {section === 'usuarios' && (
             <>
-              <div className="team-metrics team-metrics-6" aria-label="Resumen ejecutivo de usuarios y gobernanza">
-                <div>
-                  <span className="team-metric-icon">
-                    <Users size={17} />
+              <div className="team-metrics" aria-label="Resumen de cuentas del equipo">
+                <div className="team-metric-item">
+                  <span className="team-metric-icon" aria-hidden="true">
+                    <Users size={16} />
                   </span>
                   <span>
                     <b>{accountDirectory.length}</b>
-                    <small>Cuentas registradas</small>
+                    <small>Registradas</small>
                   </span>
                 </div>
-                <div>
-                  <span className="team-metric-icon is-active">
-                    <ShieldCheck size={17} />
+                <div className="team-metric-item">
+                  <span className="team-metric-icon is-active" aria-hidden="true">
+                    <ShieldCheck size={16} />
                   </span>
                   <span>
                     <b>{activeMembers}</b>
                     <small>Con acceso activo</small>
                   </span>
                 </div>
-                <div>
-                  <span className="team-metric-icon is-personnel">
-                    <Briefcase size={17} />
-                  </span>
-                  <span>
-                    <b>{linkedPersonnelAccountsCount}</b>
-                    <small>Con ficha laboral</small>
-                  </span>
-                </div>
-                <div>
-                  <span className="team-metric-icon is-pending">
-                    <UserPlus size={17} />
-                  </span>
-                  <span>
-                    <b>{invitationLoadError ? '—' : invitations.length}</b>
-                    <small>{invitationLoadError ? 'Invitaciones no disponibles' : 'Invitaciones pendientes'}</small>
-                  </span>
-                </div>
                 <button
                   type="button"
-                  className={`team-metric-button ${accessRequests.length > 0 ? 'has-requests' : ''}`}
+                  className={`team-metric-item team-metric-button ${accessRequests.length > 0 ? 'has-requests' : ''}`}
                   aria-label={`Solicitudes pendientes: ${accessRequests.length}. Ir al panel de solicitudes`}
                   onClick={() => requestsPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
                 >
-                  <span className="team-metric-icon is-requests">
-                    <UserCheck size={17} />
+                  <span className="team-metric-icon is-requests" aria-hidden="true">
+                    <UserCheck size={16} />
                   </span>
                   <span>
                     <b>{accessRequests.length}</b>
                     <small>Solicitudes pendientes</small>
                   </span>
                 </button>
-                <div>
-                  <span className="team-metric-icon is-discount">
-                    <Percent size={17} />
+                <div className="team-metric-item">
+                  <span className="team-metric-icon is-pending" aria-hidden="true">
+                    <UserPlus size={16} />
                   </span>
                   <span>
-                    <b>Máx. 40%</b>
-                    <small>Tope descuento comercial POS</small>
+                    <b>{invitationLoadError ? '—' : invitations.length}</b>
+                    <small>{invitationLoadError ? 'No disponible' : 'Invitaciones pendientes'}</small>
                   </span>
                 </div>
               </div>
@@ -1431,18 +1616,25 @@ export function TeamAccess() {
                 <section className="panel team-users-panel" aria-labelledby="team-users-title">
                   <header className="team-panel-heading">
                     <div>
-                      <span className="eyebrow">CUENTAS DEL ESPACIO</span>
-                      <h2 id="team-users-title">Directorio de Usuarios y Accesos</h2>
+                      <h2 id="team-users-title">Usuarios y accesos</h2>
                       <p>
-                        {assignedAccounts} de {accountDirectory.length} cuentas tienen perfiles asignados · {linkedPersonnelAccountsCount} vinculadas a ficha de personal.
+                        {assignedAccounts} de {accountDirectory.length} con perfil asignado, {linkedPersonnelAccountsCount} con ficha laboral.
                       </p>
                     </div>
-                    <span className="team-panel-mark">
-                      <Users size={18} />
-                    </span>
+                    {hiddenIds && (
+                      <button
+                        type="button"
+                        className={`team-preview-toggle ${hideHiddenPreview ? 'active' : ''}`}
+                        aria-pressed={hideHiddenPreview}
+                        onClick={() => setHideHiddenPreview((prev) => !prev)}
+                      >
+                        {hideHiddenPreview ? <Eye size={14} aria-hidden="true" /> : <EyeOff size={14} aria-hidden="true" />}
+                        <span>{hideHiddenPreview ? 'Viendo como equipo' : 'Vista equipo'}</span>
+                      </button>
+                    )}
                   </header>
 
-                  <div className="team-account-filters team-account-filters-extended">
+                  <div className="team-account-filters">
                     <label className="team-account-search">
                       <Search size={16} aria-hidden="true" />
                       <span className="sr-only">Buscar por nombre, cargo o correo</span>
@@ -1451,8 +1643,18 @@ export function TeamAccess() {
                         aria-label="Buscar por nombre, cargo o correo"
                         value={accountQuery}
                         onChange={(event) => setAccountQuery(event.target.value)}
-                        placeholder="Buscar por nombre, cargo o correo"
+                        placeholder="Buscar por nombre, cargo, correo o vínculo"
                       />
+                      {accountQuery && (
+                        <button
+                          type="button"
+                          className="team-search-clear"
+                          aria-label="Limpiar búsqueda"
+                          onClick={() => setAccountQuery('')}
+                        >
+                          <X size={14} aria-hidden="true" />
+                        </button>
+                      )}
                     </label>
                     <label className="team-account-state">
                       <span className="sr-only">Filtrar por perfil</span>
@@ -1481,7 +1683,7 @@ export function TeamAccess() {
                       <span className="sr-only">Filtrar usuarios por estado</span>
                       <select ref={directoryFilter} aria-label="Filtrar usuarios por estado" value={accountState} onChange={(event) => setAccountState(event.target.value as typeof accountState)}>
                         <option value="all">Todos los estados</option>
-                        {delegateIds && <option value="linked">Vinculadas a mí ({delegateIds.length})</option>}
+                        {canControlDelegates && <option value="linked">Vinculadas ({delegateIds.length})</option>}
                         {hiddenIds && <option value="visible">Visibles</option>}
                         {hiddenIds && <option value="hidden">Ocultas ({hiddenIds.length})</option>}
                         <option value="active">Con acceso activo</option>
@@ -1505,34 +1707,81 @@ export function TeamAccess() {
 
                   <div className="team-quick-filter-pills" role="group" aria-label="Filtros rápidos de usuarios">
                     {[
-                      ['all', `Todos (${accountDirectory.length})`],
-                      ['active', `Activos (${activeMembers})`],
-                      ['with_personnel', `Con ficha (${linkedPersonnelAccountsCount})`],
-                      ['without_personnel', `Sin ficha (${Math.max(0, accountDirectory.length - linkedPersonnelAccountsCount)})`],
-                      ['unassigned', `Sin perfil (${accountDirectory.filter((a) => a.memberships.length === 0).length})`],
-                    ].map(([key, label]) => (
+                      { key: 'all', label: `Todos (${accountDirectory.length})` },
+                      { key: 'active', label: `Activos (${activeMembers})` },
+                      { key: 'unassigned', label: `Sin perfil (${unassignedCount})` },
+                      { key: 'without_personnel', label: `Sin ficha (${withoutPersonnelCount})` },
+                      ...(hiddenIds ? [{ key: 'hidden', label: `Ocultas (${hiddenIds.length})` }] : []),
+                      ...(canControlDelegates ? [{ key: 'linked', label: `Vinculadas (${delegateIds.length})` }] : []),
+                    ].map(({ key, label }) => (
                       <button
                         key={key}
                         type="button"
+                        aria-pressed={accountState === key}
                         className={`team-filter-pill ${accountState === key ? 'active' : ''}`}
                         onClick={() => setAccountState(key as typeof accountState)}
                       >
                         {label}
                       </button>
                     ))}
+                    {hasActiveFilters && (
+                      <button type="button" className="team-filter-reset-inline" onClick={resetFilters}>
+                        Restablecer
+                      </button>
+                    )}
                   </div>
 
-                  <p className="team-account-guidance">
-                    Pausar bloquea el acceso al espacio. Quitar de Visual Corp retira sus perfiles, conserva la cuenta Google y preserva todo el historial de ventas, caja y producción.
-                  </p>
-
-                  {hiddenIds && (
-                    <p className="directory-note"><b>Ocultar una cuenta conserva su acceso.</b> Solo tú la verás en este directorio. Cada venta guarda internamente quién la registró.</p>
+                  {undoVisibility && (
+                    <div className="team-undo-banner" role="status" aria-live="polite">
+                      <span>
+                        {undoVisibility.previousHidden ? (
+                          <Eye size={15} aria-hidden="true" />
+                        ) : (
+                          <EyeOff size={15} aria-hidden="true" />
+                        )}
+                        <span>
+                          <b>{undoVisibility.fullName}</b> ({undoVisibility.email}){' '}
+                          {undoVisibility.previousHidden ? 'ahora es visible en el directorio.' : 'se ocultó del directorio del equipo.'}
+                        </span>
+                      </span>
+                      <div className="team-undo-actions">
+                        <button
+                          type="button"
+                          className="team-undo-btn"
+                          disabled={Boolean(changingDirectory)}
+                          onClick={() =>
+                            void applyVisibility(
+                              {
+                                user_id: undoVisibility.userId,
+                                email: undoVisibility.email,
+                                full_name: undoVisibility.fullName,
+                              },
+                              undoVisibility.previousHidden,
+                              false,
+                            )
+                          }
+                        >
+                          <Undo2 size={14} aria-hidden="true" />
+                          Deshacer
+                        </button>
+                        <button
+                          type="button"
+                          className="team-undo-close"
+                          aria-label="Cerrar aviso de visibilidad"
+                          onClick={() => setUndoVisibility(null)}
+                        >
+                          <X size={14} aria-hidden="true" />
+                        </button>
+                      </div>
+                    </div>
                   )}
-                  <div role="status" className="directory-status">{directoryStatus}</div>
+
+                  <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+                    {directoryAnnouncement}
+                  </div>
                   {accountDirectory.length === 0 ? (
                     <div className="team-account-empty">
-                      <span className="team-empty-mark">
+                      <span className="team-empty-mark" aria-hidden="true">
                         <Users size={20} />
                       </span>
                       <b>Aún no hay usuarios registrados</b>
@@ -1540,11 +1789,16 @@ export function TeamAccess() {
                     </div>
                   ) : sortedAccounts.length === 0 ? (
                     <div className="team-account-empty">
-                      <span className="team-empty-mark">
+                      <span className="team-empty-mark" aria-hidden="true">
                         <Search size={20} />
                       </span>
                       <b>No encontramos coincidencias</b>
                       <span>Prueba con otro nombre, cargo, sucursal, perfil o estado.</span>
+                      {hasActiveFilters && (
+                        <button type="button" className="button button-outline" onClick={resetFilters}>
+                          Restablecer filtros
+                        </button>
+                      )}
                     </div>
                   ) : (
                     <>
@@ -1553,16 +1807,17 @@ export function TeamAccess() {
                         const accountActive = account.memberships.some((membership: any) => membership.active);
                         const protectedOwner = account.memberships.some((membership: any) => membership.role === 'owner');
                         const hasAdminMembership = account.memberships.some((membership: any) => ['admin', 'website_admin'].includes(membership.role));
-                        const hidden = hiddenIds?.includes(account.user_id);
+                        const hidden = Boolean(hiddenIds?.includes(account.user_id));
                         const principal = account.user_id === user?.id;
-                        const linked = delegateIds?.includes(account.user_id);
+                        const delegateInfo = delegatesByUserId[account.user_id];
+                        const linked = Boolean(delegateInfo);
                         const identity = account.email || account.user_id;
                         const avatarUrl = account.googleAccount?.avatar_url;
                         const linkedWorker = account.linkedPersonnel;
-                        const canSellPos = account.isOwner || account.effectivePerms.has('sales.edit');
-                        const canSettleRefund = account.isOwner || account.effectivePerms.has('sales.settle_refund');
-                        const canManageSalaries = account.isOwner || account.effectivePerms.has('personnel.edit_compensation');
-                        const canEditPrices = account.effectivePerms.has('catalog_admin.edit_prices');
+                        const shownDelegateName = delegateInfo
+                          ? delegateInfo.display_name || delegateInfo.advisor_name || delegateInfo.advisor_email
+                          : '';
+                        const shownDelegateEmail = delegateInfo ? delegateInfo.contact_email || delegateInfo.advisor_email : '';
 
                         const inlineBranchValue = canManageOrgWideMembers
                           ? inlineBranchByEmail[account.email] ?? ''
@@ -1584,7 +1839,7 @@ export function TeamAccess() {
                             : '';
 
                         return (
-                          <article className="team-account-row" key={account.user_id}>
+                          <article className={`team-account-row ${hidden ? 'is-hidden-account' : ''}`} key={account.user_id}>
                             <div className="team-account-header">
                               <Avatar
                                 name={account.full_name || account.email || 'Cuenta de equipo'}
@@ -1593,13 +1848,21 @@ export function TeamAccess() {
                                 className="activity-avatar"
                                 badge={avatarUrl ? <span className="vc-google-avatar-mark">G</span> : undefined}
                               />
-                              <span className="team-access-person">
-                                <b>{account.full_name || account.email || 'Cuenta de equipo'}</b>
-                                <small>{account.email || account.user_id}</small>
-                                {hiddenIds && principal && <strong className="directory-me">Tú</strong>}
-                                <span className="team-account-meta-chips">
+                              <div className="team-access-person">
+                                <div className="team-person-name-line">
+                                  <b>{account.full_name || account.email || 'Cuenta de equipo'}</b>
+                                  {hiddenIds && principal && <span className="directory-me">Tú</span>}
+                                  {hidden && (
+                                    <span className="team-hidden-badge">
+                                      <EyeOff size={12} aria-hidden="true" />
+                                      Oculta al equipo
+                                    </span>
+                                  )}
+                                </div>
+                                <small className="team-person-email">{account.email || account.user_id}</small>
+                                <div className="team-account-meta-chips">
                                   <span className="team-meta-chip">
-                                    <Clock size={11} />
+                                    <Clock size={12} aria-hidden="true" />
                                     {formatRelativeAccess(account.last_sign_in_at)}
                                   </span>
                                   {linkedWorker ? (
@@ -1607,94 +1870,82 @@ export function TeamAccess() {
                                       className="team-meta-chip is-linked-worker"
                                       to={`/operaciones/personal?ficha=${encodeURIComponent(linkedWorker.id)}`}
                                     >
-                                      <Briefcase size={11} />
+                                      <Briefcase size={12} aria-hidden="true" />
                                       Ficha: {linkedWorker.full_name}
-                                      {linkedWorker.job_title ? ` · ${linkedWorker.job_title}` : ''}
                                     </Link>
                                   ) : account.googleAccount?.linked_personnel_name ? (
                                     <Link className="team-meta-chip is-linked-worker" to="/operaciones/personal">
-                                      <Briefcase size={11} />
+                                      <Briefcase size={12} aria-hidden="true" />
                                       Ficha: {account.googleAccount.linked_personnel_name}
                                     </Link>
                                   ) : (
                                     <Link className="team-meta-chip is-unlinked-worker" to="/operaciones/personal">
-                                      <Briefcase size={11} />
-                                      Vincular ficha laboral →
+                                      <Briefcase size={12} aria-hidden="true" />
+                                      Vincular ficha laboral
                                     </Link>
                                   )}
-                                </span>
-                              </span>
-                              <span className={'team-access-role ' + (accountActive ? '' : 'inactive')}>
+                                </div>
+                              </div>
+                              <span className={`team-access-role ${accountActive ? '' : 'inactive'}`}>
                                 <span className="team-status-dot" aria-hidden="true" />
                                 {account.memberships.length ? (accountActive ? 'Acceso activo' : 'Acceso pausado') : 'Sin perfil asignado'}
-                                <small>
-                                  {account.memberships.filter((membership: any) => membership.active).length} de {account.memberships.length} perfiles activos
-                                </small>
                               </span>
                             </div>
 
-                            {(delegateIds || hiddenIds) && (
+                            {(canControlDelegates || hiddenIds) && (
                               <div className="directory-controls">
-                                {delegateIds && (
-                                  <div>
-                                    <small>Asesor en ventas y WhatsApp</small>
-                                    {principal ? (
-                                      <><b>Cuenta principal</b><small>Tu nombre y correo</small></>
+                                {canControlDelegates && (
+                                  <div className="directory-control-block">
+                                    <span className="directory-control-label">Ventas y WhatsApp</span>
+                                    {linked ? (
+                                      <div className="directory-control-value is-linked">
+                                        <Link2 size={14} aria-hidden="true" />
+                                        <span>
+                                          <b>{shownDelegateName}</b>
+                                          {shownDelegateEmail && shownDelegateEmail !== shownDelegateName && (
+                                            <small>{shownDelegateEmail}</small>
+                                          )}
+                                        </span>
+                                      </div>
                                     ) : (
-                                      <>
-                                        <span>{linked && <Link2 size={18} aria-hidden="true" />}{linked ? 'Esteban Nicola' : 'Cuenta propia'}</span>
-                                        <button
-                                          id={`directory-delegate-${account.user_id}`}
-                                          type="button"
-                                          disabled={Boolean(changingDirectory)}
-                                          aria-label={`${linked ? 'Desvincular' : 'Vincular a mí'} · ${identity}`}
-                                          onClick={() => changeDirectory(account, 'delegate')}
-                                        >
-                                          {changingDirectory === 'delegate' + account.user_id ? 'Guardando…' : linked ? 'Desvincular' : 'Vincular a mí'}
-                                        </button>
-                                      </>
+                                      <span className="directory-control-value">Cuenta propia</span>
                                     )}
-                                  </div>
-                                )}
-                                {hiddenIds && (
-                                  <div className="directory-visibility">
-                                    <small>Directorio del equipo</small>
-                                    <span>{hidden ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}{hidden ? 'Oculta' : 'Visible'}</span>
                                     <button
-                                      id={`directory-visibility-${account.user_id}`}
+                                      id={`directory-delegate-${account.user_id}`}
                                       type="button"
-                                      disabled={Boolean(changingDirectory)}
-                                      aria-label={(hidden ? 'Mostrar' : 'Ocultar') + ' en el directorio a ' + identity}
-                                      onClick={() => changeDirectory(account, 'visibility')}
+                                      className="directory-action-btn"
+                                      disabled={Boolean(changingDirectory) || !accountActive}
+                                      aria-label={`${linked ? 'Editar vínculo de correo de' : 'Vincular correo a'} ${identity}`}
+                                      onClick={() => openDelegateDialog(account)}
                                     >
-                                      {changingDirectory === 'visibility' + account.user_id ? 'Guardando…' : hidden ? 'Mostrar' : 'Ocultar'}
+                                      <Link2 size={14} aria-hidden="true" />
+                                      {linked ? 'Editar vínculo' : 'Vincular correo'}
                                     </button>
                                   </div>
                                 )}
-                              </div>
-                            )}
-
-                            {accountActive && (
-                              <div className="team-account-capabilities" aria-label="Capacidades y políticas de gobernanza activas">
-                                {canSellPos && (
-                                  <span className="team-capability-badge is-pos" title="Puede emitir ventas y aplicar descuento comercial en POS hasta el 40% con motivo obligatorio">
-                                    <Percent size={11} /> Descuento POS ≤ 40% (con motivo)
-                                  </span>
-                                )}
-                                {canSettleRefund && (
-                                  <span className="team-capability-badge is-refund">
-                                    <BadgeDollarSign size={11} /> Liquidar devoluciones
-                                  </span>
-                                )}
-                                {canEditPrices && (
-                                  <span className="team-capability-badge is-prices">
-                                    <KeyRound size={11} /> Editar tarifas
-                                  </span>
-                                )}
-                                {canManageSalaries && (
-                                  <span className="team-capability-badge is-salary">
-                                    <ShieldCheck size={11} /> Salarios y descuentos RR.HH.
-                                  </span>
+                                {hiddenIds && (
+                                  <div className="directory-control-block directory-visibility">
+                                    <span className="directory-control-label">Visibilidad en equipo</span>
+                                    <span className={`directory-control-value ${hidden ? 'is-hidden' : ''}`}>
+                                      {hidden ? <EyeOff size={14} aria-hidden="true" /> : <Eye size={14} aria-hidden="true" />}
+                                      {hidden ? 'Oculta' : 'Visible'}
+                                    </span>
+                                    <button
+                                      id={`directory-visibility-${account.user_id}`}
+                                      type="button"
+                                      className={`directory-action-btn ${hidden ? 'is-active' : ''}`}
+                                      aria-pressed={hidden}
+                                      disabled={Boolean(changingDirectory)}
+                                      aria-label={`${hidden ? 'Mostrar' : 'Ocultar'} en el directorio a ${identity}`}
+                                      onClick={() => void applyVisibility(account, !hidden)}
+                                    >
+                                      {changingDirectory === `visibility-${account.user_id}`
+                                        ? 'Guardando…'
+                                        : hidden
+                                          ? 'Mostrar'
+                                          : 'Ocultar'}
+                                    </button>
+                                  </div>
                                 )}
                               </div>
                             )}
@@ -1818,7 +2069,7 @@ export function TeamAccess() {
                                 </div>
                               )}
                               {canManageOrgWideMembers && !protectedOwner && account.memberships.length > 0 && (isOwner || !hasAdminMembership) && (
-                                <>
+                                <div className="team-account-risk-actions">
                                   <button
                                     type="button"
                                     className={accountActive ? 'team-account-block' : 'team-account-reactivate'}
@@ -1827,12 +2078,12 @@ export function TeamAccess() {
                                   >
                                     {accountActive ? (
                                       <>
-                                        <Ban size={14} />
+                                        <Ban size={14} aria-hidden="true" />
                                         Pausar todos
                                       </>
                                     ) : (
                                       <>
-                                        <RotateCcw size={14} />
+                                        <RotateCcw size={14} aria-hidden="true" />
                                         Reactivar todos
                                       </>
                                     )}
@@ -1843,14 +2094,14 @@ export function TeamAccess() {
                                     disabled={saving}
                                     onClick={() => void removeAccountAccess(account)}
                                   >
-                                    <UserRoundX size={14} />
+                                    <UserRoundX size={14} aria-hidden="true" />
                                     Quitar de Visual Corp
                                   </button>
-                                </>
+                                </div>
                               )}
                               {protectedOwner && (
                                 <span className="team-account-protected">
-                                  <ShieldCheck size={14} /> Cuenta protegida (Propietario)
+                                  <ShieldCheck size={14} aria-hidden="true" /> Propietario protegido
                                 </span>
                               )}
                             </div>
@@ -1893,14 +2144,19 @@ export function TeamAccess() {
                 <aside className="team-access-side">
                   <section
                     ref={requestsPanelRef}
-                    className={`panel team-requests-panel ${accessRequests.length > 0 ? 'has-requests' : ''}`}
+                    className={`panel team-requests-panel ${accessRequests.length > 0 ? 'has-requests' : 'is-compact'}`}
                     aria-labelledby="team-requests-title"
                   >
                     <header className="team-panel-heading">
                       <div>
-                        <span className="eyebrow">COLA DE INGRESO</span>
                         <h2 id="team-requests-title">Solicitudes de acceso</h2>
-                        <p>Cuentas que iniciaron sesión sin invitación y esperan que un administrador global les asigne perfil.</p>
+                        {!canManageOrgWideMembers ? (
+                          <p>Solo disponible para administradores globales.</p>
+                        ) : accessRequests.length > 0 ? (
+                          <p>Cuentas esperando perfil para ingresar.</p>
+                        ) : (
+                          <p>Sin solicitudes pendientes.</p>
+                        )}
                       </div>
                       <div className="team-requests-head-actions">
                         <span
@@ -1918,28 +2174,14 @@ export function TeamAccess() {
                             aria-label="Actualizar solicitudes de acceso"
                             title="Actualizar solicitudes de acceso"
                           >
-                            <RotateCcw size={13} className={requestsRefreshing ? 'is-spinning' : ''} />
+                            <RotateCcw size={13} className={requestsRefreshing ? 'is-spinning' : ''} aria-hidden="true" />
                             <span>{requestsRefreshing ? 'Actualizando…' : 'Actualizar'}</span>
                           </button>
                         )}
                       </div>
                     </header>
 
-                    {!canManageOrgWideMembers ? (
-                      <p className="team-access-help">
-                        La cola global de solicitudes solo está disponible para administradores con alcance en toda la organización.
-                      </p>
-                    ) : accessRequests.length === 0 ? (
-                      <div className="team-requests-empty" role="status">
-                        <span className="team-empty-mark">
-                          <UserCheck size={18} />
-                        </span>
-                        <div>
-                          <b>Nadie está esperando acceso</b>
-                          <p>Cuando un compañero inicie sesión con Google sin invitación, aparecerá aquí para aprobarlo en un clic.</p>
-                        </div>
-                      </div>
-                    ) : (
+                    {canManageOrgWideMembers && accessRequests.length > 0 && (
                       <ul className="team-request-list">
                         {accessRequests.map((req) => {
                           const reqBranchValue = requestBranchesById[req.id] ?? '';
@@ -2219,33 +2461,6 @@ export function TeamAccess() {
                       onChanged={refreshAccess}
                     />
                   )}
-
-                  <section className="panel team-governance-card" aria-label="Resumen de reglas de descuentos y salarios">
-                    <header className="team-panel-heading">
-                      <div>
-                        <span className="eyebrow">POLÍTICAS ACTIVAS</span>
-                        <h2>Descuentos, Caja y Salarios</h2>
-                      </div>
-                      <span className="team-panel-mark">
-                        <Percent size={17} />
-                      </span>
-                    </header>
-                    <ul className="team-governance-list">
-                      <li>
-                        <b>Cajero vs Supervisor:</b> <code>cash.manage_cash</code> habilita operación y movimientos de caja; <code>finance.manage_finance</code> habilita egresos y finanzas de la sucursal.
-                      </li>
-                      <li>
-                        <b>Descuento comercial POS:</b> Tope automático del <b>40%</b> sobre el subtotal y motivo obligatorio auditado en la venta.
-                      </li>
-                      <li>
-                        <b>Descuentos de nómina (Personal):</b> Los anticipos, préstamos o deducciones al trabajador se registran en{' '}
-                        <Link to="/operaciones/personal">Personal → Salarios y Descuentos</Link>.
-                      </li>
-                      <li>
-                        <b>Liquidación de devoluciones:</b> Requiere <code>sales.view</code>, <code>cash.view</code>, <code>cash.edit</code> y <code>sales.settle_refund</code>.
-                      </li>
-                    </ul>
-                  </section>
                 </aside>
               </div>
             </>
@@ -2256,13 +2471,9 @@ export function TeamAccess() {
               <aside className="panel team-profile-directory" aria-labelledby="team-profile-directory-title">
                 <header className="team-panel-heading">
                   <div>
-                    <span className="eyebrow">ROLES DEL EQUIPO</span>
                     <h2 id="team-profile-directory-title">Perfiles configurados</h2>
                     <p>Elige un perfil para revisar sus usuarios, rol base y permisos.</p>
                   </div>
-                  <span className="team-panel-mark">
-                    <IdCard size={18} />
-                  </span>
                 </header>
                 {canManageProfiles && (
                   <button className="button button-dark team-create-profile" type="button" onClick={createProfile}>
@@ -2276,7 +2487,7 @@ export function TeamAccess() {
                     <span>Crea un perfil para definir un conjunto de permisos.</span>
                   </div>
                 ) : (
-                  <div className="team-profile-list" role="list">
+                  <ul className="team-profile-list">
                     {visibleProfiles.map((profile) => {
                       const pSet = permissionsByProfileId.get(profile.id) || new Set<string>();
                       const viewModulesCount = modules.filter(([m]) => pSet.has(`${m}.view`)).length;
@@ -2284,41 +2495,41 @@ export function TeamAccess() {
                       const memberStats = memberCountByProfileId.get(profile.id) || { total: 0, active: 0 };
 
                       return (
-                        <button
-                          type="button"
-                          role="listitem"
-                          key={profile.id}
-                          className={`team-profile-choice ${selectedId === profile.id ? 'active' : ''}`}
-                          aria-pressed={selectedId === profile.id}
-                          onClick={() => selectProfile(profile.id)}
-                        >
-                          <span className="team-profile-choice-icon">
-                            <IdCard size={17} />
-                          </span>
-                          <span className="team-profile-choice-copy">
-                            <b>{profile.name}</b>
-                            <small>{profile.description || 'Sin descripción adicional'}</small>
-                            <span className="team-profile-choice-metrics">
-                              <em>Base: {roleNames[profile.base_role] || profile.base_role}</em>
-                              <em>{memberStats.active} activos</em>
-                              <em>{viewModulesCount} consulta · {editModulesCount} edición</em>
+                        <li key={profile.id}>
+                          <button
+                            type="button"
+                            className={`team-profile-choice ${selectedId === profile.id ? 'active' : ''}`}
+                            aria-pressed={selectedId === profile.id}
+                            onClick={() => selectProfile(profile.id)}
+                          >
+                            <span className="team-profile-choice-icon" aria-hidden="true">
+                              <IdCard size={17} />
                             </span>
-                          </span>
-                          <span className={`team-profile-state ${profile.active ? 'is-active' : ''}`}>
-                            <i aria-hidden="true" />
-                            {profile.active ? 'Activo' : 'Pausado'}
-                          </span>
-                        </button>
+                            <span className="team-profile-choice-copy">
+                              <b>{profile.name}</b>
+                              <small>{profile.description || 'Sin descripción adicional'}</small>
+                              <span className="team-profile-choice-metrics">
+                                <em>Base: {roleNames[profile.base_role] || profile.base_role}</em>
+                                <em>{memberStats.active} activos</em>
+                                <em>{viewModulesCount} consulta</em>
+                                <em>{editModulesCount} edición</em>
+                              </span>
+                            </span>
+                            <span className={`team-profile-state ${profile.active ? 'is-active' : ''}`}>
+                              <i aria-hidden="true" />
+                              {profile.active ? 'Activo' : 'Pausado'}
+                            </span>
+                          </button>
+                        </li>
                       );
                     })}
-                  </div>
+                  </ul>
                 )}
               </aside>
 
               <section className="panel team-profile-editor" aria-labelledby="team-profile-editor-title">
                 <header className="team-panel-heading">
                   <div>
-                    <span className="eyebrow">CONFIGURACIÓN DEL PERFIL</span>
                     <h2 id="team-profile-editor-title">{selectedProfile?.name || 'Nuevo perfil'}</h2>
                     <p>
                       {selectedProfile
@@ -2326,9 +2537,6 @@ export function TeamAccess() {
                         : 'Empieza con un nombre claro, elige el rol base del sistema o selecciona una plantilla rápida.'}
                     </p>
                   </div>
-                  <span className="team-panel-mark is-accent">
-                    <IdCard size={18} />
-                  </span>
                 </header>
 
                 {selectedProfile && (
@@ -2352,7 +2560,7 @@ export function TeamAccess() {
                   <div className="team-role-presets" aria-label="Plantillas rápidas de rol">
                     <div className="team-role-presets-head">
                       <span>
-                        <Sparkles size={14} /> <b>Plantillas rápidas de rol</b> — Precarga permisos y rol base en 1 clic
+                        <SlidersHorizontal size={14} aria-hidden="true" /> <b>Plantillas rápidas de rol</b>
                       </span>
                     </div>
                     <div className="team-role-presets-grid">
@@ -2446,7 +2654,7 @@ export function TeamAccess() {
                     <p>
                       Ajusta al detalle qué módulos puede consultar, editar o eliminar este perfil, incluyendo permisos de descuentos, caja y salarios.
                     </p>
-                    <Link to={teamPage('permisos')}>Configurar matriz de permisos →</Link>
+                    <Link to={teamPage('permisos')}>Configurar matriz de permisos</Link>
                   </div>
                   <div className="team-profile-actions">
                     {canEditSelectedProfile && (
@@ -2483,13 +2691,9 @@ export function TeamAccess() {
             <section className="panel team-permissions-panel" aria-labelledby="team-permissions-title">
               <header className="team-panel-heading team-permissions-heading">
                 <div>
-                  <span className="eyebrow">CONTROL DE ACCESO Y GOBERNANZA</span>
                   <h2 id="team-permissions-title">Matriz de Permisos por Perfil</h2>
                   <p>Selecciona un perfil para gestionar sus accesos por módulo, descuentos comerciales, precios y salarios.</p>
                 </div>
-                <span className="team-panel-mark is-accent">
-                  <ShieldCheck size={18} />
-                </span>
               </header>
 
               <div className="team-permission-toolbar">
@@ -2529,7 +2733,7 @@ export function TeamAccess() {
                         <span className="team-gov-status">{matrix['sales.edit'] ? 'Habilitado' : 'Solo lectura'}</span>
                       </div>
                       <p>
-                        Al habilitar <b>Ventas y POS (Editar)</b>, el perfil puede aplicar descuentos en POS/Cotizador hasta el <b>tope del 40%</b> con motivo obligatorio registrado.
+                        Al habilitar <b>Ventas y POS (Editar)</b>, el perfil puede aplicar descuentos en POS/Cotizador con motivo obligatorio registrado.
                       </p>
                       {canEditSelectedProfile && (
                         <label className="team-gov-quick-check">
@@ -2539,7 +2743,7 @@ export function TeamAccess() {
                             disabled={!isOwner && !hasPermission('sales', 'edit', null)}
                             onChange={(e) => setPermission('sales.edit', e.target.checked)}
                           />
-                          <span>Permitir emitir ventas y aplicar descuentos comerciales (≤40%)</span>
+                          <span>Permitir emitir ventas y aplicar descuentos comerciales</span>
                         </label>
                       )}
                     </div>
@@ -2787,15 +2991,150 @@ export function TeamAccess() {
         </>
       )}
 
-      <aside className="notice-box team-access-note">
-        <span>
-          <Check size={17} />
-        </span>
-        <div>
-          <b>La base central valida cada cambio</b>
-          <p>Los permisos, sucursales y roles base se verifican en Supabase. El perfil Propietario permanece reservado.</p>
-        </div>
-      </aside>
+      <Dialog
+        open={Boolean(delegateTargetAccount)}
+        onOpenChange={(open) => {
+          if (!open) closeDelegateDialog();
+        }}
+        title="Vincular ventas a un correo"
+        description={
+          delegateTargetAccount
+            ? `Las próximas ventas y mensajes de WhatsApp de ${delegateTargetAccount.full_name || delegateTargetAccount.email} se atribuirán al correo elegido.`
+            : undefined
+        }
+        size="sm"
+        busy={delegateDialogSaving}
+        initialFocusRef={delegateEmailFieldRef}
+        footer={
+          <div className="team-delegate-dialog-footer">
+            {delegateTargetHasExisting && (
+              <button
+                type="button"
+                className="team-delegate-unlink-btn"
+                disabled={delegateDialogSaving}
+                onClick={() => void unlinkDelegateTarget()}
+              >
+                <Unlink2 size={14} aria-hidden="true" />
+                Desvincular
+              </button>
+            )}
+            <div className="team-delegate-footer-right">
+              <button type="button" className="button button-outline" disabled={delegateDialogSaving} onClick={closeDelegateDialog}>
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                form="team-delegate-form"
+                className="button button-dark"
+                disabled={delegateDialogSaving || !delegateEmailInput.trim()}
+              >
+                <Save size={14} aria-hidden="true" />
+                {delegateDialogSaving ? 'Guardando…' : 'Guardar vínculo'}
+              </button>
+            </div>
+          </div>
+        }
+      >
+        <form id="team-delegate-form" className="team-delegate-form" onSubmit={saveDelegateTarget}>
+          {delegateDialogError && (
+            <p className="team-delegate-error" role="alert">
+              {delegateDialogError}
+            </p>
+          )}
+
+          <div className="team-delegate-field">
+            <div className="team-delegate-label-row">
+              <label htmlFor="delegate-target-select">Elegir cuenta activa del equipo</label>
+              {user?.email && delegateTargetAccount?.user_id !== user.id && (
+                <button
+                  type="button"
+                  className="team-delegate-quick-self"
+                  onClick={() => {
+                    setDelegateEmailInput(user.email || '');
+                    setDelegateDialogError('');
+                  }}
+                >
+                  Usar mi correo ({user.email})
+                </button>
+              )}
+            </div>
+            <select
+              id="delegate-target-select"
+              value={selectedDelegateCandidate ? selectedDelegateCandidate.email : ''}
+              onChange={(event) => {
+                setDelegateEmailInput(event.target.value);
+                setDelegateDialogError('');
+              }}
+              disabled={delegateDialogSaving}
+            >
+              <option value="">Selecciona un asesor o administrador…</option>
+              {delegateCandidateAccounts.map((cand) => (
+                <option key={cand.user_id} value={cand.email}>
+                  {cand.full_name || cand.email} ({cand.email})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="team-delegate-field">
+            <label htmlFor="delegate-target-email">Correo de la cuenta destino</label>
+            <input
+              ref={delegateEmailFieldRef}
+              id="delegate-target-email"
+              type="email"
+              required
+              autoComplete="email"
+              placeholder="asesor@visualcorp.com"
+              value={delegateEmailInput}
+              onChange={(event) => {
+                setDelegateEmailInput(event.target.value);
+                setDelegateDialogError('');
+              }}
+              disabled={delegateDialogSaving}
+            />
+            <small>Debe pertenecer a un usuario activo y verificado con rol de asesor, supervisor o administrador.</small>
+          </div>
+
+          <details className="team-delegate-custom-details" open={Boolean(delegateDisplayNameInput || delegateContactEmailInput)}>
+            <summary>Personalizar nombre o correo visible en WhatsApp</summary>
+            <div className="team-delegate-custom-fields">
+              <div className="team-delegate-field">
+                <label htmlFor="delegate-display-name">Nombre visible (opcional)</label>
+                <input
+                  id="delegate-display-name"
+                  type="text"
+                  maxLength={120}
+                  placeholder={selectedDelegateCandidate?.full_name || 'Usa el nombre del perfil'}
+                  value={delegateDisplayNameInput}
+                  onChange={(event) => setDelegateDisplayNameInput(event.target.value)}
+                  disabled={delegateDialogSaving}
+                />
+              </div>
+              <div className="team-delegate-field">
+                <label htmlFor="delegate-contact-email">Correo de contacto visible (opcional)</label>
+                <input
+                  id="delegate-contact-email"
+                  type="email"
+                  maxLength={160}
+                  placeholder={selectedDelegateCandidate?.email || 'Usa el correo de la cuenta destino'}
+                  value={delegateContactEmailInput}
+                  onChange={(event) => {
+                    setDelegateContactEmailInput(event.target.value);
+                    setDelegateDialogError('');
+                  }}
+                  disabled={delegateDialogSaving}
+                />
+              </div>
+            </div>
+          </details>
+
+          <div className="team-delegate-preview" aria-live="polite">
+            <span className="team-delegate-preview-label">Vista previa en ventas y WhatsApp</span>
+            <b>{previewAdvisorName}</b>
+            <small>{previewAdvisorEmail}</small>
+          </div>
+        </form>
+      </Dialog>
     </div>
   );
 }
