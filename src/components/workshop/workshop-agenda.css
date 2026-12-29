@@ -9,7 +9,14 @@
 .wa-board,.wa-week { display:grid; gap:8px; grid-template-columns:repeat(2,minmax(0,1fr)); }
 .wa-board section,.wa-slot { min-width:0; background:#8581a60a; border-radius:12px; padding:8px; }
 .work-agenda h3,.wa-slot strong { font-size:13px; }
-.wa-slot button { width:100%; text-align:left; display:grid; gap:4px; margin-top:6px; overflow-wrap:anywhere; font-size:12px; }
+.wa-slot button { max-width:100%; overflow-wrap:anywhere; }
 .wa-slot small { font-size:11px; opacity:.85; }
 @container (min-width: 1050px) { .wa-week { grid-template-columns:repeat(7,minmax(0,1fr)); } .wa-board {grid-template-columns:repeat(4,minmax(0,1fr));} }
 @container (max-width: 600px) { .wa-board,.wa-week {grid-template-columns:1fr;} .wa-slot:not(:has(button)) {display:none;} }
+
+.wa-card { min-width:0; padding-bottom:6px; }
+.wa-card .wa-plan { width:auto; display:inline-block; font-size:11px; }
+.wa-card select { margin-top:4px; font-size:11px; }
+
+.wa-card .pj-card { min-width:0; max-width:100%; margin-top:6px; }
+.wa-card .pj-card-layout { min-width:0; }

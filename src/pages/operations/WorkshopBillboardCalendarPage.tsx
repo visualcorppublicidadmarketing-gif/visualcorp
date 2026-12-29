@@ -1,3 +1,8 @@
+import { WorkshopTaskEditor } from '../../components/workshop/WorkshopTaskEditor';
+import { WorkshopSupportPanel } from '../../components/workshop/WorkshopSupportPanel';
+import { WorkshopRouteInbox } from '../../components/workshop/WorkshopRouteInbox';
+import { WorkshopRoutePlanner, type RoutePreviewPoint } from '../../components/workshop/WorkshopRoutePlanner';
+import { WorkshopVisitEditor } from '../../components/workshop/WorkshopVisitEditor';
 import { WorkshopAgenda } from '../../components/workshop/WorkshopAgenda';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -52,11 +57,11 @@ const AREA_OPTIONS: Array<{ code: 'ALL' | AreaCode; label: string }> = [
 ];
 
 function normalizeView(value: string | null): ViewMode {
-  return value === 'map' || value === 'week' || value === 'day' || value === 'kanban' ? value : 'calendar';
+  return value === 'map' || value === 'week' || value === 'day' || value === 'calendar' ? value : 'kanban';
 }
 
 function normalizeScope(value: string | null): DateScope {
-  return value === 'all' ? 'all' : 'day';
+  return value === 'day' ? 'day' : 'all';
 }
 
 export function WorkshopBillboardCalendarPage() {
@@ -83,6 +88,31 @@ export function WorkshopBillboardCalendarPage() {
 
   // Estado local para búsqueda suave
   const [searchInput, setSearchInput] = useState(searchQuery);
+  const filterKey=(area:string)=>'workshop-filters:'+organizationId+':'+user?.id+':'+area;
+  const applySavedFilters=(area:string,params:URLSearchParams)=>{
+    if(!organizationId || !user?.id)return;
+    try {
+      const saved=JSON.parse(localStorage.getItem(filterKey(area)) || '{}') as {tipo?:string;vencidos?:boolean};
+      if(saved.tipo && ['installation','delivery','pickup','unknown'].includes(saved.tipo))params.set('tipo',saved.tipo);
+      if(saved.vencidos)params.set('vencidos','1');
+    } catch { /* Keep the current filters if storage is unavailable. */ }
+  };
+  useEffect(()=>{
+    if(!organizationId || !user?.id || searchParams.has('tipo') || searchParams.has('vencidos') || searchParams.has('instalacion'))return;
+    const next=new URLSearchParams(searchParams);
+    applySavedFilters(areaFilter,next);
+    if(next.toString()!==searchParams.toString())setSearchParams(next,{replace:true});
+  // Restore the preferred filters when the account or area changes.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[organizationId,user?.id,areaFilter]);
+  const [filterMessage,setFilterMessage]=useState('');
+  function saveFilters() {
+    try {
+      localStorage.setItem(filterKey(areaFilter),JSON.stringify({tipo:service,vencidos:overdueOnly}));
+      setFilterMessage('Filtros guardados para esta área.');
+    } catch {setFilterMessage('No se pudieron guardar los filtros en este dispositivo.');}
+  }
+
   useEffect(() => {
     setSearchInput(searchQuery);
   }, [searchQuery]);
@@ -94,6 +124,22 @@ export function WorkshopBillboardCalendarPage() {
   const [specialMapPins, setSpecialMapPins] = useState<readonly WorkshopSpecialPin[]>(DEFAULT_WORKSHOP_SPECIAL_PINS);
   const [specialMapPinsReady, setSpecialMapPinsReady] = useState(false);
 
+  const [routePreview,setRoutePreview]=useState<RoutePreviewPoint[]>([]);
+  const [visitJob, setVisitJob] = useState<import('../../components/workshop/workshopTypes').WorkshopScheduleJob | null>(null);
+  const [taskEdit,setTaskEdit] = useState<{job:import('../../components/workshop/workshopTypes').WorkshopScheduleJob;step:string;day?:string}|null>(null);
+  const [moveMessage, setMoveMessage] = useState('');
+  const canPlan = hasPermission('workshop','edit') || hasPermission('sales','edit');
+  const moveTask = async (id: string, status: string, target: string) => {
+    if (!supabase || !target) return;
+    const action = target === 'En proceso' ? 'start' : target === 'Bloqueado' ? 'block' : target === 'Listo' ? 'complete'
+      : target === 'Pendiente' && status === 'blocked' ? 'unblock' : '';
+    if (!action) {setMoveMessage('Este cambio requiere abrir la ficha y revisar las etapas anteriores.'); return;}
+    const note = action === 'block' ? window.prompt('Motivo del bloqueo') : '';
+    if (action === 'block' && (!note || note.trim().length < 3)) return;
+    const {error} = await supabase.rpc('transition_production_job_step',{p_step_id:id,p_action:action,p_note:note || '',p_assigned_to:null});
+    setMoveMessage(error?.message || 'Etapa actualizada.');
+    if (!error) await schedule.reload();
+  };
   const canViewSales = hasPermission('sales', 'view');
   const canEditLocations = hasPermission('workshop', 'edit');
   const isOrganizationOwner = roles.includes('owner');
@@ -140,7 +186,7 @@ export function WorkshopBillboardCalendarPage() {
   const setViewMode = useCallback((mode: ViewMode) => {
     setSearchParams((current) => {
       const next = new URLSearchParams(current);
-      if (mode === 'calendar') next.delete('tab');
+      if (mode === 'kanban') next.delete('tab');
       else next.set('tab', mode);
       return next;
     }, { replace: true });
@@ -158,7 +204,7 @@ export function WorkshopBillboardCalendarPage() {
   const setDateScope = useCallback((scope: DateScope) => {
     setSearchParams((current) => {
       const next = new URLSearchParams(current);
-      if (scope === 'all') next.set('alcance', 'all');
+      if (scope === 'day') next.set('alcance', 'day');
       else next.delete('alcance');
       return next;
     }, { replace: true });
@@ -169,9 +215,11 @@ export function WorkshopBillboardCalendarPage() {
       const next = new URLSearchParams(current);
       if (area && area !== 'ALL') next.set('area', area);
       else next.delete('area');
+      next.delete('tipo');next.delete('vencidos');next.delete('instalacion');
+      applySavedFilters(area,next);
       return next;
     }, { replace: true });
-  }, [setSearchParams]);
+  }, [setSearchParams,organizationId,user?.id]);
 
   const handleSearchChange = (value: string) => {
     setSearchInput(value);
@@ -241,7 +289,9 @@ export function WorkshopBillboardCalendarPage() {
   // Trabajos a desplegar en el mapa según el toggle explícito de fecha
   const mapJobs = useMemo(() => {
     if (!overdueOnly && dateScope === 'day' && selectedDate) {
-      return installationJobs.filter((job) => (job.executionDate || job.scheduledDate) === selectedDate);
+      return installationJobs.filter((job) => job.visits?.length
+        ? job.visits.some(v => v.arrival_at && new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Guayaquil',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(v.arrival_at)) === selectedDate)
+        : job.installationDay === selectedDate);
     }
     return installationJobs;
   }, [installationJobs, dateScope, selectedDate, overdueOnly]);
@@ -366,6 +416,7 @@ export function WorkshopBillboardCalendarPage() {
             </div>
           )}
         />
+        {moveMessage && <div role="status" className="ws-stale-alert">{moveMessage} <button onClick={() => setMoveMessage('')}>Cerrar</button></div>}
         {sync.isStale && (
           <div className="ws-stale-alert" role="status">
             <div className="ws-stale-alert-text">
@@ -449,6 +500,8 @@ export function WorkshopBillboardCalendarPage() {
             }, { replace: true })} />
             <span>Vencidos</span>
           </label>
+          <button type="button" className="button button-outline" onClick={saveFilters}>Guardar filtros</button>
+          {filterMessage && <span role="status">{filterMessage}</span>}
           <select aria-label="Tipo de atención" value={service} onChange={e => {
             const next = new URLSearchParams(searchParams);
             next.delete('instalacion');
@@ -507,9 +560,12 @@ export function WorkshopBillboardCalendarPage() {
 
         {!schedule.loading && !schedule.error && schedule.canView && (
           <>
+            <WorkshopSupportPanel refreshKey={schedule.jobs} />
             {(viewMode === 'week' || viewMode === 'day' || viewMode === 'kanban') && (
               <WorkshopAgenda jobs={visibleJobs} mode={viewMode} date={selectedDate} area={areaFilter}
-                onDate={setSelectedDate} onOpen={openJobDetail} />
+                onDate={setSelectedDate} onOpen={openJobDetail} onPlan={setVisitJob} canPlan={canPlan}
+                onMove={(id,status,target) => void moveTask(id,status,target)}
+                onSchedule={(job,step,day)=>setTaskEdit({job,step,day})} />
             )}
             {viewMode === 'calendar' && (
               <WorkshopScheduleCalendar
@@ -546,15 +602,18 @@ export function WorkshopBillboardCalendarPage() {
                       aria-pressed={dateScope === 'day'}
                       onClick={() => setDateScope('day')}
                     >
-                      Solo fecha seleccionada: {selectedDate || 'Sin fecha'} ({installationJobs.filter((job) => (job.executionDate || job.scheduledDate) === selectedDate).length})
+                      Solo fecha seleccionada: {selectedDate || 'Sin fecha'} ({installationJobs.filter((job) => (job.installationDay || job.scheduledDate) === selectedDate).length})
                     </button>
                   </div>
                 </section>
 
+                <WorkshopRouteInbox refreshKey={schedule.jobs} />
+                {hasPermission('workshop','edit') && <WorkshopRoutePlanner jobs={installationJobs} pins={specialMapPins} onChanged={handleDetailChanged} onPreview={setRoutePreview}/>}
                 <div className="ws-map-frame">
                   <Suspense fallback={<p className="ws-loading" role="status">Cargando el mapa interactivo…</p>}>
                     <WorkshopInteractiveMap
                       jobs={mapJobs}
+                        routePreview={routePreview}
                       selectedJobId={selectedJobId}
                       onSelectJob={selectMapJob}
                       onEditLocation={canEditLocations ? openLocationEditor : undefined}
@@ -571,6 +630,8 @@ export function WorkshopBillboardCalendarPage() {
                   </Suspense>
                 </div>
 
+                {selectedJobId && canPlan && installationJobs.some(j => j.id === selectedJobId) &&
+                  <button className="button button-outline" onClick={() => setVisitJob(installationJobs.find(j => j.id === selectedJobId) || null)}>Planificar visita</button>}
                 {unmappedJobs.length > 0 && (
                   <section className="ws-unmapped" aria-labelledby="ws-unmapped-heading">
                     <header>
@@ -672,6 +733,8 @@ export function WorkshopBillboardCalendarPage() {
         )}
       </main>
 
+      {taskEdit && <WorkshopTaskEditor key={taskEdit.step} onReviewStep={(step,day)=>setTaskEdit({job:taskEdit.job,step,day})} job={taskEdit.job} stepId={taskEdit.step} day={taskEdit.day} onClose={()=>setTaskEdit(null)} onChanged={handleDetailChanged}/>}
+      {visitJob && <WorkshopVisitEditor job={visitJob} onClose={() => setVisitJob(null)} onChanged={handleDetailChanged}/>}
       <LocationEditorModal
         isOpen={Boolean(locationDraftJob)}
         isPickingLocation={Boolean(pickingLocationFor)}

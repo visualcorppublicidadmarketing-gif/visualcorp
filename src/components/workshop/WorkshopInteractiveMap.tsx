@@ -1,3 +1,4 @@
+import type { RoutePreviewPoint } from './WorkshopRoutePlanner';
 import { parseWorkOrderTitle } from '../../lib/productionJobMediaModel';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -50,6 +51,7 @@ export const OPENFREEMAP_STYLES: Record<OpenFreeMapStyleKey, { url: string; labe
 
 export interface WorkshopInteractiveMapProps {
   jobs: readonly InstallationWorkOrder[];
+  routePreview?: readonly RoutePreviewPoint[];
   clusters?: readonly ProximityCluster[];
   proximityPairs?: readonly ProximityPair[];
   selectedJobId?: string | null;
@@ -199,6 +201,7 @@ export function WorkshopInteractiveMap({
   clusters,
   proximityPairs,
   selectedJobId = null,
+  routePreview = [],
   onSelectJob,
   onEditLocation,
   onViewDetail,
@@ -235,6 +238,8 @@ export function WorkshopInteractiveMap({
     () => clusters || clusterJobsByProximity([...jobs], proximityThresholdMeters),
     [jobs, clusters, proximityThresholdMeters],
   );
+  const routeRef=useRef(routePreview);
+  routeRef.current=routePreview;
   const dataRef = useRef<MapData>({
     jobs, clusters: derivedClusters, pairs: derivedPairs, showHalos, showLines, is3DMode,
     pickingMode, onLocationPick, onSelectJob, onEditLocation, onViewDetail,
@@ -245,6 +250,23 @@ export function WorkshopInteractiveMap({
     pickingMode, onLocationPick, onSelectJob, onEditLocation, onViewDetail,
     specialPins, canEditSpecialPins, onMoveSpecialPin,
   };
+
+  const updateRouteLine = () => {
+    const map=mapRef.current;
+    if(!map?.isStyleLoaded())return;
+    const points=routeRef.current;
+    const data: GeoJSON.FeatureCollection<GeoJSON.LineString>={type:'FeatureCollection',features:points.length>1 ? [
+      {type:'Feature',properties:{},geometry:{type:'LineString',coordinates:points.map(p=>[p.lng,p.lat])}}
+    ] : []};
+    const source=map.getSource('workshop-route-preview') as GeoJSONSource|undefined;
+    if(source)source.setData(data);
+    else {
+      map.addSource('workshop-route-preview',{type:'geojson',data});
+      map.addLayer({id:'workshop-route-preview-line',type:'line',source:'workshop-route-preview',
+        paint:{'line-color':'#a855f7','line-width':3,'line-dasharray':[2,2]}});
+    }
+  };
+  useEffect(()=>{updateRouteLine();},[routePreview]);
 
   const updateDataSources = () => {
     const map = mapRef.current;
@@ -277,11 +299,13 @@ export function WorkshopInteractiveMap({
     map.on('load', () => {
       registerProximityLayers(map);
       updateDataSources();
+      updateRouteLine();
       requestAnimationFrame(() => map.resize());
     });
     map.on('style.load', () => {
       registerProximityLayers(map);
       updateDataSources();
+      updateRouteLine();
       if (dataRef.current.is3DMode) enable3DBuildings(map);
     });
     map.on('click', (event) => {
@@ -358,7 +382,8 @@ export function WorkshopInteractiveMap({
       wrapper.setAttribute('aria-hidden', 'true');
       const head = document.createElement('span');
       head.className = `vc-pin-head ${stateClass}`.trim();
-      head.textContent = shortCode;
+      const routeNumbers=routePreview.flatMap((p,i)=>p.jobId===job.id ? [i] : []);
+      head.textContent = routeNumbers.length ? routeNumbers.join(',') : shortCode;
       const tip = document.createElement('span');
       tip.className = 'vc-pin-tip';
       wrapper.append(head, tip);
@@ -455,7 +480,7 @@ export function WorkshopInteractiveMap({
       hasFitInitialBoundsRef.current = true;
     }
     return () => { preview.remove(); };
-  }, [jobs, derivedClusters, derivedPairs, selectedJobId, showHalos, showLines, pickingMode, onSelectJob, onEditLocation, onViewDetail, proximityThresholdMeters, specialPins, specialPinsReady, canEditSpecialPins, onMoveSpecialPin]);
+  }, [jobs, derivedClusters, derivedPairs, selectedJobId, showHalos, showLines, pickingMode, onSelectJob, onEditLocation, onViewDetail, proximityThresholdMeters, specialPins, specialPinsReady, canEditSpecialPins, onMoveSpecialPin, routePreview]);
 
   // Vuelo controlado con soporte estricto de prefers-reduced-motion
   useEffect(() => {

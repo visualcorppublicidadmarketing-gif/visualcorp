@@ -382,7 +382,7 @@ function QueueSignals<T>({ item }: { item: ProductionQueueViewItem<T> }) {
   </div>;
 }
 
-function DefaultQueueCard<T>({
+export function DefaultQueueCard<T>({
   item,
   compact = false,
   areaName,
