@@ -105,7 +105,7 @@ export function WorkshopAgenda({ jobs, mode, date, area, onDate, onOpen, onPlan,
                     const task=job.tasks?.find(t => t.id === id || (mode==='kanban' && area==='ALL' && boardColumn([t.status])===label));
                     if(task) e.dataTransfer.setData('application/x-workshop-step',JSON.stringify({id:task.id,status:task.status,jobId:job.id}));
                   }}>
-                <DefaultQueueCard compact areaName={job.areaLabel || 'Taller'} canAct={false}
+                <DefaultQueueCard compact kanbanPreview={mode === 'kanban'} areaName={job.areaLabel || 'Taller'} canAct={false}
                   item={{id,title:job.title,code:job.code,customer:job.clientName,dueAt:null,dueKey:due || '',
                     status:job.tasks?.find(t=>t.id===id)?.status || job.status,statusLabel:detail,
                     ownerLabel:job.tasks?.find(t=>t.id===id)?.owner || 'Sin asignar',overdue:false,
