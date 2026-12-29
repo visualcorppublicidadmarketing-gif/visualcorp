@@ -39,7 +39,7 @@ import {
 import { useAuth } from '../../auth/AuthProvider';
 import { supabase } from '../../lib/supabaseClient';
 import { ProductionWorkOrderDocument } from './ProductionWorkOrderDocument';
-import { Sheet, useConfirm } from '../../components/ui/OperationalKit';
+import { Dialog, useConfirm } from '../../components/ui/OperationalKit';
 import { DateTimePicker } from '../../components/ui/Calendar';
 import { ChatterDrawer360 } from '../../components/ui/ChatterDrawer360';
 import { ProductionMaterialPanel } from '../../components/inventory/ProductionMaterialPanel';
@@ -100,6 +100,13 @@ const ARTWORK_FILE_TYPES: Record<string, string> = {
   'application/pdf': 'pdf',
 };
 const ARTWORK_FILE_MAX_BYTES = 6 * 1024 * 1024;
+
+type DetailViewMode = 'compact' | 'wide' | 'side';
+const DETAIL_VIEW_MODES: { value: DetailViewMode; label: string }[] = [
+  { value: 'compact', label: 'Compacta' },
+  { value: 'wide', label: 'Amplia' },
+  { value: 'side', label: 'Lateral' },
+];
 
 const LOT_STATUS_LABELS: Record<string, string> = {
   in_production: 'En producción',
@@ -255,8 +262,22 @@ export function ProductionJobDetailSheet({
   onSelectStep,
 }: ProductionJobDetailSheetProps) {
   const deliverySectionRef = useRef<HTMLElement | null>(null);
+  const specEditorRef = useRef<HTMLElement | null>(null);
   const auth = useAuth();
   const { user, organizationId, designGroups } = auth;
+  const modeStorageKey = user?.id ? `visualcorp.production-detail-view:${organizationId ?? ''}:${user.id}` : null;
+  const [viewMode, setViewMode] = useState<DetailViewMode>('side');
+  const modeGroupId = useId();
+  useEffect(() => {
+    let saved: string | null = null;
+    try { saved = modeStorageKey ? window.localStorage.getItem(modeStorageKey) : null; } catch { /* Storage may be unavailable. */ }
+    setViewMode(saved === 'compact' || saved === 'wide' || saved === 'side' ? saved : 'side');
+  }, [modeStorageKey]);
+
+  const changeViewMode = (mode: DetailViewMode) => {
+    setViewMode(mode);
+    try { if (modeStorageKey) window.localStorage.setItem(modeStorageKey, mode); } catch { /* Keep the current session usable. */ }
+  };
   const confirm = useConfirm();
   const perms = useMemo(() => resolveProductionPermissions(auth), [auth]);
 
@@ -570,7 +591,10 @@ export function ProductionJobDetailSheet({
       'installation_address',
       'site_visit_notes',
     ];
-    setDraftSpec(Object.fromEntries(fields.map((key) => [key, String(spec[key] ?? '')])));
+    const installation = spec.installation_specs;
+    const nestedAddress = installation && typeof installation === 'object' && !Array.isArray(installation)
+      ? (installation as Record<string, unknown>).address : undefined;
+    setDraftSpec(Object.fromEntries(fields.map((key) => [key, String(key === 'installation_address' ? nestedAddress ?? spec[key] ?? '' : spec[key] ?? '')])));
     setDraftRoute('print');
     setFulfillmentDueAt(localDateTime(job?.fulfillment_due_at));
     setArtworkReference(job?.artwork_reference || '');
@@ -594,16 +618,22 @@ export function ProductionJobDetailSheet({
   const canEditSelectedSpec = Boolean(
     job && (job.advisor_id === user?.id || isAssignedAdvisor) && perms.canEditSales
   );
+  const canEditFullSpec = Boolean(job && (
+    (job.advisor_id === user?.id && auth.hasPermission('sales', 'edit', job.branch_id)) ||
+    (perms.canCoordinate && auth.hasPermission('workshop', 'edit', job.branch_id))
+  ));
 
   const isSiteVisitEditor =
     selectedStepAreaCode === 'TAL' &&
     selectedStep?.step_key === 'site_visit' &&
+    ['ready', 'in_progress'].includes(selectedStep.status) &&
     assignedToMe &&
     perms.canEditWorkshop &&
-    perms.canActInArea('TAL');
+    perms.canActInArea('TAL') &&
+    Boolean(job && auth.hasPermission('workshop', 'edit', job.branch_id));
 
   const showSpecEditor =
-    Boolean(job && (canEditSelectedSpec || isSiteVisitEditor)) &&
+    Boolean(job && (canEditFullSpec || isSiteVisitEditor)) &&
     ['open', 'needs_review'].includes(job?.status || '');
 
   const canSubmitArtwork = Boolean(
@@ -982,8 +1012,15 @@ export function ProductionJobDetailSheet({
   const saveSpecifications = async () => {
     if (!supabase || !job || !showSpecEditor || busy) return;
     const current = (job.specifications || {}) as Record<string, unknown>;
+    for (const key of ['width_cm', 'height_cm']) {
+      const value = draftSpec[key]?.trim() || '';
+      if (value !== String(current[key] ?? '') && value && (!Number.isFinite(Number(value)) || Number(value) <= 0)) {
+        setActionError('Las medidas deben ser números mayores que cero.');
+        return;
+      }
+    }
     const keys =
-      isSiteVisitEditor && !canEditSelectedSpec
+      isSiteVisitEditor && !canEditFullSpec
         ? ['width_cm', 'height_cm', 'site_visit_notes']
         : [
             'description',
@@ -998,6 +1035,11 @@ export function ProductionJobDetailSheet({
     const next = { ...current };
     keys.forEach((key) => {
       const value = draftSpec[key]?.trim() || '';
+      if (key === 'installation_address' && current.installation_specs && typeof current.installation_specs === 'object' && !Array.isArray(current.installation_specs) && 'address' in current.installation_specs) {
+        const installation = current.installation_specs as Record<string, unknown>;
+        if (value !== String(installation.address ?? '')) next.installation_specs = { ...installation, address: value };
+        return;
+      }
       if (value !== String(current[key] ?? '')) next[key] = value;
     });
 
@@ -1183,15 +1225,44 @@ export function ProductionJobDetailSheet({
 
   return (
     <>
-      <Sheet
+      <Dialog
         open={open}
         onOpenChange={(nextOpen) => {
           if (!nextOpen) onClose();
         }}
         title={sheetTitle}
         description={sheetDescription}
+        backdrop="dim"
+        side={viewMode === 'side' ? 'right' : 'center'}
+        size={viewMode === 'wide' ? 'full' : 'lg'}
+        className={`pjd-dialog pjd-dialog--${viewMode}`}
       >
         <div className="pjd-sheet">
+          <fieldset className="pjd-view-mode">
+            <legend>Vista de la ficha</legend>
+            <div className="pjd-view-mode-options">
+              {DETAIL_VIEW_MODES.map(({ value, label }) => (
+                <label key={value}>
+                  <input
+                    type="radio"
+                    name={modeGroupId}
+                    value={value}
+                    checked={viewMode === value}
+                    onChange={() => changeViewMode(value)}
+                  />
+                  <span>{label}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          {showSpecEditor && job?.id === jobId && !loading && !unauthorizedMessage && !loadError && (
+            <button className="pjd-edit-shortcut" type="button" onClick={() => {
+              specEditorRef.current?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'start' });
+              specEditorRef.current?.focus({ preventScroll: true });
+            }}>
+              Editar ficha
+            </button>
+          )}
           {/* ESTADO 1: CARGA */}
           {loading && (
             <div className="pjd-status-box is-loading" role="status" aria-live="polite">
@@ -1762,9 +1833,9 @@ export function ProductionJobDetailSheet({
 
               {/* EDITAR ESPECIFICACIONES DE LA FICHA */}
               {showSpecEditor && (
-                <section className="pj-actions">
+                <section className="pj-actions" ref={specEditorRef} tabIndex={-1}>
                   <h4>
-                    {isSiteVisitEditor && !canEditSelectedSpec
+                    {isSiteVisitEditor && !canEditFullSpec
                       ? 'Medidas de la visita'
                       : 'Editar ficha del trabajo'}
                   </h4>
@@ -1799,7 +1870,7 @@ export function ProductionJobDetailSheet({
                       />
                     </label>
                   </div>
-                  {(!isSiteVisitEditor || canEditSelectedSpec) && (
+                  {(!isSiteVisitEditor || canEditFullSpec) && (
                     <>
                       <label>
                         <span>Descripción</span>
@@ -2712,7 +2783,7 @@ export function ProductionJobDetailSheet({
             );
           })()}
         </div>
-      </Sheet>
+      </Dialog>
       {open && job && job.id === jobId && orderDocumentId === job.id && !unauthorizedMessage && !loadError && (
         <ProductionWorkOrderDocument job={job} steps={steps} onClose={() => setOrderDocumentId(null)} />
       )}
