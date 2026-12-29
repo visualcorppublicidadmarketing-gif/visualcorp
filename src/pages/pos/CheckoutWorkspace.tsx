@@ -3247,11 +3247,13 @@ export function PosPage({ initialCommercialMode = 'sale' }: { initialCommercialM
         const displayLine=productionLines[index]||{line_key:line.line_key,name:line.description,productId:line.catalog_product_id};
         const defaultRoute=line.catalog_product_id?recommendedWorkflowByProduct[line.catalog_product_id]||'review':'review';
         const value=getProductionDetails(displayLine,productionByLine[line.line_key],defaultRoute);
+        const physicalPieces=form.quoteId ? Number(quoteLines[index]?.pieceQuantity) : Number(cart.find(item=>item.key===line.line_key)?.quantity);
         return {
           line_index:index,
-          workflow_code:value.workflow_code,
+          workflow_code:fulfillment.installationRequired && value.workflow_code==='none' ? 'installation_only' : value.workflow_code,
           specifications:{
             ...value.specifications,
+            ...(Number.isSafeInteger(physicalPieces)&&physicalPieces>0?{piece_quantity:physicalPieces}:{}),
             ...(workShortClean?{work_order_short_name:workShortClean}:{}),
             ...(normalizedWorkAreas.length?{selected_areas:normalizedWorkAreas}:{}),
             ...(hasStructureData?{structure_specs:structureClean}:{}),

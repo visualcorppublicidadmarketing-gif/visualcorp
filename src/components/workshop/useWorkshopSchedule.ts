@@ -4,7 +4,7 @@ import { supabase } from '../../lib/supabaseClient';
 import { parseCoordinatesInput } from '../../lib/geospatialProximity';
 import { serviceType } from '../../lib/workshopAgenda';
 import type { AreaCode } from '../../lib/productionHub';
-import { hasWorkshopMapLocation, type WorkshopScheduleEvent, type WorkshopScheduleJob } from './workshopTypes';
+import { hasWorkshopMapLocation, type WorkshopScheduleEvent, type WorkshopScheduleJob, type WorkshopVisit } from './workshopTypes';
 
 declare module './workshopTypes' {
   interface WorkshopScheduleJob {
@@ -186,8 +186,15 @@ function createEvents(job: WorkshopScheduleJob, steps: StepRow[], fulfillment?: 
 
   const installationDate = fulfillment?.installation_estimated_at || job.installationAt;
   if (job.requiresInstallation) {
-    const installationEvent = eventFor(job, 'installation', installationDate, 'Instalación');
-    if (installationEvent) events.push(installationEvent);
+    if (job.visits?.length) {
+      for (const visit of job.visits) {
+        const event = eventFor(job, 'installation', visit.arrival_at, 'Instalación · ' + visit.quantity + ' unidades', visit.id, job.areaLabel || 'Taller', visit.status);
+        if (event) events.push(event);
+      }
+    } else {
+      const installationEvent = eventFor(job, 'installation', installationDate, 'Instalación');
+      if (installationEvent) events.push(installationEvent);
+    }
   }
 
   const deliveryDate = fulfillment?.delivery_due_at || job.deliveryDueAt;
@@ -249,7 +256,7 @@ export function useWorkshopSchedule(): WorkshopScheduleData {
       const saleIds = [...new Set(jobRows.map((job) => job.sale_id))];
       const stepChunks = Array.from({ length: Math.ceil(jobIds.length / CHUNK_SIZE) }, (_, index) => jobIds.slice(index * CHUNK_SIZE, (index + 1) * CHUNK_SIZE));
       const saleChunks = Array.from({ length: Math.ceil(saleIds.length / CHUNK_SIZE) }, (_, index) => saleIds.slice(index * CHUNK_SIZE, (index + 1) * CHUNK_SIZE));
-      const [stepGroups, fulfillmentGroups] = await Promise.all([
+      const [stepGroups, fulfillmentGroups, visitGroups, blockGroups] = await Promise.all([
         Promise.all(stepChunks.map((ids) => readAllPages<StepRow>((from, to) => supabase.from('production_job_steps')
           .select('id,job_id,step_order,title,status,assigned_to,due_at,areas(name,code)')
           .eq('organization_id', organizationId).in('job_id', ids)
@@ -258,15 +265,22 @@ export function useWorkshopSchedule(): WorkshopScheduleData {
           .select('sale_id,installation_required,installation_address,installation_maps_url,installation_latitude,installation_longitude,installation_estimated_at,delivery_due_at')
           .eq('organization_id', organizationId).in('sale_id', ids)
           .order('sale_id', { ascending: true }).range(from, to)))),
+        Promise.all(stepChunks.map(ids => readAllPages<WorkshopVisit>((from,to) => supabase.from('workshop_visits')
+          .select('*').in('job_id',ids).order('id',{ascending:true}).range(from,to)))),
+        Promise.all(stepChunks.map(ids => readAllPages<{step_id:string;starts_at:string;ends_at:string;fixed:boolean}>((from,to) => supabase.from('workshop_task_blocks')
+          .select('step_id,starts_at,ends_at,fixed').in('job_id',ids).order('step_id',{ascending:true}).range(from,to)))),
       ]);
 
       if (request !== requestId.current) return;
       const stepsByJob = new Map<string, StepRow[]>();
       stepGroups.flat().forEach((step) => stepsByJob.set(step.job_id, [...(stepsByJob.get(step.job_id) || []), step]));
+      const blocksByStep = new Map(blockGroups.flat().map(b => [b.step_id,b]));
+      const visitsByJob = new Map<string, WorkshopVisit[]>();
+      visitGroups.flat().forEach(v => visitsByJob.set(v.job_id,[...(visitsByJob.get(v.job_id) || []),v]));
       const fulfillmentBySale = new Map(fulfillmentGroups.flat().map((detail) => [detail.sale_id, detail]));
       const jobRowById = new Map(jobRows.map((row) => [row.id, row]));
 
-      const owners = [...new Set(stepGroups.flat().map(step => step.assigned_to).filter((id): id is string => Boolean(id)))];
+      const owners = [...new Set([...stepGroups.flat().map(step => step.assigned_to).filter((id): id is string => Boolean(id)), ...visitGroups.flat().flatMap(v => v.assigned_users || [])])];
       const names = new Map<string, string>();
       for (let i = 0; i < owners.length; i += CHUNK_SIZE) {
         const { data } = await supabase.from('profiles').select('user_id,full_name').in('user_id', owners.slice(i, i + CHUNK_SIZE));
@@ -279,7 +293,8 @@ export function useWorkshopSchedule(): WorkshopScheduleData {
         const step = activeStep(steps);
         const area = areaForStep(step);
         const detail = fulfillmentBySale.get(row.sale_id);
-        const installationAt = detail?.installation_estimated_at || null;
+        const upcoming = (visitsByJob.get(row.id) || []).filter(v => !['completed','cancelled'].includes(v.status) && v.arrival_at).sort((a,b) => (a.arrival_at || '').localeCompare(b.arrival_at || ''));
+        const installationAt = upcoming[0]?.arrival_at || detail?.installation_estimated_at || null;
         const deliveryDueAt = detail?.delivery_due_at || row.fulfillment_due_at;
         const coordinates = (specs.installation_coordinates || specs.coordinates || {}) as Record<string, unknown>;
         const rawMapsUrl = detail?.installation_maps_url || text(specs.installation_maps_url) || text(specs.maps_url);
@@ -329,9 +344,12 @@ export function useWorkshopSchedule(): WorkshopScheduleData {
           tasks: steps.filter(item => ['waiting','ready','in_progress','blocked'].includes(item.status)).map(item => ({
             id: item.id, area: areaForStep(item).name, areaCode: areaCodeFromCode(areaForStep(item).code),
             ownerId: item.assigned_to, owner: item.assigned_to ? names.get(item.assigned_to) || 'Asignado · ' + item.assigned_to.slice(0, 6) : 'Sin asignar',
-            date: dateKey(item.due_at), title: item.title, status: item.status,
+            date: dateKey(blocksByStep.get(item.id)?.starts_at || item.due_at), title: item.title, status: item.status,
+            plannedStart: blocksByStep.get(item.id)?.starts_at, plannedEnd: blocksByStep.get(item.id)?.ends_at, fixed:blocksByStep.get(item.id)?.fixed,
           })),
           requiresInstallation,
+          visits: (visitsByJob.get(row.id) || []).filter(v => v.status !== 'cancelled'),
+          personNames: Object.fromEntries(names),
           installationAt,
           deliveryDueAt,
           workDueAt: row.due_at,
