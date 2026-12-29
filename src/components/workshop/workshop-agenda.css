@@ -1,0 +1,15 @@
+.ws-view-switch, .work-agenda header { display:flex; flex-wrap:wrap; gap:6px; max-width:100%; }
+.work-agenda { container-type:inline-size; min-width:0; max-width:100%; }
+.work-agenda :is(button,input,select), .ws-area-filter select {
+  border:1px solid #8581a655; background: #8581a610; padding:8px; border-radius:9px; color:inherit;
+  max-width:100%; min-width:0; box-sizing:border-box;
+}
+.work-agenda button { cursor:pointer; }
+.work-agenda button:hover { background:#a855f722; border-color:#ac72e7; }
+.wa-board,.wa-week { display:grid; gap:8px; grid-template-columns:repeat(2,minmax(0,1fr)); }
+.wa-board section,.wa-slot { min-width:0; background:#8581a60a; border-radius:12px; padding:8px; }
+.work-agenda h3,.wa-slot strong { font-size:13px; }
+.wa-slot button { width:100%; text-align:left; display:grid; gap:4px; margin-top:6px; overflow-wrap:anywhere; font-size:12px; }
+.wa-slot small { font-size:11px; opacity:.85; }
+@container (min-width: 1050px) { .wa-week { grid-template-columns:repeat(7,minmax(0,1fr)); } .wa-board {grid-template-columns:repeat(4,minmax(0,1fr));} }
+@container (max-width: 600px) { .wa-board,.wa-week {grid-template-columns:1fr;} .wa-slot:not(:has(button)) {display:none;} }

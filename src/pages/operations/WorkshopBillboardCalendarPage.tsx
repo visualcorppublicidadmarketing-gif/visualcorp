@@ -1,3 +1,4 @@
+import { WorkshopAgenda } from '../../components/workshop/WorkshopAgenda';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
@@ -34,7 +35,7 @@ import {
 } from '../../lib/workshopSpecialMapPins';
 import './workshop-billboard-calendar.css';
 
-type ViewMode = 'calendar' | 'map';
+type ViewMode = 'calendar' | 'map' | 'week' | 'day' | 'kanban';
 type DateScope = 'all' | 'day';
 
 const WorkshopInteractiveMap = lazy(() => import('../../components/workshop/WorkshopInteractiveMap')
@@ -51,7 +52,7 @@ const AREA_OPTIONS: Array<{ code: 'ALL' | AreaCode; label: string }> = [
 ];
 
 function normalizeView(value: string | null): ViewMode {
-  return value === 'map' ? 'map' : 'calendar';
+  return value === 'map' || value === 'week' || value === 'day' || value === 'kanban' ? value : 'calendar';
 }
 
 function normalizeScope(value: string | null): DateScope {
@@ -75,7 +76,8 @@ export function WorkshopBillboardCalendarPage() {
   const areaFilter = (searchParams.get('area') || 'ALL') as 'ALL' | AreaCode;
   const searchQuery = searchParams.get('q') || '';
   const overdueOnly = searchParams.get('vencidos') === '1';
-  const installationOnly = searchParams.get('instalacion') === '1';
+  const service = searchParams.get('instalacion') === '1' ? 'installation' : searchParams.get('tipo') || 'all';
+
   const selectedJobId = searchParams.get('trabajo') || null;
   const isFichaOpen = searchParams.get('ficha') === '1' && Boolean(selectedJobId);
 
@@ -139,7 +141,7 @@ export function WorkshopBillboardCalendarPage() {
     setSearchParams((current) => {
       const next = new URLSearchParams(current);
       if (mode === 'calendar') next.delete('tab');
-      else next.set('tab', 'map');
+      else next.set('tab', mode);
       return next;
     }, { replace: true });
   }, [setSearchParams]);
@@ -181,15 +183,6 @@ export function WorkshopBillboardCalendarPage() {
     }, { replace: true });
   };
 
-  const setInstallationOnly = useCallback((active: boolean) => {
-    setSearchParams((current) => {
-      const next = new URLSearchParams(current);
-      if (active) next.set('instalacion', '1');
-      else next.delete('instalacion');
-      return next;
-    }, { replace: true });
-  }, [setSearchParams]);
-
   const selectJob = useCallback((jobId: string | null) => {
     setSearchParams((current) => {
       const next = new URLSearchParams(current);
@@ -222,16 +215,16 @@ export function WorkshopBillboardCalendarPage() {
     const query = searchQuery.trim().toLocaleLowerCase('es');
     return schedule.jobs.filter((job) => {
       if (overdueOnly && !schedule.events.some((event) => event.jobId === job.id && event.date < getWorkshopTodayKey() && !['completed','cancelled','delivered','installed'].includes(event.status))) return false;
-      if (installationOnly && !job.requiresInstallation) return false;
+      if (service !== 'all' && service !== (job.serviceType || 'unknown')) return false;
       if (areaFilter !== 'ALL') {
         const jobAreaCode = job.areaCode || (job.area ? AREA_SLUG_TO_CODE[job.area] : 'TAL');
-        if (jobAreaCode !== areaFilter) return false;
+        if (jobAreaCode !== areaFilter && !job.tasks?.some(task => task.areaCode === areaFilter)) return false;
       }
       if (!query) return true;
       return [job.code, job.title, job.clientName, job.address, job.areaLabel || '']
         .some((value) => value.toLocaleLowerCase('es').includes(query));
     });
-  }, [schedule.jobs, schedule.events, searchQuery, installationOnly, areaFilter, overdueOnly]);
+  }, [schedule.jobs, schedule.events, searchQuery, service, areaFilter, overdueOnly]);
 
   const visibleIds = useMemo(() => new Set(visibleJobs.map((job) => job.id)), [visibleJobs]);
 
@@ -456,15 +449,19 @@ export function WorkshopBillboardCalendarPage() {
             }, { replace: true })} />
             <span>Vencidos</span>
           </label>
-          <label className="ws-install-filter">
-            <input
-              type="checkbox"
-              checked={installationOnly}
-              onChange={(e) => setInstallationOnly(e.target.checked)}
-            />
-            <span>Solo instalaciones</span>
-          </label>
-
+          <select aria-label="Tipo de atención" value={service} onChange={e => {
+            const next = new URLSearchParams(searchParams);
+            next.delete('instalacion');
+            if (e.target.value === 'all') next.delete('tipo');
+            else next.set('tipo', e.target.value);
+            setSearchParams(next, { replace: true });
+          }}>
+            <option value="all">Todos los tipos</option>
+            <option value="installation">Instalaciones</option>
+            <option value="delivery">Entregas</option>
+            <option value="pickup">Retiros en local</option>
+            <option value="unknown">Por clasificar</option>
+          </select>
           <div className="ws-view-switch" role="group" aria-label="Vista de trabajos">
             <button
               type="button"
@@ -474,6 +471,11 @@ export function WorkshopBillboardCalendarPage() {
               <CalendarDays size={15} aria-hidden="true" />
               <span>Calendario</span>
             </button>
+            {(['week', 'day', 'kanban'] as const).map(mode => (
+              <button key={mode} type="button" aria-pressed={viewMode === mode} onClick={() => setViewMode(mode)}>
+                {{week:'Semana',day:'Día',kanban:'Kanban'}[mode]}
+              </button>
+            ))}
             <button
               type="button"
               aria-pressed={viewMode === 'map'}
@@ -505,6 +507,10 @@ export function WorkshopBillboardCalendarPage() {
 
         {!schedule.loading && !schedule.error && schedule.canView && (
           <>
+            {(viewMode === 'week' || viewMode === 'day' || viewMode === 'kanban') && (
+              <WorkshopAgenda jobs={visibleJobs} mode={viewMode} date={selectedDate} area={areaFilter}
+                onDate={setSelectedDate} onOpen={openJobDetail} />
+            )}
             {viewMode === 'calendar' && (
               <WorkshopScheduleCalendar
                 events={visibleEvents}

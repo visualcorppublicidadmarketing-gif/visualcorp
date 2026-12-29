@@ -3,6 +3,10 @@ import type { InstallationWorkOrder } from '../../lib/geospatialProximity';
 export type WorkshopScheduleEventKind = 'production' | 'installation' | 'delivery' | 'deadline';
 
 export interface WorkshopScheduleJob extends InstallationWorkOrder {
+  installationDay?: string;
+  deliveryDay?: string;
+  serviceType?: 'installation' | 'delivery' | 'pickup' | 'unknown';
+  tasks?: { id: string; area: string; areaCode: string; owner: string; ownerId: string | null; date: string; title: string; status: string }[];
   areaLabel?: string;
   currentStepTitle?: string;
   mapsUrl?: string;
