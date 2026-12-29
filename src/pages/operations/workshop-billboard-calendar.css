@@ -137,7 +137,6 @@
   min-width: 0;
   height: 38px;
   border: 0;
-  outline: 0;
   background: transparent;
   color: var(--ink, #191522);
   font: inherit;
@@ -168,7 +167,6 @@
 }
 .ws-area-filter select {
   border: 0;
-  outline: 0;
   background: transparent;
   color: var(--ink, #191522);
   font: inherit;
@@ -219,7 +217,7 @@
   font-size: 11px;
   font-weight: 700;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
 }
 .ws-view-switch button[aria-pressed="true"] {
   border-color: var(--line, #e5e0ea);
@@ -312,7 +310,7 @@
   font-size: 11px;
   font-weight: 700;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
 }
 .ws-map-scope-btn:hover {
   background: color-mix(in srgb, var(--purple, #8d2c86) 6%, var(--surface, #fff));
