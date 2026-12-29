@@ -211,6 +211,7 @@ export function useWorkshopSchedule(): WorkshopScheduleData {
   const { organizationId, user, hasPermission } = useAuth();
   const canViewWorkshop = hasPermission('workshop', 'view');
   const canViewSales = hasPermission('sales', 'view');
+  const canViewClients = hasPermission('crm', 'view');
   const canView = canViewWorkshop || canViewSales;
   const [jobs, setJobs] = useState<WorkshopScheduleJob[]>([]);
   const [events, setEvents] = useState<WorkshopScheduleEvent[]>([]);
@@ -337,6 +338,30 @@ export function useWorkshopSchedule(): WorkshopScheduleData {
       nextEvents.sort((a, b) => a.date.localeCompare(b.date) || (a.time || '').localeCompare(b.time || '') || a.code.localeCompare(b.code));
       setJobs(nextJobs);
       setEvents(nextEvents);
+
+      if (canViewClients && canViewSales && nextJobs.some(job => job.requiresInstallation)) {
+        const db = supabase;
+        const [avatars, sales] = await Promise.all([
+          db.rpc('list_visualcorp_customer_google_avatars'),
+          Promise.all(saleChunks.map(ids => db.from('sales').select('id,customer_id')
+            .eq('organization_id', organizationId).in('id', ids))),
+        ]).catch(() => [null, []] as const);
+        if (request !== requestId.current || !avatars?.data?.length) return;
+        const photos = new Map<string, string>();
+        for (const row of avatars.data) {
+          if (row.avatar_url) photos.set(row.customer_id, row.avatar_url);
+        }
+        const bySale = new Map<string, string>();
+        for (const group of sales) {
+          for (const sale of group.data || []) {
+            const photo = photos.get(sale.customer_id);
+            if (photo) bySale.set(sale.id, photo);
+          }
+        }
+        if (bySale.size) setJobs(nextJobs.map(job => ({
+          ...job, clientAvatarUrl: bySale.get(jobRowById.get(job.id)?.sale_id || ''),
+        })));
+      }
     } catch (cause) {
       if (request === requestId.current) {
         setJobs([]);
@@ -346,7 +371,7 @@ export function useWorkshopSchedule(): WorkshopScheduleData {
     } finally {
       if (request === requestId.current) setLoading(false);
     }
-  }, [canView, canViewWorkshop, organizationId, user?.id]);
+  }, [canView, canViewWorkshop, canViewClients, canViewSales, organizationId, user?.id]);
 
   useEffect(() => {
     void reload();
