@@ -11,3 +11,9 @@ test('Un bloqueo de otra área sigue visible',()=>{
  assert.equal(boardColumn(['ready','waiting']),'Pendiente')
  assert.equal(boardColumn([]),'Por revisar')
 })
+import { validateVisit } from '../src/lib/workshopAgenda.ts'
+test('Hora límite y ventana de llegada',()=>{
+  assert.ok(validateVisit('window','2026-12-30T10:00','2026-12-30T09:00',''))
+  assert.ok(validateVisit('fixed','2026-12-30T10:00','','2026-12-30T09:00'))
+  assert.equal(validateVisit('window','2026-12-30T10:00','2026-12-30T12:00','2026-12-30T11:00'),'')
+})

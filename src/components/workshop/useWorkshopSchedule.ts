@@ -293,6 +293,15 @@ export function useWorkshopSchedule(): WorkshopScheduleData {
           ?? coordinate(specs.installation_longitude)
           ?? coordinate(coordinates.lng)
           ?? parsedMapCoordinates?.lng;
+        const windowSpec = (specs.installation_window || {}) as Record<string, unknown>;
+        const end = text(windowSpec.end);
+        const finish = text(windowSpec.finish_by);
+        const formatVisit = (value: string) => [dateKey(value), timeLabel(value)].join(' ').trim();
+        const visitLabel = [
+          installationAt ? formatVisit(installationAt) : '',
+          end && dateKey(end) ? 'hasta ' + formatVisit(end) : '',
+          finish && dateKey(finish) ? '· Terminar antes de ' + formatVisit(finish) : '',
+        ].filter(Boolean).join(' ');
         const requiresInstallation = detail?.installation_required === true
           || specs.installation_required === true
           || specs.requires_installation === true;
@@ -313,6 +322,7 @@ export function useWorkshopSchedule(): WorkshopScheduleData {
           areaCode: areaCodeFromCode(area.code),
           areaLabel: area.name,
           currentStepTitle: step?.title,
+          visitLabel,
           installationDay: dateKey(installationAt),
           deliveryDay: dateKey(deliveryDueAt),
           serviceType: serviceType(requiresInstallation, specs.delivery_method),

@@ -38,7 +38,7 @@ export function WorkshopAgenda({ jobs, mode, date, area, onDate, onOpen }: Props
       result.push({
         job, id: job.id, date: job.requiresInstallation ? job.installationDay || '' : job.deliveryDay || '',
         label: group === 'area' ? 'Entrega e instalación' : 'Sin asignar',
-        detail: job.requiresInstallation ? 'Instalación' : 'Entrega prevista',
+        detail: job.requiresInstallation ? 'Instalación ' + (job.visitLabel || '') : job.serviceType === 'pickup' ? 'Retiro en local' : 'Entrega prevista',
       });
     }
     return result;
@@ -76,6 +76,7 @@ export function WorkshopAgenda({ jobs, mode, date, area, onDate, onOpen }: Props
                   <b>{job.clientName}</b>
                   <span>{parseWorkOrderTitle(job.title).headline}</span>
                   <small>{detail}</small>
+                  {mode === 'kanban' && job.requiresInstallation && <small>Instalación · {job.visitLabel || 'Sin fecha'}</small>}
                 </button>)}
             </div>)}
           </div>

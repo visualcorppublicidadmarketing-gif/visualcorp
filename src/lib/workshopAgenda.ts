@@ -16,3 +16,11 @@ export function boardColumn(states: string[]) {
   if (states.some(state => state === 'waiting' || state === 'ready')) return 'Pendiente';
   return 'Por revisar';
 }
+
+export function validateVisit(mode: string, start: string, end: string, finish: string) {
+  if (mode === 'window' || mode === 'flexible') {
+    if (!start || !end || end <= start) return 'Indica un intervalo de llegada válido.';
+  }
+  if (finish && (!start || finish <= start)) return 'El límite de montaje debe ser posterior a la llegada.';
+  return '';
+}
