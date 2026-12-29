@@ -42,6 +42,7 @@ type StepRow = {
   step_order: number;
   title: string;
   status: string;
+  updated_at: string;
   due_at: string | null;
   areas?: { name?: string | null; code?: string | null } | Array<{ name?: string | null; code?: string | null }> | null;
 };
@@ -270,7 +271,7 @@ export function useWorkshopSchedule(): WorkshopScheduleData {
       const saleChunks = Array.from({ length: Math.ceil(saleIds.length / CHUNK_SIZE) }, (_, index) => saleIds.slice(index * CHUNK_SIZE, (index + 1) * CHUNK_SIZE));
       const [stepGroups, fulfillmentGroups, visitGroups, blockGroups] = await Promise.all([
         Promise.all(stepChunks.map((ids) => readAllPages<StepRow>((from, to) => supabase.from('production_job_steps')
-          .select('id,job_id,step_order,title,status,assigned_to,due_at,areas(name,code)')
+          .select('id,job_id,step_order,title,status,assigned_to,due_at,updated_at,areas(name,code)')
           .eq('organization_id', organizationId).in('job_id', ids)
           .order('step_order', { ascending: true }).range(from, to)))),
         Promise.all(saleChunks.map((ids) => readAllPages<FulfillmentRow>((from, to) => supabase.from('sale_fulfillment_details')
@@ -356,7 +357,7 @@ export function useWorkshopSchedule(): WorkshopScheduleData {
           tasks: steps.filter(item => ['waiting','ready','in_progress','blocked'].includes(item.status)).map(item => ({
             id: item.id, area: areaForStep(item).name, areaCode: areaCodeFromCode(areaForStep(item).code),
             ownerId: item.assigned_to, owner: item.assigned_to ? names.get(item.assigned_to) || 'Asignado · ' + item.assigned_to.slice(0, 6) : 'Sin asignar',
-            date: dateKey(blocksByStep.get(item.id)?.starts_at || item.due_at), title: item.title, status: item.status,
+            date: dateKey(blocksByStep.get(item.id)?.starts_at || item.due_at), title: item.title, status: item.status, updatedAt: item.updated_at,
             plannedStart: blocksByStep.get(item.id)?.starts_at, plannedEnd: blocksByStep.get(item.id)?.ends_at, fixed:blocksByStep.get(item.id)?.fixed,
           })),
           requiresInstallation,

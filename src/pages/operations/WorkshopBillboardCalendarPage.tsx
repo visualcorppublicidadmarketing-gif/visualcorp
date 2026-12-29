@@ -152,6 +152,16 @@ function WorkshopBillboardCalendarContent() {
   const canPlan = hasPermission('workshop','edit') || hasPermission('sales','edit');
   const moveTask = async (id: string, status: string, target: string) => {
     if (!supabase || !target) return;
+    if (target === 'Pendiente' && status === 'in_progress') {
+      const task = schedule.jobs.flatMap(job => job.tasks || []).find(item => item.id === id);
+      if (!task?.updatedAt) { setMoveMessage('Actualiza la cartelera antes de mover la etapa.'); return; }
+      const { error } = await supabase.rpc('return_production_job_step', {
+        p_step_id: id, p_expected_updated_at: task.updatedAt,
+      });
+      setMoveMessage(error?.message || 'Etapa devuelta a la cola.');
+      await sync.triggerRefresh();
+      return;
+    }
     const action = target === 'En proceso' ? 'start' : target === 'Bloqueado' ? 'block' : target === 'Listo' ? 'complete'
       : target === 'Pendiente' && status === 'blocked' ? 'unblock' : '';
     if (!action) {setMoveMessage('Este cambio requiere abrir la ficha y revisar las etapas anteriores.'); return;}

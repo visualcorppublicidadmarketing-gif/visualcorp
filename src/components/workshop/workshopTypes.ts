@@ -18,7 +18,7 @@ export interface WorkshopScheduleJob extends InstallationWorkOrder {
   installationDay?: string;
   deliveryDay?: string;
   serviceType?: 'installation' | 'delivery' | 'pickup' | 'unknown';
-  tasks?: { id: string; area: string; areaCode: string; owner: string; ownerId: string | null; date: string; title: string; status: string; plannedStart?: string; plannedEnd?: string; fixed?: boolean }[];
+  tasks?: { id: string; area: string; areaCode: string; owner: string; ownerId: string | null; date: string; title: string; status: string; updatedAt?: string; plannedStart?: string; plannedEnd?: string; fixed?: boolean }[];
   areaLabel?: string;
   currentStepTitle?: string;
   mapsUrl?: string;
