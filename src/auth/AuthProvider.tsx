@@ -57,6 +57,8 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 const AUTH_CACHE_KEY = 'vc-auth-cache-v1';
 const AUTH_CACHE_TTL_MS = 10 * 60 * 1000;
+// Keep an already verified session visible through a short connection outage.
+const ACCESS_RETRY_GRACE_MS = 120_000;
 
 type CachedAccess = {
   userId: string;
@@ -140,6 +142,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [accessRequestStatus, setAccessRequestStatus] = useState<AccessRequestStatus>('idle');
   const sessionRef = useRef<any>(initialCache ? { user: { id: initialCache.userId } } : null);
   const accessRequestRef = useRef(0);
+  const lastVerifiedAccessRef = useRef(initialCache?.ts || 0);
   const inFlightRefreshRef = useRef<{ userId: string; accessToken: string; promise: Promise<void> } | null>(null);
   const lastInvitationClaimAtRef = useRef(0);
   const recordedAccessRequestRef = useRef(false);
@@ -186,6 +189,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       : nextSession);
 
     if (userChanged) {
+      lastVerifiedAccessRef.current = 0;
       recordedAccessRequestRef.current = false;
       setAccessRequestStatus('idle');
     }
@@ -213,9 +217,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           try { await supabase.rpc('claim_organization_access_invitations'); } catch { /* Access loading still uses the existing permission check. */ }
           if (requestId !== accessRequestRef.current) return;
         }
-        const { data, error } = await supabase.rpc('get_my_visualcorp_access');
+        const { data, error, status } = await supabase.rpc('get_my_visualcorp_access');
         if (requestId !== accessRequestRef.current) return;
         if (error) {
+          // Never retain access on an explicit authentication or permission denial.
+          if ((status === 0 || status >= 500) && lastVerifiedAccessRef.current
+            && Date.now() - lastVerifiedAccessRef.current < ACCESS_RETRY_GRACE_MS) return;
           writeCachedAccess(null);
           syncManualAccessCookie(null, []);
           resetAccessState(null, false);
@@ -266,6 +273,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setHasScopePayload(hasScopes);
         setOrganizationId(access.organization_id || null);
         setAccessError('');
+        lastVerifiedAccessRef.current = Date.now();
         writeCachedAccess({
           userId: nextUserId,
           organizationId: access.organization_id || null,
@@ -279,6 +287,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         });
       } catch {
         if (requestId === accessRequestRef.current) {
+          if (lastVerifiedAccessRef.current
+            && Date.now() - lastVerifiedAccessRef.current < ACCESS_RETRY_GRACE_MS) return;
           writeCachedAccess(null);
           syncManualAccessCookie(null, []);
           resetAccessState(null, false);
@@ -316,17 +326,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       authEventSeen = true;
       if (alive) setTimeout(() => { if (alive) void refreshAccess(currentSession); }, 0);
     });
-    let lastVisibleRefreshAt = 0;
     const refreshVisible = () => {
       const now = Date.now();
-      if (document.visibilityState === 'visible' && now - lastVisibleRefreshAt > 5_000) {
-        lastVisibleRefreshAt = now;
+      if (document.visibilityState === 'visible'
+        && now - lastVerifiedAccessRef.current >= 60_000) {
         void refreshAccess();
       }
     };
     window.addEventListener('focus', refreshVisible);
     document.addEventListener('visibilitychange', refreshVisible);
-    const interval = window.setInterval(() => { if (document.visibilityState === 'visible') void refreshAccess(); }, 15_000);
+    const interval = window.setInterval(() => { if (document.visibilityState === 'visible') void refreshAccess(); }, 60_000);
     return () => {
       alive = false; listener.subscription.unsubscribe(); window.removeEventListener('focus', refreshVisible);
       document.removeEventListener('visibilitychange', refreshVisible); window.clearInterval(interval);

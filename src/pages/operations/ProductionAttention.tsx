@@ -101,18 +101,24 @@ function buildAttention(assigned: Step[], blocked: Step[], unassigned: Step[], a
 }
 
 export function ProductionAttention() {
-  const { organizationId, user, hasPermission, profiles, roles } = useAuth();
+  const { organizationId, user, hasPermission, profiles, roles, branchScopes, designGroups } = useAuth();
   const canSeeWorkshop = hasPermission('workshop', 'view');
   const canSeeSales = hasPermission('sales', 'view');
   const enabled = Boolean(supabase && organizationId && user?.id && (canSeeWorkshop || canSeeSales));
   const canCoordinate = hasPermission('workshop', 'edit');
   const [open, setOpen] = useState(false);
-  const [items, setItems] = useState<Attention[]>([]);
+  const [storedItems, setItems] = useState<Attention[]>([]);
+  const [itemsScope, setItemsScope] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
   const requestId = useRef(0);
+  const lastLoadedAt = useRef(0);
+  const pending = useRef(false);
+  const loadedScope = useRef('');
+  const scope = JSON.stringify([organizationId, user?.id, branchScopes, designGroups, canCoordinate, canSeeSales]);
+  const items = enabled && itemsScope === scope ? storedItems : [];
   useEffect(() => {
     if (!canCoordinate && filter === 'team') setFilter('all');
   }, [canCoordinate, filter]);
@@ -121,7 +127,9 @@ export function ProductionAttention() {
     if (!enabled || !supabase || !organizationId || !user?.id) return;
     const currentRequest = ++requestId.current;
     const isCurrent = () => active() && currentRequest === requestId.current;
-    setLoading(true); setError('');
+    pending.current = true;
+    if (loadedScope.current !== scope) setLoading(true);
+    setError('');
     try {
       const client = supabase;
       const fields = 'id,job_id,title,status,assigned_to,due_at,updated_at,areas(code,name)';
@@ -208,26 +216,42 @@ export function ProductionAttention() {
       const allItems = [...artNoticeItems, ...persistentItems, ...derivedItems].sort((a,b) => a.priority-b.priority
         || (dateMs(a.dueAt) || Infinity) - (dateMs(b.dueAt) || Infinity)
         || a.title.localeCompare(b.title,'es'));
-      if (isCurrent()) setItems(allItems.slice(0, DISPLAY_LIMIT));
+      if (isCurrent()) {
+        setItems(allItems.slice(0, DISPLAY_LIMIT));
+        setItemsScope(scope);
+        loadedScope.current = scope;
+        lastLoadedAt.current = Date.now();
+      }
     } catch (cause) {
       if (isCurrent()) setError(cause instanceof Error ? cause.message : 'No pudimos cargar los avisos.');
-    } finally { if (isCurrent()) setLoading(false); }
-  }, [enabled, organizationId, user?.id, canCoordinate, canSeeSales]);
+    } finally {
+      if (currentRequest === requestId.current) pending.current = false;
+      if (isCurrent()) setLoading(false);
+    }
+  }, [enabled, organizationId, user?.id, canCoordinate, canSeeSales, scope]);
 
   useEffect(() => {
-    if (!enabled) { setItems([]); return; }
+    if (!enabled) { setItems([]); loadedScope.current = ''; lastLoadedAt.current = 0; return; }
     let active = true;
-    const refresh = () => { if (document.visibilityState === 'visible') void load(() => active); };
+    const refresh = () => {
+      if (document.visibilityState === 'visible' && !pending.current
+        && (loadedScope.current !== scope || Date.now() - lastLoadedAt.current >= 60_000)) {
+        void load(() => active);
+      }
+    };
+    const changed = () => { if (document.visibilityState === 'visible') void load(() => active); };
     const timer = window.setInterval(refresh, 60_000);
     window.addEventListener('focus', refresh);
     document.addEventListener('visibilitychange', refresh);
-    window.addEventListener('visualcorp:production-changed', refresh);
-    return () => { active = false; window.clearInterval(timer); window.removeEventListener('focus', refresh); document.removeEventListener('visibilitychange', refresh); window.removeEventListener('visualcorp:production-changed', refresh); };
-  }, [enabled, load]);
+    window.addEventListener('visualcorp:production-changed', changed);
+    return () => { active = false; requestId.current += 1; pending.current = false; window.clearInterval(timer); window.removeEventListener('focus', refresh); document.removeEventListener('visibilitychange', refresh); window.removeEventListener('visualcorp:production-changed', changed); };
+  }, [enabled, load, scope]);
 
   useEffect(() => {
     if (!enabled) return;
-    void load(() => true);
+    let active = true;
+    void load(() => active);
+    return () => { active = false; };
   }, [enabled, load, revision]);
 
   useEffect(() => {

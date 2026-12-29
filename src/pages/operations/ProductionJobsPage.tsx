@@ -6,7 +6,7 @@
  * y sistema multi-vista ProductionQueueViews (7 vistas).
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -18,6 +18,7 @@ import {
 import { AppFrame, PageHeading } from '../../app/layout';
 import { ProductionWorkspaceHeader } from '../../components/ui/ProductionWorkspaceHeader';
 import { useAuth } from '../../auth/AuthProvider';
+import { useProductionViewSession } from '../../hooks/useProductionViewSession';
 import { supabase } from '../../lib/supabaseClient';
 import {
   type AreaCode,
@@ -188,7 +189,15 @@ export function ProductionJobsPage() {
   const [steps, setSteps] = useState<ProductionStep[]>([]);
   const [areas, setAreas] = useState<ProductionAreaRow[]>([]);
   const [balanceFlags, setBalanceFlags] = useState<Record<string, boolean>>({});
+  const scopeKey = JSON.stringify([organizationId, user?.id, auth.branchScopes, auth.designGroups, areaConfig?.slug, permissions.isOnlySalesViewer]);
+  const currentScope = useRef(scopeKey);
+  currentScope.current = scopeKey;
+  const loadedScope = useRef<string | null>(null);
+  const [loadedScopeKey, setLoadedScopeKey] = useState<string | null>(null);
+  const requestVersion = useRef(0);
   const [loading, setLoading] = useState(true);
+  const hasCurrentData = loadedScopeKey === scopeKey;
+  useProductionViewSession({ organizationId, userId: user?.id, ready: hasCurrentData && !loading });
   const [loadError, setLoadError] = useState('');
   const [busyStepId, setBusyStepId] = useState<string | null>(null);
   const [queueLimit, setQueueLimit] = useState(150);
@@ -243,8 +252,9 @@ export function ProductionJobsPage() {
 
   // Carga centralizada de trabajos y etapas
   const loadData = useCallback(async () => {
-    if (!organizationId || !supabase || !areaConfig) return;
-    setLoading(true);
+    if (!organizationId || !user?.id || !supabase || !areaConfig) return false;
+    const request = ++requestVersion.current;
+    if (loadedScope.current !== scopeKey) setLoading(true);
     setLoadError('');
 
     try {
@@ -258,6 +268,7 @@ export function ProductionJobsPage() {
 
       if (areaResult.error) throw areaResult.error;
       const availableAreas = (areaResult.data || []) as ProductionAreaRow[];
+      if (request !== requestVersion.current || currentScope.current !== scopeKey) return false;
       setAreas(availableAreas);
 
       let loadedJobs: ProductionJob[] = [];
@@ -328,6 +339,7 @@ export function ProductionJobsPage() {
       // Pasos globales de los trabajos cargados
       const jobIds = [...new Set(loadedJobs.map((j) => j.id))];
       let loadedSteps: ProductionStep[] = [];
+      let nextBalanceFlags: Record<string, boolean> = {};
 
       if (jobIds.length) {
         const [stepsRes, balances] = await Promise.all([
@@ -343,22 +355,28 @@ export function ProductionJobsPage() {
 
         if (stepsRes.error) throw stepsRes.error;
         loadedSteps = (stepsRes.data || []) as ProductionStep[];
-        setBalanceFlags(balances.flags);
-      } else {
-        setBalanceFlags({});
+        nextBalanceFlags = balances.flags;
       }
 
       await enrichProductionJobs(organizationId, loadedJobs, loadedSteps);
+      if (request !== requestVersion.current || currentScope.current !== scopeKey) return false;
+      loadedScope.current = scopeKey;
+      setLoadedScopeKey(scopeKey);
+      setBalanceFlags(nextBalanceFlags);
       setJobs(loadedJobs);
       setSteps(loadedSteps);
+      return true;
     } catch (err) {
+      if (request !== requestVersion.current || currentScope.current !== scopeKey) return false;
       setLoadError(
         err instanceof Error ? err.message : 'No pudimos cargar los trabajos de esta área.'
       );
+      return false;
     } finally {
-      setLoading(false);
+      if (request === requestVersion.current) setLoading(false);
     }
   }, [
+    scopeKey,
     organizationId,
     areaConfig,
     queueLimit,
@@ -368,15 +386,20 @@ export function ProductionJobsPage() {
   ]);
 
   // Sincronización explícita y detección de datos desactualizados
-  useDesignQueueUpdates(organizationId, () => void loadData());
-  const { refreshing, isStale, triggerRefresh } = useProductionSync({
-    onRefresh: loadData,
+  const { refreshing, isStale, triggerRefresh, markSynced } = useProductionSync({
+    onRefresh: async () => {
+      if (!await loadData()) throw new Error('No se pudo sincronizar el área.');
+    },
     staleAfterMs: 120000,
   });
 
+  useDesignQueueUpdates(organizationId, () => void triggerRefresh());
+
   useEffect(() => {
-    void loadData();
-  }, [loadData]);
+    let active = true;
+    void loadData().then((success) => { if (active && success) markSynced(); });
+    return () => { active = false; requestVersion.current += 1; };
+  }, [loadData, markSynced]);
 
   // Actualizadores de URL y filtros
   const handleFilterChange = (filterId: JobAreaFilter) => {
@@ -843,10 +866,10 @@ export function ProductionJobsPage() {
         )}
 
         {/* Esqueletos durante carga inicial */}
-        {loading && !loadError && <ProductionQueueSkeleton />}
+        {(loading || !hasCurrentData) && !loadError && <ProductionQueueSkeleton />}
 
         {/* Barra de automatización y flujo de área */}
-        {!loading && !loadError && (
+        {hasCurrentData && !loading && (
           <AreaAutomationBar
             pendingHandoffStepIds={areaAutomationData.pendingHandoffStepIds}
             readyToStartStepIds={areaAutomationData.readyToStartStepIds}
@@ -858,13 +881,13 @@ export function ProductionJobsPage() {
         )}
 
         {/* Vistas unificadas de cola de producción */}
-        {!loading && !loadError && (
+        {hasCurrentData && !loading && (
           <ProductionQueueViews
             areaSlug={areaConfig.slug}
             areaName={areaConfig.title}
             items={queueViewItems}
             today={todayKey()}
-            loading={loading || refreshing}
+            loading={loading}
             mode={activeViewMode}
             onModeChange={handleViewModeChange}
             storageScope={storageScope}
@@ -898,6 +921,12 @@ export function ProductionJobsPage() {
                 </button>
               )}
             </div>}
+            anchorDate={searchParams.get('anchor') || undefined}
+            onAnchorChange={(date) => {
+              const next = new URLSearchParams(searchParams);
+              next.set('anchor', date);
+              setSearchParams(next, { replace: true });
+            }}
             selectedDate={selectedDate}
             onSelectDate={handleSelectDate}
             onOpen={(item) => openJob(item.original)}

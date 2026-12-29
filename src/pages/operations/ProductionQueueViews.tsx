@@ -1,6 +1,6 @@
 import { GoogleMapsPreview } from '../../components/commercial/GoogleMapsPreview';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   ArrowUpDown,
   CalendarCheck2,
@@ -35,6 +35,7 @@ import {
 } from 'lucide-react';
 import {
   DEFAULT_QUEUE_FILTER_STATE,
+  parseQueueFilters,
   type QueueDateFilter,
   type QueueFilterState,
   type QueueGroupBy,
@@ -146,6 +147,8 @@ export type ProductionQueueViewsProps<T = unknown> = {
   storageScope?: string;
 
   // Sincronización de fecha de agenda (mes y semana)
+  anchorDate?: string;
+  onAnchorChange?: (dateKey: string) => void;
   selectedDate?: string;
   onSelectDate?: (dateKey: string) => void;
 };
@@ -781,6 +784,8 @@ export function ProductionQueueViews<T>({
   mode: controlledMode,
   onModeChange,
   storageScope,
+  anchorDate,
+  onAnchorChange,
   selectedDate: controlledSelectedDate,
   onSelectDate,
 }: ProductionQueueViewsProps<T>) {
@@ -803,10 +808,23 @@ export function ProductionQueueViews<T>({
   const [internalMode, setInternalMode] = useState<ProductionQueueViewMode>(() =>
     controlledMode || resolveInitialMode()
   );
-  const [anchorDay, setAnchorDay] = useState(() => keyForDate(new Date()));
+  const validAnchor = anchorDate && /^\d{4}-\d{2}-\d{2}$/.test(anchorDate)
+    && !Number.isNaN(Date.parse(anchorDate)) ? anchorDate : undefined;
+  const [anchorDay, setAnchorDay] = useState(() => validAnchor || keyForDate(new Date()));
+  useEffect(() => {
+    setAnchorDay(validAnchor || keyForDate(new Date()));
+  }, [validAnchor]);
   const [internalSelectedDay, setInternalSelectedDay] = useState('');
   const [summaryExpanded, setSummaryExpanded] = useState(false);
-  const [filterState, setFilterState] = useState<QueueFilterState>(DEFAULT_QUEUE_FILTER_STATE);
+  const [queueSearchParams, setQueueSearchParams] = useSearchParams();
+  const filterState = useMemo(() => parseQueueFilters(queueSearchParams.get('qf')), [queueSearchParams]);
+  const setFilterState = (update: QueueFilterState | ((previous: QueueFilterState) => QueueFilterState)) => {
+    const nextState = typeof update === 'function' ? update(filterState) : update;
+    const next = new URLSearchParams(queueSearchParams);
+    if (JSON.stringify(nextState) === JSON.stringify(DEFAULT_QUEUE_FILTER_STATE)) next.delete('qf');
+    else next.set('qf', JSON.stringify(nextState));
+    setQueueSearchParams(next, { replace: true });
+  };
   const [lightboxState, setLightboxState] = useState<{
     item: ProductionQueueViewItem<T>;
     mediaItems: ProductionJobMediaItem[];
@@ -845,6 +863,26 @@ export function ProductionQueueViews<T>({
   }, [effectiveScope, fallbackSlug, controlledMode]);
 
   const activeMode: ProductionQueueViewMode = controlledMode || internalMode;
+  const { organizationId: viewOrganizationId, user: viewUser } = useAuth();
+  const scrollKey = viewOrganizationId && viewUser?.id
+    ? ['vc:production-queue-scroll:v1', viewOrganizationId, viewUser.id, effectiveScope, activeMode].map(encodeURIComponent).join(':')
+    : null;
+  const restoreQueueScroll = useCallback((element: HTMLDivElement | null) => {
+    if (!element || !scrollKey) return;
+    try {
+      const saved = JSON.parse(window.sessionStorage.getItem(scrollKey) || 'null') as { x?: number; y?: number } | null;
+      if (saved) {
+        element.scrollLeft = Number.isFinite(saved.x) ? Math.max(0, saved.x || 0) : 0;
+        element.scrollTop = Number.isFinite(saved.y) ? Math.max(0, saved.y || 0) : 0;
+      }
+    } catch { /* Storage is optional. */ }
+  }, [scrollKey]);
+  const saveQueueScroll = (event: React.UIEvent<HTMLDivElement>) => {
+    if (!scrollKey) return;
+    try {
+      window.sessionStorage.setItem(scrollKey, JSON.stringify({ x: event.currentTarget.scrollLeft, y: event.currentTarget.scrollTop }));
+    } catch { /* Storage is optional. */ }
+  };
   const activeSelectedDay =
     controlledSelectedDate !== undefined ? controlledSelectedDate : internalSelectedDay;
 
@@ -936,13 +974,13 @@ export function ProductionQueueViews<T>({
           })}`;
 
   const moveAnchor = (amount: number) => {
-    setAnchorDay((current) =>
-      activeMode === 'month'
-        ? addMonths(current, amount)
-        : activeMode === 'day'
-          ? addDays(current, amount)
-          : addDays(current, amount * 7)
-    );
+    const next = activeMode === 'month'
+      ? addMonths(anchorDay, amount)
+      : activeMode === 'day'
+        ? addDays(anchorDay, amount)
+        : addDays(anchorDay, amount * 7);
+    setAnchorDay(next);
+    onAnchorChange?.(next);
     if (!controlledSelectedDate) {
       setInternalSelectedDay('');
     }
@@ -1096,6 +1134,7 @@ export function ProductionQueueViews<T>({
               className="pj-view-today"
               onClick={() => {
                 setAnchorDay(today);
+                onAnchorChange?.(today);
                 if (!controlledSelectedDate) setInternalSelectedDay('');
               }}
             >
@@ -1460,6 +1499,8 @@ export function ProductionQueueViews<T>({
           {activeMode === 'table' && (
             <div
               className="table-wrap pj-table-scroll"
+              ref={restoreQueueScroll}
+              onScroll={saveQueueScroll}
               tabIndex={0}
               aria-label={`Tabla de trabajos de ${areaName}`}
             >
@@ -1657,6 +1698,8 @@ export function ProductionQueueViews<T>({
           {activeMode === 'kanban' && (
             <div
               className="pj-kanban-scroll"
+              ref={restoreQueueScroll}
+              onScroll={saveQueueScroll}
               tabIndex={0}
               aria-label={`Tablero kanban de ${areaName}`}
             >
@@ -1794,6 +1837,8 @@ export function ProductionQueueViews<T>({
               )}
               <div
                 className="pj-calendar-scroll"
+              ref={restoreQueueScroll}
+              onScroll={saveQueueScroll}
                 tabIndex={0}
                 aria-label={`Calendario de ${areaName}`}
               >
