@@ -73,4 +73,3 @@ returns jsonb language sql security invoker set search_path='' as $$
 $$;
 revoke all on function public.return_production_job_step(uuid,timestamptz) from public,anon;
 grant execute on function public.return_production_job_step(uuid,timestamptz) to authenticated;
-
