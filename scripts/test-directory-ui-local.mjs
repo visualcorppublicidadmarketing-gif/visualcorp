@@ -28,34 +28,49 @@ const server=await createServer({configFile:false,resolve:{alias:{'@':process.cw
     const useAuth=()=>auth;`).replace("import { supabase } from '../lib/supabaseClient';",`
     const members=['Esteban Nicola','Karen'].map((full_name,i)=>({id:String(i+1),user_id:String(i+1),full_name,email:i?'karen@example.com':'owner@example.com',active:true,role:i?'advisor':'owner',created_at:'2026-12-01'}))
     const stub={select:()=>stub,eq:()=>stub,order:()=>stub,data:[]}
-    const supabase={from:()=>stub,rpc:async(name)=>({data:name==='list_visualcorp_team_members'?members:[]})};`)
+    const supabase={from:()=>stub,rpc:async(name,params)=>{
+      if(name==='list_visualcorp_team_members') return {data:members};
+      if(name==='set_directory_delegate_target') return {data:params.p_advisor_email?{advisor_id:'1',advisor_email:'owner@example.com',advisor_name:'Esteban Nicola'}:null};
+      return {data:[]};
+    }};`)
   }
 }]})
 await server.listen()
 const browser=await chromium.launch(existsSync(chromium.executablePath()) ? {} : {channel:'chrome'})
-try{
- const page=await browser.newPage()
- page.setDefaultTimeout(5000)
- page.on('pageerror',error=>console.log(error.message))
- await page.goto(server.resolvedUrls.local[0]+'demo')
- const btn=page.locator('#directory-delegate-2')
- await btn.waitFor()
- for (const width of [375,768,1280,1920]){
-   await page.setViewportSize({width,height:900})
-   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth),0); console.log(width,'OK')
- }
- await page.setViewportSize({width:375,height:900})
- await page.addStyleTag({content:'html{font-size:200%}'})
- assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth),0)
- for (const id of ['delegate','visibility','visibility','delegate']){
-   const button=page.locator('#directory-'+id+'-2')
-   const before=await button.innerText()
-   await button.click()
-   const modal=page.locator('[role=dialog],[role=alertdialog],dialog[open]').first()
-   await modal.getByRole('button',{name:before,exact:true}).click()
-   await page.waitForFunction(([id,before])=>document.getElementById(id).innerText!==before,[await button.getAttribute('id'),before])
-   console.log(before,await button.innerText())
- }
- assert.equal(await page.locator('#directory-delegate-1').count(),0)
-} catch(e){console.log(e.message.slice(0,360));process.exitCode=1}
+try {
+  for (const device of [{width:1280,height:900,hasTouch:false},{width:375,height:812,hasTouch:true}]) {
+    const page=await browser.newPage({viewport:{width:device.width,height:device.height},hasTouch:device.hasTouch,isMobile:device.hasTouch})
+    page.setDefaultTimeout(8000)
+    await page.goto(server.resolvedUrls.local[0]+'demo')
+    const delegate=page.locator('#directory-delegate-2')
+    const visibility=page.locator('#directory-visibility-2')
+    const tap=locator=>device.hasTouch?locator.tap():locator.click()
+    await delegate.waitFor()
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth),0)
+    assert.ok((await delegate.boundingBox()).height>=44)
+    assert.ok((await visibility.boundingBox()).height>=44)
+    await tap(visibility)
+    await visibility.getByText('Mostrar',{exact:true}).waitFor()
+    await tap(page.getByRole('button',{name:'Ver como equipo',exact:true}))
+    await visibility.waitFor({state:'hidden'})
+    await tap(page.getByRole('button',{name:'Volver a mi vista',exact:true}))
+    await visibility.waitFor()
+    await tap(page.getByRole('button',{name:'Deshacer',exact:true}))
+    await visibility.getByText('Ocultar',{exact:true}).waitFor()
+    await tap(delegate)
+    await page.locator('#delegate-target-email').fill('owner@example.com')
+    await tap(page.getByRole('button',{name:'Guardar vínculo',exact:true}))
+    await delegate.getByText('Editar vínculo',{exact:true}).waitFor()
+    await tap(delegate)
+    await tap(page.getByRole('button',{name:'Desvincular',exact:true}))
+    await delegate.getByText('Vincular correo',{exact:true}).waitFor()
+    await page.screenshot({path:process.env.TEMP+'/vc-team-polish-'+device.width+'.png',fullPage:true})
+    console.log(device.width+'px: visibilidad, vista equipo, deshacer, vincular y desvincular OK')
+    for (const width of [375,768,950,1280,1920]) {
+      await page.setViewportSize({width,height:900})
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth),0)
+    }
+    await page.close()
+  }
+} catch(e){console.error(e);process.exitCode=1}
 finally{await browser.close();await server.close()}

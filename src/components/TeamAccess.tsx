@@ -1629,7 +1629,7 @@ export function TeamAccess() {
                         onClick={() => setHideHiddenPreview((prev) => !prev)}
                       >
                         {hideHiddenPreview ? <Eye size={14} aria-hidden="true" /> : <EyeOff size={14} aria-hidden="true" />}
-                        <span>{hideHiddenPreview ? 'Viendo como equipo' : 'Vista equipo'}</span>
+                        <span>{hideHiddenPreview ? 'Volver a mi vista' : 'Ver como equipo'}</span>
                       </button>
                     )}
                   </header>
@@ -1643,7 +1643,7 @@ export function TeamAccess() {
                         aria-label="Buscar por nombre, cargo o correo"
                         value={accountQuery}
                         onChange={(event) => setAccountQuery(event.target.value)}
-                        placeholder="Buscar por nombre, cargo, correo o vínculo"
+                        placeholder="Buscar usuarios"
                       />
                       {accountQuery && (
                         <button
@@ -1896,7 +1896,7 @@ export function TeamAccess() {
                               <div className="directory-controls">
                                 {canControlDelegates && (
                                   <div className="directory-control-block">
-                                    <span className="directory-control-label">Ventas y WhatsApp</span>
+                                    <span className="directory-control-label"><Link2 size={16} strokeWidth={1.5} aria-hidden="true" /> Ventas y WhatsApp</span>
                                     {linked ? (
                                       <div className="directory-control-value is-linked">
                                         <Link2 size={14} aria-hidden="true" />
@@ -1925,10 +1925,10 @@ export function TeamAccess() {
                                 )}
                                 {hiddenIds && (
                                   <div className="directory-control-block directory-visibility">
-                                    <span className="directory-control-label">Visibilidad en equipo</span>
+                                    <span className="directory-control-label"><Eye size={16} strokeWidth={1.5} aria-hidden="true" /> Visibilidad en equipo</span>
                                     <span className={`directory-control-value ${hidden ? 'is-hidden' : ''}`}>
-                                      {hidden ? <EyeOff size={14} aria-hidden="true" /> : <Eye size={14} aria-hidden="true" />}
-                                      {hidden ? 'Oculta' : 'Visible'}
+                                      <span className="directory-state-dot" aria-hidden="true" />
+                                      {hidden ? 'Solo tú puedes verla' : 'Visible para el equipo'}
                                     </span>
                                     <button
                                       id={`directory-visibility-${account.user_id}`}
@@ -1939,6 +1939,7 @@ export function TeamAccess() {
                                       aria-label={`${hidden ? 'Mostrar' : 'Ocultar'} en el directorio a ${identity}`}
                                       onClick={() => void applyVisibility(account, !hidden)}
                                     >
+                                      {hidden ? <Eye size={16} strokeWidth={1.5} aria-hidden="true" /> : <EyeOff size={16} strokeWidth={1.5} aria-hidden="true" />}
                                       {changingDirectory === `visibility-${account.user_id}`
                                         ? 'Guardando…'
                                         : hidden
